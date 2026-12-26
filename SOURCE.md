@@ -3,7 +3,7 @@
 Mirrorgun is a mod manager for the Steam version of Ready or Not (Windows x64). It is written in C# with .NET 10 and Avalonia 12.
 The interface is in English and Simplified Chinese, following the language of Windows. Code and comments are in English, some test names in Chinese.
 
-No open-source licence has been chosen yet.
+Copyright (C) 2026 Sakanako2333. Licensed under the GNU General Public License v3.0, see `LICENSE`. The components it uses have their own licences, see `THIRD-PARTY-LICENCES.txt`.
 
 ## Internet access
 

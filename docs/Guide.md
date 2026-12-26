@@ -147,7 +147,7 @@ The two folders above may contain files of your own, which are gone once you del
 
 1. Choose “Remove all mods” and wait until it has finished.
 2. Open the settings and look at “Files moved out of the game”. Put back what you still need, or open the folder and copy it elsewhere.
-3. Look at “Script settings you changed”. Open the folder and copy what you want to keep.
+3. Look at “Settings you changed”. Open the folder and copy what you want to keep.
 4. If the settings show neither, no files of yours are stored. If the mod library is on a removable drive, connect it first.
 5. When everything you want is safe, delete the exe, `%LocalAppData%\Mirrorgun`, and the mod library folder.
 

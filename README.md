@@ -1,0 +1,42 @@
+# Mirrorgun
+
+《严阵以待》（Ready or Not）Steam 版的 mod 管理器，用于 Windows。测试版。
+
+**[下载最新版](https://github.com/Sakanako2333/Mirrorgun/releases/latest)**：下载 `Mirrorgun-版本号-win-x64.zip`，解压到一个固定的文件夹（例如 `D:\Mirrorgun`），打开 `Mirrorgun.exe`。不用安装。`update.json` 和 `update.json.sig` 是给自动更新用的，不用下载。
+
+- 压缩包拖进窗口就能导入，不用解压
+- 勾选启用，取消勾选停用；停用时还原被替换的游戏原文件
+- 提示哪些 mod 改了同一个文件，可以调整顺序
+- 认得补丁包，中文、日文语音自动对应
+- 分组可以导出成一个文件，分享给朋友
+- 支持需要 UE4SS 的脚本 mod
+- 程序会自动更新，只换程序本身，不动 mod 和设置
+- 界面有中文和英文
+
+mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前手动装过的 mod，请先从游戏里移出来再导入，步骤见压缩包里的使用说明。
+
+程序没有数字签名，Windows 可能弹出安全提示。它只为三件事联网：在 Nexus Mods 上查 mod 有没有新版；从 GitHub 查找和下载程序自己的新版；你点按钮时下载 UE4SS。不登录，不收集使用数据。
+
+大部分代码和文字由生成式 AI（Claude）编写，功能由作者决定并测试。这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。
+
+---
+
+# Mirrorgun (English)
+
+A mod manager for the Steam version of Ready or Not, for Windows. Beta. The interface is in English and Simplified Chinese.
+
+**[Download the latest version](https://github.com/Sakanako2333/Mirrorgun/releases/latest)**: get `Mirrorgun-<version>-win-x64.zip`, extract it to a permanent folder such as `D:\Mirrorgun` and open `Mirrorgun.exe`. There is nothing to install. `update.json` and `update.json.sig` are for the automatic update; you do not need them.
+
+- Drag archives into the window to import them
+- Turn mods on and off; original game files that were replaced are put back
+- See which mods change the same file, and change the order
+- Recognises patches, and follows the voice language you use
+- Export a group of mods as one file for a friend
+- Supports script mods that need UE4SS
+- Updates itself. Only the program is replaced, not your mods or settings
+
+Mods are kept in the `Library` folder next to the program. Do not delete it. Mods you installed by hand should be moved out of the game before you import them; the guide in the archive explains how.
+
+The program is not digitally signed, so Windows may show a warning. It goes online for three things only: to look for newer versions of your mods on Nexus Mods, to look for and download new versions of itself on GitHub, and to download UE4SS when you press the button. There is no login and no usage data is collected.
+
+Most of the code and texts were written with generative AI (Claude), directed and tested by the author. This is an unofficial tool, not connected with VOID Interactive or Nexus Mods.

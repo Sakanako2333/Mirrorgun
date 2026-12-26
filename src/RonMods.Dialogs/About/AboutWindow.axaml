@@ -9,11 +9,14 @@
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="24,20,24,20" Spacing="18">
-        <StackPanel Spacing="4">
+        <Grid ColumnDefinitions="Auto,*">
+        <Image Source="avares://RonMods.Ui/Assets/icon.png" Width="72" Height="72" Margin="0,2,16,0" VerticalAlignment="Top" RenderOptions.BitmapInterpolationMode="HighQuality" />
+        <StackPanel Grid.Column="1" Spacing="4">
           <TextBlock Classes="title" Text="Mirrorgun" />
           <TextBlock Name="VersionText" Classes="muted" Text="{Binding Version}" />
           <TextBlock Text="{l:Tr '《严阵以待》（Ready or Not）的 mod 管理器'}" TextWrapping="Wrap" Margin="0,4,0,0" />
         </StackPanel>
+        </Grid>
 
         <StackPanel Spacing="6">
           <Button Name="ReleasesButton" Content="{l:Tr '发布页面（下载和更新记录）'}" Command="{Binding OpenReleasesCommand}" HorizontalAlignment="Left"

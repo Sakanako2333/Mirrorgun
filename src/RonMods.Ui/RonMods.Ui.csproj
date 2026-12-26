@@ -6,4 +6,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <ProjectReference Include="../RonMods.Contracts/RonMods.Contracts.csproj" />
   </ItemGroup>
+  <!-- Drawn for this program. The .ico has icon-small.svg up to 24 pixels and icon.svg above. -->
+  <ItemGroup><AvaloniaResource Include="Assets/*.ico;Assets/*.png" /></ItemGroup>
 </Project>

@@ -4,6 +4,7 @@
     <AssemblyName>Mirrorgun</AssemblyName>
     <RootNamespace>RonMods.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../RonMods.Ui/Assets/Mirrorgun.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>

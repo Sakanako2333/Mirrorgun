@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -21,6 +22,7 @@ public abstract class DialogWindow : Window
     {
         ThemeBridge.Attach(this);
         Styles.Add(new DialogStyles());
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://RonMods.Ui/Assets/Mirrorgun.ico")));
         ShowInTaskbar = false;
         CanMinimize = false;
         CanMaximize = false;

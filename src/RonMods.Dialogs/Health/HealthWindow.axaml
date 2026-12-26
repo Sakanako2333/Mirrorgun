@@ -1,0 +1,173 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Health"
+                x:Class="RonMods.Dialogs.Health.HealthWindow"
+                x:DataType="vm:HealthViewModel"
+                Title="{l:Tr '游戏体检'}"
+                Width="700" Height="620" MinWidth="460" MinHeight="320">
+  <Window.Styles>
+    <Style Selector="Border.chance">
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
+      <Setter Property="Padding" Value="6,1" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Border.chance.likely">
+      <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="Border.chance.likely TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </Window.Styles>
+  <Window.Resources>
+    <!-- File names or log lines on demand. They are read to the end, so they wrap. -->
+    <DataTemplate x:Key="Details" x:DataType="vm:HealthRow">
+      <StackPanel IsVisible="{Binding HasPaths}" Spacing="2">
+        <Button Classes="link" Command="{Binding ToggleCommand}" HorizontalAlignment="Left" Margin="-4,0,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Path Classes="glyph chevron" Classes.open="{Binding IsExpanded}" />
+            <TextBlock Text="{Binding PathsLabel}" />
+          </StackPanel>
+        </Button>
+        <StackPanel IsVisible="{Binding IsExpanded}" Spacing="2" Margin="0,2,0,2">
+          <ItemsControl ItemsSource="{Binding PreviewPaths}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <SelectableTextBlock FontFamily="{DynamicResource MonoFont}" FontSize="{DynamicResource FontCaption}" Text="{Binding}" TextWrapping="Wrap" Margin="0,2" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="caption" Text="{Binding MoreText}" IsVisible="{Binding HasMoreText}" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SuspectTemplate" x:DataType="vm:SuspectRow">
+      <StackPanel Spacing="4">
+        <Grid ColumnDefinitions="Auto,*">
+          <Border Classes="chance" Classes.likely="{Binding IsLikely}" Margin="0,2,8,0">
+            <TextBlock FontSize="{DynamicResource FontCaption}" Text="{Binding Label}" />
+          </Border>
+          <Button Grid.Column="1" Classes="link" IsVisible="{Binding HasLink}" Command="{Binding SelectModCommand}" HorizontalAlignment="Left" ToolTip.Tip="{l:Tr '关掉这个窗口，在列表里选中它'}">
+            <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
+          </Button>
+          <TextBlock Grid.Column="1" FontWeight="SemiBold" IsVisible="{Binding !HasLink}" Text="{Binding Name}" TextWrapping="Wrap" Margin="4,2,0,0" />
+        </Grid>
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" LineHeight="21" />
+        <TextBlock IsVisible="{Binding HasEvidence}" TextWrapping="Wrap" LineHeight="21">
+          <Run FontWeight="SemiBold" Text="{l:Tr '依据：'}" /><Run Text="{Binding Evidence}" />
+        </TextBlock>
+        <TextBlock IsVisible="{Binding HasAdvice}" TextWrapping="Wrap" LineHeight="21">
+          <Run FontWeight="SemiBold" Text="{l:Tr '建议：'}" /><Run Text="{Binding Advice}" />
+        </TextBlock>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Details}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="ItemTemplate" x:DataType="vm:HealthItemRow">
+      <Panel>
+        <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsGood}" Margin="12,0">
+          <s:ToneIcon Tone="{Binding Tone}" Margin="0,1,8,0" />
+          <StackPanel Grid.Column="1">
+            <TextBlock Classes="caption" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="18" />
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Details}" FontSize="{DynamicResource FontCaption}" />
+          </StackPanel>
+        </Grid>
+        <Border Classes="notice" Classes.danger="{Binding IsDanger}" Classes.plain="{Binding IsInfo}" IsVisible="{Binding !IsGood}">
+          <Grid ColumnDefinitions="Auto,*">
+            <s:ToneIcon Tone="{Binding Tone}" />
+            <StackPanel Grid.Column="1" Spacing="2">
+              <TextBlock TextWrapping="Wrap" LineHeight="21">
+                <Run FontWeight="SemiBold" Text="{Binding Label}" /><Run Text="{Binding Message}" />
+              </TextBlock>
+              <Button Classes="link" IsVisible="{Binding HasLink}" Command="{Binding SelectModCommand}" HorizontalAlignment="Left" Margin="-4,0,0,0" ToolTip.Tip="{l:Tr '关掉这个窗口，在列表里选中它'}">
+                <TextBlock Text="{Binding LinkText}" TextWrapping="Wrap" />
+              </Button>
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Details}" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </Panel>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <Panel Margin="24,20">
+        <StackPanel Name="CheckingPanel" Spacing="10" IsVisible="{Binding IsChecking}">
+          <TextBlock Text="{l:Tr '正在查看游戏文件、mod 和日志…'}" TextWrapping="Wrap" />
+          <ProgressBar IsIndeterminate="True" AutomationProperties.Name="{l:Tr '体检进度'}" />
+        </StackPanel>
+
+        <Border Name="FailurePanel" Classes="notice danger" VerticalAlignment="Top" IsVisible="{Binding HasFailure}">
+          <Grid ColumnDefinitions="Auto,*">
+            <s:ToneIcon Tone="Danger" />
+            <TextBlock Grid.Column="1" TextWrapping="Wrap" LineHeight="21">
+              <Run FontWeight="SemiBold" Text="{l:Tr '没有检查完：'}" /><Run Text="{Binding Failure}" />
+            </TextBlock>
+          </Grid>
+        </Border>
+
+        <StackPanel Name="ReportPanel" Spacing="18" IsVisible="{Binding HasReport}">
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="Auto,*">
+              <s:ToneIcon Tone="{Binding SummaryTone}" Margin="0,4,8,0" />
+              <TextBlock Name="SummaryText" Grid.Column="1" Classes="section" Text="{Binding Summary}" TextWrapping="Wrap" />
+            </Grid>
+            <TextBlock Classes="caption" Text="{Binding CheckedAt}" TextWrapping="Wrap" LineHeight="18" />
+          </StackPanel>
+
+          <Border Name="SuspectPanel" Classes="panel" Padding="16,12">
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="4">
+                <TextBlock FontWeight="SemiBold" Text="{Binding SuspectsTitle}" />
+                <TextBlock Classes="caption" IsVisible="{Binding HasSuspects}" Text="{l:Tr '“很可能”是日志里直接写到了它，“可能”只是猜测。'}" TextWrapping="Wrap" />
+                <TextBlock Name="NoSuspectsText" Classes="caption" IsVisible="{Binding !HasSuspects}" Text="{l:Tr '日志里没有指向哪个 mod 的线索。'}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ItemsControl Name="SuspectList" ItemsSource="{Binding Suspects}" ItemTemplate="{StaticResource SuspectTemplate}" IsVisible="{Binding HasSuspects}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <ItemsControl Name="SectionList" ItemsSource="{Binding Sections}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="18" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:HealthSection">
+                <StackPanel Spacing="8">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Title}" />
+                  <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource ItemTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Panel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Classes="footer">
+      <!-- The note has a line of its own: beside three buttons it would be a narrow column in a small window. -->
+      <StackPanel Spacing="8">
+        <TextBlock Name="CopyNote" Classes="caption" Text="{Binding CopyNote}" IsVisible="{Binding HasReport}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Name="CopyButton" Content="{l:Tr '复制报告'}" Command="{Binding CopyCommand}" IsVisible="{Binding HasReport}" />
+          <Button Name="AgainButton" Content="{l:Tr '重新检查'}" Command="{Binding CheckCommand}" IsVisible="{Binding IsIdle}" />
+          <Button Name="StopButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" IsVisible="{Binding IsChecking}" />
+          <Button Name="CloseButton" Content="{l:Tr '关闭'}" Command="{Binding CloseCommand}" IsVisible="{Binding IsIdle}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

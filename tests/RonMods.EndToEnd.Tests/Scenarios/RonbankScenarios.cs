@@ -109,6 +109,75 @@ public sealed class RonbankScenarios
         world.AssertNothingElseWasTouched();
     }
 
+    [Theory(DisplayName = "坏了的话：别的程序盖掉我们那份 dsound.dll 之后，它被管理器删掉或换回去，或界面仍说 ronbank 已装好")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dll_put_over_ours_stays(bool isRonbank)
+    {
+        await using var world = await World.CreateAsync(scenario: $"dsound-over-{isRonbank}");
+        await ImportLoader(world, "a");
+        var sound = await world.ImportAsync("modbanks");
+        await world.EnableAsync(sound);
+        await world.ApplyAsync();
+        var dll = InGame(world, RonbankPaths.Dll);
+        var theirs = isRonbank ? Dll("by hand") : Content.Bytes("dsound.dll", "surround sound tool", 4);
+        FileTools.Write(dll, theirs);
+        await world.Manager.RefreshAsync(World.Ct);
+        Assert.Equal(isRonbank ? RonbankFound.ByHand : RonbankFound.OtherTool, world.State.Ronbank.Game);
+        await world.Manager.ApplyAsync(null, World.Ct);
+        Assert.Contains(world.State.Notices, n => n.Contains("别的程序换掉了"));
+        Assert.True(world.Row(sound).Applied);
+        await world.Manager.RefreshAsync(World.Ct);
+        Assert.DoesNotContain(world.State.Notices, n => n.Contains("别的程序换掉了"));
+        Assert.Equal(theirs, File.ReadAllBytes(dll));
+
+        var plan = await world.Manager.PlanFullResetAsync(World.Ct);
+        Assert.Equal(isRonbank, plan.ForeignFiles.Contains(RonbankPaths.Dll));
+        await world.Manager.RestoreAllAsync(null, World.Ct);
+        Assert.Equal(theirs, File.ReadAllBytes(dll));
+        File.Delete(dll);
+        world.AssertPristine("restoring, and taking the other dll away");
+    }
+
+    [Theory(DisplayName = "坏了的话：别的程序盖掉 dsound.dll 后直接还原成原版，中途出错或残留文件")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_full_reset_right_after_it_was_replaced_works(bool isRonbank)
+    {
+        await using var world = await World.CreateAsync(scenario: $"dsound-reset-{isRonbank}");
+        await ImportLoader(world, "a");
+        await world.EnableAsync(await world.ImportAsync("modbanks"));
+        await world.ApplyAsync();
+        var dll = InGame(world, RonbankPaths.Dll);
+        FileTools.Write(dll, isRonbank ? Dll("by hand") : Content.Bytes("dsound.dll", "surround sound tool", 4));
+        FileTools.Write(InGame(world, RonbankPaths.Log), "log"u8.ToArray());
+        var plan = await world.Manager.PlanFullResetAsync(World.Ct);
+        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
+        Assert.Equal(!isRonbank, File.Exists(dll));
+        Assert.Equal(!isRonbank, File.Exists(InGame(world, RonbankPaths.Log)));
+        Assert.False(File.Exists(InGame(world, RonbankPaths.Settings)));
+    }
+
+    [Fact(DisplayName = "坏了的话：杀毒软件拿走 dsound.dll 后，界面说已装好，或点“应用”放不回去")]
+    public async Task A_dll_that_disappeared_comes_back()
+    {
+        await using var world = await World.CreateAsync();
+        await ImportLoader(world, "a");
+        await world.EnableAsync(await world.ImportAsync("modbanks"));
+        await world.ApplyAsync();
+        File.Delete(InGame(world, RonbankPaths.Dll));
+        await world.Manager.RefreshAsync(World.Ct);
+        Assert.Equal(RonbankFound.None, world.State.Ronbank.Game);
+        Assert.False(world.State.Ronbank.IsMissing);
+        Assert.Contains(world.State.Notices, n => n.Contains("dsound.dll 不见了"));
+        Assert.True(world.State.Preview.NeedsApply);
+        await world.ApplyAsync();
+        Assert.Equal(RonbankFound.Managed, world.State.Ronbank.Game);
+        Assert.DoesNotContain(world.State.Notices, n => n.Contains("不见了"));
+        await world.RestoreAsync();
+        world.AssertPristine("restoring");
+    }
+
     [Fact(DisplayName = "坏了的话：枪械 mod 自带 ronbank 时整包导不进来，或自带的那份被装进了游戏")]
     public async Task One_that_a_mod_brings_is_not_used()
     {
@@ -132,6 +201,27 @@ public sealed class RonbankScenarios
         await world.ApplyAsync();
         world.AssertPristine("removing the only mod that needed ronbank");
         world.AssertNothingElseWasTouched();
+    }
+
+    [Fact(DisplayName = "坏了的话：库里的 ronbank 被换成别的文件后，还是会装进游戏运行")]
+    public async Task A_dll_that_changed_in_the_library_never_reaches_the_game()
+    {
+        await using var world = await World.CreateAsync();
+        var sound = await world.ImportAsync("modbanks");
+        await world.EnableAsync(sound);
+        await ImportLoader(world, "a");
+        var inLibrary = Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "ronbank"), "dsound.dll", SearchOption.AllDirectories).Single();
+        var good = File.ReadAllBytes(inLibrary);
+        FileTools.OverwriteInPlace(inLibrary, new byte[good.Length], File.GetLastWriteTimeUtc(inLibrary));
+        await world.Manager.RefreshAsync(World.Ct);
+        Assert.True(world.State.Ronbank.IsMissing);
+        await world.ApplyAsync();
+        Assert.False(File.Exists(InGame(world, RonbankPaths.Dll)));
+        Assert.True(world.Row(sound).Applied);
+        await ImportLoader(world, "a");
+        await world.ApplyAsync();
+        Assert.Equal(good, File.ReadAllBytes(InGame(world, RonbankPaths.Dll)));
+        await world.RestoreAsync();
     }
 
     [Fact(DisplayName = "真实的 ronbank 压缩包能导入和安装（没有提供文件时跳过）")]

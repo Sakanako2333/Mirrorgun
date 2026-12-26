@@ -46,7 +46,8 @@ public sealed partial class ConflictViewModel : ObservableObject
         $"{conflict.Kind}|{string.Join('|', conflict.Participants.Select(p => p.ModId?.ToString() ?? p.FilePath).Order(StringComparer.Ordinal))}";
 
     /// <param name="logicMods">A LogicMods pak takes part.</param>
-    internal void Update(ModConflict conflict, Guid self, bool logicMods = false)
+    /// <param name="highestFirst">The list is shown with the winners at the top; "above" and "below" follow it.</param>
+    internal void Update(ModConflict conflict, Guid self, bool logicMods = false, bool highestFirst = false)
     {
         var winner = conflict.Participants[^1];
         var selfWins = winner.ModId == self;
@@ -76,16 +77,18 @@ public sealed partial class ConflictViewModel : ObservableObject
             : selfWins && others.Count > 0 && conflict.Participants.All(p => p.ModId is null || p.ModId == self)
                 ? Trf($"{otherNames} 不是本工具安装的，在这里停用不了。现在用的是这个 mod，不用处理。")
             : selfWins
-                ? Tr("列表里靠下的生效，所以现在用的是这个 mod。")
+                ? highestFirst ? Tr("列表里靠上的生效，所以现在用的是这个 mod。") : Tr("列表里靠下的生效，所以现在用的是这个 mod。")
                 : winner.ModId is null
                     ? Trf($"{winner.DisplayName} 不是本工具安装的，这里调整顺序管不到它。")
-                    : Trf($"列表里靠下的生效。想用这个 mod 的，就把它移到 {winner.DisplayName} 的下面。");
+                    : highestFirst
+                        ? Trf($"列表里靠上的生效。想用这个 mod 的，就把它移到 {winner.DisplayName} 的上面。")
+                        : Trf($"列表里靠下的生效。想用这个 mod 的，就把它移到 {winner.DisplayName} 的下面。");
 
         // A mod that has a patch lost nothing, so its entry is not marked either.
         SelfWins = selfWins || conflict.Kind == ConflictKind.Patch;
         DecidedByFileName = conflict.DecidedByFileName;
         WinnerId = canMove ? winner.ModId : null;
-        MoveText = canMove ? Trf($"移到“{winner.DisplayName}”下面") : string.Empty;
+        MoveText = !canMove ? string.Empty : highestFirst ? Trf($"移到“{winner.DisplayName}”上面") : Trf($"移到“{winner.DisplayName}”下面");
         CanMoveBelowWinner = canMove;
         MoveBelowWinnerCommand.NotifyCanExecuteChanged();
 
@@ -171,7 +174,7 @@ public sealed partial class DetailViewModel : ObservableObject
         return true;
     }
 
-    internal void Update(ManagerState state, ModRow row, bool enabled, RowStatus status, string? group)
+    internal void Update(ManagerState state, ModRow row, bool enabled, RowStatus status, string? group, bool highestFirst = false)
     {
         var mod = row.Mod;
         Name = mod.Name;
@@ -224,10 +227,10 @@ public sealed partial class DetailViewModel : ObservableObject
             _savedNotes = saved;
         }
 
-        UpdateConflicts(state, mod.Id);
+        UpdateConflicts(state, mod.Id, highestFirst);
     }
 
-    private void UpdateConflicts(ManagerState state, Guid self)
+    private void UpdateConflicts(ManagerState state, Guid self, bool highestFirst)
     {
         var wanted = state.Conflicts.Conflicts.Where(c => c.Participants.Count > 1 && c.Participants.Any(p => p.ModId == self)).ToList();
         var existing = Conflicts.ToDictionary(c => c.Key);
@@ -236,7 +239,7 @@ public sealed partial class DetailViewModel : ObservableObject
         {
             var key = ConflictViewModel.KeyOf(conflict);
             if (!existing.TryGetValue(key, out var vm)) existing[key] = vm = new ConflictViewModel(key, winner => _moveBelow(self, winner));
-            vm.Update(conflict, self, logicMods: conflict.Participants.Any(p => p.FilePath.Replace('\\', '/').Contains("/LogicMods/", StringComparison.OrdinalIgnoreCase)
+            vm.Update(conflict, self, highestFirst: highestFirst, logicMods: conflict.Participants.Any(p => p.FilePath.Replace('\\', '/').Contains("/LogicMods/", StringComparison.OrdinalIgnoreCase)
                 || state.Mods.Any(m => m.Mod.Id == p.ModId && m.Mod.InstallFiles.Any(f => f.Kind == FileKind.LogicModPak))));
             if (!target.Contains(vm)) target.Add(vm);
         }

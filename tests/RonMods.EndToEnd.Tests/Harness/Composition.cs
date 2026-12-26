@@ -95,7 +95,9 @@ internal static class Composition
         // The real client is only checked for its shape (see Table): scenarios never use the network.
         var nexus = new FakeNexus(paths.DataRoot);
         var manager = New<IModManager>("RonMods.Manager", "ModManager",
-            locator, inspector, archives, analyzer, pakReader, priority, conflicts, planner, store, engines, groups, packs, nexus, New<IStockFileWatch>("RonMods.Game", "StockFileWatch", paths));
+            locator, inspector, archives, analyzer, pakReader, priority, conflicts, planner, store, engines, groups, packs, nexus, New<IStockFileWatch>("RonMods.Game", "StockFileWatch", paths),
+            // Neither goes online before somebody asks for a download, which no scenario does.
+            New<IUe4ssDownload>("RonMods.Nexus", "Ue4ssDownload"), New<IRonbankDownload>("RonMods.Nexus", "RonbankDownload"), New<IGameLogs>("RonMods.Game", "GameLogReader"));
         return new Composed(paths, locator, inspector, archives, analyzer, pakReader, priority, conflicts, planner, store, engines, groups, packs, nexus, manager);
     }
 

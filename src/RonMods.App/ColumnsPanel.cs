@@ -1,0 +1,87 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using RonMods.App.ViewModels;
+
+namespace RonMods.App;
+
+/// <summary>
+/// Lays out one line of the main list, the captions as well as the rows. Children say with Grid.Column where they belong;
+/// a <see cref="ColumnSplitter"/> stands on the right edge of its column.
+/// </summary>
+public sealed class ColumnsPanel : Panel
+{
+    public static readonly StyledProperty<ColumnLayout?> ColumnsProperty = AvaloniaProperty.Register<ColumnsPanel, ColumnLayout?>(nameof(Columns));
+
+    private ColumnLayout? _watched;
+
+    static ColumnsPanel() => AffectsMeasure<ColumnsPanel>(ColumnsProperty);
+
+    public ColumnLayout? Columns
+    {
+        get => GetValue(ColumnsProperty);
+        set => SetValue(ColumnsProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ColumnsProperty && this.IsAttachedToVisualTree()) Watch(Columns);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Watch(Columns);
+        InvalidateMeasure();
+    }
+
+    // The layout lives as long as the window; rows come and go.
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Watch(null);
+    }
+
+    private void Watch(ColumnLayout? layout)
+    {
+        if (_watched is not null) _watched.Changed -= OnWidthsChanged;
+        _watched = layout;
+        if (_watched is not null) _watched.Changed += OnWidthsChanged;
+    }
+
+    // Arranging too: a child whose own size stays the same may still have to move.
+    private void OnWidthsChanged()
+    {
+        InvalidateMeasure();
+        InvalidateArrange();
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (Columns is not { } columns) return default;
+        var widths = columns.Measure(availableSize.Width);
+        var height = 0.0;
+        foreach (var child in Children)
+        {
+            child.Measure(new Size(child is ColumnSplitter ? ColumnSplitter.HitWidth : widths[Grid.GetColumn(child)], availableSize.Height));
+            height = Math.Max(height, child.DesiredSize.Height);
+        }
+        return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : widths.Sum(), height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (Columns is not { } columns) return finalSize;
+        var widths = columns.Measure(finalSize.Width);
+        foreach (var child in Children)
+        {
+            var column = Grid.GetColumn(child);
+            var left = widths.Take(column).Sum();
+            child.Arrange(child is ColumnSplitter
+                ? new Rect(left + widths[column] - Math.Floor(ColumnSplitter.HitWidth / 2), 0, ColumnSplitter.HitWidth, finalSize.Height)
+                : new Rect(left, 0, widths[column], finalSize.Height));
+        }
+        return finalSize;
+    }
+}

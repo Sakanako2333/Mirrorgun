@@ -31,9 +31,9 @@ internal static class Program
         _swap = swap;
         if (!demo) _updates = new ProgramUpdates(paths.DataRoot, paths.ProgramFolder, start);
         BuildAvaloniaApp(demo).StartWithClassicDesktopLifetime(args);
-        if (_updates is not { InstallAfterExit: true } || swap is null || swap.Install()) return;
+        if (_updates is not { InstallAfterExit: true } || swap is null || swap.Install(_updates.Ready?.Version)) return;
         // It did not work out and the old program is in its place again; the player asked for a restart, so there is one.
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(paths.ProgramFolder!, "Mirrorgun.exe")) { UseShellExecute = false }); }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(swap.Usable) { UseShellExecute = false }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { _log?.Write($"没能重新打开：{e.Message}"); } // zh only
     }
 

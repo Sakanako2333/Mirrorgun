@@ -200,7 +200,8 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(updates.Ready);
         Assert.False(Swap(Greets).Install());
         AssertOldProgram();
-        Assert.False(Directory.Exists(Path.Combine(Data, "update", "incoming")));
+        var folder = new DirectoryInfo(Path.Combine(Data, "update"));
+        Assert.True(!folder.Exists || folder.GetDirectories("incoming*").Length == 0);
     }
 
     [Fact(DisplayName = "记下来的“有新版”被人改过，就当没有")]
@@ -219,7 +220,7 @@ public sealed class UpdateTests : IDisposable
     {
         Publish("0.6.1", Release("0.6.1"));
         await FetchAsync();
-        File.WriteAllText(Path.Combine(Data, "update", "ready", "Mirrorgun.exe"), "program 0.6.X");
+        File.WriteAllText(Path.Combine(Data, "update", "waiting", "Mirrorgun.exe"), "program 0.6.X");
         Assert.Null(Updates().Ready);
         Assert.False(Swap(Greets).Install());
         AssertOldProgram();
@@ -266,6 +267,59 @@ public sealed class UpdateTests : IDisposable
         AssertOldProgram();
         _hub.Trouble = null;
         Assert.NotNull(await FetchAsync());
+    }
+
+    [Fact(DisplayName = "新版打不开、文件又被占着换不回来时，旧程序留着，下次再换回")]
+    public async Task The_old_program_is_kept_until_it_is_back()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await FetchAsync();
+        // A folder in the program's place stands for a file that something holds.
+        var swap = Swap((program, _) => { File.Delete(program); Directory.CreateDirectory(program); File.WriteAllText(Path.Combine(program, "held"), ""); return null; });
+        Assert.False(swap.Install());
+        var old = Path.Combine(Folder, "Mirrorgun.old.exe");
+        Assert.Equal(old, swap.Usable);
+        Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
+        Assert.Equal("program 0.6.0", File.ReadAllText(old));
+        Directory.Delete(Exe, true);
+        File.WriteAllText(Exe, "program 0.6.1");
+        // The new one starts after all, but only its open window proves it: until then nothing is thrown away.
+        var late = Swap(Greets, "0.6.1");
+        late.OnStart([]);
+        Assert.True(File.Exists(old));
+        // It did not: the old one, started by hand, takes its place again.
+        Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
+        AssertOldProgram();
+    }
+
+    [Fact(DisplayName = "0.6.0 不会自己装上 0.7.0 留下的新版；只装用户确认过的那个版本")]
+    public async Task What_waits_is_out_of_reach_of_the_old_program_and_only_the_agreed_version_goes_in()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await FetchAsync();
+        Assert.False(Directory.Exists(Path.Combine(Data, "update", "ready")));
+        Assert.False(Swap(Greets).Install("0.6.2"));
+        AssertOldProgram();
+        // Another window fetched a newer one: what the player agreed to is fetched again, not replaced silently.
+        Publish("0.6.2", Release("0.6.2"));
+        await FetchAsync();
+        Publish("0.6.1", Release("0.6.1"));
+        Assert.Equal("0.6.1", (await FetchAsync()).Version);
+        Assert.True(Swap(Greets).Install("0.6.1"));
+        Assert.Equal("program 0.6.1", File.ReadAllText(Exe));
+    }
+
+    [Fact(DisplayName = "从 0.6.0 更新过来时，能说出更新了什么，旧的文件夹随后清掉")]
+    public async Task Coming_from_the_program_that_used_the_old_folder()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await FetchAsync();
+        var old = Path.Combine(Data, "update", "ready");
+        Directory.Move(Path.Combine(Data, "update", "waiting"), old);
+        var start = Swap(Greets, "0.6.1").OnStart(["--updated", Path.Combine(_root, "hello")]);
+        Assert.Equal("新功能", start.Installed!.Notes);
+        Swap(Greets, "0.6.1").OnStart([]);
+        Assert.False(Directory.Exists(old));
     }
 
     [Fact(DisplayName = "两次改名之间断电，手动打开旧的那个就能恢复")]

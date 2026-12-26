@@ -246,6 +246,10 @@ public interface IModManager
     /// <summary>Removes our copy from the library. It leaves the game with the next apply; the sounds that need it stay installed but silent.</summary>
     Task RemoveRonbankAsync() => throw new NotSupportedException();
 
+    // ---- health check ----
+    /// <summary>Looks at the game folder, the library and the logs. Changes nothing, in the game or in the state.</summary>
+    Task<HealthReport> CheckHealthAsync(CancellationToken ct) => throw new NotSupportedException();
+
     // ---- one mod as an ordinary zip ----
     /// <summary>For the confirmation before an export. Changes nothing.</summary>
     /// <exception cref="ManagerException">The mod has no files in the library that could be exported.</exception>

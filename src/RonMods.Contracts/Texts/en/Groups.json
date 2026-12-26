@@ -70,5 +70,6 @@
  "文件大小与清单不符：{0}": "the file size does not match the list: {0}",
  "里面有清单上没有的文件": "it contains files that are not in the list",
  "缺少文件：{0}": "a file is missing: {0}",
- "文件清单过大或格式不对": "the file list is too large or has the wrong format"
+ "文件清单过大或格式不对": "the file list is too large or has the wrong format",
+ "“{0}”的文件 {1} 和导入时不一样，可能被改过。导出已取消，没有生成文件。请重新导入这个 mod。": "The file {1} of “{0}” is not the same as when it was imported and may have been changed. The export was cancelled and no file was written. Please import this mod again."
 }

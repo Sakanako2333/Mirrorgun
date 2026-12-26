@@ -83,6 +83,7 @@ internal sealed class HookedManager : IModManager
     public async Task SetScriptFoldersAsideAsync(Guid modId, IProgress<OperationProgress>? progress, CancellationToken ct)
     { await Enter("SetScriptFoldersAside", ct); await _inner.SetScriptFoldersAsideAsync(modId, progress, ct); }
     public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadUe4ss", ct); return await _inner.DownloadUe4ssAsync(progress, ct); }
+    public async Task<HealthReport> CheckHealthAsync(CancellationToken ct) { await Enter("CheckHealth", ct); return await _inner.CheckHealthAsync(ct); }
     public async Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadRonbank", ct); return await _inner.DownloadRonbankAsync(progress, ct); }
     public async Task RemoveRonbankAsync() { await Enter("RemoveRonbank"); await _inner.RemoveRonbankAsync(); }
     public string? ExportProblem { get; set; }
@@ -142,7 +143,12 @@ internal sealed class FakeShell : IShell
     public Task ShowSettingsAsync() => SettingsFailure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
     public Func<Task> FullReset { get; set; } = () => Task.CompletedTask;
     public Task ShowFullResetAsync() => FullReset();
-    public Task ShowEnvironmentAsync(EnvironmentReport report) => Task.CompletedTask;
+    public int EnvironmentWindows { get; private set; }
+    public Task ShowEnvironmentAsync(EnvironmentReport report) { EnvironmentWindows++; return Task.CompletedTask; }
+    /// <summary>The mod picked in the health window.</summary>
+    public Guid? HealthPick { get; set; }
+    public int HealthWindows { get; private set; }
+    public Task<Guid?> ShowHealthAsync() { HealthWindows++; return Task.FromResult(HealthPick); }
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive) { Confirms.Add(message); return Task.FromResult(Confirm); }
     /// <summary>Answer to a choice between two ways; null = cancelled.</summary>
     public bool? Choice { get; set; } = false;

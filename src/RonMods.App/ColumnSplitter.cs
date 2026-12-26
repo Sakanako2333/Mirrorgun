@@ -1,0 +1,112 @@
+using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using RonMods.App.ViewModels;
+
+namespace RonMods.App;
+
+/// <summary>
+/// The line between two captions. Drag it, or use the left and right arrow keys, to change the column before it; a double
+/// click restores that column. The width is reported as settled once, when the button or the key is let go.
+/// </summary>
+public sealed class ColumnSplitter : Border
+{
+    /// <summary>Wider than the line that is drawn, so that it can be hit.</summary>
+    public const double HitWidth = 9;
+    private const double KeyStep = 8;
+
+    private IPointer? _pointer;
+    private double _startX, _startWidth;
+
+    public ColumnSplitter()
+    {
+        Background = Brushes.Transparent;
+        Cursor = new Cursor(StandardCursorType.SizeWestEast);
+        Focusable = true;
+        Child = new Border { Name = "line", HorizontalAlignment = HorizontalAlignment.Center };
+    }
+
+    private ListColumn Column => (ListColumn)Grid.GetColumn(this);
+    private ColumnsPanel? Line => Parent as ColumnsPanel;
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Line is not { Columns: { } columns } line) return;
+        e.Handled = true;
+        if (e.ClickCount == 2)
+        {
+            columns.Reset(Column);
+            columns.Settle();
+            return;
+        }
+        _pointer = e.Pointer;
+        _startX = e.GetPosition(line).X;
+        _startWidth = columns.Measure(line.Bounds.Width)[(int)Column];
+        e.Pointer.Capture(this);
+        PseudoClasses.Set(":dragging", true);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (_pointer is null || !ReferenceEquals(e.Pointer, _pointer) || Line is not { Columns: { } columns } line) return;
+        // Measured in the header, not in this control, which moves along.
+        columns.Resize(Column, _startWidth + e.GetPosition(line).X - _startX, line.Bounds.Width);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (_pointer is null || !ReferenceEquals(e.Pointer, _pointer)) return;
+        e.Handled = true;
+        EndDrag();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        if (_pointer is not { } pointer) return;
+        _pointer = null;
+        PseudoClasses.Set(":dragging", false);
+        if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
+        Line?.Columns?.Settle();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) || Line is not { Columns: { } columns } line) return;
+        e.Handled = true;
+        var width = columns.Measure(line.Bounds.Width)[(int)Column];
+        columns.Resize(Column, width + (e.Key == Key.Left ? -KeyStep : KeyStep), line.Bounds.Width);
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        if (e.Key is Key.Left or Key.Right) Line?.Columns?.Settle();
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        if (_pointer is null) Line?.Columns?.Settle();
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    private sealed class Peer(ColumnSplitter owner) : ControlAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Thumb;
+    }
+}

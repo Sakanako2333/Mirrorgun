@@ -19,7 +19,8 @@ public sealed partial class ModManager(
     INexusClient nexus,
     IStockFileWatch watch,
     IUe4ssDownload? ue4ssDownload = null,
-    IRonbankDownload? ronbankDownload = null) : IModManager
+    IRonbankDownload? ronbankDownload = null,
+    IGameLogs? logs = null) : IModManager
 {
     private readonly object _gate = new();
     private Task _tail = Task.CompletedTask;

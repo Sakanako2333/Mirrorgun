@@ -119,6 +119,7 @@ internal static class LogText
         PackPreview pack => $"{pack.FilePath}，分组“{pack.Contents.GroupName}”{Lines(pack.Mods.Select(m => $"{m.Mod.Name}：{m.Status}{(m.NeedsTrust ? "，要先信任" : "")}"))}",
         DeploymentPreview preview => Preview(preview),
         EnvironmentReport report => $"{report.Findings.Count} 条",
+        HealthReport health => Health(health),
         IEnumerable<string> texts => List(texts.ToList()),
         IEnumerable many => List(many.Cast<object?>().Select(v => Value(v, state)).ToList()),
         _ => value.ToString() ?? string.Empty,
@@ -153,6 +154,11 @@ internal static class LogText
         $"识别为“{analysis.SuggestedName}”{Lines(analysis.Files.GroupBy(f => f.Kind).Select(g => $"{g.Key}：{g.Count()} 个"))}"
         + Lines(analysis.Variants.Select(v => $"要选择 {v.Id} {v.Title}（{v.Mode}）：{string.Join("、", v.Options.Select(o => (o.SelectedByDefault ? "✓" : "") + o.Title))}"))
         + Lines(analysis.Issues.Select(i => $"{i.Severity} {i.Code}：{i.Message}"));
+
+    // Not the text for sharing: the log already has the list of mods.
+    private static string Health(HealthReport report) =>
+        $"{report.Items.Count} 条{Lines(report.Items.Where(i => i.Level != HealthLevel.Good).Select(i => $"{i.Level} {i.Area}：{i.Message}"))}"
+        + Lines(report.Suspects.Select(s => $"线索 {s.Confidence} “{s.Name}”：{s.Problem} {s.Evidence}"));
 
     private static string List(IReadOnlyList<string> items) =>
         items.Count == 0 ? "（空）" : string.Join("、", items.Take(MaxItems)) + (items.Count > MaxItems ? $"… 共 {items.Count} 个" : "");

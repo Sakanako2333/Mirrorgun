@@ -19,6 +19,8 @@ internal sealed class SettingsFile
     /// <summary>Nullable so that a file written before this setting existed reads as the default, true.</summary>
     [JsonPropertyName("keepSeparateCopies")] public bool? KeepSeparateCopies { get; set; }
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Language { get; set; }
+    [JsonPropertyName("highestPriorityFirst"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool HighestPriorityFirst { get; set; }
+    [JsonPropertyName("columnWidths"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, double>? ColumnWidths { get; set; }
     [JsonPropertyName("theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Theme { get; set; }
     [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }

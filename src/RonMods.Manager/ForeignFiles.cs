@@ -176,7 +176,7 @@ internal sealed class ForeignFiles
         foreach (var file in files.Where(f => Is(f, ProxyNames) || (Is(f, "dwmapi.dll") && otherProxy)))
         {
             // Files of ours or of Vortex are sorted out by AddFile.
-            var owner = IsOurs(file) || IsVortex(file) || (ronbankByHand && IsAt(file, RonbankPaths.Dll)) ? ProxyOwner.Known : OwnerOf(file);
+            var owner = IsOurs(file) || IsVortex(file) || (ronbankByHand && IsAt(file, RonbankPaths.Dll)) ? ProxyOwner.Known : OwnerOf(Full(file));
             reShadeFound |= owner == ProxyOwner.ReShade;
             if (owner == ProxyOwner.Unknown) unsure.Add(Name(file));
             else AddFile(file);
@@ -201,11 +201,11 @@ internal sealed class ForeignFiles
     private enum ProxyOwner { Unknown, Known, ReShade }
 
     /// <summary>By the size of an official UE4SS release, or by the product name in the file's version information.</summary>
-    private ProxyOwner OwnerOf(string path)
+    private static ProxyOwner OwnerOf(string fullPath)
     {
         try
         {
-            var file = new FileInfo(Full(path));
+            var file = new FileInfo(fullPath);
             if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Length > MaxProxySize) return ProxyOwner.Unknown;
             if (Ue4ssPaths.KnownReleases.Any(r => r.ProxySize == file.Length)) return ProxyOwner.Known;
             return ProductName(File.ReadAllBytes(file.FullName)) switch
@@ -219,6 +219,23 @@ internal sealed class ForeignFiles
         {
             return ProxyOwner.Unknown;
         }
+    }
+
+    /// <summary>
+    /// Dlls beside the game's exe that another tool put there to be loaded by the game, only to be named. The one in
+    /// ronbank's place is not among them; the environment report has it.
+    /// </summary>
+    internal static IReadOnlyList<(string Path, bool IsReShade)> OtherTools(GameInstall game, EnvironmentReport environment, IReadOnlySet<InstallTarget> managed)
+    {
+        var found = new List<(string, bool)>();
+        var names = environment.Ue4ss.Problem == Ue4ssProblem.ProxyOfOtherTool ? ProxyNames.Append("dwmapi.dll") : ProxyNames;
+        foreach (var name in names.Where(n => !n.Equals(RonbankPaths.DllName, StringComparison.OrdinalIgnoreCase)))
+        {
+            var target = InstallTarget.Create(TargetRoot.Game, GameFolders.Binaries + "/" + name);
+            var path = game.Resolve(target);
+            if (!managed.Contains(target) && File.Exists(path)) found.Add((path, OwnerOf(path) == ProxyOwner.ReShade));
+        }
+        return found;
     }
 
     /// <summary>Read by hand: FileVersionInfo returns nothing for native files on other systems, so it could not be tested.</summary>

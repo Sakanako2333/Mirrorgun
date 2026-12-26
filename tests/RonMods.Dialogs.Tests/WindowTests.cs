@@ -261,6 +261,30 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
     }
 
     [Fact]
+    public async Task Health_checks_by_itself_and_stops_when_the_window_goes()
+    {
+        var manager = SamplesHealth.Manager(SamplesHealth.Bad());
+        var open = (Window owner) => Dialogs.ShowHealthAsync(owner, manager);
+        foreach (var key in new[] { PhysicalKey.Enter, PhysicalKey.Escape })
+            Assert.Null(await Use(open, async w => { Assert.True(Named<Button>(w, "CopyButton").IsEffectivelyVisible); await Press(w, key); }));
+        Assert.Equal(SamplesHealth.Script.Id, await Use(open, async w =>
+        {
+            ((RonMods.Dialogs.Health.HealthViewModel)w.DataContext!).Suspects[0].SelectModCommand.Execute(null);
+            await Gallery.Settle();
+        }));
+
+        var token = CancellationToken.None;
+        manager.Health = async ct => { token = ct; await Task.Delay(Timeout.Infinite, ct); return SamplesHealth.Good(); };
+        Assert.Null(await Use(open, async w =>
+        {
+            Assert.True(Named<Button>(w, "StopButton").IsEffectivelyVisible);
+            Assert.False(Named<Button>(w, "CloseButton").IsEffectivelyVisible);
+            await Press(w, PhysicalKey.Escape);
+        }));
+        Assert.True(token.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task Pack_import_returns_the_trimmed_name_and_the_choice()
     {
         var open = (Window owner) => _dialogs.ShowPackImportAsync(owner, Samples.Pack(), "默认", true, Samples.ProfileNameRule);

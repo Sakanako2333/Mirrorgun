@@ -9,7 +9,6 @@ namespace RonMods.App.ViewModels;
 // The list: rows, search and filter, selection, enabling and ordering.
 public sealed partial class MainViewModel
 {
-    private static string OrderExplanation => Tr("列表顺序就是加载顺序。两个 mod 改了同一个文件时，靠下的生效。");
     private static string OrderBlocked => Tr("正在搜索或筛选，列表不完整，这时不能调整顺序。");
 
     private readonly Dictionary<Guid, ModRowViewModel> _rowsById = [];
@@ -29,7 +28,7 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private bool _isFiltered;
     [ObservableProperty] private bool _canReorder;
-    [ObservableProperty] private string _orderHint = OrderExplanation;
+    [ObservableProperty] private string _orderHint = string.Empty;
 
     [ObservableProperty] private int _selectedCount;
     [ObservableProperty] private bool _hasSelection;
@@ -40,7 +39,10 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _multiTitle = string.Empty;
     [ObservableProperty] private string _multiInfo = string.Empty;
 
-    /// <summary>The rows on screen, in load order: the first one is loaded first and loses, the last one wins.</summary>
+    /// <summary>
+    /// The rows on screen. In load order (the first one is loaded first and loses, the last one wins), or the other way
+    /// round with <see cref="HighestPriorityFirst"/>. <see cref="_allRows"/> is always in load order.
+    /// </summary>
     public ObservableCollection<ModRowViewModel> Rows { get; } = [];
 
     /// <summary>Shared with the list control. Owned here so that selection can be kept by mod, not by position.</summary>
@@ -232,9 +234,7 @@ public sealed partial class MainViewModel
     {
         var search = SearchText.Trim();
         var filter = Filter;
-        IReadOnlyList<ModRowViewModel> target = search.Length == 0 && filter == ModFilter.All && SelectedGroup is null
-            ? _allRows
-            : _allRows.Where(r => InSelectedGroup(r) && Matches(r, filter, search)).ToList();
+        var target = Turned(_allRows.Where(r => InSelectedGroup(r) && Matches(r, filter, search)));
 
         var selected = SelectedIds();
         var anchor = Selection.AnchorIndex >= 0 && Selection.AnchorIndex < Rows.Count ? Rows[Selection.AnchorIndex].Id : (Guid?)null;
@@ -346,8 +346,8 @@ public sealed partial class MainViewModel
         if (rows.Count == 1 && State is { } state)
         {
             var row = rows[0];
-            var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBelowAsync);
-            detail.Update(state, row.Row, row.IsEnabled, row.Status, GroupOf(row)?.Name);
+            var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBehindAsync);
+            detail.Update(state, row.Row, row.IsEnabled, row.Status, GroupOf(row)?.Name, HighestPriorityFirst);
             Detail = detail;
         }
         else
@@ -461,11 +461,14 @@ public sealed partial class MainViewModel
         });
     }
 
+    /// <summary>"Up", "top" and a gap between two rows mean what the player sees; the result is a load order again.</summary>
+    private List<Guid> MovedOnScreen(Func<IReadOnlyList<Guid>, List<Guid>> move) => Turned(move(Turned(CurrentOrder())));
+
     private Task MoveSelectedAsync(Func<IReadOnlyList<Guid>, IReadOnlySet<Guid>, List<Guid>> move)
     {
         if (!CanReorder || _selectedRows.Count == 0) return Task.CompletedTask;
         var first = _selectedRows[0];
-        var task = SetOrderAsync(move(CurrentOrder(), SelectedIds()));
+        var task = SetOrderAsync(MovedOnScreen(order => move(order, SelectedIds())));
         BringIntoViewRequested?.Invoke(first);
         return task;
     }
@@ -474,8 +477,8 @@ public sealed partial class MainViewModel
     {
         if (!CanReorder || _selectedRows.Count == 0) return false;
         var selected = _selectedRows.ToHashSet();
-        for (var i = 1; i < _allRows.Count; i++)
-            if (selected.Contains(_allRows[i]) && !selected.Contains(_allRows[i - 1])) return true;
+        for (var i = 1; i < Rows.Count; i++)
+            if (selected.Contains(Rows[i]) && !selected.Contains(Rows[i - 1])) return true;
         return false;
     }
 
@@ -483,8 +486,8 @@ public sealed partial class MainViewModel
     {
         if (!CanReorder || _selectedRows.Count == 0) return false;
         var selected = _selectedRows.ToHashSet();
-        for (var i = 0; i < _allRows.Count - 1; i++)
-            if (selected.Contains(_allRows[i]) && !selected.Contains(_allRows[i + 1])) return true;
+        for (var i = 0; i < Rows.Count - 1; i++)
+            if (selected.Contains(Rows[i]) && !selected.Contains(Rows[i + 1])) return true;
         return false;
     }
 
@@ -504,14 +507,14 @@ public sealed partial class MainViewModel
     public Task MoveSelectionToAsync(int insertIndex)
     {
         if (!CanReorder || _selectedRows.Count == 0) return Task.CompletedTask;
-        return SetOrderAsync(OrderMoves.To(CurrentOrder(), SelectedIds(), insertIndex));
+        return SetOrderAsync(MovedOnScreen(order => OrderMoves.To(order, SelectedIds(), insertIndex)));
     }
 
     /// <summary>
-    /// "Make this one win": puts a mod directly below the one that beats it. Allowed while the list is filtered,
-    /// because the target is named and nothing depends on rows the player cannot see.
+    /// "Make this one win": loads a mod directly after the one that beats it, whichever way round the list is shown.
+    /// Allowed while the list is filtered, because the target is named and nothing depends on rows the player cannot see.
     /// </summary>
-    private Task MoveBelowAsync(Guid mod, Guid winner) => SetOrderAsync(OrderMoves.Below(CurrentOrder(), mod, winner));
+    private Task MoveBehindAsync(Guid mod, Guid winner) => SetOrderAsync(OrderMoves.Below(CurrentOrder(), mod, winner));
 
     /// <summary>
     /// Also while a long operation runs, because the notes box may lose focus to exactly that; the manager queues the

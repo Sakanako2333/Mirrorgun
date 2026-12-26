@@ -186,6 +186,12 @@ public sealed record AppSettings
     /// <summary><see cref="Contracts.Language.Chinese"/>, <see cref="Contracts.Language.EnglishCode"/>, or null for the language of Windows. Used from the next start on.</summary>
     public string? Language { get; init; }
 
+    /// <summary>The main list starts with the mod that wins every conflict. False = it ends with it. Only how it is shown.</summary>
+    public bool HighestPriorityFirst { get; init; }
+
+    /// <summary>Widths the player dragged the columns of the main list to, by column name. Null = as designed.</summary>
+    public IReadOnlyDictionary<string, double>? ColumnWidths { get; init; }
+
     /// <summary>"dark", "light", or null to follow Windows.</summary>
     public string? Theme { get; init; }
 

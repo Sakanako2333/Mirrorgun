@@ -139,7 +139,7 @@ public class RonbankTests
         await box.Apply(box.Loader());
         File.Delete(box.Dll);
         TryLink(box.Dll, elsewhere);
-        Assert.Contains((await box.Apply(all)).Warnings, w => w.Contains(box.Dll) && w.Contains("其他 mod 不受影响"));
+        Assert.Contains((await box.Apply(all)).Warnings, w => w.Contains(box.Dll) && w.Contains("别的程序换掉了"));
         Assert.True(File.Exists(box.Box.G(all[2].Target.RelativePath)));
         await box.Restore();
         Assert.Equal("of another manager", Read(box.Dll));
@@ -292,32 +292,137 @@ public class RonbankTests
         Assert.Single(box.Scripts.Places("PLAYER ini"));
     }
 
-    /// <summary>The same as for a changed file of UE4SS.</summary>
-    [Fact]
-    public async Task A_dll_put_over_ours_is_kept_like_a_changed_file_of_ue4ss()
+    /// <summary>What is not what we installed is not ours, whatever happens to ronbank afterwards.</summary>
+    [Theory]
+    [InlineData("apply")]
+    [InlineData("remove")]
+    [InlineData("restore")]
+    [InlineData("update")]
+    [InlineData("same")]
+    public async Task A_dll_put_over_ours_is_no_longer_ours_and_stays(string how)
     {
         using var box = new RonbankBox();
-        await box.Apply(box.Loader());
-        Write(box.Dll, "PLAYER dll");
-        Assert.Empty(box.Box.Engine().CheckDrift());
-        Assert.False(box.Box.Engine().Preview(box.Loader()).NeedsApply);
-        await box.Apply(box.Loader());
-        Assert.Equal("PLAYER dll", Read(box.Dll));
+        box.Loader("2");
+        DesiredFile[] all = [.. box.Loader(), box.Sound()];
+        await box.Apply(all);
+        Write(box.Dll, "other tool");
+        Write(box.Ini, "PLAYER ini");
+        Write(box.Log, "log 1");
+        var time = File.GetLastWriteTimeUtc(box.Dll);
+        // At once, before any run: nothing may take it for ours.
+        var engine = box.Box.Engine();
+        Assert.DoesNotContain(all[0].Target, engine.ManagedTargets);
+        Assert.DoesNotContain(all[0].Target, engine.ManagedOwners.Keys);
+        Assert.Contains(all[1].Target, engine.ManagedTargets);
+        Assert.Empty(engine.CheckDrift());
 
-        await box.Apply();
-        Assert.False(File.Exists(box.Dll));
-        Assert.Equal("PLAYER dll", Read(Path.Combine(box.Store, "dsound.dll")));
-        await box.Apply(box.Loader());
-        Assert.Equal("PLAYER dll", Read(box.Dll));
+        var result = how switch { "update" => await box.Apply([.. box.Loader("2"), box.Sound()]), "same" => await box.Apply(all), _ => await box.Leave(how) };
+        Assert.Single(result.Warnings, w => w.Contains(box.Dll));
+        Assert.Contains("别的程序换掉了", result.Warnings.Single(w => w.Contains(box.Dll)));
+        Assert.Equal(("other tool", time), (Read(box.Dll), File.GetLastWriteTimeUtc(box.Dll)));
+        Assert.Equal("log 1", Read(box.Log));
+        Assert.Equal("PLAYER ini", Read(box.StoredIni));
+        Assert.DoesNotContain("BankLoader", Read(box.Box.ManifestFile));
 
-        var result = await box.Apply(box.Loader("2"));
-        Assert.Equal(RonbankBox.DllText("2"), Read(box.Dll));
-        Assert.Contains(result.Warnings, w => w.Contains("dsound.dll") && w.Contains("_旧版"));
-        await box.Apply(box.Loader());
-        Assert.Equal("PLAYER dll", Read(box.Dll));
+        // Said once; and it stays through everything that comes later.
+        Assert.False(box.Box.Engine().Preview(box.Sound() is var sound && how != "restore" ? [sound] : []).NeedsApply);
+        Assert.DoesNotContain((await box.Apply(box.Sound(), box.Pak())).Warnings, w => w.Contains("dsound.dll"));
+        await box.Apply([.. box.Loader("2"), box.Sound()]);
         await box.Restore();
-        Assert.Single(box.Scripts.Places("PLAYER dll"));
+        Assert.Equal(("other tool", time), (Read(box.Dll), File.GetLastWriteTimeUtc(box.Dll)));
+        Assert.False(File.Exists(Path.Combine(box.Store, "dsound.dll")));
         Assert.False(Directory.Exists(box.Box.Originals));
+
+        // Out of the way, the library's copy comes back, with the kept settings.
+        File.Delete(box.Dll);
+        await box.Apply(all);
+        Assert.Equal((RonbankBox.DllText(), "PLAYER ini"), (Read(box.Dll), Read(box.Ini)));
+    }
+
+    [Fact]
+    public async Task Moving_other_files_drops_the_record_of_a_replaced_dll_too()
+    {
+        using var box = new RonbankBox();
+        await box.Apply(box.Loader("1", settings: false));
+        Write(box.Dll, "other tool");
+        var entry = await box.Box.Engine().SetAsideAsync([InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll)], null, Ct);
+        Assert.Empty(box.Box.Engine().ManagedTargets);
+        Assert.Empty(box.Box.Engine().CheckDrift());
+        Assert.Empty((await box.Box.Engine().PutBackAsync(entry.Id, null, Ct)).Warnings);
+        Assert.Equal("other tool", Read(box.Dll));
+    }
+
+    /// <summary>The player agreed to the dll in the library, not to one that lies among the kept files.</summary>
+    [Fact]
+    public async Task Only_the_dll_of_the_library_ever_goes_into_the_game()
+    {
+        using var box = new RonbankBox();
+        foreach (var place in new[] { "dsound.dll", "_旧版/2026-12-27/dsound.dll" }) Write(Path.Combine(box.Store, place), "PLAYER dll");
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            var original = Convert.ToHexString(sha.ComputeHash(File.ReadAllBytes(box.Loader()[0].SourcePath)));
+            File.WriteAllText(Path.Combine(box.Store, "index.json"), JsonSerializer.Serialize(new { Version = 1, Files = new[] { "dsound.dll", "_旧版/2026-12-27/dsound.dll" }.Select(p => new { Path = p, Original = original, Loader = (string?)null }) }));
+        }
+        foreach (var version in new[] { "2", "1" })
+        {
+            await box.Apply(box.Loader(version));
+            Assert.Equal(RonbankBox.DllText(version), Read(box.Dll));
+        }
+        Assert.Equal(2, box.Scripts.Places("PLAYER dll").Length);
+    }
+
+    /// <summary>It comes between the first look and the one the plan is made from.</summary>
+    [Theory]
+    [InlineData("other tool")]
+    [InlineData("same")]
+    public async Task A_dll_that_appears_while_planning_is_left_alone(string content)
+    {
+        using var box = new RonbankBox();
+        DesiredFile[] all = [.. box.Loader(), box.Sound()];
+        var text = content == "same" ? RonbankBox.DllText() : content;
+        var engine = box.Box.Engine();
+        var looks = 0;
+        box.Box.Fs.OnStat = path =>
+        {
+            // The second and third look are for a link in the way and for the plan itself.
+            if (path == box.Dll && ++looks == 3) Write(box.Dll, text);
+        };
+        await engine.ApplyAsync(all, null, Ct);
+        Assert.True(looks >= 3);
+        Assert.Equal(text, Read(box.Dll));
+        Assert.Equal([all[2].Target], box.Box.Engine().ManagedTargets);
+        Assert.False(File.Exists(box.Ini) || Directory.Exists(box.Box.Originals));
+        await box.Restore();
+        Assert.Equal(text, Read(box.Dll));
+    }
+
+    [Fact]
+    public async Task A_folder_or_link_in_the_place_of_the_settings_leaves_out_only_them()
+    {
+        using var box = new RonbankBox();
+        DesiredFile[] all = [.. box.Loader(), box.Sound()];
+        Directory.CreateDirectory(box.Ini);
+        Assert.Equal(all[1].Target, Assert.Single(box.Box.Engine().Preview(all).Skipped).Target);
+        Assert.Contains((await box.Apply(all)).Warnings, w => w.Contains(box.Ini));
+        Assert.True(File.Exists(box.Dll) && File.Exists(box.Box.G(all[2].Target.RelativePath)));
+        Assert.False(box.Box.Engine().Preview(all).NeedsApply);
+        await box.Restore();
+        Assert.True(Directory.Exists(box.Ini) && !File.Exists(box.Dll));
+        Directory.Delete(box.Ini);
+
+        // Ours was replaced by a link, and settings of the player are waiting.
+        await box.Apply(all);
+        Write(box.Ini, "PLAYER ini");
+        await box.Apply();
+        await box.Apply(box.Loader());
+        var elsewhere = Path.Combine(box.Box.Root, "elsewhere.ini");
+        File.Move(box.Ini, elsewhere);
+        if (!TryLink(box.Ini, elsewhere)) Assert.Skip("这个系统不允许当前用户创建符号链接");
+        await box.Apply(all);
+        Assert.True(File.Exists(box.Box.G(all[2].Target.RelativePath)));
+        await box.Restore();
+        Assert.Equal("PLAYER ini", Read(elsewhere));
+        Assert.False(File.Exists(box.Dll));
     }
 
     [Fact]
@@ -442,22 +547,74 @@ public class RonbankTests
         Assert.Equal(untouched, box.Box.Snapshot());
     }
 
-    [Fact]
-    public async Task A_dll_that_is_taken_away_at_once_undoes_the_run()
+    public static TheoryData<string> Scanners => new("gone", "gone later", "denied", "infected", "library");
+
+    /// <summary>Everything else is installed as usual, and the next run tries ronbank again.</summary>
+    [Theory, MemberData(nameof(Scanners))]
+    public async Task A_dll_that_is_taken_away_at_once_does_not_keep_the_rest_out(string how)
     {
         using var box = new RonbankBox();
         DesiredFile[] all = [box.Pak(), .. box.Loader(), box.Sound()];
         var untouched = box.Box.Snapshot();
+        var dll = Read(all[1].SourcePath);
         var engine = box.Box.Engine();
-        box.Box.Fs.Fail = (_, path) =>
+        box.Box.Fs.Fail = (operation, path) =>
         {
-            if (path != box.Dll) File.Delete(box.Dll);
-            return null;
+            var last = path == box.Box.G(all[3].Target.RelativePath);
+            if (how == "gone" && path != box.Dll || how == "gone later" && last) File.Delete(box.Dll);
+            if (how == "library" && operation == "mkdir") File.Delete(all[1].SourcePath);
+            return !path.StartsWith(box.Dll, StringComparison.Ordinal) || operation != "copy" ? null
+                : how == "denied" ? new UnauthorizedAccessException() : how == "infected" ? new IOException("virus", unchecked((int)0x800700E1)) : null;
+        };
+        var result = await engine.ApplyAsync(all, null, Ct);
+        Assert.Contains("杀毒软件", Assert.Single(result.Warnings));
+        Assert.Contains("dsound.dll", result.Warnings[0]);
+        Assert.True(File.Exists(box.Box.G(all[0].Target.RelativePath)) && File.Exists(box.Box.G(all[3].Target.RelativePath)));
+        Assert.False(File.Exists(box.Dll) || File.Exists(box.Ini) || box.Box.HasJournal);
+        Assert.Equal(2, box.Box.Engine().ManagedTargets.Count);
+
+        if (how == "library") Write(all[1].SourcePath, dll);
+        Assert.True(box.Box.Engine().Preview(all).NeedsApply);
+        await box.Apply(all);
+        Assert.Equal(dll, Read(box.Dll));
+        await box.Restore();
+        Assert.Equal(untouched, box.Box.Snapshot());
+    }
+
+    [Fact]
+    public async Task It_is_tried_once_more_only_and_other_failures_still_undo_everything()
+    {
+        using var box = new RonbankBox();
+        DesiredFile[] all = [box.Pak(), .. box.Loader(), box.Sound()];
+        var untouched = box.Box.Snapshot();
+        var sound = box.Box.G(all[3].Target.RelativePath);
+
+        // The second run fails for a reason of its own.
+        var runs = 0;
+        var engine = box.Box.Engine();
+        box.Box.Fs.Fail = (operation, path) =>
+        {
+            if (operation == "write" && path.EndsWith("journal.json", StringComparison.Ordinal)) runs++;
+            return operation == "copy" && (path.StartsWith(box.Dll, StringComparison.Ordinal) || path.StartsWith(sound, StringComparison.Ordinal)) ? new UnauthorizedAccessException() : null;
         };
         var error = await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync(all, null, Ct));
-        Assert.Contains("杀毒软件", error.Message);
+        Assert.Contains(sound, error.Message);
+        Assert.Equal(2, runs);
         Assert.Equal(untouched, box.Box.Snapshot());
-        Assert.False(box.Box.HasJournal);
+
+        foreach (var failure in new Exception[] { Errors.SharingViolation(), Errors.DiskFull(), new OperationCanceledException() })
+        {
+            runs = 0;
+            engine = box.Box.Engine();
+            box.Box.Fs.Fail = (operation, path) =>
+            {
+                if (operation == "write" && path.EndsWith("journal.json", StringComparison.Ordinal)) runs++;
+                return operation == "copy" && path.StartsWith(box.Dll, StringComparison.Ordinal) ? failure : null;
+            };
+            await Assert.ThrowsAnyAsync<Exception>(() => engine.ApplyAsync(all, null, Ct));
+            Assert.Equal(1, runs);
+            Assert.Equal(untouched, box.Box.Snapshot());
+        }
     }
 
     [Fact]

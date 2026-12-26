@@ -62,6 +62,8 @@ public sealed class FakeInspector(Probe probe) : IEnvironmentInspector
     /// <summary>What somebody else put into the game.</summary>
     public Ue4ssState ByOthers = Ue4ssState.None;
     public RonbankFound RonbankByOthers;
+    /// <summary>A virus scanner took our dll out of the game; the engine still has it in its records.</summary>
+    public bool RonbankIsGone;
 
     public EnvironmentReport Inspect(GameInstall game, string libraryRoot, AppSettings settings, IReadOnlySet<InstallTarget> managed)
     {
@@ -69,7 +71,7 @@ public sealed class FakeInspector(Probe probe) : IEnvironmentInspector
         return new EnvironmentReport(Findings.ToArray(), ForeignPaks.ToArray())
         {
             Ue4ss = Look(managed),
-            Ronbank = managed.Contains(InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll)) ? RonbankFound.Managed : RonbankByOthers,
+            Ronbank = managed.Contains(InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll)) && !RonbankIsGone ? RonbankFound.Managed : RonbankByOthers,
         };
     }
 
@@ -687,6 +689,14 @@ public sealed class FakeWatch(Probe probe) : IStockFileWatch
     }
 }
 
+public sealed class FakeLogs : IGameLogs
+{
+    public GameLogs Value = GameLogs.None;
+    /// <summary>Runs while the logs are read.</summary>
+    public Action<CancellationToken>? WhileReading;
+    public GameLogs Read(GameInstall game, CancellationToken ct) { WhileReading?.Invoke(ct); return Value; }
+}
+
 /// <summary>Everything wired together in a private temp folder.</summary>
 public sealed class World : IDisposable
 {
@@ -705,6 +715,7 @@ public sealed class World : IDisposable
     public FakePacks Packs { get; }
     public FakeNexus Nexus { get; } = new();
     public FakeWatch Watch { get; }
+    public FakeLogs Logs { get; } = new();
     public ModManager Manager { get; }
     public GameInstall Game { get; }
 
@@ -726,7 +737,7 @@ public sealed class World : IDisposable
         Game = new GameInstall(Path.Combine(Root, "game"), Path.Combine(Root, "localappdata"), "100", null);
         Locator.Folders[Game.RootPath] = Game;
         if (withGame) Locator.Detected = Game;
-        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this))
+        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this), Logs)
         {
             RonbankReleases = [new RonbankRelease("0.1.0", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(KnownRonbank))), "")],
         };

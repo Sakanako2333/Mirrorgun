@@ -97,6 +97,8 @@ internal sealed partial class Planner
     /// <summary>Null when the file is to be treated like any other: nothing of the player's is involved.</summary>
     private Incoming? DecidePlayerFile(Slot slot, DesiredFile file)
     {
+        // Only the library's copy of ronbank's dll ever goes into the game, whatever is among the kept files.
+        if (PlayerStore.IsBankDll(file.Kind, file.Target)) return null;
         var decided = DecideCurrent(slot, file);
         return decided is null or Incoming.Needed && Revive(slot, file) ? Incoming.Carry : decided;
     }
@@ -676,6 +678,31 @@ internal sealed partial class Planner
             MoveIntoStore(path, Path.Combine(logs, target.RelativePath[(root.Length + 1)..].Replace('/', Path.DirectorySeparatorChar)), size);
     }
 
+    private void SkipBankLoader(DesiredFile file, string reason)
+    {
+        _plan.Skipped.Add(new SkippedFile(file.Target, file.ModId, reason));
+        // That another program replaced it was said already.
+        if (!_bankDllReplaced) _plan.Warnings.Add(reason);
+    }
+
+    private static string TakenReason(string path, DesiredFile file) =>
+        Trf($"游戏里已经有 {path}，不是管理器放的，所以没有动它，也没有装入 mod 库里的 {file.ModName}。如果它不是 ronbank，需要 ronbank 的声音不会播放。");
+
+    /// <summary>
+    /// The same rule as in <see cref="WithoutBlockedBankLoader"/>, for the state of the disk the plan is made from: a dll that
+    /// came in between must not be taken for ours or for an original of the game.
+    /// </summary>
+    private void RefuseTakenBankDll(List<Slot> slots)
+    {
+        if (slots.Find(s => s is { Entry: null, Stat: not null, Desired: { } file } && PlayerStore.IsBankDll(file.Kind, file.Target)) is not { } dll) return;
+        SkipBankLoader(dll.Desired!, TakenReason(dll.Path, dll.Desired!));
+        foreach (var slot in slots.Where(s => s.Desired is { Kind: FileKind.BankLoader }))
+        {
+            slot.Desired = null;
+            if (slot.Entry is null) slot.Key = null;
+        }
+    }
+
     /// <summary>
     /// ronbank's dll is only ever put into an empty place: a dsound.dll we did not install belongs to somebody else, also
     /// when it is ronbank, and is neither replaced nor taken into the records. Then the settings are left out too, so
@@ -683,31 +710,30 @@ internal sealed partial class Planner
     /// </summary>
     private IReadOnlyList<DesiredFile> WithoutBlockedBankLoader(IReadOnlyList<DesiredFile> desired, Dictionary<string, Slot> byKey)
     {
-        if (desired.FirstOrDefault(f => f.Kind == FileKind.BankLoader) is not { } any) return desired;
-        foreach (var file in desired)
-            if (file.Kind == FileKind.BankLoader) Validate(file);
-        var target = InGame(RonbankPaths.Dll);
-        var path = Resolve(target);
-        string reason;
-        if (byKey.TryGetValue(target.Key, out var ours))
+        var files = desired.Where(f => f.Kind == FileKind.BankLoader).ToList();
+        if (files.Count == 0) return desired;
+        foreach (var file in files) Validate(file);
+        var dll = files.Find(f => PlayerStore.IsBankDll(f.Kind, f.Target)) ?? files[0] with { Target = InGame(RonbankPaths.Dll) };
+        var path = Resolve(dll.Target);
+        var reason = !byKey.ContainsKey(dll.Target.Key) && _fs.Stat(path) is not null ? TakenReason(path, dll)
+            : PathProblem(dll.Target, path) is { } problem ? Trf($"不能写入 {path}：{problem}。所以 {dll.ModName} 没有装进游戏，其他 mod 不受影响。")
+            : null;
+        if (reason is not null)
         {
-            if (ours.Status != Status.Unsafe) return desired;
-            reason = Trf($"不能写入 {path}：{PathProblem(target, path)}。所以 {any.ModName} 没有装进游戏，其他 mod 不受影响。");
+            SkipBankLoader(dll, reason);
+            return desired.Where(f => f.Kind != FileKind.BankLoader).ToList();
         }
-        else
-        {
-            if (_fs.Stat(path) is null) return desired;
-            reason = Trf($"游戏里已经有 {path}，不是管理器放的，所以没有动它，也没有装入 mod 库里的 {any.ModName}。如果它不是 ronbank，需要 ronbank 的声音不会播放。");
-        }
-        _plan.Skipped.Add(new SkippedFile(target, any.ModId, reason));
-        _plan.Warnings.Add(reason);
-        return desired.Where(f => f.Kind != FileKind.BankLoader).ToList();
+        // ronbank works without its settings file.
+        if (files.Find(f => !f.Target.Equals(dll.Target)) is not { } settings || PathProblem(settings.Target, Resolve(settings.Target)) is not { } why) return desired;
+        SkipBankLoader(settings, Trf($"不能写入 {Resolve(settings.Target)}：{why}。所以 {settings.ModName} 的设置文件没有装进游戏，其他文件不受影响。"));
+        return desired.Where(f => f != settings).ToList();
     }
 
     /// <param name="recorded">Targets with an entry from now on.</param>
     /// <param name="stays">Our dll is in the game after this run.</param>
     private void FinishBankLoader(List<InstallTarget> recorded, bool stays)
     {
+        // Also when another program replaced our dll: what lies beside it goes with that one now.
         if (!stays && _oldBankDll is null) return;
         var settings = InGame(RonbankPaths.Settings);
         // The log, and settings the player wrote beside a ronbank that came without any.

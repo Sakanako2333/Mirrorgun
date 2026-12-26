@@ -179,9 +179,29 @@ internal sealed class DeploymentEngine : IDeploymentEngine
     private string ProgressPath => Path.Combine(_stateDir, "journal.progress");
     private string LockPath => Path.Combine(_stateDir, "lock");
 
-    public IReadOnlySet<InstallTarget> ManagedTargets => ReadRecords(fresh: false).Targets;
+    public IReadOnlySet<InstallTarget> ManagedTargets => ReplacedBankDll() is { } lost
+        ? ReadRecords(fresh: false).Targets.Where(t => !t.Equals(lost)).ToHashSet() : ReadRecords(fresh: false).Targets;
 
-    public IReadOnlyDictionary<InstallTarget, Guid> ManagedOwners => ReadRecords(fresh: false).Owners;
+    public IReadOnlyDictionary<InstallTarget, Guid> ManagedOwners => ReplacedBankDll() is { } lost
+        ? ReadRecords(fresh: false).Owners.Where(o => !o.Key.Equals(lost)).ToDictionary() : ReadRecords(fresh: false).Owners;
+
+    /// <summary>
+    /// Set when another program put its dll in the place of ronbank's. The next run drops the record; until then it must
+    /// not make the other dll look like ours.
+    /// </summary>
+    private InstallTarget? ReplacedBankDll()
+    {
+        var records = ReadRecords(fresh: false);
+        if (records.Manifest.Entries.Find(e => e.Kind == FileKind.BankLoader && PlayerStore.IsBankDll(e.Kind, InstallTarget.Create(e.Root, e.RelativePath))) is not { } entry) return null;
+        try
+        {
+            return NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).IsReplacedBankDll(entry) ? InstallTarget.Create(entry.Root, entry.RelativePath) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // cannot be read now, so nothing says that it is another file
+        }
+    }
 
     public IReadOnlySet<InstallTarget> StayingFiles
     {
@@ -216,7 +236,7 @@ internal sealed class DeploymentEngine : IDeploymentEngine
     }
 
     public Task<DeploymentResult> ApplyAsync(IReadOnlyList<DesiredFile> desired, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() => Run(planner => planner.Build(desired, restoreOrphans: desired.Count == 0), progress, ct), ct));
+        Task.Run(() => Locked(() => RunApply(desired, progress, ct), ct));
 
     public Task<DeploymentResult> ApplyAsync(IReadOnlyList<DesiredFile> desired, string expectedRecords, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => Locked(() =>
@@ -224,8 +244,45 @@ internal sealed class DeploymentEngine : IDeploymentEngine
             // Under the lock: nobody can write new records between this look and the run.
             if (ReadRecords(fresh: true).Version != expectedRecords)
                 throw new RecordsChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，这边看到的状态已经过时。这次没有做任何改动，请刷新后再试。"));
-            return Run(planner => planner.Build(desired, restoreOrphans: desired.Count == 0), progress, ct);
+            return RunApply(desired, progress, ct);
         }, ct));
+
+    /// <summary>
+    /// Virus scanners like to take a dsound.dll away the moment it appears. The sounds are installed without ronbank too, so
+    /// that must not keep everything else out of the game: the undone run is made once more without it.
+    /// </summary>
+    private DeploymentResult RunApply(IReadOnlyList<DesiredFile> desired, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        try
+        {
+            return Run(planner => planner.Build(desired, restoreOrphans: desired.Count == 0), progress, ct);
+        }
+        catch (BankLoaderTakenException taken)
+        {
+            var rest = desired.Where(f => f.Kind != FileKind.BankLoader).ToList();
+            var result = Run(planner => planner.Build(rest, restoreOrphans: rest.Count == 0), progress, ct);
+            var said = Trf($"ronbank 的 {taken.FileName} 没能留在游戏里，多半是被杀毒软件拦下或隔离了。所以这次没有装 ronbank，需要它的声音不会播放，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。");
+            return result with { Warnings = [said, .. taken.Warnings, .. result.Warnings] };
+        }
+    }
+
+    /// <summary>Everything was rolled back, and nothing but a file of ronbank was the reason.</summary>
+    private sealed class BankLoaderTakenException(string message, Exception inner, string fileName, IReadOnlyList<string> warnings) : Exception(message, inner)
+    {
+        public string FileName { get; } = fileName;
+        /// <summary>What the undone run had to say apart from its plan.</summary>
+        public IReadOnlyList<string> Warnings { get; } = warnings;
+    }
+
+    /// <summary>The step puts a file of ronbank into the game, and that file (or its source) was taken away or refused.</summary>
+    private bool IsTakenBankLoader(JournalOp? step, Exception error)
+    {
+        if (step is not { Kind: OpKind.Place or OpKind.Swap }) return false;
+        if (!new[] { RonbankPaths.Dll, RonbankPaths.Settings }.Any(p => PlayerStore.Same(step.To, Path.GetFullPath(_game.Resolve(InstallTarget.Create(TargetRoot.Game, p)))))) return false;
+        return error is FileNotFoundException or UnauthorizedAccessException
+            || (error is IOException && (error.HResult & 0xFFFF) is 225 or 226)
+            || (error is UnexpectedStateException && _fs.Stat(step.From!) is null);
+    }
 
     public Task<DeploymentResult> RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => Locked(() => Run(planner => planner.Build([], restoreOrphans: true), progress, ct), ct));
@@ -429,7 +486,9 @@ internal sealed class DeploymentEngine : IDeploymentEngine
         {
             throw new DeploymentException(Trf($"开始之前检查文件时出错：{Messages.Describe(e, null)}。没有做任何改动。"), e);
         }
+        var early = warnings.ToList();
         warnings.AddRange(plan.Warnings);
+        var planned = warnings.Count;
 
         var journal = plan.ToJournal(txId, manifest.HasBankLoader);
         var next = new Manifest { LastTxId = manifest.LastTxId, GameBuildId = _game.BuildId ?? manifest.GameBuildId, CreatedDirs = plan.CreatedDirs, HandedOver = plan.HandedOver, LeftInPlace = plan.LeftInPlace, FoundFiles = plan.FoundFiles, DamagedSources = plan.DamagedSources };
@@ -546,6 +605,8 @@ internal sealed class DeploymentEngine : IDeploymentEngine
                         $"操作记录已保留，请关闭游戏和其他 mod 工具后重新打开管理器，它会接着把改动撤回。"), e);
                 }
                 if (e is OperationCanceledException) throw;
+                if (IsTakenBankLoader(current, e))
+                    throw new BankLoaderTakenException(Messages.Describe(e, current!.To), e, Path.GetFileName(current.To), [.. early, .. warnings.Skip(planned)]);
                 throw new DeploymentException(Trf($"{Messages.Describe(e, current?.To)}。这次的改动已全部撤回，游戏文件夹和操作之前一样。"), e);
             }
         }

@@ -1,0 +1,319 @@
+using RonMods.Contracts;
+
+namespace RonMods.Manager.Tests;
+
+public class HealthTests : HealthTestBase
+{
+    private void Find(EnvironmentFindingKind kind, IssueSeverity severity, string message) => W.Inspector.Findings.Add(new EnvironmentFinding(kind, severity, message, [W.Game.RootPath]));
+
+    // ---- how it runs ----
+
+    [Fact]
+    public async Task Nothing_to_complain_about_is_said_for_every_area()
+    {
+        Pak("A");
+        var report = await Check();
+        Assert.All(report.Items, i => Assert.True(i.Level is HealthLevel.Good or HealthLevel.Info, i.Message));
+        Assert.Empty(report.Suspects);
+        Assert.Contains("版本号 100", One(report, "找到了游戏").Message);
+        One(report, "装进游戏的 1 个文件都在");
+        One(report, "不代表它们一定适合");
+        One(report, "没有找到日志");
+    }
+
+    [Fact]
+    public async Task It_changes_nothing_and_publishes_nothing_even_while_the_game_runs()
+    {
+        Pak("A");
+        await Start();
+        var state = M.State;
+        W.Locator.Running = true;
+        W.Locator.Folders[W.Game.RootPath] = W.Game with { BuildId = "200" };
+        var published = 0;
+        M.StateChanged += (_, _) => published++;
+        W.Probe.Clear();
+
+        var report = await M.CheckHealthAsync(Ct);
+        One(report, "游戏正在运行");
+        One(report, "版本号 200");
+        One(report, "1 处改动还没有写进游戏");
+        Assert.Same(state, M.State);
+        Assert.Equal(0, published);
+        Assert.DoesNotContain(W.Probe.Calls, c => c is "engine.Apply" or "engine.RestoreAll" or "engine.RemoveMod" or "engine.SetAside" or "engine.Recover" || c.StartsWith("store."));
+        Assert.Equal("100", M.State!.Game!.BuildId);
+    }
+
+    [Fact]
+    public async Task Other_work_goes_on_while_the_logs_are_read_and_reading_can_be_stopped()
+    {
+        var mod = Pak("A");
+        await Start();
+        using var reading = new ManualResetEventSlim();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        W.Logs.WhileReading = ct => { reading.Set(); ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(20)); ct.ThrowIfCancellationRequested(); };
+        var check = M.CheckHealthAsync(stop.Token);
+        Assert.True(reading.Wait(TimeSpan.FromSeconds(20), Ct));
+        await M.SetEnabledAsync([mod.Id], false).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(check.IsCompleted);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check);
+    }
+
+    [Fact]
+    public async Task Without_a_game_every_area_says_that_it_was_not_checked()
+    {
+        WithoutGame();
+        await Start();
+        var report = await M.CheckHealthAsync(Ct);
+        Assert.Equal(Enum.GetValues<HealthArea>(), report.Items.Select(i => i.Area).Distinct());
+        Assert.Equal(HealthLevel.Problem, One(report, "还没有找到游戏").Level);
+        Assert.DoesNotContain(report.Items, i => i.Level == HealthLevel.Good && i.Area is HealthArea.Installed or HealthArea.Tools);
+        Assert.Contains("游戏：没有找到", report.ForSharing);
+    }
+
+    [Fact]
+    public async Task An_interrupted_run_is_not_called_good()
+    {
+        Pak("A");
+        W.Engine.Interrupted = new DeploymentResult(0, 0, 0, 0, []);
+        W.Locator.Running = true;
+        await Start();
+        var report = await M.CheckHealthAsync(Ct);
+        Assert.Equal(HealthLevel.Problem, Assert.Single(report.Items, i => i.Area == HealthArea.Installed).Level);
+        Assert.Empty(report.Suspects);
+        Assert.NotNull(W.Engine.Interrupted);
+    }
+
+    // ---- the game ----
+
+    [Fact]
+    public async Task What_the_environment_check_found_is_said_once()
+    {
+        Find(EnvironmentFindingKind.GameUpdated, IssueSeverity.Warning, "游戏更新过了。");
+        Find(EnvironmentFindingKind.ForeignPak, IssueSeverity.Info, "有别人的 pak。");
+        Find(EnvironmentFindingKind.Ue4ssInstalled, IssueSeverity.Info, "游戏里装了 UE4SS。");
+        W.Watch.Changed.Add(GameFolders.Fmod + "/Weapons.bank");
+        HasUe4ss();
+        var report = await Check();
+        Assert.Equal((HealthArea.Game, HealthLevel.Warning), (One(report, "游戏更新过了。").Area, One(report, "游戏更新过了。").Level));
+        Assert.Equal(HealthLevel.Info, One(report, "有别人的 pak。").Level);
+        Assert.Equal((HealthArea.Tools, HealthLevel.Good), (One(report, "游戏里装了 UE4SS。").Area, One(report, "游戏里装了 UE4SS。").Level));
+        One(report, "Weapons.bank");
+        None(report, "没有发现游戏原来的文件被改过");
+    }
+
+    [Fact]
+    public async Task Paks_of_one_name_in_several_folders_are_listed()
+    {
+        Mod("A", 2, ("Gun.pak", "X/a"));
+        W.Inspector.ForeignPaks.Add(GameFolders.Paks + "/~mods/old/GUN.pak");
+        W.Inspector.ForeignPaks.Add(GameFolders.Paks + "/other.pak");
+        var found = One(await Check(), "文件名在几个文件夹里都有");
+        Assert.Equal((HealthLevel.Warning, 2), (found.Level, found.Details.Count));
+    }
+
+    [Fact]
+    public async Task Two_of_our_mods_with_a_pak_of_one_name_are_only_mentioned()
+    {
+        Mod("A", 2, ("Gun.pak", "X/a"));
+        Mod("B", 2, ("Gun.pak", "X/b"));
+        Assert.Equal(HealthLevel.Info, One(await Check(), "文件名在几个文件夹里都有").Level);
+    }
+
+    [Fact]
+    public async Task Dlls_of_other_tools_are_named_without_calling_them_bad()
+    {
+        foreach (var file in new[] { "version.dll", "dwmapi.dll", "dsound.dll", "steam_api64.dll" }) Put(Win64 + file);
+        var tools = One(await Check(), "别的工具放的 dll");
+        Assert.Equal(HealthLevel.Info, tools.Level);
+        Assert.EndsWith("version.dll", Assert.Single(tools.Details));
+    }
+
+    // ---- what is installed ----
+
+    [Fact]
+    public async Task Files_that_are_gone_or_changed_in_the_game_are_reported()
+    {
+        Pak("A");
+        await Start();
+        await Apply();
+        var target = W.Engine.Installed.Keys.Single();
+        W.Engine.Drift.Add(new DriftedFile(target, DriftKind.Missing, "A"));
+        W.Engine.Drift.Add(new DriftedFile(Target(GameFolders.Fmod + "/Weapons.bank"), DriftKind.Changed, "B"));
+        W.Engine.Drift.Add(new DriftedFile(Target(GameFolders.Fmod + "/UI.bank"), DriftKind.BackupMissing, "B") { FixedByApply = false });
+        var report = await M.CheckHealthAsync(Ct);
+        var gone = One(report, "1 个装进游戏的文件不见了");
+        Assert.Equal((HealthLevel.Problem, (Guid?)W.State.Mods[0].Mod.Id), (gone.Level, gone.ModId));
+        Assert.Contains("A.pak  (A)", Assert.Single(gone.Details));
+        Assert.Equal(HealthLevel.Warning, One(report, "和安装时不一样了").Level);
+        One(report, "备份找不到了");
+        None(report, "个文件都在");
+    }
+
+    [Fact]
+    public async Task Files_that_are_wrong_in_the_library_are_reported_for_enabled_mods_only()
+    {
+        var gone = Mod("Gone", 2, ("a.pak", "X/a"), ("b.pak", "X/b"));
+        var off = W.Store.Seed("Off", false, ("c.pak", "X/c"));
+        await Start();
+        await Apply();
+        File.Delete(W.Store.GetSourcePath(gone, gone.Files[0]));
+        File.WriteAllText(W.Store.GetSourcePath(gone, gone.Files[1]), "X/longer than before");
+        File.Delete(W.Store.GetSourcePath(off, off.Files[0]));
+        var facts = One(await M.CheckHealthAsync(Ct), "mod 库里“Gone”有 2 个文件");
+        Assert.Equal((HealthLevel.Problem, (Guid?)gone.Id), (facts.Level, facts.ModId));
+        Assert.Equal(["a.pak：不见了", "b.pak：大小不对，应该是 3 字节，现在是 20 字节"], facts.Details);
+    }
+
+    // ---- the mods ----
+
+    [Fact]
+    public async Task A_mod_that_is_not_installed_leads_to_it()
+    {
+        var script = Script("Foo");
+        var report = await Check();
+        var blocked = One(report, "“Foo”没有装进游戏");
+        Assert.Equal((HealthLevel.Problem, (Guid?)script.Id), (blocked.Level, blocked.ModId));
+        Assert.Equal(HealthLevel.Problem, One(report, "1 个启用的 mod 需要 UE4SS").Level);
+        None(report, "都装进了游戏");
+    }
+
+    [Fact]
+    public async Task Conflicts_are_only_counted()
+    {
+        Mod("A", 2, ("a.pak", "X/same"));
+        Mod("B", 2, ("b.pak", "X/same"));
+        var report = await Check();
+        Assert.Equal(HealthLevel.Info, One(report, "有 1 处冲突").Level);
+        Assert.Contains("B 盖过 A：1 个文件，例如 X/same", report.ForSharing);
+    }
+
+    [Fact]
+    public async Task A_sound_that_replaces_nothing_probably_has_no_effect()
+    {
+        var old = Mod("Old menu", 2, ("MainMenu.bank", "x"));
+        Mod("Guns", 2, ("Weapons.bank", "x"));
+        Mod("Mixed", 2, ("Gone.bank", "x"), ("mixed.pak", "X/m"));
+        Mod("Ronbank sound", 2, ("ModBanks/New.bank", "x"));
+        // Kept by the engine when ours was put in its place.
+        W.Engine.Backups.Add(Target(GameFolders.Fmod + "/Weapons.bank"));
+        await Start();
+        await Apply();
+        foreach (var target in W.Engine.Installed.Keys) Put(target.RelativePath);
+
+        var report = await M.CheckHealthAsync(Ct);
+        var item = One(report, "“Old menu”替换的声音或视频");
+        Assert.Equal((HealthLevel.Warning, (Guid?)old.Id), (item.Level, item.ModId));
+        Assert.Equal([GameFolders.Fmod + "/MainMenu.bank"], item.Details);
+        Assert.Equal(HealthLevel.Info, One(report, "“Mixed”有 1 个声音或视频").Level);
+        None(report, "“Guns”");
+        None(report, "“Ronbank sound”替换");
+
+        // ronbank also plays banks the game does not know.
+        W.Inspector.RonbankByOthers = RonbankFound.ByHand;
+        None(await M.CheckHealthAsync(Ct), "没有对应的原文件");
+    }
+
+    [Fact]
+    public async Task A_sound_that_is_not_applied_yet_is_compared_with_the_file_of_the_game()
+    {
+        Mod("Guns", 2, ("Weapons.bank", "x"));
+        Mod("Old menu", 2, ("MainMenu.bank", "x"));
+        Put(GameFolders.Fmod + "/Weapons.bank");
+        var report = await Check(apply: false);
+        One(report, "“Old menu”替换");
+        None(report, "“Guns”");
+    }
+
+    // ---- the tools ----
+
+    [Theory]
+    [InlineData(RonbankFound.None, HealthLevel.Warning, "点“下载 ronbank”")]
+    [InlineData(RonbankFound.OtherTool, HealthLevel.Warning, "dsound.dll 是别的工具的")]
+    [InlineData(RonbankFound.ByHand, HealthLevel.Good, "游戏里有 ronbank")]
+    public async Task The_state_of_ronbank_is_told(RonbankFound found, HealthLevel level, string part)
+    {
+        Mod("Sound", 2, ("ModBanks/New.bank", "x"));
+        W.Inspector.RonbankByOthers = found;
+        Assert.Equal((HealthArea.Tools, level), (One(await Check(), part).Area, One(await M.CheckHealthAsync(Ct), part).Level));
+    }
+
+    // ---- the last run ----
+
+    [Fact]
+    public async Task Scripts_that_did_not_start_are_named()
+    {
+        HasUe4ss();
+        Script("Runs");
+        var idle = Script("Idle");
+        Script("New", daysAgo: 0);
+        Logs(Ue4ss(["runs", "Keybinds"]));
+        var report = await Check();
+        var item = One(report, "日志里没有“Idle”的脚本启动的记录");
+        Assert.Equal((HealthLevel.Warning, (Guid?)idle.Id), (item.Level, item.ModId));
+        One(report, "1 个脚本类 mod 都启动了");
+        // Installed after the log was written: nothing can be said.
+        Assert.Equal(["New"], One(report, "在那之后才装上或更新的").Details);
+        None(report, "“New”的脚本");
+    }
+
+    [Fact]
+    public async Task The_time_a_file_came_into_the_game_counts_too()
+    {
+        HasUe4ss();
+        Script("Foo", daysAgo: 100);
+        Logs(Ue4ss(["Keybinds"], Lua("Foo", "attempt to call a nil value")));
+        await Start();
+        await Apply();
+        // Imported long ago, enabled only after the last run.
+        foreach (var target in W.Engine.Installed.Keys) Put(target.RelativePath);
+        var report = await M.CheckHealthAsync(Ct);
+        One(report, "在那之后才装上或更新的");
+        None(report, "报了");
+        Assert.Empty(report.Suspects);
+    }
+
+    [Fact]
+    public async Task Errors_are_assigned_to_mods_or_left_open()
+    {
+        HasUe4ss();
+        var foo = Script("Foo");
+        Logs(Ue4ss(["Foo"], Lua("Foo", "attempt to index a nil value"), Lua("Stranger", "attempt to index a nil value"), new Ue4ssError(null, "Fatal Error: x")));
+        var report = await Check();
+        var item = One(report, "“Foo”的脚本报了 1 种错误");
+        Assert.Equal((HealthLevel.Warning, (Guid?)foo.Id), (item.Level, item.ModId));
+        Assert.Equal(2, One(report, "还有 2 种报错，对不上").Details.Count);
+        None(report, "没有认出报错");
+    }
+
+    [Fact]
+    public async Task Sounds_that_were_not_loaded_are_named()
+    {
+        var sound = Mod("Sound", 2, ("ModBanks/New.bank", "x"));
+        W.Inspector.RonbankByOthers = RonbankFound.ByHand;
+        Logs(ronbank: new RonbankLog(LastRun, [@"ModBanks\Fine.bank"], [(@"ModBanks\New.bank", @"fail ModBanks\New.bank (could not read file)"), ("Other.bank", "skip Other.bank (not a valid RIFF FEV bank)")]));
+        var report = await Check();
+        Assert.Equal(sound.Id, One(report, "“Sound”有 1 个声音文件没有加载").ModId);
+        One(report, "ronbank 加载了 1 个声音文件");
+        One(report, "对不上列表里启用的 mod");
+    }
+
+    [Fact]
+    public async Task A_crash_is_told_with_a_way_to_find_the_reason()
+    {
+        for (var n = 0; n < 5; n++) Pak("A" + n);
+        Logs(crashes: [Crash(1), Crash(5), Crash(9, place: "B")]);
+        var report = await Check();
+        var crash = One(report, "游戏上次闪退是");
+        Assert.Equal(HealthLevel.Warning, crash.Level);
+        Assert.Contains("最近 3 次闪退里，有 2 次在同一个地方。闪退不一定和 mod 有关。", crash.Message);
+        Assert.Equal(5, One(report, "每次停用一半").Details.Count);
+        Assert.Empty(report.Suspects);
+
+        // Played again since then.
+        Logs(ue4ss: new Ue4ssLog(Now, "4.0.0", ["Keybinds"], []), crashes: [Crash(1)]);
+        report = await M.CheckHealthAsync(Ct);
+        Assert.Equal(HealthLevel.Info, One(report, "之后又运行过").Level);
+        None(report, "每次停用一半");
+    }
+}

@@ -6,6 +6,7 @@ using RonMods.Dialogs.Apply;
 using RonMods.Dialogs.Common;
 using RonMods.Dialogs.Export;
 using RonMods.Dialogs.Findings;
+using RonMods.Dialogs.Health;
 using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Nexus;
 using RonMods.Dialogs.Packs;
@@ -63,6 +64,15 @@ public sealed class Dialogs : IDialogs
     /// <returns>True when the player wants to look for a new version of the program.</returns>
     public static Task<bool> ShowAboutAsync(Window owner, AboutInfo info, Func<Uri, Task<bool>> openPage) =>
         Show<bool>(owner, new AboutWindow(new AboutViewModel(info, openPage)));
+
+    /// <summary>Checks as soon as it is open. Not in <see cref="IDialogs"/> either.</summary>
+    /// <returns>The mod the player wants to see in the list; null when the window was just closed.</returns>
+    public static Task<Guid?> ShowHealthAsync(Window owner, IModManager manager)
+    {
+        HealthWindow? window = null;
+        window = new HealthWindow(new HealthViewModel(manager, text => window?.Clipboard is { } clipboard ? clipboard.SetTextAsync(text) : Task.FromException(new InvalidOperationException("no clipboard"))));
+        return Show<Guid?>(owner, window);
+    }
 
     private static Task<T> Show<T>(Window owner, DialogWindow window)
     {

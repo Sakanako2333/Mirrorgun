@@ -6,15 +6,18 @@ using RonMods.Contracts;
 namespace RonMods.Updates;
 
 /// <summary>
-/// &lt;DataRoot&gt;/update: ready/ holds the next version (Mirrorgun.exe, update.json, update.json.sig), incoming/ one that is
-/// not checked yet, memory.json what happened. ready/ is only ever made by renaming incoming/, so it is complete.
+/// &lt;DataRoot&gt;/update: waiting/ holds the next version (Mirrorgun.exe, update.json, update.json.sig), incoming-*/ one that is
+/// not checked yet, memory.json what happened. waiting/ is only ever made by renaming, so it is complete. Up to 0.6.0 it
+/// was called ready/, and that program installs what lies there without asking; so the name must not be used again.
 /// found/ has the description of a newer version that nobody downloaded yet.
 /// </summary>
 internal sealed class UpdateFolder(string root, string publicKey)
 {
     public const string ProgramName = "Mirrorgun.exe";
-    private string Ready => Path.Combine(root, "ready");
-    public string Incoming => Path.Combine(root, "incoming");
+    private string Ready => Path.Combine(root, "waiting");
+    private string OldReady => Path.Combine(root, "ready");
+    /// <summary>Of this window alone: a second one may be downloading as well.</summary>
+    public string Incoming { get; } = Path.Combine(root, $"incoming-{Guid.NewGuid():N}");
     public string ReadyProgram => Path.Combine(Ready, ProgramName);
     private string Found => Path.Combine(root, "found");
     private string MemoryFile => Path.Combine(root, "memory.json");
@@ -39,13 +42,19 @@ internal sealed class UpdateFolder(string root, string publicKey)
     }
 
     /// <summary>The version that waits, checked again completely: it has been lying on the disk where anybody could change it.</summary>
-    public ReleaseInfo? ReadReady()
+    public ReleaseInfo? ReadReady() => Read(Ready);
+
+    /// <summary>What 0.6.0 installed just now; only good for telling what is new.</summary>
+    public ReleaseInfo? ReadOldReady() => Read(OldReady);
+
+    private ReleaseInfo? Read(string folder)
     {
         try
         {
-            if (!File.Exists(ReadyProgram)) return null;
-            var info = ReleaseInfo.Read(File.ReadAllBytes(Path.Combine(Ready, ReleaseInfo.FileName)), File.ReadAllBytes(Path.Combine(Ready, ReleaseInfo.SignatureName)), publicKey);
-            return info is not null && IsProgram(ReadyProgram, info) ? info : null;
+            var program = Path.Combine(folder, ProgramName);
+            if (!File.Exists(program)) return null;
+            var info = ReleaseInfo.Read(File.ReadAllBytes(Path.Combine(folder, ReleaseInfo.FileName)), File.ReadAllBytes(Path.Combine(folder, ReleaseInfo.SignatureName)), publicKey);
+            return info is not null && IsProgram(program, info) ? info : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -135,7 +144,19 @@ internal sealed class UpdateFolder(string root, string publicKey)
     }
 
     public void ClearReady() => Clear(Ready);
+    public void ClearOldReady() => Clear(OldReady);
     public void ClearIncoming() => Clear(Incoming);
+
+    /// <summary>Left by a window that was killed. One that is still in use is younger.</summary>
+    public void ClearAbandoned()
+    {
+        try
+        {
+            foreach (var folder in Directory.Exists(root) ? Directory.GetDirectories(root, "incoming*") : [])
+                if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) Clear(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* next time */ }
+    }
 
     private static void Clear(string folder)
     {

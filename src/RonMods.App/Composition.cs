@@ -33,6 +33,7 @@ internal static class Composition
             new NexusClient(paths),
             new StockFileWatch(paths),
             new Ue4ssDownload(),
-            ronbankDownload: new RonbankDownload());
+            ronbankDownload: new RonbankDownload(),
+            logs: new GameLogReader());
     }
 }

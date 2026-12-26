@@ -48,4 +48,15 @@ public sealed class LanguageTests : Sandbox
         File.WriteAllText(Data("settings.json"), "{ broken");
         Assert.Null(ModStore.ReadLanguage(Paths.DataRoot));
     }
+
+    [Fact]
+    public void How_the_window_looks_is_kept()
+    {
+        Assert.Null(ModStore.ReadTheme(Paths.DataRoot));
+        var store = Open();
+        store.SaveSettings(store.Settings with { Theme = "dark", HighestPriorityFirst = true, ColumnWidths = new Dictionary<string, double> { ["name"] = 212.5 } });
+        Assert.Equal("dark", ModStore.ReadTheme(Paths.DataRoot));
+        var again = Open().Settings;
+        Assert.Equal(("dark", true, 212.5), (again.Theme, again.HighestPriorityFirst, again.ColumnWidths!["name"]));
+    }
 }

@@ -82,14 +82,15 @@ public sealed class RonbankTests : IDisposable
     }
 
     [Fact]
-    public void Our_copy_is_managed_also_when_it_is_gone_or_was_replaced()
+    public void Our_copy_is_managed_while_it_is_there()
     {
         _managed.Add(InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll.ToLowerInvariant()));
-        Assert.Equal(RonbankFound.Managed, Found());
+        // Taken away by a virus scanner.
+        Assert.Equal(RonbankFound.None, Found());
         Put(Ronbank());
         Assert.Equal(RonbankFound.Managed, Found());
-        Put([1, 2, 3]);
-        Assert.Equal(RonbankFound.Managed, Found());
+        File.Delete(Dll);
+        Assert.Equal(RonbankFound.None, Found());
     }
 
     [Fact]

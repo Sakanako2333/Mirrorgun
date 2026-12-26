@@ -89,7 +89,7 @@ public sealed class ProgramUpdates : IProgramUpdates
         if (_found is not { } info) throw Failed(Tr("还没有找到新版本"));
         // One that did not start here before is tried again: the player wants it.
         if (_folder.Memory is { Failed: not null } memory) _folder.Memory = memory with { Failed = null };
-        if (Newer(_folder.ReadReady()) is { } waiting && waiting.Number >= info.Number) return Ready = waiting.ToRelease();
+        if (Newer(_folder.ReadReady()) is { } waiting && waiting.Sha256 == info.Sha256) return Ready = waiting.ToRelease();
         try
         {
             Directory.CreateDirectory(_folder.Incoming);
@@ -119,6 +119,7 @@ public sealed class ProgramUpdates : IProgramUpdates
         if (_folder.Memory is { Failed: not null } memory) _folder.Memory = memory with { Failed = null };
         try { return await TakeAsync(path, info, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { throw Failed(Trf($"保存更新文件时出错：{e.Message}"), e); }
+        finally { _folder.ClearIncoming(); }
     }
 
     private async Task<ProgramRelease> TakeAsync(string zip, ReleaseInfo info, CancellationToken ct)

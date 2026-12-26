@@ -56,7 +56,13 @@ internal sealed class FaultFs(IFileSystem inner) : IFileSystem
         Log.Add($"{operation} {path}");
     }
 
-    public FileStat? Stat(string path) => inner.Stat(path);
+    /// <summary>Runs before a file is looked at, like another program that is faster.</summary>
+    public Action<string>? OnStat;
+    public FileStat? Stat(string path)
+    {
+        OnStat?.Invoke(path);
+        return inner.Stat(path);
+    }
     public bool SameFile(string a, string b) => inner.SameFile(a, b);
     public bool SameVolume(string a, string b) => SameVolumeRule?.Invoke(a, b) ?? inner.SameVolume(a, b);
     public bool VolumeIsThere(string path) => (Unplugged is null || !path.StartsWith(Unplugged, StringComparison.Ordinal)) && inner.VolumeIsThere(path);

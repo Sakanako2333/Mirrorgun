@@ -18,6 +18,8 @@ public interface IShell
     /// <summary>Plan, progress and result in one dialog; returns when it is closed.</summary>
     Task ShowFullResetAsync();
     Task ShowEnvironmentAsync(EnvironmentReport report);
+    /// <summary>Looks at everything and shows what was found. The mod the player wants to see in the list, or null.</summary>
+    Task<Guid?> ShowHealthAsync();
     Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive);
     /// <summary>True = <paramref name="first"/>, false = <paramref name="second"/>, null = cancelled.</summary>
     Task<bool?> ChooseAsync(string title, string message, string first, string second);

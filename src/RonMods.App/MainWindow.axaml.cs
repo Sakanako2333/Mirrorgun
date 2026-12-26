@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropOverlay.IsVisible = false);
         AddHandler(DragDrop.DropEvent, OnFilesDropped);
         InitializeRowDrag();
+        InitializeDirection();
         InitializeGroups();
     }
 

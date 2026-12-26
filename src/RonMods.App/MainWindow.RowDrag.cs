@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     {
         // Every row has the same height, so the gap follows from the scroll position without asking the containers,
         // which exist only for the rows on screen.
-        var rowHeight = ModList.GetRealizedContainers().Select(c => c.Bounds.Height).FirstOrDefault(h => h > 0, 32);
+        var rowHeight = RowHeight();
         var offset = ModList.Scroll?.Offset.Y ?? 0;
         _dropIndex = (int)Math.Clamp(Math.Round((_dragPosition.Y + offset) / rowHeight), 0, _model.Rows.Count);
         Canvas.SetTop(DropMark, Math.Clamp(_dropIndex * rowHeight - offset - 1, 0, Math.Max(0, DragLayer.Bounds.Height - 2)));

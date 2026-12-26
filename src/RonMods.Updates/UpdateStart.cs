@@ -56,8 +56,15 @@ public sealed class ProgramSwap
         if (args is [HelloArgument, var hello, ..])
         {
             HelloFile = hello;
-            var info = _folder.ReadReady();
+            var info = _folder.ReadReady() is { } mine && mine.Number == _current ? mine : _folder.ReadOldReady();
             return new UpdateStart(info is not null && info.Number == _current ? info.ToRelease() : new ProgramRelease(_current.ToString(3), ""), null);
+        }
+        if (_folder.Memory is { RollBack: true, Failed: var version })
+        {
+            // The new version did open after all, or the player starts the old one that was left beside it.
+            if (version == _current.ToString(3)) { _provesItself = true; return UpdateStart.Nothing; }
+            if (!PutBack(1)) return new UpdateStart(null, version);
+            _folder.Memory = _folder.Memory with { RollBack = false };
         }
         TidyUp();
         if (_folder.Memory is not { Failed: { } failed, FailedShown: false } memory) return UpdateStart.Nothing;
@@ -67,9 +74,16 @@ public sealed class ProgramSwap
 
     internal string? HelloFile { get; private set; }
 
+    private bool _provesItself;
+
     /// <summary>The window is open: tells the old version that it may go.</summary>
     public void SayHello()
     {
+        if (_provesItself)
+        {
+            _provesItself = false;
+            _folder.Memory = _folder.Memory with { RollBack = false, Failed = null };
+        }
         if (HelloFile is not { } file) return;
         HelloFile = null;
         try { File.WriteAllText(file, _current.ToString(3)); }
@@ -87,12 +101,18 @@ public sealed class ProgramSwap
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* next time */ }
         }
         if (_folder.ReadReady() is { } ready && ready.Number <= _current) _folder.ClearReady();
+        if (_folder.ReadOldReady() is { } old && old.Number <= _current) _folder.ClearOldReady();
+        _folder.ClearAbandoned();
     }
 
+    /// <summary>What to start when <see cref="Install"/> did not work out: normally the old program under its own name again.</summary>
+    public string Usable => _folder.Memory.RollBack && File.Exists(Old) ? Old : Program;
+
+    /// <param name="version">The one the player agreed to; another window may have fetched a different one since.</param>
     /// <returns>True when the new version runs and this process should end.</returns>
-    public bool Install()
+    public bool Install(string? version = null)
     {
-        if (_folder.ReadReady() is not { } info || info.Number <= _current || _folder.Memory.Failed == info.Version) return false;
+        if (_folder.ReadReady() is not { } info || info.Number <= _current || (version is not null && info.Version != version) || _folder.Memory.Failed == info.Version) return false;
         var hello = Path.Combine(_root, $"hello-{Guid.NewGuid():N}");
         try
         {
@@ -138,18 +158,25 @@ public sealed class ProgramSwap
             if (started is { HasExited: false }) { started.Kill(entireProcessTree: true); started.WaitForExit(5000); }
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { /* gone already */ }
-        for (var n = 0; n < 20; n++)
+        // Fifteen seconds. When something still holds the file then, the next start goes on with it; the old program is kept until that.
+        var back = PutBack(60);
+        _folder.Memory = _folder.Memory with { Failed = info.Version, FailedShown = false, RollBack = !back };
+        _folder.ClearReady();
+    }
+
+    private bool PutBack(int tries)
+    {
+        for (var n = 0; n < tries; n++)
         {
             try
             {
                 if (File.Exists(Old)) File.Move(Old, Program, overwrite: true);
-                break;
+                return true;
             }
-            // Windows lets go of a killed program's file a moment late.
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(250); }
+            // Windows lets go of a killed program's file a moment late, and virus scanners like to look at new ones.
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (n + 1 < tries) Thread.Sleep(_patience > TimeSpan.FromSeconds(5) ? 250 : 5); }
         }
-        _folder.Memory = _folder.Memory with { Failed = info.Version, FailedShown = false };
-        _folder.ClearReady();
+        return false;
     }
 
     private static void TryDelete(string file)

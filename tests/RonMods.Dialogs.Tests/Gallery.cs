@@ -12,6 +12,7 @@ using RonMods.Dialogs.Apply;
 using RonMods.Dialogs.Common;
 using RonMods.Dialogs.Export;
 using RonMods.Dialogs.Findings;
+using RonMods.Dialogs.Health;
 using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Nexus;
 using RonMods.Dialogs.Packs;
@@ -180,6 +181,20 @@ internal static class Gallery
         yield return new Scene("environment", () => new EnvironmentWindow(new EnvironmentViewModel(Samples.Environment())),
             async w => { ((EnvironmentViewModel)w.DataContext!).Findings[1].IsExpanded = true; await Settle(); });
         yield return new Scene("environment-empty", () => new EnvironmentWindow(new EnvironmentViewModel(new([], []))));
+        yield return new Scene("health-good", () => Health(SamplesHealth.Good()));
+        yield return new Scene("health-bad", () => Health(SamplesHealth.Bad()));
+        yield return new Scene("health-bad-below", () => Health(SamplesHealth.Bad()), async w => { w.FindControl<ScrollViewer>("Body")!.ScrollToEnd(); await Settle(); });
+        yield return new Scene("health-bad-details", () => Health(SamplesHealth.Bad()), async w =>
+        {
+            ((HealthViewModel)w.DataContext!).Suspects[0].IsExpanded = true;
+            ((HealthViewModel)w.DataContext!).Sections[0].Rows[0].IsExpanded = true;
+            await Settle();
+        });
+        yield return new Scene("health-files-only", () => Health(SamplesHealth.Bad() with { Suspects = [] }));
+        yield return new Scene("health-small-screen", () => Health(SamplesHealth.Bad()), null, new Size(500, 427));
+        yield return new Scene("health-copied", () => Health(SamplesHealth.Good()), async w => { ((HealthViewModel)w.DataContext!).CopyCommand.Execute(null); await Settle(); }, new Size(500, 427));
+        yield return new Scene("health-checking", () => Health(null));
+        yield return new Scene("health-failed", () => new HealthWindow(new HealthViewModel(new FakeManager { Health = _ => throw new RonMods.Contracts.ManagerException("现在读不到游戏文件夹。接好游戏所在的磁盘，再检查一次。") }, _ => Task.CompletedTask)));
         yield return new Scene("choose", () => new ChooseWindow(new ChooseViewModel("这些 pak 怎么导入",
             "你一起拖进来 31 个 pak：\npakchunk999-95式gtsi951_P.pak\npakchunk999-CODSPEAR_P.pak\n……\n\n是各自独立的 mod，还是同一个 mod 的几个文件？独立的 mod 每个有自己的开关。", "每个单独导入", "合成一个 mod")));
         yield return new Scene("confirm-plain", () => new ConfirmWindow(new ConfirmViewModel(
@@ -197,6 +212,9 @@ internal static class Gallery
             "应用更改时出错", Samples.LongErrorText, _ => Task.CompletedTask)),
             async w => { ((ErrorViewModel)w.DataContext!).CopyCommand.Execute(null); await Settle(); });
     }
+
+    /// <param name="report">Null = the check goes on until it is cancelled.</param>
+    private static HealthWindow Health(RonMods.Contracts.HealthReport? report) => new(new HealthViewModel(SamplesHealth.Manager(report), _ => Task.CompletedTask));
 
     private static FullResetWindow Reset(RonMods.Contracts.FullResetPlan plan,
         Func<IReadOnlyList<string>, IProgress<RonMods.Contracts.OperationProgress>?, CancellationToken, Task<RonMods.Contracts.FullResetResult>>? work = null) =>

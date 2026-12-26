@@ -160,6 +160,12 @@ internal sealed partial class Planner
         {
             _ct.ThrowIfCancellationRequested();
             var target = InstallTarget.Create(entry.Root, entry.RelativePath);
+            if (IsReplacedBankDll(entry))
+            {
+                _bankDllReplaced = true;
+                _plan.Warnings.Add(Trf($"{Resolve(target)} 被别的程序换掉了，已经不是管理器装的那一份，所以留在原处没有动，以后也不归管理器管。想用回 mod 库里的 {entry.ModName}，请先移走这个文件，再点“应用”。"));
+                continue;
+            }
             var slot = new Slot(target, Resolve(target)) { Entry = entry, Key = PlayerStore.Keeps(entry.Kind) ? PlayerStore.KeyOf(entry.Kind, target) : null };
             slots.Add(slot);
             if (PathProblem(target, slot.Path) is { } problem)
@@ -191,6 +197,24 @@ internal sealed partial class Planner
         return Status.Changed;
     }
 
+    private bool _bankDllReplaced;
+
+    /// <summary>
+    /// ronbank's dll as we installed it is the one the player agreed to. Anything else in its place is somebody else's:
+    /// the record ends, and the file stays where it is whatever happens to ronbank.
+    /// </summary>
+    public bool IsReplacedBankDll(ManifestEntry entry)
+    {
+        var target = InstallTarget.Create(entry.Root, entry.RelativePath);
+        if (!PlayerStore.IsBankDll(entry.Kind, target)) return false;
+        var path = Resolve(target);
+        var stat = _fs.Stat(path);
+        return stat is not null && (stat.IsLink || stat.IsDirectory || StatusOf(entry, path, stat) == Status.Changed);
+    }
+
+    /// <summary>What we have in the game.</summary>
+    private IEnumerable<ManifestEntry> Owned => _manifest.Entries.Where(e => !IsReplacedBankDll(e));
+
     // ---------- plan ----------
 
     /// <param name="restoreOrphans">Also put back backups the manifest does not know (after a lost manifest).</param>
@@ -220,6 +244,7 @@ internal sealed partial class Planner
             slot.Desired = file;
             if (file.KeepsPlayerChanges) slot.Key ??= PlayerStore.KeyOf(file.Kind, file.Target);
         }
+        RefuseTakenBankDll(slots);
         PreparePlayerFiles(slots);
         FindDamagedSources(slots);
 
@@ -1062,7 +1087,7 @@ internal sealed partial class Planner
     {
         if (targets.Count == 0) throw new DeploymentException(Tr("没有选择要移走的文件。没有做任何改动。"));
         var root = RootDir(TargetRoot.Game);
-        var managed = _manifest.Entries.Select(e => InstallTarget.Create(e.Root, e.RelativePath).Key).ToHashSet();
+        var managed = Owned.Select(e => InstallTarget.Create(e.Root, e.RelativePath).Key).ToHashSet();
         var files = new List<(string Path, string Relative, long Size)>();
         var dirs = new List<(string Path, string Relative)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1159,7 +1184,7 @@ internal sealed partial class Planner
         }
 
         var skipped = 0;
-        var held = new HeldFolders(_manifest);
+        var held = new HeldFolders(Owned);
         var heldBack = new HashSet<(string Place, string Mod, string SwitchOff)>();
         foreach (var relative in manifest.Dirs)
         {
@@ -1222,9 +1247,9 @@ internal sealed partial class Planner
         private readonly Dictionary<string, (string Place, string Mod, string SwitchOff)> _folders = [];
         private readonly List<(string Path, string Mod, string SwitchOff)> _runtime = [];
 
-        public HeldFolders(Manifest manifest)
+        public HeldFolders(IEnumerable<ManifestEntry> entries)
         {
-            foreach (var entry in manifest.Entries)
+            foreach (var entry in entries)
             {
                 var target = InstallTarget.Create(entry.Root, entry.RelativePath);
                 if (FolderOf(entry.Kind, target) is { } folder) _folders.TryAdd(folder.Id, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 mod") : entry.ModName));
@@ -1246,7 +1271,7 @@ internal sealed partial class Planner
     /// <summary>For runs that move files that are not ours: the manifest stays as it is.</summary>
     private void KeepRecords()
     {
-        _plan.Entries.AddRange(_manifest.Entries);
+        _plan.Entries.AddRange(Owned);
         _plan.CreatedDirs.AddRange(_manifest.CreatedDirs);
         _plan.HandedOver.AddRange(_manifest.HandedOver);
         _plan.LeftInPlace.AddRange(_manifest.LeftInPlace);

@@ -30,6 +30,37 @@ internal static class Gallery
         yield return new("list-1000", Small, Both, instant);
         yield return new("conflict-order-1440", Large, Both, instant, w => Select(w, "LSPD SWAT"));
         yield return new("conflict-order-1000", Small, Both, instant, w => Select(w, "LSPD SWAT"));
+        // Direction and column widths of the list
+        Task Turned(MainWindow w, string name) { _ = w.Model.ShowHighestFirstCommand.ExecuteAsync(null); return Select(w, name); }
+        void Widen(MainWindow w, ListColumn column, double by)
+        {
+            var room = w.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width;
+            w.Model.Columns.Resize(column, w.Model.Columns.Measure(room)[(int)column] + by, room);
+        }
+        yield return new("view-turned-1000", Small, Both, instant, w => Turned(w, "LSPD SWAT"));
+        yield return new("view-turned-1440", Large, Both, instant, w => Turned(w, "LSPD SWAT"));
+        yield return new("view-turned-group-1000", Small, Light, instant, w => { w.Model.ToggleGroupFilter(w.Model.Groups[1]); return Turned(w, "HK416D"); });
+        yield return new("view-menu-1000", Small, Both, instant, w => Open(w, "DirectionButton"));
+        yield return new("view-widths-1440", Large, Both, instant, w => { Widen(w, ListColumn.Name, 110); Widen(w, ListColumn.Type, -30); Widen(w, ListColumn.Status, 20); return Task.CompletedTask; });
+        yield return new("view-narrowest-1000", Small, Both, instant, w =>
+        {
+            foreach (var column in new[] { ListColumn.Name, ListColumn.Type, ListColumn.Size, ListColumn.Status }) Widen(w, column, -400);
+            return Task.CompletedTask;
+        });
+        yield return new("view-squeezed-1000", Small, Both, instant, w =>
+        {
+            w.Model.Columns.Load(new Dictionary<string, double> { ["name"] = 700, ["type"] = 200, ["size"] = 90, ["status"] = 160 });
+            return Task.CompletedTask;
+        });
+        yield return new("view-separator-1000", Small, Both, instant, async w =>
+        {
+            var splitter = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<ColumnSplitter>().First();
+            var at = splitter.TranslatePoint(new Point(4, 15), w)!.Value;
+            w.MouseMove(at);
+            w.MouseDown(at, MouseButton.Left);
+            w.MouseMove(at.WithX(at.X + 30));
+            await Headless.Settle();
+        });
         yield return new("conflict-filename-1000", Small, Light, instant, w => Select(w, "Gunfighter AI"));
         yield return new("conflict-paths-1440", Large, Dark, instant, async w =>
         {
@@ -181,6 +212,14 @@ internal static class Gallery
         yield return new("about-update-ready-1000", Small, Light, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Ready = release });
         yield return new("about-menu-1000", Small, Both, instant, w => Open(w, "MoreButton"));
         yield return new("about-window-1000", Small, Both, instant, async w => { _ = w.Model.OpenAboutCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
+        async Task Health(MainWindow w) { _ = w.Model.OpenHealthCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows is [Dialogs.Health.HealthWindow { DataContext: Dialogs.Health.HealthViewModel { HasReport: true } }], "report"); }
+        yield return new("health-good-1000", Small, Both, instant, Health, Dialog: true);
+        yield return new("health-bad-below-1000", Small, Both, Scripts(DemoUe4ss.Missing) with { Unwell = true }, async w =>
+        {
+            await Health(w);
+            w.OwnedWindows[0].FindControl<ScrollViewer>("Body")!.ScrollToEnd();
+        }, Dialog: true);
+        yield return new("health-bad-1000", Small, Both, Scripts(DemoUe4ss.Missing) with { Unwell = true }, Health, Dialog: true);
         yield return new("skipped-1000", Small, Both, instant, w => Select(w, "Forest House"), Adjust: ReviewTests.WithSkippedMap);
         yield return new("ue4ss-same-folder-1440", Large, Both, Scripts(DemoUe4ss.Ready), async w => { await Drop(w, "Kill Feed 脚本.zip"); await Select(w, "击杀提示"); }, Adjust: Ue4ssTests.WithSameFolder);
         yield return new("ue4ss-launch-1000", Small, Both, Scripts(DemoUe4ss.Missing), async w => { _ = w.Model.LaunchCommand.ExecuteAsync(null); await Headless.Settle(); }, Dialog: true);

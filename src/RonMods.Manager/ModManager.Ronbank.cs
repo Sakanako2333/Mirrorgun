@@ -98,14 +98,26 @@ public sealed partial class ModManager
     private void AddRonbank(List<DesiredFile> files, ModPackage[] free, RonbankFound? found, bool libraryThere)
     {
         if (found is not (RonbankFound.None or RonbankFound.Managed) || !free.Any(m => m.NeedsRonbank)) return;
-        if (store.BankLoader is { } loader && (!libraryThere || FilesThere(loader)))
+        if (store.BankLoader is { } loader && (!libraryThere || IsUnchanged(loader)))
             files.AddRange(loader.InstallFiles.Where(f => f.Kind == FileKind.BankLoader).Select(f =>
                 new DesiredFile(IModStore.BankLoaderId, BankLoaderName, store.GetSourcePath(loader, f), f.Target!, FileKind.BankLoader, f.Size) { SeparateCopy = true }));
     }
 
-    /// <summary>A copy that lost files cannot be used. It is reported as missing, so that the player is offered a new one.</summary>
+    /// <summary>It runs in the game, so what goes there has to be the very file the player agreed to. Small enough to be read every time.</summary>
+    private bool IsUnchanged(ModPackage loader) => FilesThere(loader) && loader.InstallFiles.All(file =>
+    {
+        if (file.Sha256 is not { } known) return true;
+        try
+        {
+            using var stream = new FileStream(store.GetSourcePath(loader, file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return stream.Length == file.Size && string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream)), known, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    });
+
+    /// <summary>A copy that lost files or was changed cannot be used. It is reported as missing, so that the player is offered a new one.</summary>
     private RonbankStatus RonbankNow(RonbankFound found, int neededBy, bool libraryThere) =>
-        new(found, store.BankLoader is { } loader && (!libraryThere || FilesThere(loader)) ? loader : null, neededBy);
+        new(found, store.BankLoader is { } loader && (!libraryThere || IsUnchanged(loader)) ? loader : null, neededBy);
 
     private void AddRonbankNotices(List<string> notices, RonbankStatus ronbank, Wanted? wanted, DeploymentPreview? preview)
     {
@@ -113,7 +125,7 @@ public sealed partial class ModManager
         if (ronbank.IsBlocked)
             notices.Add(Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。ronbank 也要用这个位置，管理器不会覆盖它，所以有些 mod 的声音不会播放。想听到这些声音，请先停用或卸载那个工具，再点“刷新”。"));
         if (ronbank.Loader is null && store.BankLoader is not null && ronbank.Game is RonbankFound.None or RonbankFound.Managed)
-            notices.Add(Trf($"mod 库里的 ronbank 少了文件，可能被杀毒软件隔离了，所以不能再用它。没有 ronbank，有些 mod 的声音不会播放。请重新下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来；如果又少了，请在杀毒软件里允许它。")
+            notices.Add(Trf($"mod 库里的 ronbank 少了文件，或者和导入时不一样了（可能是杀毒软件动过），所以不能再用它。没有 ronbank，有些 mod 的声音不会播放。请重新下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来；如果又少了，请在杀毒软件里允许它。")
                 + (ronbank.Game == RonbankFound.Managed ? Tr("在那之前点“应用”，游戏里的那份也会取出来。") : string.Empty));
         if (wanted?.RonbankTooLong is { } tooLong)
             notices.Add(Trf($"ronbank 放不进这个游戏文件夹，所以没有安装，有些 mod 的声音不会播放。{tooLong}"));

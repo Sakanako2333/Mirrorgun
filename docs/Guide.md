@@ -39,7 +39,7 @@ There is one exception: LogicMods are loaded by the BPModLoaderMod of UE4SS. If 
 
 The pak and the script of a mod belong together and have one switch. If a part is missing, the whole mod stays out of the game, and its line says why and what to do. Other mods are not affected.
 Some archives contain the `Scripts` folder directly, without a folder for the mod around it. The program adds one with the name of the archive, without its numbers, version and date.
-If two mods contain a script folder with the same name, only the script of the lower one in the list is used. The other files of the other mod, such as paks, are installed as usual.
+If two mods contain a script folder with the same name, only the script of the one with the higher priority is used. The other files of the other mod, such as paks, are installed as usual.
 Script settings you changed are kept: they are moved to a separate folder when you disable the mod and put back when you enable it again.
 
 Scripts are code that runs on your computer. Only use sources you trust. When you import somebody's `.ronpack` and it would enable script mods, the program asks whether you trust them. If you do not tick the box, they are not enabled. That includes script mods that are already in your library but switched off.
@@ -47,7 +47,7 @@ Scripts are code that runs on your computer. Only use sources you trust. When yo
 ## Sound mods that need ronbank
 
 Some gun mods bring their own sound files in a `ModBanks` folder. The game does not load them by itself; they need ronbank. Without it the mod is installed as usual, only these sounds stay silent.
-When you turn on such a mod and ronbank is missing, a “Download ronbank” button appears, and only when you press it version 0.1.0 (about 155 KB) is downloaded from GitHub, checked, and kept in the mod library. You can also get the loader yourself (`ronbank-loader-0.1.0.zip`, or the Loader file of mod 9485 on Nexus) and drag it into the window without unpacking it.
+When you turn on such a mod and ronbank is missing, a “Download ronbank” button appears, and only when you press it version 0.1.0 (about 155 KB) is downloaded from GitHub, checked, and kept in the mod library. You can also get the loader yourself and drag it into the window without unpacking it: `ronbank-loader-0.1.0.zip` from GitHub, or the Ronbank Loader file of mod 9485 on Nexus. Version 1.0 on Nexus is newer and knows the latest maps, so use it if you can.
 A version the program does not know is only accepted when you tick a box in the import window, because it runs code in the game.
 ronbank is put into the game when an enabled mod needs it, and taken out again when none does. Your changes to `ronbank.ini` are kept.
 If the game already has a ronbank that you installed yourself, that one is used and not replaced. If another tool already has a `dsound.dll` in the game's `Win64` folder, the program leaves it alone and these sounds will not play.
@@ -71,8 +71,11 @@ When you later update to a new full version, disable the old patch. Otherwise it
 
 ## Order and conflicts
 
-When two mods change the same file, the lower one in the list wins. Select a mod to see on the right what it conflicts with and which one wins.
+When two mods change the same file, the one with the higher priority wins. The list goes from low to high, so the lower one wins. With “Lowest priority first” at the top right of the list you can turn it around, and the upper one wins. That only changes how the list is shown, not which mod wins in the game.
+Select a mod to see on the right what it conflicts with and which one wins.
 Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
+
+Drag the lines between the column headers to change the widths. Double-click a line to reset that column, or right-click the headers to reset all of them.
 
 ## Groups
 
@@ -125,6 +128,13 @@ When the host uses mods, friends without them have to switch on “Join Modded S
 - Script settings you changed, while they are not in the game: in `%LocalAppData%\Mirrorgun`
 - Mods you had put into the game by hand and that were moved out: in the mod library. If you had put in a mod by hand and also imported an identical copy, your own files are moved there too when you disable, update or delete it. They are not deleted.
 
+## Health check
+
+When the game crashes or a mod has no effect, use “More → Health check…”. It looks at the game files, the mods that are installed, UE4SS and ronbank, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
+When the logs contain a clue, the mods that may cause trouble are listed at the top, with what is wrong and what to try. “Likely” means that the log names a file of that mod; “possible” is only a guess because the time fits. When there is no clue, it says so.
+If nothing was found, that does not mean that all mods work together.
+“Copy report” lets you paste the result to a friend or an AI. It contains the names and versions of your mods and the place of the game, but not your user name or your notes.
+
 ## Reporting a problem
 
 Choose “More → Open log folder” and send the txt file of that day, with the time and what you were doing.
@@ -142,6 +152,10 @@ The two folders above may contain files of your own, which are gone once you del
 5. When everything you want is safe, delete the exe, `%LocalAppData%\Mirrorgun`, and the mod library folder.
 
 If step 1 says that original files could not be put back, let Steam verify the game files before you delete anything.
+
+## Dark and light
+
+Press the moon or sun at the top of the main window to switch. To follow Windows, choose “Same as Windows” under “Appearance” in the settings.
 
 ## Updates of the program
 

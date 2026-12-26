@@ -47,6 +47,7 @@ public sealed partial class MainViewModel
         {
             _exclusive = false;
             UpdateCommands();
+            if (_viewUnsaved) _ = SaveViewAsync();
             done.TrySetResult();
         }
         if (error is not null) await _shell.ShowErrorAsync(Tr("没有完成"), error);
@@ -499,6 +500,15 @@ public sealed partial class MainViewModel
     private Task OpenEnvironmentAsync() => ExclusiveAsync(async () =>
     {
         if (State is { } state) await _shell.ShowEnvironmentAsync(state.Environment);
+    });
+
+    /// <summary>The window can lead to a mod it names; that one has to be in sight then.</summary>
+    [RelayCommand(CanExecute = nameof(CanImport))]
+    private Task OpenHealthAsync() => ExclusiveAsync(async () =>
+    {
+        if (await _shell.ShowHealthAsync() is not { } mod || !_rowsById.ContainsKey(mod)) return;
+        if (IndexOfRow(mod) < 0) ShowAll();
+        SelectMods([mod]);
     });
 
     [RelayCommand(CanExecute = nameof(CanUseWindow))]

@@ -76,6 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         };
 
         _manager.StateChanged += ManagerStateChanged;
+        InitializeView();
         UpdateOrderHint();
     }
 
@@ -155,6 +156,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CanBrowse = HasGame || ShowUnreachable;
         CanMoveLibrary = state.LibraryMove is not null;
         SyncTheme(state.Settings.Theme);
+        SyncView(state.Settings);
         SyncNotices(state);
         SyncProfiles(state);
         UpdatePending(state);
@@ -256,6 +258,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RefreshCommand.NotifyCanExecuteChanged();
         OpenSettingsCommand.NotifyCanExecuteChanged();
         OpenEnvironmentCommand.NotifyCanExecuteChanged();
+        OpenHealthCommand.NotifyCanExecuteChanged();
         RestoreAllCommand.NotifyCanExecuteChanged();
         PickGameFolderCommand.NotifyCanExecuteChanged();
         FullResetCommand.NotifyCanExecuteChanged();

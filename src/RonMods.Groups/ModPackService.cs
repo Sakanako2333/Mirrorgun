@@ -159,6 +159,9 @@ public sealed class ModPackService : IModPackService
         var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
         // The library copy is not what was imported, so it must not be handed on.
         if (size != file.Size) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 大小与导入时不一致，可能已损坏。导出已取消，没有生成文件。请重新导入这个 mod。"));
+        // Known for script files: the player may have edited one in the library, and the other person must get what the author made.
+        if (file.Sha256 is { } known && !string.Equals(hash, known, StringComparison.OrdinalIgnoreCase))
+            throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 和导入时不一样，可能被改过。导出已取消，没有生成文件。请重新导入这个 mod。"));
         return hash;
     }
 

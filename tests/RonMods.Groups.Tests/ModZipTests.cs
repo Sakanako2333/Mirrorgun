@@ -292,4 +292,27 @@ public sealed class ModZipTests : IDisposable
     {
         public void Report(OperationProgress value) => action(value);
     }
+
+    [Fact]
+    public async Task The_guide_says_to_tick_all_paks_only_when_there_are_several()
+    {
+        Assert.DoesNotContain("全部勾上", await GuideOf(Mod(Pak("a.pak"))));
+        var several = await GuideOf(Mod(Pak("a.pak"), Pak("b.pak")));
+        Assert.Contains("全部勾上", several);
+        Assert.Contains("tick all of them", several);
+    }
+
+    [Fact]
+    public async Task A_script_that_was_changed_in_the_library_is_not_handed_on()
+    {
+        var script = new ModFile("Foo/Scripts/main.lua", FileKind.Ue4ssMod, Game("ReadyOrNot/Binaries/Win64/ue4ss/Mods/Foo/Scripts/main.lua"), 10, true);
+        var mod = Mod(script);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Source(script))));
+        mod = mod with { Files = [script with { Sha256 = hash }] };
+        await Export(mod);
+        File.WriteAllBytes(Source(script), new byte[10]);
+        File.WriteAllText(Zip, "old");
+        Assert.Contains("可能被改过", (await Assert.ThrowsAsync<ArchiveException>(() => Export(mod))).Message);
+        Assert.Equal("old", File.ReadAllText(Zip));
+    }
 }

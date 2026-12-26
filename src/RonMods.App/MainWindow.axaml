@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
-        xmlns:vm="using:RonMods.App.ViewModels"
+        xmlns:vm="using:RonMods.App.ViewModels" xmlns:a="using:RonMods.App"
         x:Class="RonMods.App.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="{l:Tr 'Mirrorgun：Ready or Not mod 管理器'}"
@@ -131,13 +131,13 @@
             <Path Classes="icon strong" Data="{StaticResource IconMoon}" Width="16" Height="16" IsVisible="{Binding !IsDark}" />
           </Panel>
         </Button>
-        <Button Name="MoreButton" Content="{l:Tr '更多'}" ToolTip.Tip="{l:Tr '检查更新、刷新、检查游戏目录、还原游戏和设置'}">
+        <Button Name="MoreButton" Content="{l:Tr '更多'}" ToolTip.Tip="{l:Tr '检查更新、刷新、游戏体检、还原游戏和设置'}">
           <Button.Flyout>
             <MenuFlyout Placement="BottomEdgeAlignedRight">
               <MenuItem Header="{l:Tr '检查 mod 更新'}" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !IsCheckingUpdates}" />
               <MenuItem Header="{l:Tr '停止检查更新'}" Command="{Binding StopCheckingUpdatesCommand}" IsVisible="{Binding IsCheckingUpdates}" />
               <MenuItem Header="{l:Tr '刷新'}" Command="{Binding RefreshCommand}" InputGesture="F5" />
-              <MenuItem Header="{l:Tr '检查游戏目录…'}" Command="{Binding OpenEnvironmentCommand}" />
+              <MenuItem Name="HealthMenu" Header="{l:Tr '游戏体检…'}" Command="{Binding OpenHealthCommand}" />
               <Separator />
               <MenuItem Header="{l:Tr '移除所有 mod…'}" Command="{Binding RestoreAllCommand}" />
               <MenuItem Header="{l:Tr '还原成原版…'}" Command="{Binding FullResetCommand}" />
@@ -381,24 +381,46 @@
           </Grid>
 
           <!-- What the order means, or why it cannot be changed right now -->
-          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="2,6,0,6" MinHeight="28">
+          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="2,6,0,6" MinHeight="28">
             <Path Grid.Column="0" Classes="icon" Data="{StaticResource IconInfo}" Margin="0,0,8,0" />
             <TextBlock Grid.Column="1" Name="OrderHintText" Classes="caption" Text="{Binding OrderHint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                        ToolTip.Tip="{Binding OrderHint}" />
             <Button Grid.Column="2" Classes="link small" Content="{l:Tr '显示全部'}" Command="{Binding ShowAllCommand}" IsVisible="{Binding ShowResetFilter}" />
+            <!-- Names the direction the list has now; the menu has both, so it is never unclear what a click does -->
+            <Button Grid.Column="3" Name="DirectionButton" Classes="small" Margin="8,0,0,0" ToolTip.Tip="{l:Tr '列表从哪头开始排。只改显示，不改变谁生效'}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="{Binding DirectionText}" />
+                <Path Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" />
+              </StackPanel>
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="{l:Tr '优先级从低到高（靠下的生效）'}" ToggleType="Radio" IsChecked="{Binding LowestPriorityFirst, Mode=OneWay}" Command="{Binding ShowLowestFirstCommand}" />
+                  <MenuItem Header="{l:Tr '优先级从高到低（靠上的生效）'}" ToggleType="Radio" IsChecked="{Binding HighestPriorityFirst, Mode=OneWay}" Command="{Binding ShowHighestFirstCommand}" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
           </Grid>
 
           <Border Grid.Row="2" Classes="panel" ClipToBounds="True">
             <Grid RowDefinitions="Auto,*">
-              <!-- Column captions; the widths are the same as in the row template below -->
-              <Border Grid.Row="0" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Height="30">
-                <Grid ColumnDefinitions="{l:Columns Zh='24,34,3*,110,66,78,2*', En='24,34,3*,108,62,112,2*'}" Margin="4,0,12,0">
+              <!-- Column captions; the widths come from the same object as those of the rows below -->
+              <Border Grid.Row="0" Name="ListHeader" Background="Transparent" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Height="30">
+                <Border.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="{l:Tr '恢复默认栏宽'}" Command="{Binding ResetColumnsCommand}" />
+                  </ContextMenu>
+                </Border.ContextMenu>
+                <a:ColumnsPanel Name="HeaderLine" Columns="{Binding Columns}" Margin="4,0,12,0">
                   <TextBlock Grid.Column="2" Classes="header" Text="{l:Tr '名称'}" />
                   <TextBlock Grid.Column="3" Classes="header" Text="{l:Tr '类型'}" Margin="12,0,0,0" />
-                  <TextBlock Grid.Column="4" Classes="header" Text="{l:Tr '大小'}" TextAlignment="Right" />
+                  <TextBlock Grid.Column="4" Classes="header" Text="{l:Tr '大小'}" TextAlignment="Right" Margin="0,0,8,0" />
                   <TextBlock Grid.Column="5" Classes="header" Text="{l:Tr '状态'}" Margin="16,0,0,0" />
                   <TextBlock Grid.Column="6" Classes="header" Text="{l:Tr '提示'}" Margin="8,0,0,0" />
-                </Grid>
+                  <a:ColumnSplitter Grid.Column="2" AutomationProperties.Name="{l:Tr '调整“名称”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
+                  <a:ColumnSplitter Grid.Column="3" AutomationProperties.Name="{l:Tr '调整“类型”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
+                  <a:ColumnSplitter Grid.Column="4" AutomationProperties.Name="{l:Tr '调整“大小”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
+                  <a:ColumnSplitter Grid.Column="5" AutomationProperties.Name="{l:Tr '调整“状态”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
+                </a:ColumnsPanel>
               </Border>
 
               <ListBox Grid.Row="1" Name="ModList"
@@ -407,7 +429,7 @@
                        Background="Transparent" Padding="0"
                        IsVisible="{Binding ShowList}"
                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                       AutomationProperties.Name="{l:Tr 'mod 列表，顺序就是加载顺序'}">
+                       AutomationProperties.Name="{Binding ListName}">
                 <ListBox.ContextMenu>
                   <ContextMenu>
                     <MenuItem Header="{l:Tr '启用'}" Command="{Binding EnableSelectedCommand}" />
@@ -428,7 +450,7 @@
                 </ListBox.ContextMenu>
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:ModRowViewModel">
-                    <Grid ColumnDefinitions="{l:Columns Zh='24,34,3*,110,66,78,2*', En='24,34,3*,108,62,112,2*'}" Margin="4,0,12,0" Classes="rowgrid" Classes.dragging="{Binding IsDragSource}">
+                    <a:ColumnsPanel Columns="{Binding $parent[ListBox].((vm:MainViewModel)DataContext).Columns}" Margin="4,0,12,0" Classes="rowgrid" Classes.dragging="{Binding IsDragSource}">
                       <Border Grid.Column="0" Classes="grip" PointerPressed="OnGripPressed"
                               Classes.blocked="{Binding !$parent[ListBox].((vm:MainViewModel)DataContext).CanReorder}"
                               ToolTip.Tip="{l:Tr '按住拖动，调整加载顺序'}">
@@ -444,7 +466,7 @@
                         </Border>
                       </Grid>
                       <TextBlock Grid.Column="3" Classes="cell" Text="{Binding KindsText}" Margin="12,0,0,0" ToolTip.Tip="{Binding KindsText}" />
-                      <TextBlock Grid.Column="4" Classes="cell" Text="{Binding SizeText}" TextAlignment="Right" />
+                      <TextBlock Grid.Column="4" Classes="cell" Text="{Binding SizeText}" TextAlignment="Right" Margin="0,0,8,0" />
                       <Grid Grid.Column="5" ColumnDefinitions="16,*" Margin="16,0,0,0" Background="Transparent" ToolTip.Tip="{Binding StatusTip}">
                         <Path Classes="icon" Data="{StaticResource IconCheck}" Width="11" Height="11" HorizontalAlignment="Left" IsVisible="{Binding IsApplied}" />
                         <Path Classes="icon strong" Data="{StaticResource IconPlus}" Width="11" Height="11" HorizontalAlignment="Left" IsVisible="{Binding WillEnable}" />
@@ -474,7 +496,7 @@
                           <TextBlock Grid.Column="1" Classes="cell" Classes.warn="{Binding IsOverridden}" Text="{Binding ConflictText}" />
                         </Grid>
                       </Grid>
-                    </Grid>
+                    </a:ColumnsPanel>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>

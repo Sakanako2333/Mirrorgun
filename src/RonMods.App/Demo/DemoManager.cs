@@ -10,11 +10,12 @@ namespace RonMods.App.Demo;
 /// <param name="GameFilesChanged">Somebody overwrote files of the game.</param>
 /// <param name="Ue4ss">Script mods and the UE4SS they find.</param>
 /// <param name="Ronbank">Mods with new sounds and the ronbank they find.</param>
+/// <param name="Unwell">The health check finds problems, and the logs point at mods.</param>
 /// <param name="GameUnreachable">The drive with the game is missing until the second look.</param>
 public sealed record DemoOptions(TimeSpan StartDelay, TimeSpan QuickDelay, TimeSpan WorkDuration, bool GameFound = true, bool EmptyLibrary = false, int FillerMods = 0, int Groups = 3, bool Offline = false,
-    bool GameFilesChanged = false, bool GameUnreachable = false, DemoUe4ss Ue4ss = DemoUe4ss.NoScripts, DemoRonbank Ronbank = DemoRonbank.NoSounds)
+    bool GameFilesChanged = false, bool GameUnreachable = false, DemoUe4ss Ue4ss = DemoUe4ss.NoScripts, DemoRonbank Ronbank = DemoRonbank.NoSounds, bool Unwell = false)
 {
-    public static DemoOptions Default { get; } = new(TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3), GameFilesChanged: true, Ue4ss: DemoUe4ss.Missing, Ronbank: DemoRonbank.Missing);
+    public static DemoOptions Default { get; } = new(TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3), GameFilesChanged: true, Ue4ss: DemoUe4ss.Missing, Ronbank: DemoRonbank.Missing, Unwell: true);
 
     /// <summary>No waiting at all, for tests and screenshots.</summary>
     public static DemoOptions Instant { get; } = new(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);

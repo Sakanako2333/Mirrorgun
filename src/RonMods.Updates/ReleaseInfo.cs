@@ -42,7 +42,8 @@ internal sealed record ReleaseInfo(string Version, long Size, string Sha256, lon
 }
 
 /// <summary>What the last looks and starts led to. Losing it does no harm.</summary>
-internal sealed record UpdateMemory(DateTimeOffset? CheckedAt, string? Failed, bool FailedShown, string? Installed);
+/// <param name="RollBack">The failed version could not be taken away yet, because something held its file. The old program is still beside it.</param>
+internal sealed record UpdateMemory(DateTimeOffset? CheckedAt, string? Failed, bool FailedShown, string? Installed, bool RollBack = false);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(ReleaseInfo))]

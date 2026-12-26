@@ -1,5 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:a="using:RonMods.App">
   <Styles.Resources>
     <ResourceDictionary>
       <!-- Icons are drawn on a 24 x 24 grid. Vector shapes stay sharp at 125 % and 150 % scaling.
@@ -239,6 +239,18 @@
     <Setter Property="FontSize" Value="{DynamicResource FontCaption}" />
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
     <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <!-- The line between two captions; strong while it can be or is being moved -->
+  <Style Selector="a|ColumnSplitter > Border#line">
+    <Setter Property="Background" Value="{DynamicResource LineBrush}" />
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Margin" Value="0,7" />
+  </Style>
+  <Style Selector="a|ColumnSplitter:pointerover > Border#line, a|ColumnSplitter:focus-visible > Border#line, a|ColumnSplitter:dragging > Border#line">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Width" Value="3" />
+    <Setter Property="Margin" Value="0,3" />
   </Style>
 
   <Style Selector="Path.icon">
@@ -313,7 +325,7 @@
   </Style>
 
   <!-- Rows that are being dragged step back, so the insertion mark is what the eye follows. -->
-  <Style Selector="Grid.rowgrid.dragging">
+  <Style Selector="a|ColumnsPanel.rowgrid.dragging">
     <Setter Property="Opacity" Value="0.45" />
   </Style>
 

@@ -1,7 +1,7 @@
 {
  "0.7.0": {
-  "zh": "可以把单个 mod 导出成 zip；支持需要 ronbank 的枪械声音 mod，缺的时候可以一键下载；“更多”里新增“关于”，能打开发布页面；以后有新版只提醒，点了更新按钮才下载。",
-  "en": "One mod can be exported as a zip, and gun sound mods that need ronbank are supported, with a button to download it. The new About window links to the release page. New versions are only announced from now on and downloaded when you press the button."
+  "zh": "新增游戏体检，会分析日志，指出可能有问题的 mod；单个 mod 可以导出成 zip；支持需要 ronbank 的枪械声音 mod；列表可以换优先级方向、拖动栏宽；新配色，可以切换深浅色；以后有新版只提醒，点了按钮才更新。",
+  "en": "New: a health check that reads the logs and points at mods that may cause trouble; export of one mod as a zip; support for gun sound mods that need ronbank; list order and column widths can be changed; new colours with a dark and light switch. New versions are only announced from now on and installed when you press the button."
  },
  "0.6.0": {
   "zh": "程序现在会自动更新；mod 库默认放在程序旁边，旧的会自动搬过来；外面少一层文件夹的脚本 mod 也能直接导入。",

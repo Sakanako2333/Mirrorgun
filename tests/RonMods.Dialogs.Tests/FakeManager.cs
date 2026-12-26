@@ -91,6 +91,14 @@ internal sealed class FakeManager : IModManager
         return Task.CompletedTask;
     }
 
+    public Func<CancellationToken, Task<HealthReport>>? Health { get; set; }
+
+    public Task<HealthReport> CheckHealthAsync(CancellationToken ct)
+    {
+        Record("health");
+        return Health?.Invoke(ct) ?? throw new NotSupportedException();
+    }
+
     public Exception? DownloadFailure { get; set; }
 
     public Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)

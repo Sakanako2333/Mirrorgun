@@ -1,0 +1,252 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using RonMods.App.Demo;
+using RonMods.App.ViewModels;
+
+namespace RonMods.App.Tests;
+
+public class ColumnTests
+{
+    private const double Room = 640;
+
+    private static double[] Widths(IReadOnlyDictionary<string, double>? saved, double room = Room)
+    {
+        var layout = new ColumnLayout();
+        layout.Load(saved);
+        return layout.Measure(room);
+    }
+
+    private static double At(double[] widths, ListColumn column) => widths[(int)column];
+
+    // ---- widths ----
+
+    [Fact]
+    public void Saved_widths_come_back_and_untouched_ones_stay_as_designed()
+    {
+        var plain = Widths(null, 1000);
+        var layout = new ColumnLayout();
+        layout.Resize(ListColumn.Size, 90, 1000);
+        var saved = layout.ToSettings();
+        var again = Widths(saved, 1000);
+        Assert.Equal(layout.Measure(1000), again);
+        Assert.Equal(90, At(again, ListColumn.Size));
+        Assert.Equal(At(plain, ListColumn.Type), At(again, ListColumn.Type));
+        Assert.False(saved!.ContainsKey("type"));
+        layout.Reset();
+        Assert.Null(layout.ToSettings());
+        Assert.Equal(plain, layout.Measure(1000));
+    }
+
+    [Fact]
+    public void Broken_saved_widths_count_as_not_saved()
+    {
+        var plain = Widths(null);
+        Assert.Equal(plain, Widths(new Dictionary<string, double> { ["type"] = double.NaN, ["size"] = -40, ["status"] = double.PositiveInfinity, ["name"] = 0, ["colour"] = 300, [""] = 5, ["hint"] = 900 }));
+        // A number that could be meant, but nobody could read the column: the smallest width that works.
+        Assert.Equal(ColumnLayout.MinOf(ListColumn.Type), At(Widths(new Dictionary<string, double> { ["type"] = 0.5 }), ListColumn.Type));
+        // Far too wide for any screen: squeezed until everything fits.
+        var wide = Widths(new Dictionary<string, double> { ["name"] = 1e12, ["type"] = 1e300, ["size"] = 5000, ["status"] = 5000 });
+        Assert.Equal(Room, wide.Sum());
+        Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(wide, c) >= ColumnLayout.MinOf(c), $"{c}: {At(wide, c)}"));
+    }
+
+    [Theory]
+    [InlineData(ListColumn.Name), InlineData(ListColumn.Type), InlineData(ListColumn.Size), InlineData(ListColumn.Status)]
+    public void A_separator_moves_exactly_with_the_mouse_and_leaves_the_other_columns_alone(ListColumn column)
+    {
+        var layout = new ColumnLayout();
+        var before = layout.Measure(Room);
+        layout.Resize(column, At(before, column) + 17, Room);
+        var after = layout.Measure(Room);
+        foreach (var other in Enum.GetValues<ListColumn>())
+            Assert.Equal(At(before, other) + (other == column ? 17 : other == ListColumn.Hint ? -17 : 0), At(after, other));
+
+        layout.Resize(column, -500, Room);
+        Assert.Equal(ColumnLayout.MinOf(column), At(layout.Measure(Room), column));
+        layout.Resize(column, 5000, Room);
+        after = layout.Measure(Room);
+        Assert.Equal(ColumnLayout.MinOf(ListColumn.Hint), At(after, ListColumn.Hint));
+        Assert.Equal(Room, after.Sum());
+        layout.Resize(column, double.NaN, Room);
+        Assert.Equal(after, layout.Measure(Room));
+    }
+
+    [Fact]
+    public void A_narrow_window_squeezes_on_screen_only()
+    {
+        var layout = new ColumnLayout();
+        layout.Load(new Dictionary<string, double> { ["name"] = 500, ["type"] = 160, ["size"] = 90, ["status"] = 130 });
+        var wide = layout.Measure(1100);
+        Assert.Equal(500, At(wide, ListColumn.Name));
+
+        // The name gives way first, but not below what can be read; then the narrow ones; everything stays inside.
+        var middle = layout.Measure(720);
+        Assert.InRange(At(middle, ListColumn.Name), 200, 260);
+        Assert.Equal(160, At(middle, ListColumn.Type));
+        for (var room = 1100.0; room >= 485; room -= 7.5)
+        {
+            var widths = layout.Measure(room);
+            Assert.Equal(room, widths.Sum(), 0.001);
+            Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(widths, c) >= ColumnLayout.MinOf(c), $"{room} {c}: {At(widths, c)}"));
+        }
+        Assert.Equal(wide, layout.Measure(1100));
+        Assert.Equal(500, layout.ToSettings()!["name"]);
+    }
+
+    [Fact]
+    public void Dragging_in_a_squeezed_list_moves_only_the_separator_under_the_mouse()
+    {
+        var layout = new ColumnLayout();
+        layout.Load(new Dictionary<string, double> { ["name"] = 500, ["type"] = 160, ["size"] = 90, ["status"] = 130 });
+        var before = layout.Measure(560);
+        layout.Resize(ListColumn.Type, At(before, ListColumn.Type) - 10, 560);
+        var after = layout.Measure(560);
+        Assert.Equal(At(before, ListColumn.Name), At(after, ListColumn.Name));
+        Assert.Equal(At(before, ListColumn.Size), At(after, ListColumn.Size));
+        Assert.Equal(At(before, ListColumn.Status), At(after, ListColumn.Status));
+        Assert.Equal(At(before, ListColumn.Type) - 10, At(after, ListColumn.Type));
+    }
+
+    // ---- in the window ----
+
+    private static async Task<(MainWindow Window, HookedManager Manager)> OpenAsync(IReadOnlyDictionary<string, double>? saved = null)
+    {
+        var manager = new HookedManager();
+        await manager.StartAsync(TestContext.Current.CancellationToken);
+        await manager.UpdateSettingsAsync(manager.State!.Settings with { ColumnWidths = saved });
+        manager.Calls.Clear();
+        var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        window.Show();
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        await Headless.Settle();
+        return (window, manager);
+    }
+
+    private static int Saves(HookedManager manager) => manager.Calls.Count(c => c == "UpdateSettings");
+
+    private static ColumnSplitter Splitter(MainWindow window, ListColumn column) =>
+        window.GetVisualDescendants().OfType<ColumnSplitter>().Single(s => Grid.GetColumn(s) == (int)column);
+
+    private static Point Middle(MainWindow window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+    private static void AssertAligned(MainWindow window)
+    {
+        var lines = window.GetVisualDescendants().OfType<ColumnsPanel>().Where(p => p.IsEffectivelyVisible).ToList();
+        Assert.True(lines.Count > 5);
+        double[] Lefts(ColumnsPanel line) => [.. line.Children.Where(c => c is not ColumnSplitter && Grid.GetColumn(c) >= 2)
+            .Select(c => Math.Round(c.TranslatePoint(default, window)!.Value.X - c.Margin.Left, 1))];
+        var header = window.Find<ColumnsPanel>("HeaderLine")!;
+        foreach (var line in lines)
+        {
+            Assert.Equal(header.TranslatePoint(default, window)!.Value.X, line.TranslatePoint(default, window)!.Value.X);
+            Assert.Equal(header.Bounds.Width, line.Bounds.Width);
+            // Left edges of name and type tell the rest: the widths are the same object.
+            Assert.Equal(Lefts(header)[..2], Lefts(line)[..2]);
+        }
+    }
+
+    [Fact]
+    public Task Dragging_a_separator_moves_captions_and_rows_together_and_saves_once() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync();
+        AssertAligned(window);
+        var splitter = Splitter(window, ListColumn.Name);
+        Assert.NotNull(splitter.Cursor);
+        var from = Middle(window, splitter);
+        window.MouseDown(from, MouseButton.Left);
+        for (var i = 1; i <= 30; i++)
+        {
+            window.MouseMove(from.WithX(from.X + i));
+            await Headless.Settle();
+        }
+        Assert.Equal(from.X + 30, Middle(window, splitter).X, 0.6);
+        AssertAligned(window);
+        Assert.Equal(0, Saves(manager));
+        window.MouseUp(from.WithX(from.X + 30), MouseButton.Left);
+        await Headless.Settle();
+        Assert.Equal(1, Saves(manager));
+        var width = manager.State!.Settings.ColumnWidths!["name"];
+        Assert.Equal(width, window.Model.Columns.Measure(window.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width)[(int)ListColumn.Name]);
+        // Moving on without the button changes nothing.
+        window.MouseMove(from);
+        await Headless.Settle();
+        Assert.Equal(width, window.Model.Columns.ToSettings()!["name"]);
+        window.Close();
+
+        (window, _) = await OpenAsync(manager.State.Settings.ColumnWidths);
+        Assert.Equal(from.X + 30, Middle(window, Splitter(window, ListColumn.Name)).X, 0.6);
+        AssertAligned(window);
+        window.Close();
+    });
+
+    [Fact]
+    public Task A_click_saves_nothing_and_a_double_click_restores_that_column() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync(new Dictionary<string, double> { ["type"] = 80, ["size"] = 90 });
+        var at = Middle(window, Splitter(window, ListColumn.Type));
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        await Headless.Settle();
+        Assert.Equal(0, Saves(manager));
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        await Headless.Settle();
+        Assert.Equal(["size"], manager.State!.Settings.ColumnWidths!.Keys);
+        Assert.Equal(1, Saves(manager));
+        Assert.Equal(110, window.Model.Columns.Measure(700)[(int)ListColumn.Type]);
+        AssertAligned(window);
+        window.Close();
+    });
+
+    [Fact]
+    public Task The_arrow_keys_move_a_separator_and_save_when_let_go() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync();
+        var splitter = Splitter(window, ListColumn.Status);
+        splitter.Focus(NavigationMethod.Tab);
+        Assert.Same(splitter, window.FocusManager!.GetFocusedElement());
+        for (var i = 0; i < 4; i++) window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        await Headless.Settle();
+        Assert.Equal(0, Saves(manager));
+        window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        await Headless.Settle();
+        Assert.Equal(1, Saves(manager));
+        Assert.Equal(78 + 32, manager.State!.Settings.ColumnWidths!["status"]);
+        AssertAligned(window);
+        window.Close();
+    });
+
+    [Fact]
+    public Task The_menu_of_the_captions_restores_all_widths() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync(new Dictionary<string, double> { ["type"] = 80 });
+        Assert.True(window.Model.ResetColumnsCommand.CanExecute(null));
+        var at = window.Find<ColumnsPanel>("HeaderLine")!.TranslatePoint(new Point(80, 15), window)!.Value;
+        window.MouseDown(at, MouseButton.Right);
+        window.MouseUp(at, MouseButton.Right);
+        await Headless.Settle();
+        var item = window.GetVisualDescendants().OfType<MenuItem>().Single(i => i.Header as string == "恢复默认栏宽");
+        window.MouseDown(Middle(window, item), MouseButton.Left);
+        window.MouseUp(Middle(window, item), MouseButton.Left);
+        await Headless.Settle();
+        Assert.Null(manager.State!.Settings.ColumnWidths);
+        Assert.False(window.Model.ResetColumnsCommand.CanExecute(null));
+        window.Close();
+    });
+
+    [Fact]
+    public Task The_name_survives_the_smallest_window() => Headless.Run(async () =>
+    {
+        var (window, _) = await OpenAsync(new Dictionary<string, double> { ["name"] = 700, ["type"] = 300, ["size"] = 200, ["status"] = 300 });
+        var header = window.Find<ColumnsPanel>("HeaderLine")!;
+        var widths = window.Model.Columns.Measure(header.Bounds.Width);
+        Assert.Equal(header.Bounds.Width, widths.Sum(), 0.001);
+        Assert.True(widths[(int)ListColumn.Name] >= ColumnLayout.MinOf(ListColumn.Name));
+        AssertAligned(window);
+        window.Close();
+    });
+}

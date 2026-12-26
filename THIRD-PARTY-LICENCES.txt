@@ -1,5 +1,5 @@
-Mirrorgun uses the components below. Thanks to their authors. UE4SS is not included.
-Mirrorgun 使用了下面这些第三方组件，感谢它们的作者。UE4SS 不在这个包里，由玩家自己下载。
+Mirrorgun uses the components below. Thanks to their authors. UE4SS and ronbank are not included.
+Mirrorgun 使用了下面这些第三方组件，感谢它们的作者。UE4SS 和 ronbank 不在这个包里，由玩家自己下载。
 
 .NET 10（Microsoft，MIT）
 

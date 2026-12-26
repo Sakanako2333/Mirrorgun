@@ -72,7 +72,9 @@ internal static class ZipLayout
         Line($"{++step}. 先关闭游戏。"); // zh only
         if (game) Line($"{++step}. 把 zip 里的 ReadyOrNot 文件夹解压到游戏文件夹“Ready Or Not”，和那里已有的 ReadyOrNot 合并。在 Steam 库里右键游戏，选“管理”→“浏览本地文件”，打开的就是游戏文件夹。"); // zh only
         if (saves) Line($"{++step}. 把 zip 里 SaveGames 文件夹中的文件放到 %LocalAppData%\\ReadyOrNot\\Saved\\SaveGames。它们是地图缓存，不是游戏进度。"); // zh only
-        Line("用 Mirrorgun 的话不用解压，直接把这个 zip 拖进去。"); // zh only
+        // The importer asks which paks of several to install, as for every archive.
+        var several = files.Count(f => f.Kind == FileKind.Pak) > 1;
+        Line("用 Mirrorgun 的话不用解压，直接把这个 zip 拖进去。" + (several ? "它会问要装哪些文件，全部勾上。" : "")); // zh only
         if (isPatch || ue4ss || ronbank || replaces)
         {
             Line();
@@ -95,7 +97,7 @@ internal static class ZipLayout
         Line($"{++step}. Close the game.");
         if (game) Line($"{++step}. Extract the ReadyOrNot folder of this zip into the game folder \"Ready Or Not\", so that it merges with the ReadyOrNot folder already there. To open the game folder, right-click the game in your Steam library and choose Manage > Browse local files.");
         if (saves) Line($"{++step}. Put the files from the SaveGames folder of this zip into %LocalAppData%\\ReadyOrNot\\Saved\\SaveGames. They are map caches, not game progress.");
-        Line("With Mirrorgun there is no need to extract anything: drag this zip into it.");
+        Line("With Mirrorgun there is no need to extract anything: drag this zip into it." + (several ? " It asks which files to install: tick all of them." : ""));
         if (isPatch || ue4ss || ronbank || replaces)
         {
             Line();

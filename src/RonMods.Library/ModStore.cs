@@ -174,6 +174,8 @@ public sealed partial class ModStore : IModStore, IDisposable
                 KeepSeparateCopies = settingsFile.KeepSeparateCopies ?? true,
                 Language = settingsFile.Language,
                 Theme = settingsFile.Theme,
+                HighestPriorityFirst = settingsFile.HighestPriorityFirst,
+                ColumnWidths = settingsFile.ColumnWidths,
                 AutoUpdate = settingsFile.AutoUpdate ?? true,
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
             };
@@ -774,6 +776,8 @@ public sealed partial class ModStore : IModStore, IDisposable
             KeepSeparateCopies = settings.KeepSeparateCopies,
             Language = settings.Language,
             Theme = settings.Theme,
+            HighestPriorityFirst = settings.HighestPriorityFirst,
+            ColumnWidths = settings.ColumnWidths is { } widths ? new Dictionary<string, double>(widths) : null,
             AutoUpdate = settings.AutoUpdate,
             LibraryStaysAt = settings.LibraryStaysAt,
             LibraryId = _libraryId,

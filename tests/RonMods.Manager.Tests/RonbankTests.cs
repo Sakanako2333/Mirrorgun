@@ -282,8 +282,16 @@ public class RonbankTests : TestBase
         await Import(Loader);
         await Apply();
         W.Engine.Drift.Add(new DriftedFile(Target(RonbankPaths.Dll), DriftKind.Missing, "ronbank"));
+        W.Inspector.RonbankIsGone = true;
         await M.RefreshAsync(Ct);
         Assert.Contains("dsound.dll 不见了", Assert.Single(W.State.Notices));
+        // Not "installed", and not "download it" either: applying puts the library's copy back.
+        Assert.Equal((RonbankFound.None, false), (W.State.Ronbank.Game, W.State.Ronbank.IsMissing));
+        Assert.True(W.State.Preview.NeedsApply);
+        var applies = W.Engine.Applies;
+        await Apply();
+        Assert.Equal(applies + 1, W.Engine.Applies);
+        Assert.Equal([RonbankPaths.Dll, RonbankPaths.Settings], Ours());
     }
 
     [Fact]

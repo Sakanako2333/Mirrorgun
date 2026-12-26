@@ -9,9 +9,13 @@ public sealed partial class ModManager
 
     /// <summary>What the active profile puts into the game: preview, apply and the list all use the same one.</summary>
     /// <param name="Plan">The mods that are not blocked, without UE4SS itself.</param>
-    /// <param name="Files">Everything for the engine: the plan's files and what is needed of UE4SS.</param>
+    /// <param name="Files">Everything for the engine: the plan's files and what is needed of UE4SS and ronbank.</param>
     /// <param name="Blocks">Enabled mods of which nothing is installed.</param>
-    private sealed record Wanted(LoadOrderPlan Plan, IReadOnlyList<DesiredFile> Files, IReadOnlyDictionary<Guid, ModBlock> Blocks, Ue4ssChoice? Ue4ss);
+    private sealed record Wanted(LoadOrderPlan Plan, IReadOnlyList<DesiredFile> Files, IReadOnlyDictionary<Guid, ModBlock> Blocks, Ue4ssChoice? Ue4ss)
+    {
+        /// <summary>Set when ronbank had to be left out because its path is too long here.</summary>
+        public string? RonbankTooLong { get; init; }
+    }
 
     private ModPackage[] EnabledInOrder()
     {
@@ -26,11 +30,11 @@ public sealed partial class ModManager
     {
         var enabled = EnabledInOrder();
         IReadOnlySet<InstallTarget>? managed = null;
-        Ue4ssState? found = null;
-        if (enabled.Any(m => m.Ue4ss is not null))
+        EnvironmentReport? found = null;
+        if (enabled.Any(m => m.Ue4ss is not null || m.NeedsRonbank))
         {
             managed = engine.ManagedTargets;
-            found = inspector.Inspect(_game!, store.LibraryRoot, store.Settings, managed).Ue4ss;
+            found = inspector.Inspect(_game!, store.LibraryRoot, store.Settings, managed);
         }
         try
         {
@@ -44,13 +48,13 @@ public sealed partial class ModManager
 
     /// <param name="found">Null when the game folder could not be looked at. Then only what follows from the library blocks a mod.</param>
     /// <param name="engine">Null when it cannot be used now; then nobody knows which paths are too long.</param>
-    private Wanted Want(IReadOnlyList<ModPackage> enabledInOrder, Ue4ssState? found, IReadOnlySet<InstallTarget>? managed, IDeploymentEngine? engine)
+    private Wanted Want(IReadOnlyList<ModPackage> enabledInOrder, EnvironmentReport? found, IReadOnlySet<InstallTarget>? managed, IDeploymentEngine? engine)
     {
         managed ??= NothingManaged;
         // Without the library everything would look incomplete; that is reported once, not per mod.
         var libraryThere = !LibraryMissing;
         var needsUe4ss = enabledInOrder.Any(m => m.Ue4ss is not null);
-        var choice = found is null || !needsUe4ss ? null : Ue4ssChoice.Of(found, store.Loader, !libraryThere || LoaderFilesThere());
+        var choice = found is null || !needsUe4ss ? null : Ue4ssChoice.Of(found.Ue4ss, store.Loader, !libraryThere || LoaderFilesThere());
 
         var blocks = new Dictionary<Guid, ModBlock>();
         foreach (var mod in enabledInOrder)
@@ -63,17 +67,23 @@ public sealed partial class ModManager
             foreach (var refused in plan.Refused) blocks[refused.ModId] = new ModBlock(BlockReason.ReimportNeeded, refused.Message);
             if (plan.Refused.Count > 0) free = free.Where(m => !blocks.ContainsKey(m.Id)).ToArray();
             var files = plan.Files.ToList();
-            if (choice is { Layout: { } layout }) AddUe4ss(files, free, choice, layout, found!, managed);
+            if (choice is { Layout: { } layout }) AddUe4ss(files, free, choice, layout, found!.Ue4ss, managed);
+            AddRonbank(files, free, found?.Ronbank, libraryThere);
 
             // Without these mods the rest is planned anew: a file they covered may come up, or UE4SS may not be needed.
             var before = blocks.Count;
+            string? ronbankTooLong = null;
             foreach (var refused in engine?.FindTooLong(files) ?? [])
             {
-                if (refused.ModId != IModStore.LoaderId) blocks[refused.ModId] = new ModBlock(BlockReason.PathTooLong, refused.Message);
+                if (refused.ModId == IModStore.BankLoaderId) ronbankTooLong = refused.Message;
+                else if (refused.ModId != IModStore.LoaderId) blocks[refused.ModId] = new ModBlock(BlockReason.PathTooLong, refused.Message);
                 else foreach (var mod in free.Where(m => m.Ue4ss is not null))
                     blocks.TryAdd(mod.Id, new ModBlock(BlockReason.PathTooLong, Trf($"这个 mod 需要 UE4SS，但 UE4SS 放不进这个游戏文件夹，{Ue4ssChoice.NotInstalled}{refused.Message}")));
             }
-            if (blocks.Count == before) return new Wanted(plan, files, blocks, choice);
+            if (blocks.Count != before) continue;
+            // No reason to block a mod: its sounds are only silent.
+            if (ronbankTooLong is not null) files.RemoveAll(f => f.ModId == IModStore.BankLoaderId);
+            return new Wanted(plan, files, blocks, choice) { RonbankTooLong = ronbankTooLong };
         }
     }
 
@@ -125,7 +135,9 @@ public sealed partial class ModManager
             new(IModStore.LoaderId, LoaderName, source, target, FileKind.Ue4ssCore, size) { SeparateCopy = true };
     }
 
-    private bool LoaderFilesThere() => store.Loader is { } loader && loader.InstallFiles.All(f => File.Exists(store.GetSourcePath(loader, f)));
+    private bool LoaderFilesThere() => store.Loader is { } loader && FilesThere(loader);
+
+    private bool FilesThere(ModPackage loader) => loader.InstallFiles.All(f => File.Exists(store.GetSourcePath(loader, f)));
 
     // ---- why a mod cannot be installed ----
 
@@ -198,22 +210,32 @@ public sealed partial class ModManager
     private static void AddLoaderNotices(List<string> notices, Wanted wanted, Ue4ssState found, DeploymentPreview? preview)
     {
         if (wanted.Ue4ss is not { FromLibrary: true }) return;
-        var core = wanted.Files.Where(f => f.ModId == IModStore.LoaderId && f.Target.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(f => f.Target).ToHashSet();
-        var gone = preview?.Drifted.Where(d => d.Kind == DriftKind.Missing && core.Contains(d.Target)).Select(d => Path.GetFileName(d.Target.RelativePath)).ToArray() ?? [];
+        var gone = GoneFromGame(wanted, preview, IModStore.LoaderId);
         if (gone.Length > 0)
             notices.Add(Trf($"游戏里 UE4SS 的 {string.Join(Tr("、"), gone)} 不见了，可能被杀毒软件隔离了，脚本类 mod 现在不会生效。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
-        if (core.Count > 0 && found is { Owner: Ue4ssOwner.Managed, Problem: Ue4ssProblem.ProxyDoesNotFit })
+        if (DllsOf(wanted, IModStore.LoaderId).Count > 0 && found is { Owner: Ue4ssOwner.Managed, Problem: Ue4ssProblem.ProxyDoesNotFit })
             notices.Add(Tr("游戏里的 dwmapi.dll 被换成了旧版 3.0.1 的，UE4SS 不会启动，脚本类 mod 现在不会生效。请删掉游戏 Win64 文件夹里的 dwmapi.dll，再点“应用”。"));
     }
 
+    private static HashSet<InstallTarget> DllsOf(Wanted wanted, Guid loaderId) =>
+        wanted.Files.Where(f => f.ModId == loaderId && f.Target.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(f => f.Target).ToHashSet();
+
+    /// <summary>Names of the dlls of UE4SS or ronbank that we installed and that are gone. Virus scanners take them.</summary>
+    private static string[] GoneFromGame(Wanted? wanted, DeploymentPreview? preview, Guid loaderId)
+    {
+        if (wanted is null || preview is null) return [];
+        var dlls = DllsOf(wanted, loaderId);
+        return preview.Drifted.Where(d => d.Kind == DriftKind.Missing && dlls.Contains(d.Target)).Select(d => Path.GetFileName(d.Target.RelativePath)).ToArray();
+    }
+
     /// <summary>
-    /// After lost records our own UE4SS looks like one put in by hand. The same dll as in the library is the only hint,
+    /// After lost records our own UE4SS or ronbank looks like one put in by hand. The same dll as in the library is the only hint,
     /// good enough for a message but not for removing it.
     /// </summary>
-    private bool HasUnrecordedLoader(IDeploymentEngine engine) =>
-        store.Loader?.InstallFiles.FirstOrDefault(f => Enum.GetValues<Ue4ssLayout>().Any(l => Ue4ssChoice.Dll(l).Equals(f.Target))) is { } dll
+    private bool HasUnrecorded(IDeploymentEngine engine, ModPackage? loader, params InstallTarget[] dlls) =>
+        loader?.InstallFiles.FirstOrDefault(f => dlls.Contains(f.Target)) is { } dll
         && File.Exists(_game!.Resolve(dll.Target!)) && !engine.ManagedTargets.Contains(dll.Target!)
-        && SameContent(_game.Resolve(dll.Target!), store.GetSourcePath(store.Loader, dll));
+        && SameContent(_game.Resolve(dll.Target!), store.GetSourcePath(loader, dll));
 
     /// <summary>UE4SS's own logs are kept in the same place, but they are nothing the player changed.</summary>
     private static StoredPlayerFiles[] WithoutLogs(IReadOnlyList<StoredPlayerFiles> stored) => stored.Select(s =>

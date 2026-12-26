@@ -4,7 +4,7 @@ using RonMods.Contracts;
 namespace RonMods.Deployment;
 
 /// <summary>
-/// The part of the plan about files in script folders and of UE4SS that the player changed or a mod wrote.
+/// The part of the plan about files in script folders, of UE4SS and of ronbank that the player changed or a mod wrote.
 /// Such a file is only ever moved: it is in the game, or in player-files, or among the outdated ones there.
 /// </summary>
 internal sealed partial class Planner
@@ -58,6 +58,9 @@ internal sealed partial class Planner
     private Slot? _oldLoader;
     private Slot? _newLoader;
     private string? _newLoaderSha;
+    // ronbank's dll, before and after.
+    private Slot? _oldBankDll;
+    private Slot? _newBankDll;
 
     private string ModsRoot(Ue4ssLayout layout) => Resolve(InstallTarget.Create(TargetRoot.Game, Ue4ssPaths.ModsRoot(layout)));
 
@@ -76,6 +79,7 @@ internal sealed partial class Planner
                 _entryTargets.Add(slot.Target.Key);
                 if (FolderOf(entry.Kind, slot.Target) is { } folder) _oldFolders.TryAdd(folder.Id, folder);
                 if (PlayerStore.IsLoaderDll(entry.Kind, slot.Target)) _oldLoader = slot;
+                if (PlayerStore.IsBankDll(entry.Kind, slot.Target)) _oldBankDll = slot;
                 if (slot.Key is not null && slot.Desired is null) _leaving.TryAdd(slot.Key.Id, slot);
             }
             if (slot.Desired is { } file)
@@ -83,6 +87,7 @@ internal sealed partial class Planner
                 _wantedTargets.Add(slot.Target.Key);
                 if (FolderOf(file.Kind, slot.Target) is { } folder) _wantedFolders.TryAdd(folder.Id, folder);
                 if (PlayerStore.IsLoaderDll(file.Kind, slot.Target)) _newLoader = slot;
+                if (PlayerStore.IsBankDll(file.Kind, slot.Target)) _newBankDll = slot;
             }
         }
     }
@@ -101,7 +106,7 @@ internal sealed partial class Planner
     /// </summary>
     private bool Revive(Slot slot, DesiredFile file)
     {
-        if (Ue4ssPaths.IsPlayerEditable(file.Target) || SourceStat(file.SourcePath) is not { IsDirectory: false } source || source.Size != file.Size) return false;
+        if (PlayerStore.IsEditable(file.Target) || SourceStat(file.SourcePath) is not { IsDirectory: false } source || source.Size != file.Size) return false;
         // The same version stays as it is, and a file that is not ours is dealt with first.
         if (slot.Entry is { } entry ? entry.Sha256 is null || (SamePath(entry.SourcePath, file.SourcePath) && entry.Size == source.Size && entry.SourceMtimeTicks == source.MtimeTicks)
             : slot.Stat is not null && !slot.Outdated) return false;
@@ -135,9 +140,9 @@ internal sealed partial class Planner
             return Incoming.Needed;
         }
 
-        if (slot.Stat is not null && FolderOf(file.Kind, slot.Target) is { } here && _oldFolders.ContainsKey(here.Id))
+        if (slot.Stat is not null && (FolderOf(file.Kind, slot.Target) is { } here ? _oldFolders.ContainsKey(here.Id) : file.Kind == FileKind.BankLoader && _oldBankDll is not null))
         {
-            // The mod made this file itself so far, or it was there before us; the new version brings one of the same name.
+            // The mod (or the player, beside our ronbank) made this file so far, or it was there before us; the new version brings one of the same name.
             if (SameAsSource(slot, file)) return null;
             RequireSource(file);
             // Code that was there before us is backed up like any other file in the way.
@@ -197,7 +202,7 @@ internal sealed partial class Planner
     private bool Fits(DesiredFile file, string? original, string? loader)
     {
         var settingsOfLoader = file.Kind == FileKind.Ue4ssCore && PlayerStore.Same(PlayerStore.KeyOf(file.Kind, file.Target).Path, PlayerStore.SettingsFile);
-        if (Ue4ssPaths.IsPlayerEditable(file.Target) && (!settingsOfLoader || loader == NewLoaderSha())) return true;
+        if (PlayerStore.IsEditable(file.Target) && (!settingsOfLoader || loader == NewLoaderSha())) return true;
         return original is not null && original == Hash(file.SourcePath);
     }
 
@@ -256,14 +261,21 @@ internal sealed partial class Planner
         {
             var folder = FolderOf(entry!.Kind, slot.Target);
             var stillWanted = entry.Kind == FileKind.Ue4ssCore ? _newLoader is not null
+                : entry.Kind == FileKind.BankLoader ? _newBankDll is not null
                 : folder is not null && (_wantedFolders.ContainsKey(folder.Id) || _wantedFolders.ContainsKey(folder.Elsewhere.Id));
             if (slot.Outdated)
             {
                 Retire(slot.Path, key, slot.Stat!.Size, replaced: true, entry.Sha256);
             }
-            else if (stillWanted && !Ue4ssPaths.IsPlayerEditable(slot.Target))
+            else if (stillWanted && !PlayerStore.IsEditable(slot.Target))
             {
                 Retire(slot.Path, key, slot.Stat!.Size, replaced: false, entry.Sha256);
+            }
+            else if (stillWanted && entry is { Kind: FileKind.BankLoader, HasBackup: false })
+            {
+                // The new version has no settings file; the player's works with it all the same.
+                _plan.PlayerFiles.Add(new PlayerFileStep(PlayerFileAction.Keep, key.Folder, key.Path));
+                return;
             }
             else if (stillWanted && folder is not null && !entry.HasBackup)
             {
@@ -509,6 +521,7 @@ internal sealed partial class Planner
                 if (!stored.Gone && stored.Original is not null && !stored.Path.StartsWith(PlayerStore.SameNamePrefix, StringComparison.OrdinalIgnoreCase)) RetireStored(stored, replaced: false);
         }
         FinishLoader(loaderNow, slots, inUse);
+        FinishBankLoader(next.Select(e => e.Target).ToList(), next.Any(e => PlayerStore.IsBankDll(e.Entry.Kind, e.Target)));
         WriteIndexes();
         SaySummary();
     }
@@ -569,9 +582,14 @@ internal sealed partial class Planner
             var target = InGame($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}/{stored.Path[prefix.Length..]}");
             if (_wantedTargets.Contains(target.Key)) continue;
             if (stored.Original is not null && !Ue4ssPaths.IsPlayerEditable(target)) RetireStored(stored, replaced: false);
-            else if (MoveIntoGame(stored.FullPath, target, stored.Stat.Size)) TakeOut(stored);
-            else _plan.Warnings.Add(Trf($"{Resolve(target)} 这个位置不能放，或者已经有别的文件，所以之前收好的那份没有放回，仍保存在 {stored.FullPath}。"));
+            else Refill(stored, target);
         }
+    }
+
+    private void Refill(StoredFile stored, InstallTarget target)
+    {
+        if (MoveIntoGame(stored.FullPath, target, stored.Stat.Size)) TakeOut(stored);
+        else _plan.Warnings.Add(Trf($"{Resolve(target)} 这个位置不能放，或者已经有别的文件，所以之前收好的那份没有放回，仍保存在 {stored.FullPath}。"));
     }
 
     /// <param name="recorded">Files with an entry of their own from now on; it says what becomes of them.</param>
@@ -586,12 +604,12 @@ internal sealed partial class Planner
             if (!_wantedTargets.Contains(file.Target.Key) && !busy.Contains(file.Path)) _plan.FoundFiles.Add(new DirRef(file.Target.Root, file.Target.RelativePath));
     }
 
-    // ---------- UE4SS itself ----------
+    // ---------- UE4SS and ronbank themselves ----------
 
-    private List<(string Path, InstallTarget Target, long Size)> RuntimeFiles(Ue4ssLayout layout, List<string> folders)
+    private List<(string Path, InstallTarget Target, long Size)> RuntimeFiles(IReadOnlyList<string> names, List<string> folders)
     {
         var files = new List<(string, InstallTarget, long)>();
-        foreach (var name in Ue4ssPaths.RuntimeFiles(layout))
+        foreach (var name in names)
         {
             var target = InGame(name.TrimEnd('/'));
             var path = Resolve(target);
@@ -617,7 +635,7 @@ internal sealed partial class Planner
         if (now is not null)
         {
             var layout = PlayerStore.LayoutOf(now);
-            var runtime = RuntimeFiles(layout, []).Select(f => f.Target).ToList();
+            var runtime = RuntimeFiles(Ue4ssPaths.RuntimeFiles(layout), []).Select(f => f.Target).ToList();
             if (stays) _plan.FoundFiles.AddRange(_manifest.FoundFiles.Where(f => runtime.Contains(InstallTarget.Create(f.Root, f.RelativePath))));
             else if (slots.First(s => s.Target.Equals(now)).In != Incoming.Adopt) _plan.FoundFiles.AddRange(runtime.Select(t => new DirRef(t.Root, t.RelativePath)));
         }
@@ -625,23 +643,9 @@ internal sealed partial class Planner
 
         var oldLayout = PlayerStore.LayoutOf(_oldLoader.Target);
         var folders = new List<string>();
-        var left = RuntimeFiles(oldLayout, folders).Where(f => !_found.Contains(f.Target.Key) && !_entryTargets.Contains(f.Target.Key)).ToList();
-        if (left.Count > 0)
-        {
-            var logs = Path.Combine(_playerRoot, PlayerStore.LoaderFolder, PlayerStore.LogFolder);
-            RefuseLinks(logs);
-            var oldFolders = new List<string>();
-            foreach (var (path, _) in PlayerStore.Walk(_fs, logs, oldFolders))
-            {
-                _plan.Vacate.Add(MoveOp(path, path + StateFiles.Old, foreign: false));
-                _plan.Cleanup.Add(path + StateFiles.Old);
-            }
-            foreach (var dir in oldFolders) PruneStore(dir);
-            var root = Ue4ssPaths.Root(oldLayout) + "/";
-            foreach (var (path, target, size) in left)
-                MoveIntoStore(path, Path.Combine(logs, target.RelativePath[root.Length..].Replace('/', Path.DirectorySeparatorChar)), size);
-            _plan.PruneDirs.AddRange(folders);
-        }
+        var left = RuntimeFiles(Ue4ssPaths.RuntimeFiles(oldLayout), folders).Where(f => !_found.Contains(f.Target.Key) && !_entryTargets.Contains(f.Target.Key)).ToList();
+        StoreLogs(left, PlayerStore.LoaderFolder, Ue4ssPaths.Root(oldLayout));
+        if (left.Count > 0) _plan.PruneDirs.AddRange(folders);
 
         var mods = ModsRoot(oldLayout);
         if (_fs.Stat(mods) is not { IsDirectory: true, IsLink: false }) return;
@@ -652,6 +656,77 @@ internal sealed partial class Planner
         _plan.Warnings.Add(Trf($"{mods} 里还有不是管理器装的脚本 mod：{string.Join(Tr("、"), others)}。它们留在原处，但没有 UE4SS 时不会运行。"));
         _quietFolders.Add(mods);
         _quietFolders.Add(Path.GetDirectoryName(mods)!);
+    }
+
+    /// <summary>What a loader wrote leaves with it. Only the files of its last stay are kept.</summary>
+    /// <param name="root">The folder in the game the files are in.</param>
+    private void StoreLogs(List<(string Path, InstallTarget Target, long Size)> files, string loader, string root)
+    {
+        if (files.Count == 0) return;
+        var logs = Path.Combine(_playerRoot, loader, PlayerStore.LogFolder);
+        RefuseLinks(logs);
+        var oldFolders = new List<string>();
+        foreach (var (path, _) in PlayerStore.Walk(_fs, logs, oldFolders))
+        {
+            _plan.Vacate.Add(MoveOp(path, path + StateFiles.Old, foreign: false));
+            _plan.Cleanup.Add(path + StateFiles.Old);
+        }
+        foreach (var dir in oldFolders) PruneStore(dir);
+        foreach (var (path, target, size) in files)
+            MoveIntoStore(path, Path.Combine(logs, target.RelativePath[(root.Length + 1)..].Replace('/', Path.DirectorySeparatorChar)), size);
+    }
+
+    /// <summary>
+    /// ronbank's dll is only ever put into an empty place: a dsound.dll we did not install belongs to somebody else, also
+    /// when it is ronbank, and is neither replaced nor taken into the records. Then the settings are left out too, so
+    /// that they do not change how the other one works. The sounds of the mods are installed all the same.
+    /// </summary>
+    private IReadOnlyList<DesiredFile> WithoutBlockedBankLoader(IReadOnlyList<DesiredFile> desired, Dictionary<string, Slot> byKey)
+    {
+        if (desired.FirstOrDefault(f => f.Kind == FileKind.BankLoader) is not { } any) return desired;
+        foreach (var file in desired)
+            if (file.Kind == FileKind.BankLoader) Validate(file);
+        var target = InGame(RonbankPaths.Dll);
+        var path = Resolve(target);
+        string reason;
+        if (byKey.TryGetValue(target.Key, out var ours))
+        {
+            if (ours.Status != Status.Unsafe) return desired;
+            reason = Trf($"不能写入 {path}：{PathProblem(target, path)}。所以 {any.ModName} 没有装进游戏，其他 mod 不受影响。");
+        }
+        else
+        {
+            if (_fs.Stat(path) is null) return desired;
+            reason = Trf($"游戏里已经有 {path}，不是管理器放的，所以没有动它，也没有装入 mod 库里的 {any.ModName}。如果它不是 ronbank，需要 ronbank 的声音不会播放。");
+        }
+        _plan.Skipped.Add(new SkippedFile(target, any.ModId, reason));
+        _plan.Warnings.Add(reason);
+        return desired.Where(f => f.Kind != FileKind.BankLoader).ToList();
+    }
+
+    /// <param name="recorded">Targets with an entry from now on.</param>
+    /// <param name="stays">Our dll is in the game after this run.</param>
+    private void FinishBankLoader(List<InstallTarget> recorded, bool stays)
+    {
+        if (!stays && _oldBankDll is null) return;
+        var settings = InGame(RonbankPaths.Settings);
+        // The log, and settings the player wrote beside a ronbank that came without any.
+        var loose = RuntimeFiles([RonbankPaths.Log, RonbankPaths.Settings], []).Where(f => !_entryTargets.Contains(f.Target.Key) && !recorded.Contains(f.Target)).ToList();
+        if (stays && _oldBankDll is not null)
+        {
+            _plan.FoundFiles.AddRange(_manifest.FoundFiles.Where(f => loose.Any(l => l.Target.Equals(InstallTarget.Create(f.Root, f.RelativePath)))));
+        }
+        else if (stays)
+        {
+            _plan.FoundFiles.AddRange(loose.Select(f => new DirRef(f.Target.Root, f.Target.RelativePath)));
+            if (!recorded.Contains(settings) && StoreOf(PlayerStore.BankLoaderFolder).Files.FirstOrDefault(f => !f.Gone && PlayerStore.Same(f.Path, RonbankPaths.SettingsName)) is { } stored) Refill(stored, settings);
+        }
+        else
+        {
+            var made = loose.Where(f => !_found.Contains(f.Target.Key)).ToList();
+            foreach (var file in made.Where(f => f.Target.Equals(settings))) Keep(file.Path, PlayerStore.KeyOf(FileKind.BankLoader, settings), file.Size, null);
+            StoreLogs(made.Where(f => !f.Target.Equals(settings)).ToList(), PlayerStore.BankLoaderFolder, GameFolders.Binaries);
+        }
     }
 
     private bool IsQuietFolder(string path) =>

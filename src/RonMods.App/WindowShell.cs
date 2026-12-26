@@ -3,6 +3,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
+using RonMods.Dialogs;
 using RonMods.Ui;
 
 namespace RonMods.App;
@@ -50,15 +51,24 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
-    public async Task<string?> PickPackDestinationAsync(string suggestedName)
+    // Not part of IDialogs, so the demo shows the real window too.
+    public Task<ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan) => Dialogs.Dialogs.ShowModExportAsync(owner, mod, plan);
+
+    public Task<bool> ShowAboutAsync(AboutInfo info) => Dialogs.Dialogs.ShowAboutAsync(owner, info, OpenPageAsync);
+
+    public Task<string?> PickPackDestinationAsync(string suggestedName) => PickDestinationAsync(Tr("导出分组"), Tr("分组文件"), MainViewModel.PackExtension, suggestedName);
+
+    public Task<string?> PickZipDestinationAsync(string suggestedName) => PickDestinationAsync(Tr("导出为 zip"), Tr("zip 压缩包"), MainViewModel.ZipExtension, suggestedName);
+
+    private async Task<string?> PickDestinationAsync(string title, string kind, string extension, string suggestedName)
     {
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = Tr("导出分组"),
+            Title = title,
             SuggestedFileName = suggestedName,
-            DefaultExtension = MainViewModel.PackExtension.TrimStart('.'),
+            DefaultExtension = extension.TrimStart('.'),
             ShowOverwritePrompt = true,
-            FileTypeChoices = [new FilePickerFileType(Tr("分组文件")) { Patterns = ["*" + MainViewModel.PackExtension] }],
+            FileTypeChoices = [new FilePickerFileType(kind) { Patterns = ["*" + extension] }],
         });
         return file?.TryGetLocalPath();
     }

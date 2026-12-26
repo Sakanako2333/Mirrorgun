@@ -35,9 +35,11 @@ public sealed partial class MainWindow : Window
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
         IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log?.Folder);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
-        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates };
+        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show };
         _model.RestartRequested += Close;
         _model.BringIntoViewRequested += BringIntoView;
+        ActualThemeVariantChanged += (_, _) => _model.IsDark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
+        _model.IsDark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
         DataContext = _model;
 
         ModList.ItemsSource = _model.Rows;

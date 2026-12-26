@@ -11,7 +11,10 @@ public interface IProgramUpdates
 {
     string CurrentVersion { get; }
 
-    /// <summary>Downloaded and checked; installed by the next start, or at once with <see cref="InstallAfterExit"/>.</summary>
+    /// <summary>Newer than this version, as far as is known. Nothing of it was downloaded; that takes the player's click.</summary>
+    ProgramRelease? Available => null;
+
+    /// <summary>Downloaded and checked. Installed only with <see cref="InstallAfterExit"/>, never by itself.</summary>
     ProgramRelease? Ready { get; }
 
     /// <summary>Set for the first start of a new version.</summary>
@@ -26,14 +29,21 @@ public interface IProgramUpdates
     /// <summary>At most once a day, whatever the answer was.</summary>
     bool IsCheckDue { get; }
 
-    /// <summary>Looks for a newer version and downloads it. Null when this one is the newest.</summary>
+    /// <summary>
+    /// Looks for a newer version and sets <see cref="Available"/>. Downloads nothing but its description. Null when this one is
+    /// the newest. Also returns a version that did not start here once, which <see cref="Available"/> leaves out: the player asked.
+    /// </summary>
     /// <exception cref="ManagerException">Offline, or what came is not right. Nothing was changed.</exception>
-    Task<ProgramRelease?> CheckAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
+    Task<ProgramRelease?> CheckAsync(CancellationToken ct);
+
+    /// <summary>Downloads the version found by <see cref="CheckAsync"/>; it is <see cref="Ready"/> then.</summary>
+    /// <exception cref="ManagerException">Offline, or what came is not right. Nothing was changed.</exception>
+    Task<ProgramRelease> DownloadAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
 
     /// <summary>A package of this program, as published. Looks into the zip.</summary>
     bool IsPackage(string path);
 
-    /// <summary>The same as <see cref="CheckAsync"/> with a package the player has, for those who cannot reach GitHub.</summary>
+    /// <summary>The same as <see cref="DownloadAsync"/> with a package the player has, for those who cannot reach GitHub.</summary>
     /// <returns>Null when it is not newer than this version.</returns>
     Task<ProgramRelease?> TakePackageAsync(string path, CancellationToken ct);
 

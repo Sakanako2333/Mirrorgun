@@ -30,6 +30,7 @@ public static class Texts
         FileKind.LogicModPak => "LogicMods",
         FileKind.Ue4ssMod => Tr("脚本"),
         FileKind.Ue4ssCore => Tr("UE4SS 本体"),
+        FileKind.BankLoader => "ronbank",
         FileKind.PlayerSave => Tr("游戏存档"),
         FileKind.Config => Tr("配置文件"),
         FileKind.Injector => Tr("注入文件"),

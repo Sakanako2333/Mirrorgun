@@ -134,6 +134,8 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private bool _hasSkipped;
     [ObservableProperty] private ScriptInfo? _script;
     [ObservableProperty] private bool _hasScript;
+    [ObservableProperty] private RonbankInfo? _ronbank;
+    [ObservableProperty] private bool _hasRonbank;
 
     internal DetailViewModel(Guid modId, Func<Guid, string?, Task<bool>> saveNotes, Func<Guid, Guid, Task> moveBelow)
     {
@@ -205,6 +207,8 @@ public sealed partial class DetailViewModel : ObservableObject
         HasBlock = Block is not null;
         Script = ScriptInfo.Of(mod, state);
         HasScript = Script is not null;
+        Ronbank = RonbankInfo.Of(mod, state, enabled);
+        HasRonbank = Ronbank is not null;
 
         var facts = BuildFacts(mod);
         if (!Facts.SequenceEqual(facts)) Facts = facts;
@@ -267,11 +271,12 @@ public sealed partial class DetailViewModel : ObservableObject
                 Trf($@"放进 {Texts.Folder(place)[(GameFolders.Binaries.LastIndexOf('/') + 1)..]}。你改过的设置会保留"),
                 NameList(files.Select(f => Texts.FullPath(Ue4ssPaths.ToLayout(f.Target!, layout)))), true));
         }
-        foreach (var group in mod.InstallFiles.Where(f => f.Kind != FileKind.Ue4ssMod).GroupBy(f => (f.Kind, Folder: Texts.Folder(f.Target!))))
+        foreach (var group in mod.InstallFiles.Where(f => f.Kind != FileKind.Ue4ssMod).GroupBy(f => (f.Kind, Folder: Texts.Folder(f.Target!), ByRonbank: f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!))))
         {
             var files = group.ToList();
             var destination = group.Key.Kind switch
             {
+                FileKind.FmodBank when group.Key.ByRonbank => Trf($@"放进 {group.Key.Folder}，是新增的声音，由 ronbank 加载"),
                 FileKind.FmodBank or FileKind.Movie => Trf($@"放进 {group.Key.Folder}。同名的游戏原文件会先备份，停用后还原"),
                 FileKind.LogicModPak => Trf($@"放进 {group.Key.Folder}，由 UE4SS 加载"),
                 FileKind.WorldGenSave => Trf($@"放进 {group.Key.Folder}。这是地图缓存，不是你的游戏进度；要和地图版本一致"),
@@ -303,6 +308,11 @@ public sealed partial class DetailViewModel : ObservableObject
         var bundled = mod.Files.Where(f => f.Kind == FileKind.Ue4ssCore).ToList();
         if (bundled.Count > 0)
             result.Add(new DetailFile(Tr("自带的 UE4SS"), Texts.Size(bundled.Sum(f => f.Size)), Tr("不算 mod 的一部分，不会覆盖你在用的 UE4SS"), NameList(bundled.Select(f => f.LibraryPath)), false));
+
+        var ronbank = mod.Files.Where(f => f.Kind == FileKind.BankLoader).ToList();
+        if (ronbank.Count > 0)
+            result.Add(new DetailFile(Tr("自带的 ronbank"), Texts.Size(ronbank.Sum(f => f.Size)), Tr("不算 mod 的一部分，不使用这一份"), NameList(ronbank.Select(f => f.LibraryPath)), false));
+        bundled.AddRange(ronbank);
 
         var skipped = mod.Files.Except(lost).Except(bundled).Where(f => f.Selected && (f.Target is null || !f.Kind.CanDeploy())).ToList();
         if (skipped.Count > 0)

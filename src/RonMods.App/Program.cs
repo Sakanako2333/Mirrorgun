@@ -25,10 +25,9 @@ internal static class Program
         Language.Use(Environment.GetEnvironmentVariable("RONMODS_LANG") ?? ModStore.ReadLanguage(new AppPaths().DataRoot) ?? Language.FromSystem);
         var demo = args.Contains("--demo");
         var paths = new AppPaths();
-        // Only the published program replaces itself. The waiting version goes in before anything is opened.
+        // Only the published program replaces itself, and only after the player pressed the button.
         var swap = !demo && paths.ProgramFolder is { } folder ? new ProgramSwap(paths.DataRoot, folder) : null;
         var start = swap?.OnStart(args) ?? UpdateStart.Nothing;
-        if (start.Exit) return;
         _swap = swap;
         if (!demo) _updates = new ProgramUpdates(paths.DataRoot, paths.ProgramFolder, start);
         BuildAvaloniaApp(demo).StartWithClassicDesktopLifetime(args);
@@ -51,6 +50,7 @@ internal static class Program
     {
         if (demo) return new MainWindow(new DemoManager(), new DemoDialogs(), new DemoPageOpener());
         var paths = new AppPaths();
+        ThemeChoice.Show(ModStore.ReadTheme(paths.DataRoot));
         _log = ActivityLog.Open(paths.DataRoot);
         var window = new MainWindow(Composition.CreateManager(paths), new Dialogs.Dialogs(), null, _log, _updates);
         window.Opened += (_, _) => _swap?.SayHello();

@@ -6,7 +6,14 @@ public sealed record PackageEntry(string Path, long Size);
 /// <summary>Everything found in one import source.</summary>
 /// <param name="SourceName">File name shown to the user, e.g. "Forest House-1235-1-0-1797480690.zip".</param>
 /// <param name="Rejected">Entries dropped for safety (path escapes, illegal names), with the reason.</param>
-public sealed record PackageListing(string SourceName, IReadOnlyList<PackageEntry> Entries, IReadOnlyList<RejectedEntry> Rejected);
+public sealed record PackageListing(string SourceName, IReadOnlyList<PackageEntry> Entries, IReadOnlyList<RejectedEntry> Rejected)
+{
+    /// <summary>
+    /// Set by the manager after it looked at the content: the entry (SourcePath) that is ronbank's dsound.dll. The analyzer sees names
+    /// only, and other tools use that name as well; without this the file counts as an injector.
+    /// </summary>
+    public string? RonbankDll { get; init; }
+}
 
 public sealed record RejectedEntry(string RawPath, string Reason);
 
@@ -115,6 +122,16 @@ public sealed record PackageAnalysis(
     /// <summary>The archive is UE4SS itself and nothing else that can be installed. Importing it sets <see cref="IModStore.Loader"/>.</summary>
     public bool IsLoaderOnly { get; init; }
 
+    /// <summary>
+    /// ronbank found in the archive; only when <see cref="PackageListing.RonbankDll"/> was set. Its files are also in
+    /// <see cref="Files"/>, but there without a target, and <see cref="IPackageAnalyzer.Resolve"/> never selects them. The one in a
+    /// mod's archive is not used: its author asks for that, and there is one copy for all mods.
+    /// </summary>
+    public BundledBankLoader? BankLoader { get; init; }
+
+    /// <summary>The archive is ronbank and nothing else that can be installed. Importing it sets <see cref="IModStore.BankLoader"/>.</summary>
+    public bool IsBankLoaderOnly { get; init; }
+
     /// <summary>mods.txt in the archive, if any. Its content decides about script folders without an enabled.txt.</summary>
     public string? ModsTxtPath { get; init; }
 }
@@ -124,6 +141,9 @@ public sealed record PackageAnalysis(
 /// <param name="Files">Kind Ue4ssCore with their targets in <paramref name="Layout"/>; without documentation and without mods.txt.</param>
 public sealed record BundledLoader(Ue4ssLayout Layout, string? Version, bool Complete, IReadOnlyList<PlannedFile> Files);
 
+/// <param name="Files">Kind BankLoader with their targets: the dll first, and ronbank.ini when it lies beside it.</param>
+public sealed record BundledBankLoader(IReadOnlyList<PlannedFile> Files);
+
 /// <summary>What the user picked in the import dialog.</summary>
 public sealed record ImportChoices(
     string Name,
@@ -132,6 +152,9 @@ public sealed record ImportChoices(
 {
     /// <summary>Also keep the UE4SS from the archive. Ignored when the library or the game already has one, except for an archive that is only UE4SS.</summary>
     public bool UseBundledLoader { get; init; }
+
+    /// <summary>The player wants to keep a build of ronbank that nobody looked at (<see cref="RonbankCheck.IsKnown"/> is false).</summary>
+    public bool TrustBankLoader { get; init; }
 
     /// <summary>The player's answer to "a patch, or another mod?". Null = not asked; what the files look like counts then.</summary>
     public bool? AsPatch { get; init; }

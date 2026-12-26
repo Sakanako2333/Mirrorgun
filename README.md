@@ -8,14 +8,14 @@
 - 勾选启用，取消勾选停用；停用时还原被替换的游戏原文件
 - 提示哪些 mod 改了同一个文件，可以调整顺序
 - 认得补丁包，中文、日文语音自动对应
-- 分组可以导出成一个文件，分享给朋友
-- 支持需要 UE4SS 的脚本 mod
-- 程序会自动更新，只换程序本身，不动 mod 和设置
+- 分组可以导出成一个文件，分享给朋友；单个 mod 可以导出成 zip
+- 支持需要 UE4SS 的脚本 mod，和需要 ronbank 的声音 mod
+- 有新版时会提醒，点一下就能更新，只换程序本身，不动 mod 和设置
 - 界面有中文和英文
 
 mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前手动装过的 mod，请先从游戏里移出来再导入，步骤见压缩包里的使用说明。
 
-程序没有数字签名，Windows 可能弹出安全提示。它只为三件事联网：在 Nexus Mods 上查 mod 有没有新版；从 GitHub 查找和下载程序自己的新版；你点按钮时下载 UE4SS。不登录，不收集使用数据。
+程序没有数字签名，Windows 可能弹出安全提示。它只为三件事联网：在 Nexus Mods 上查 mod 有没有新版；从 GitHub 查找和下载程序自己的新版；你点按钮时下载 UE4SS 或 ronbank。不登录，不收集使用数据。
 
 源码在这个仓库里，结构、编译和测试方法见 [SOURCE.md](SOURCE.md)（英文）。许可是 [GPL-3.0](LICENSE)：可以使用、修改和再发布，发布改过的版本时要公开源码，并沿用同样的许可。用到的第三方组件见 [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt)。
 
@@ -33,13 +33,13 @@ A mod manager for the Steam version of Ready or Not, for Windows. Beta. The inte
 - Turn mods on and off; original game files that were replaced are put back
 - See which mods change the same file, and change the order
 - Recognises patches, and follows the voice language you use
-- Export a group of mods as one file for a friend
-- Supports script mods that need UE4SS
-- Updates itself. Only the program is replaced, not your mods or settings
+- Export a group of mods as one file for a friend, or one mod as a zip
+- Supports script mods that need UE4SS and sound mods that need ronbank
+- Tells you about new versions and updates with one click. Only the program is replaced, not your mods or settings
 
 Mods are kept in the `Library` folder next to the program. Do not delete it. Mods you installed by hand should be moved out of the game before you import them; the guide in the archive explains how.
 
-The program is not digitally signed, so Windows may show a warning. It goes online for three things only: to look for newer versions of your mods on Nexus Mods, to look for and download new versions of itself on GitHub, and to download UE4SS when you press the button. There is no login and no usage data is collected.
+The program is not digitally signed, so Windows may show a warning. It goes online for three things only: to look for newer versions of your mods on Nexus Mods, to look for and download new versions of itself on GitHub, and to download UE4SS or ronbank when you press the button. There is no login and no usage data is collected.
 
 The source code is in this repository, see [SOURCE.md](SOURCE.md). It is licensed under the [GPL-3.0](LICENSE): you may use, change and share it, and changed versions you publish must come with their source under the same licence. For the components it uses, see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
 

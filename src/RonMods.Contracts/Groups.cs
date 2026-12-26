@@ -49,6 +49,14 @@ public interface IModPackService
     Task ExportAsync(string groupName, IReadOnlyList<ModPackage> modsInOrder, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
         string destination, IProgress<OperationProgress>? progress, CancellationToken ct);
 
+    /// <summary>
+    /// Writes one mod as an ordinary zip, laid out like the game folder, for people without this manager. Not a pack: no
+    /// manifest, no notes, no load order. Importing it here gives the same files in the same places.
+    /// </summary>
+    /// <param name="language">Of files with a <see cref="ModFile.Language"/> only this one is written. Null when the mod has none.</param>
+    /// <exception cref="ArchiveException">Nothing was written.</exception>
+    Task ExportZipAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
     bool IsPack(string path);
     /// <exception cref="ArchiveException">Not a pack, damaged, or made by a newer version.</exception>
     Task<PackContents> ReadAsync(string packPath, CancellationToken ct);
@@ -79,3 +87,13 @@ public sealed record PackPreview(string FilePath, PackContents Contents, IReadOn
 
 /// <param name="Warnings">Chinese, e.g. a reused mod stayed in the group it was already in.</param>
 public sealed record PackImportResult(ModGroup Group, int Added, int Reused, IReadOnlyList<string> Warnings);
+
+/// <summary>What exporting one mod as a zip means.</summary>
+/// <param name="FileName">Suggested, ends with .zip. The name of the original archive when known, so that the Nexus page is still recognised.</param>
+/// <param name="Size">Bytes, for the biggest language.</param>
+/// <param name="Languages">See <see cref="ModLanguage"/>. Only one fits into a zip; empty when the mod has none or only one.</param>
+/// <param name="CurrentLanguage">The one in use, of <paramref name="Languages"/>; null = the player has to pick.</param>
+/// <param name="IsPatch">Useless without the mod it belongs to.</param>
+/// <param name="LeftOutOnImport">Parts of the original archive are not in the library, so not in the zip either.</param>
+public sealed record ModExportPlan(string FileName, long Size, IReadOnlyList<string> Languages, string? CurrentLanguage, bool IsPatch,
+    bool NeedsUe4ss, bool NeedsRonbank, bool LeftOutOnImport);

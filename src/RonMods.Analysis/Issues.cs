@@ -8,7 +8,7 @@ internal static class Issues
     /// <param name="NamedFolder">The script folder that got the name of the archive.</param>
     public sealed record Ue4ssFacts(BundledLoader? Loader, bool IsLoaderOnly, string? WrongPackage, string? ModsTxt, bool HasGameProgram, string? NamedFolder);
 
-    public static List<AnalysisIssue> Build(List<Item> items, IReadOnlyList<RejectedEntry> rejected, List<string> collidingPaths, List<string> doubtfulPaths, Ue4ssFacts ue4ss)
+    public static List<AnalysisIssue> Build(List<Item> items, IReadOnlyList<RejectedEntry> rejected, List<string> collidingPaths, List<string> doubtfulPaths, Ue4ssFacts ue4ss, bool isBankLoaderOnly)
     {
         var issues = new List<AnalysisIssue>();
         void Add(IssueSeverity severity, IssueCode code, string message, IEnumerable<Item> about) =>
@@ -24,7 +24,7 @@ internal static class Issues
             issues.Add(new AnalysisIssue(IssueSeverity.Blocking, IssueCode.WrongUe4ssPackage,
                 Trf($"{ue4ss.WrongPackage}。没有文件会被导入，请改为下载 UE4SS_v4.0.0.zip，不用解压，直接拖进来。"), []));
         }
-        else if (installable.Count == 0 && !ue4ss.IsLoaderOnly)
+        else if (installable.Count == 0 && !ue4ss.IsLoaderOnly && !isBankLoaderOnly)
             issues.Add(new AnalysisIssue(IssueSeverity.Blocking, IssueCode.NothingInstallable, NothingInstallable(items, rejected.Count, ue4ss.Loader), []));
 
         if (rejected.Count > 0)
@@ -34,14 +34,15 @@ internal static class Issues
                 rejected.Select(r => r.RawPath).ToList()));
         }
 
+        // The wizard in ronbank's own zip offers nothing but ronbank.
         var fomod = Noted(Note.Fomod);
-        if (fomod.Count > 0)
+        if (fomod.Count > 0 && !isBankLoaderOnly)
         {
             Add(IssueSeverity.Warning, IssueCode.ContainsFomodInstaller,
                 Tr("这个压缩包带有安装向导（FOMOD），本程序还不支持。能识别的文件会按各自的位置安装，向导里的可选项不会生效。"), fomod);
         }
 
-        AddUe4ss(items, ue4ss, Add);
+        AddUe4ss(items, ue4ss, isBankLoaderOnly, Add);
 
         var ioStore = Noted(Note.IoStore);
         if (ioStore.Count > 0)
@@ -68,12 +69,19 @@ internal static class Issues
                 Trf($"有 {wavs.Count} 个 .wav 语音文件。游戏只播放 .ogg 格式的语音，这些文件不会安装。"), wavs);
         }
 
-        var modBanks = Noted(Note.ModBank);
+        // Info like NeedsUe4ss: nothing breaks and nothing is left out, and the main window offers ronbank as long as it is missing.
+        var modBanks = Of(i => i is { Kind: FileKind.FmodBank, Target: { } target } && RonbankPaths.NeedsLoader(target));
         if (modBanks.Count > 0)
         {
-            Add(IssueSeverity.Warning, IssueCode.NeedsBankLoader,
-                Tr("ModBanks 文件夹里的音频文件游戏自己不会加载，需要另外安装 ronbank（Nexus 上的 9485 号 mod，文件是 Binaries\\Win64\\dsound.dll）。文件会照常安装，没有 ronbank 时这些声音不会播放。"),
-                modBanks);
+            Add(IssueSeverity.Info, IssueCode.NeedsBankLoader,
+                Tr("ModBanks 文件夹里的音频文件游戏自己不会加载，要有 ronbank（Nexus 上的 9485 号 mod）才有声音。文件会照常安装，没有 ronbank 的话，可以在主界面点“下载 ronbank”。"), modBanks);
+        }
+
+        var bankLoader = Of(i => i.Kind == FileKind.BankLoader);
+        if (bankLoader.Count > 0 && !isBankLoaderOnly)
+        {
+            Add(IssueSeverity.Info, IssueCode.ContainsInjector,
+                Tr("压缩包里自带 ronbank（dsound.dll）。它不算 mod 的内容，不会使用，也不会安装。所有 mod 共用另外安装的那一份 ronbank。"), bankLoader);
         }
 
         var injectors = Of(i => i.Kind == FileKind.Injector);
@@ -172,7 +180,7 @@ internal static class Issues
         return false;
     }
 
-    private static void AddUe4ss(List<Item> items, Ue4ssFacts facts, Action<IssueSeverity, IssueCode, string, IEnumerable<Item>> add)
+    private static void AddUe4ss(List<Item> items, Ue4ssFacts facts, bool isBankLoaderOnly, Action<IssueSeverity, IssueCode, string, IEnumerable<Item>> add)
     {
         var scripts = items.Where(i => i.IsScript).ToList();
         if (scripts.Count > 0)
@@ -226,7 +234,7 @@ internal static class Issues
 
         if (facts.IsLoaderOnly || facts.WrongPackage is not null) return;
         var core = items.Where(i => i.Kind == FileKind.Ue4ssCore && !i.LowerName.StartsWith("mods.", StringComparison.Ordinal)).ToList();
-        if (core.Count == 0 || dependent.Count == 0 && !items.Any(i => i.Target is not null || i.LooseVoiceFolder is not null)) return;
+        if (core.Count == 0 || dependent.Count == 0 && !isBankLoaderOnly && !items.Any(i => i.Target is not null || i.LooseVoiceFolder is not null)) return;
         add(IssueSeverity.Info, IssueCode.BundledUe4ss, facts.Loader switch
         {
             { Complete: true } => Trf($"压缩包里自带 UE4SS（{(facts.Loader.Version is { } version ? version : Tr("版本不明"))}）。它不算 mod 的内容，不会随这个 mod 安装。"),
@@ -280,6 +288,7 @@ internal static class Issues
         else if (Any(i => (i.Notes & Note.GameFile) != 0)) reason = Tr("里面只有游戏原版文件的副本或备份");
         else if (Any(i => i.Kind == FileKind.PlayerSave)) reason = Tr("里面是存档文件，为了保护你的进度不会安装");
         else if (Any(i => i.Kind == FileKind.Injector)) reason = Tr("它是注入类工具（如 ReShade），需要手动安装");
+        else if (Any(i => i.LowerName == "ronbank.exe")) reason = Trf($"里面的 ronbank.exe 是给 mod 作者用的转换工具，这里用不着。要让声音 mod 有声音，需要的是 {RonbankPaths.DownloadName}，不用解压，直接拖进来");
         else if (Any(i => i.Kind == FileKind.Config)) reason = Tr("里面只有配置文件，本程序不改动游戏设置");
         else if (Any(i => i.Kind == FileKind.Executable)) reason = Tr("它是一个独立的工具程序，不是放进游戏的文件");
         else if (Any(i => (i.Notes & Note.ProjectAsset) != 0)) reason = Tr("里面是没有打包的制作素材，游戏不能直接使用");

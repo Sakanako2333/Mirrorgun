@@ -64,6 +64,7 @@ internal static class Format
     {
         _ when path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) => Tr("游戏只播放 .ogg 语音，不播放 .wav"),
         FileKind.Ue4ssCore => Tr("这是 UE4SS 本身的文件，不算 mod 的一部分"),
+        FileKind.BankLoader => Tr("这是 ronbank 本身的文件，不算 mod 的一部分"),
         FileKind.PlayerSave => Tr("可能是游戏存档，为了不覆盖进度不安装"),
         FileKind.Config => Tr("配置文件，不会自动改动游戏设置"),
         FileKind.Injector => Tr("注入类文件（如 ReShade），目前不支持"),
@@ -85,6 +86,9 @@ internal static class Format
 
     /// <summary>"4.0.0"; a copy we do not recognise is said to be one.</summary>
     public static string Ue4ssVersion(string? version) => string.IsNullOrWhiteSpace(version) ? Tr("版本不明") : version;
+
+    /// <summary>Folder of kept files as the player knows it. The engine keeps those of ronbank apart from a script mod of that name.</summary>
+    public static string KeptFolder(string folder) => folder.Equals("ronbank-loader", StringComparison.OrdinalIgnoreCase) ? "ronbank" : folder;
 
     public static string ArchivePath(string path) => path.Replace('\\', '/');
 

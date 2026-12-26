@@ -98,13 +98,14 @@ public sealed partial class ModManager
         IReadOnlyDictionary<InstallTarget, Guid>? owners = null;
         DeploymentPreview? preview = null;
         EnvironmentReport? environment = null;
-        Ue4ssState? ue4ss = null;
+        // As the inspector found it; null when it could not look.
+        EnvironmentReport? found = null;
         if (usable)
         {
             managed = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedTargets);
             if (managed is not null) owners = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedOwners);
             if (managed is not null) environment = Guard(notices, Tr("检查游戏目录"), () => inspector.Inspect(game!, libraryRoot, settings, managed));
-            ue4ss = environment?.Ue4ss;
+            found = environment;
             if (managed is not null && ModifiedGameFiles(game!, managed, notices) is { Count: > 0 } modified)
             {
                 environment ??= EmptyEnvironment;
@@ -116,7 +117,7 @@ public sealed partial class ModManager
         Wanted? wanted;
         try
         {
-            wanted = Want(enabled, ue4ss, managed, usable ? engine : null);
+            wanted = Want(enabled, found, managed, usable ? engine : null);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or DeploymentException)
         {
@@ -127,11 +128,15 @@ public sealed partial class ModManager
         }
         var plan = wanted?.Plan;
         var needUe4ss = enabled.Count(m => m.Ue4ss is not null);
-        // Where to put script files follows from the game folder. Not knowing it, nothing true can be said about the steps.
-        if (wanted is not null && owners is not null && !libraryMissing && (ue4ss is not null || needUe4ss == 0))
+        var needRonbank = enabled.Count(m => m.NeedsRonbank);
+        // Where to put script files, and whether to put ronbank there, follows from the game folder. Not knowing it, nothing
+        // true can be said about the steps.
+        if (wanted is not null && owners is not null && !libraryMissing && (found is not null || (needUe4ss == 0 && needRonbank == 0)))
             preview = Guard(notices, Tr("比较游戏目录和当前配置"), () => engine!.Preview(wanted.Files));
         if (wanted is not null && preview is not null) wanted = WithSkipped(wanted, preview, owners!);
-        if (wanted is not null && ue4ss is not null) AddLoaderNotices(notices, wanted, ue4ss, preview);
+        if (wanted is not null && found is not null) AddLoaderNotices(notices, wanted, found.Ue4ss, preview);
+        var ronbank = RonbankNow(found?.Ronbank ?? RonbankFound.None, needRonbank, !libraryMissing);
+        AddRonbankNotices(notices, ronbank, wanted, preview);
         var stored = engine is null ? [] : Guard(notices, Tr("读取保管的文件"), () => WithoutLogs(engine.StoredPlayerFiles)) ?? [];
 
         var conflicts = EmptyConflicts;
@@ -187,7 +192,8 @@ public sealed partial class ModManager
             Groups = BuildGroups(byId, active),
             Updates = CurrentUpdates(mods),
             SetAside = setAside,
-            Ue4ss = new Ue4ssStatus(ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss),
+            Ue4ss = new Ue4ssStatus(found?.Ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss),
+            Ronbank = ronbank,
             StoredPlayerFiles = stored,
             UnreachableGameFolder = _unreachableGame,
             RestoreWarning = libraryMissing ? RestoreWithoutLibrary : null,

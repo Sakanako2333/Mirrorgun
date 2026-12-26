@@ -191,7 +191,7 @@ public sealed partial class MainViewModel
         IReadOnlyList<IReadOnlyList<string>> groups = [];
         var imported = new List<ModPackage>();
         var packs = new List<PackImportResult>();
-        ModPackage? loader = null;
+        var tools = new List<ModPackage>();
         var failures = new List<string>();
         await RunBusyAsync(Tr("正在读取…"), Tr("没有导入成功"), cancellable: true, async (progress, ct) =>
         {
@@ -228,10 +228,10 @@ public sealed partial class MainViewModel
                     var decision = single.Contains(groups[i][0]) && NeedsNoLook(session) ? new ImportDecision(ImportChoices.Defaults(session.Analysis), null)
                         : await _shell.ShowImportAsync(session);
                     if (decision is null) continue;
-                    ReportBusy(Trf($"正在导入 {(session.Analysis.IsLoaderOnly ? "UE4SS" : decision.Choices.Name)}{position}"), 0, 0);
+                    ReportBusy(Trf($"正在导入 {(session.Analysis.IsLoaderOnly ? "UE4SS" : session.Analysis.IsBankLoaderOnly ? "ronbank" : decision.Choices.Name)}{position}"), 0, 0);
                     var result = await _manager.CommitImportAsync(session, decision.Choices, decision.ReplaceModId, progress, ct);
-                    // UE4SS itself is no mod: there is no row to show for it.
-                    if (result.Id == IModStore.LoaderId) loader = result;
+                    // UE4SS and ronbank are no mods: there is no row to show for them.
+                    if (result.Id == IModStore.LoaderId || result.Id == IModStore.BankLoaderId) tools.Add(result);
                     else imported.Add(result);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -258,16 +258,16 @@ public sealed partial class MainViewModel
                 (0, _) => Trf($"已导入 {packs.Count} 个分组。"),
                 _ => Trf($"已导入 {imported.Count} 个 mod 和 {packs.Count} 个分组。"),
             };
-            ResultText = Append(ResultText, DescribeImport(imported, null));
+            ResultText = Append(ResultText, DescribeImport(imported));
             foreach (var pack in packs) KeepWarnings(pack);
         }
-        if (loader is not null) ResultText = Append(ResultText, DescribeImport([], loader));
+        foreach (var tool in tools) ResultText = Append(ResultText, DescribeTool(tool));
         if (failures.Count > 0)
             await _shell.ShowErrorAsync(groups.Count == 1 ? Tr("没有导入成功") : Trf($"有 {failures.Count} 个没有导入"), string.Join("\n\n", failures));
     }
 
     private static bool NeedsNoLook(IImportSession session) =>
-        session is { ExistingMod: null, Analysis: { NeedsUserInput: false, IsLoaderOnly: false } } && session.Analysis.Issues.All(i => i.Severity == IssueSeverity.Info);
+        session is { ExistingMod: null, Analysis: { NeedsUserInput: false, IsLoaderOnly: false, IsBankLoaderOnly: false } } && session.Analysis.Issues.All(i => i.Severity == IssueSeverity.Info);
 
     /// <summary>For calls that read the disk and cannot be cancelled themselves: a disk that hangs is not waited for.</summary>
     private static Task<T> ReadInBackgroundAsync<T>(Func<T> read, CancellationToken ct) => Task.Run(read, ct).WaitAsync(ct);

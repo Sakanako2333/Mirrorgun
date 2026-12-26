@@ -9,6 +9,7 @@ namespace RonMods.Dialogs.Settings;
 public sealed class PlayerFilesRow(StoredPlayerFiles stored)
 {
     public string Folder { get; } = stored.Folder;
+    public string Name { get; } = Format.KeptFolder(stored.Folder);
     public string Location { get; } = stored.Location;
     public int Count { get; } = stored.Files.Count;
     public string Detail { get; } = $"{Format.Files(stored.Files.Count)} · {Format.Size(stored.TotalSize)}";
@@ -104,42 +105,58 @@ public sealed partial class SettingsViewModel
     private bool MayDownloadUe4ss() => IsIdle && CanDownloadUe4ss;
 
     [RelayCommand(CanExecute = nameof(MayDownloadUe4ss))]
-    private Task DownloadUe4ssAsync() => RunAsync(Ue4ssMessage, async () =>
+    private Task DownloadUe4ssAsync() => DownloadToolAsync(Ue4ssMessage, Tr("正在从 GitHub 下载 UE4SS（约 9 MB）…"), _manager.DownloadUe4ssAsync, failed =>
     {
-        Ue4ssMessage.Set(Tone.Info, Tr("正在从 GitHub 下载 UE4SS（约 9 MB）…"));
-        ModPackage loader;
-        try { loader = await _manager.DownloadUe4ssAsync(null, CancellationToken.None); }
-        catch
-        {
-            _downloadFailed = true;
-            OnPropertyChanged(nameof(ShowUe4ssPage));
-            throw;
-        }
-        _downloadFailed = false;
-        Load();
-        Ue4ssMessage.Set(Tone.Success, Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。"));
-    });
+        _downloadFailed = failed;
+        OnPropertyChanged(nameof(ShowUe4ssPage));
+    }, loader => Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。"));
 
     [RelayCommand(CanExecute = nameof(IsIdle))]
-    private Task OpenUe4ssPageAsync() => RunAsync(Ue4ssMessage, async () =>
-    {
-        if (await _host.OpenPageAsync(new Uri(Ue4ssPaths.DownloadPage)))
-            Ue4ssMessage.Set(Tone.Info, Trf($"下载页已经在浏览器里打开。请下载 {Ue4ssZip}，关掉设置后拖进主窗口。"));
-        else
-            Ue4ssMessage.Set(Tone.Warning, Trf($"没能打开浏览器。可以复制这个地址，自己在浏览器里打开：\n{Ue4ssPaths.DownloadPage}"));
-    });
+    private Task OpenUe4ssPageAsync() => OpenToolPageAsync(Ue4ssMessage, Ue4ssPaths.DownloadPage, Ue4ssZip);
 
     private bool CanRemoveUe4ss() => IsIdle && HasOwnUe4ss;
 
     [RelayCommand(CanExecute = nameof(CanRemoveUe4ss))]
-    private Task RemoveUe4ssAsync() => RunAsync(Ue4ssMessage, async () =>
+    private Task RemoveUe4ssAsync()
     {
         var needed = _manager.State?.Ue4ss is { Game.Owner: Ue4ssOwner.None or Ue4ssOwner.Managed, NeededBy: > 0 and var count }
             ? Trf($"有 {Format.Count(count)} 个启用的 mod 需要它。下次应用时，这些 mod 会整个从游戏里取出，再有 UE4SS 时才会装回去。\n") : string.Empty;
-        if (!await _host.ConfirmAsync(Tr("移除 UE4SS"), Trf($"要从 mod 库里移除 UE4SS 吗？\n\n{needed}以后要用，得重新下载。"), Tr("移除"))) return;
-        await _manager.RemoveUe4ssAsync();
+        return RemoveToolAsync(Ue4ssMessage, Tr("移除 UE4SS"), Trf($"要从 mod 库里移除 UE4SS 吗？\n\n{needed}以后要用，得重新下载。"), _manager.RemoveUe4ssAsync);
+    }
+
+    // ---- the same for UE4SS and ronbank ----
+
+    /// <param name="report">Whether it failed; then the page in the browser is offered as well.</param>
+    private Task DownloadToolAsync(InlineMessage message, string text, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download, Action<bool> report, Func<ModPackage, string> done) =>
+        RunAsync(message, async () =>
+        {
+            message.Set(Tone.Info, text);
+            ModPackage loader;
+            try { loader = await download(null, CancellationToken.None); }
+            catch
+            {
+                report(true);
+                throw;
+            }
+            report(false);
+            Load();
+            message.Set(Tone.Success, done(loader));
+        });
+
+    private Task OpenToolPageAsync(InlineMessage message, string page, string file) => RunAsync(message, async () =>
+    {
+        if (await _host.OpenPageAsync(new Uri(page)))
+            message.Set(Tone.Info, Trf($"下载页已经在浏览器里打开。请下载 {file}，关掉设置后拖进主窗口。"));
+        else
+            message.Set(Tone.Warning, Trf($"没能打开浏览器。可以复制这个地址，自己在浏览器里打开：\n{page}"));
+    });
+
+    private Task RemoveToolAsync(InlineMessage message, string title, string question, Func<Task> remove) => RunAsync(message, async () =>
+    {
+        if (!await _host.ConfirmAsync(title, question, Tr("移除"))) return;
+        await remove();
         Load();
-        Ue4ssMessage.Set(Tone.Success, _manager.State?.Preview.NeedsApply == true ? Tr("已移除。点“应用”后，游戏里的才会取出。") : Tr("已移除。"));
+        message.Set(Tone.Success, _manager.State?.Preview.NeedsApply == true ? Tr("已移除。点“应用”后，游戏里的才会取出。") : Tr("已移除。"));
     });
 
     [RelayCommand(CanExecute = nameof(CanUsePlayerFiles))]
@@ -149,10 +166,10 @@ public sealed partial class SettingsViewModel
     private Task DeletePlayerFilesAsync(PlayerFilesRow row) => RunAsync(PlayerFilesMessage, async () =>
     {
         if (!await _host.ConfirmAsync(Tr("清除保管的文件"),
-            Trf($"要清除“{row.Folder}”的 {Format.Files(row.Count)}吗？\n\n这是你改过的设置和 mod 生成的文件，清除后不能恢复。以后再启用这个 mod，会用它原来的设置。"), Tr("清除"))) return;
+            Trf($"要清除“{row.Name}”的 {Format.Files(row.Count)}吗？\n\n这是你改过的设置和 mod 生成的文件，清除后不能恢复。以后再装进游戏时，用的是原来的设置。"), Tr("清除"))) return;
         await _manager.DeletePlayerFilesAsync(row.Folder, CancellationToken.None);
         Load();
-        PlayerFilesMessage.Set(Tone.Success, Trf($"已清除“{row.Folder}”的文件。"));
+        PlayerFilesMessage.Set(Tone.Success, Trf($"已清除“{row.Name}”的文件。"));
     });
 
     private bool CanUsePlayerFiles(PlayerFilesRow? row) => IsIdle;

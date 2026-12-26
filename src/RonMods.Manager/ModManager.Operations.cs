@@ -224,8 +224,11 @@ public sealed partial class ModManager
         var idle = ourLayouts.SelectMany(ScriptFolders).ToArray();
         if (idle.Length > 0)
             op.Notices.Add(Trf($"这些脚本 mod 不是管理器安装的，仍然留在游戏里：{string.Join(Tr("、"), idle)}。UE4SS 已经取出，所以它们现在不会运行。"));
-        if (HasUnrecordedLoader(engine))
-            op.Notices.Add(Tr("UE4SS 还在游戏里。没有它的安装记录，分不清是管理器装的还是你自己放的，所以没有取出来。想把它也移出去，可以用“还原成原版”。"));
+        var unsure = new List<string>();
+        if (HasUnrecorded(engine, store.Loader, [.. Enum.GetValues<Ue4ssLayout>().Select(Ue4ssChoice.Dll)])) unsure.Add(LoaderName);
+        if (HasUnrecorded(engine, store.BankLoader, InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll))) unsure.Add(BankLoaderName);
+        foreach (var name in unsure)
+            op.Notices.Add(Trf($"{name} 还在游戏里。没有它的安装记录，分不清是管理器装的还是你自己放的，所以没有取出来。想把它也移出去，可以用“还原成原版”。"));
         ForgetDeployedBuild(op);
         SwitchToVanilla(op);
         AddLostBackups(op, lost);

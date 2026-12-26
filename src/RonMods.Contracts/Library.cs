@@ -84,6 +84,19 @@ public interface IModStore
 
     void RemoveLoader();
 
+    /// <summary>
+    /// Our one copy of ronbank, in &lt;LibraryRoot&gt;/ronbank, kept in the same way as <see cref="Loader"/>. Always has the id
+    /// <see cref="BankLoaderId"/>; <see cref="GetSourcePath"/> works for it too.
+    /// </summary>
+    ModPackage? BankLoader => null;
+
+    static readonly Guid BankLoaderId = new("b1c9e7a4-52d3-4f0e-8d16-3a7f60c2ee91");
+
+    /// <summary>As <see cref="SetLoader"/>: all files are selected, of kind BankLoader, with targets that pass <see cref="RonbankPaths.Fits"/>; the dll is among them.</summary>
+    ModPackage SetBankLoader(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files) => throw new NotSupportedException();
+
+    void RemoveBankLoader() => throw new NotSupportedException();
+
     /// <summary>Absolute path of an empty file the store keeps in the library (created when missing), as source for an enabled.txt that belongs to no mod.</summary>
     string EmptyFile { get; }
 

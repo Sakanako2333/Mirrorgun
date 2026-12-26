@@ -28,6 +28,12 @@ public enum FileKind
     /// </summary>
     Ue4ssCore,
 
+    /// <summary>
+    /// A file of ronbank, see <see cref="RonbankPaths"/>. In a mod's file list it has no target and is never selected; only the
+    /// files of <see cref="IModStore.BankLoader"/> are installed.
+    /// </summary>
+    BankLoader,
+
     // ---- recognised, never installed ----
     /// <summary>Any other .sav. May be the player's real progress. Never installed.</summary>
     PlayerSave,
@@ -46,7 +52,7 @@ public static class FileKindExtensions
     /// <summary>True for every kind that can be put into the game, UE4SS included.</summary>
     public static bool CanDeploy(this FileKind kind) =>
         kind is FileKind.Pak or FileKind.FmodBank or FileKind.VoiceOver or FileKind.Movie or FileKind.WorldGenSave
-            or FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore;
+            or FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
 
     /// <summary>
     /// True when the target may be a file Steam owns. Those are always copied, never hard linked: Steam may patch
@@ -93,7 +99,7 @@ public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? T
     {
         FileKind.Pak => ModPart.Pak,
         FileKind.LogicModPak => ModPart.LogicMod,
-        FileKind.Ue4ssCore => ModPart.Loader,
+        FileKind.Ue4ssCore or FileKind.BankLoader => ModPart.Loader,
         FileKind.Ue4ssMod => Target is not null && Ue4ssPaths.IsShared(Target) ? ModPart.Shared : ModPart.Script,
         _ => ModPart.Other,
     };
@@ -113,7 +119,7 @@ public enum ModPart
     Script,
     /// <summary>A library below Mods/shared that does not come with UE4SS.</summary>
     Shared,
-    /// <summary>UE4SS itself.</summary>
+    /// <summary>UE4SS itself, or ronbank.</summary>
     Loader,
     /// <summary>Banks, voices, movies, map caches, and everything that is not installed.</summary>
     Other,
@@ -148,6 +154,9 @@ public sealed record ModPackage(
     /// <summary>Null when no part of the mod needs UE4SS. Worked out from <see cref="Files"/> on every call.</summary>
     public Ue4ssInfo? Ue4ss => Ue4ssInfo.Of(Files);
 
+    /// <summary>Has sounds that only play with ronbank. They are installed without it too.</summary>
+    public bool NeedsRonbank => InstallFiles.Any(f => f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!));
+
     /// <summary>Contains scripts or dlls that run on the player's PC.</summary>
     public bool HasCode => Files.Any(f => f.Selected && f.Kind == FileKind.Ue4ssMod);
 }
@@ -177,7 +186,10 @@ public sealed record AppSettings
     /// <summary><see cref="Contracts.Language.Chinese"/>, <see cref="Contracts.Language.EnglishCode"/>, or null for the language of Windows. Used from the next start on.</summary>
     public string? Language { get; init; }
 
-    /// <summary>New versions of the program are fetched by themselves.</summary>
+    /// <summary>"dark", "light", or null to follow Windows.</summary>
+    public string? Theme { get; init; }
+
+    /// <summary>The program looks for new versions of itself by itself. It never downloads one unasked.</summary>
     public bool AutoUpdate { get; init; } = true;
 
     /// <summary>The library folder the player wants to keep where it is; asked about once.</summary>

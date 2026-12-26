@@ -151,7 +151,8 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
 ///   &lt;library&gt;/set-aside/&lt;set id&gt;/manifest.json, files/... what the player asked to move out of the game folder, and
 ///                                                 files that were there before us and had to leave (id = the run)
 ///   &lt;state root&gt;/player-files/&lt;script folder&gt;/...  what the player changed or a mod wrote, while it is not in the game;
-///                                                 shared by all game folders. index.json, _旧版/&lt;date&gt;/, _日志/
+///                                                 shared by all game folders. index.json, _旧版/&lt;date&gt;/, _日志/;
+///                                                 UE4SS and ronbank-loader hold the files of the loaders themselves
 /// A file counts as ours only by size + time, or size + recorded hash. A file that is not ours is never deleted.
 /// </summary>
 internal sealed class DeploymentEngine : IDeploymentEngine
@@ -430,7 +431,7 @@ internal sealed class DeploymentEngine : IDeploymentEngine
         }
         warnings.AddRange(plan.Warnings);
 
-        var journal = plan.ToJournal(txId);
+        var journal = plan.ToJournal(txId, manifest.HasBankLoader);
         var next = new Manifest { LastTxId = manifest.LastTxId, GameBuildId = _game.BuildId ?? manifest.GameBuildId, CreatedDirs = plan.CreatedDirs, HandedOver = plan.HandedOver, LeftInPlace = plan.LeftInPlace, FoundFiles = plan.FoundFiles, DamagedSources = plan.DamagedSources };
         var result = new DeploymentResult(
             plan.Steps.Count(s => s.Action == DeployAction.Add),

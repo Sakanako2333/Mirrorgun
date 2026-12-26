@@ -7,8 +7,10 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using RonMods.Dialogs.About;
 using RonMods.Dialogs.Apply;
 using RonMods.Dialogs.Common;
+using RonMods.Dialogs.Export;
 using RonMods.Dialogs.Findings;
 using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Nexus;
@@ -98,6 +100,29 @@ internal static class Gallery
         yield return new Scene("settings-ue4ss-ready", () => Ue4ssSettings(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("4.0.0")), stored: true), w => ShowSection(w, "PlayerFilesSection"));
         yield return new Scene("settings-ue4ss-by-hand", () => Ue4ssSettings(SamplesUe4ss.Status(RonMods.Contracts.Ue4ssOwner.ByHand)), w => ShowSection(w, "Ue4ssSection"));
         yield return new Scene("settings-ue4ss-broken", () => Ue4ssSettings(SamplesUe4ss.Status(RonMods.Contracts.Ue4ssOwner.ByHand, null, RonMods.Contracts.Ue4ssProblem.BothLayouts)), w => ShowSection(w, "Ue4ssSection"));
+        yield return new Scene("import-ronbank-new", () => new ImportWindow(SamplesRonbank.Import(known: true)));
+        yield return new Scene("import-ronbank-replace", () => new ImportWindow(SamplesRonbank.Import(known: true, "0.0.9")));
+        yield return new Scene("import-ronbank-unknown", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")));
+        yield return new Scene("import-ronbank-trusted", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), async w => { Model(w).TrustBankLoader = true; await Settle(); });
+        yield return new Scene("import-ronbank-small-screen", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), null, new Size(500, 427));
+        yield return new Scene("import-ronbank-converter", () => Import(SamplesRonbank.Converter()));
+        yield return new Scene("filelist-ronbank", () => new FileListWindow(SamplesRonbank.Import(known: true).CreateFileList()));
+        yield return new Scene("apply-ronbank", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(SamplesRonbank.Preview())),
+            async w => { var m = (ApplyPreviewViewModel)w.DataContext!; m.Rows.OfType<NoticeRow>().Last().Notice.IsExpanded = true; m.Toggle(m.Rows.OfType<GroupRow>().Last()); await Settle(); });
+        foreach (var (name, status) in new (string, RonMods.Contracts.RonbankStatus)[]
+        {
+            ("missing", new(RonMods.Contracts.RonbankFound.None, null, 2)), ("ready", new(RonMods.Contracts.RonbankFound.None, SamplesRonbank.Installed(), 2)),
+            ("by-hand", new(RonMods.Contracts.RonbankFound.ByHand, null, 2)), ("other-tool", new(RonMods.Contracts.RonbankFound.OtherTool, null, 2)),
+        })
+            yield return new Scene("settings-ronbank-" + name, () => new SettingsWindow(SamplesRonbank.Manager(status, stored: true), _ => Task.FromResult(true)), w => ShowSection(w, "PlayerFilesSection"));
+        yield return new Scene("export-plain", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Gunfighter Sounds"), ExportAndAboutTests.Plain)));
+        yield return new Scene("export-everything", () => new ModExportWindow(new ModExportViewModel(ExportAndAboutTests.Scripted(), ExportAndAboutTests.Everything with { CurrentLanguage = "zh" })));
+        yield return new Scene("export-choose-language", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Teammate Voices"), ExportAndAboutTests.Plain with { Languages = ["zh", "ja"] })));
+        yield return new Scene("export-small-screen", () => new ModExportWindow(new ModExportViewModel(ExportAndAboutTests.Scripted(), ExportAndAboutTests.Everything)), null, new Size(500, 427));
+        yield return new Scene("about", () => new AboutWindow(new AboutViewModel(ExportAndAboutTests.Info(), _ => Task.FromResult(true))));
+        yield return new Scene("about-no-browser", () => new AboutWindow(new AboutViewModel(ExportAndAboutTests.Info(updates: false), _ => Task.FromResult(false))),
+            async w => { ((AboutViewModel)w.DataContext!).OpenReleasesCommand.Execute(null); await Settle(); });
+        yield return new Scene("about-small-screen", () => new AboutWindow(new AboutViewModel(ExportAndAboutTests.Info(), _ => Task.FromResult(true))), null, new Size(460, 427));
         yield return new Scene("import-map", () => Import(Samples.Map()));
         yield return new Scene("apply-preview", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(Samples.Preview())),
             async w => { ((ApplyPreviewViewModel)w.DataContext!).Rows.OfType<NoticeRow>().First().Notice.IsExpanded = true; await Settle(); });

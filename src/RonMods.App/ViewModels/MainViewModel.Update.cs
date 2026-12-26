@@ -1,11 +1,12 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RonMods.Contracts;
+using RonMods.Dialogs;
 
 namespace RonMods.App.ViewModels;
 
-// New versions of the program, and the mod library on its way to the program. Neither gets in the way of playing: what
-// can be done quietly is, and being offline is not worth a message.
+// New versions of the program, and the mod library on its way to the program. Only looking for a version happens quietly,
+// and being offline is not worth a message; downloading and installing one takes the player's click.
 public sealed partial class MainViewModel
 {
     /// <summary>Null in the demo and in tests that are about something else.</summary>
@@ -26,7 +27,7 @@ public sealed partial class MainViewModel
     {
         if (Updates is not { IsCheckDue: true, CannotReplace: null } updates || State?.Settings.AutoUpdate != true) return;
         _lookingForProgram = true;
-        try { await updates.CheckAsync(null, _updatesCts.Token); }
+        try { await updates.CheckAsync(_updatesCts.Token); }
         catch (Exception ex) when (ex is ManagerException or OperationCanceledException) { return; }
         finally { _lookingForProgram = false; }
         if (!_disposed && State is { } state) SyncNotices(state);
@@ -45,20 +46,62 @@ public sealed partial class MainViewModel
         }
         if (_lookingForProgram) await ProgramCheck;
         ProgramRelease? found = null;
-        if (!await RunBusyAsync(Tr("正在检查程序更新…"), Tr("没有检查成功"), cancellable: true, async (progress, ct) => found = await updates.CheckAsync(progress, ct))) return;
-        await OfferRestartAsync(found);
+        if (!await RunBusyAsync(Tr("正在检查程序更新…"), Tr("没有检查成功"), cancellable: true, async (_, ct) => found = await updates.CheckAsync(ct))) return;
+        if (found is null) ResultText = Trf($"现在用的 {updates.CurrentVersion} 已经是最新版。");
+        else await OfferDownloadAsync(updates, found);
     });
 
-    private async Task OfferRestartAsync(ProgramRelease? found)
+    /// <summary>Null when there is nothing new, or the player closed it for this run.</summary>
+    [ObservableProperty] private UpdateBanner? _updateBanner;
+
+    private void ShowUpdateBanner()
     {
-        if (State is { } state) SyncNotices(state);
-        if (found is null)
+        var banner = Updates switch
         {
-            ResultText = Trf($"现在用的 {Updates!.CurrentVersion} 已经是最新版。");
-            return;
-        }
+            { Ready: { } ready } => new UpdateBanner($"update|{ready.Version}", Trf($"新版 {ready.Version} 已经下载好"), ready.Notes, Tr("重启并更新"), Tr("关闭程序，换上新版再打开"), RestartForUpdateCommand),
+            { Available: { } found } => new UpdateBanner($"update-found|{found.Version}", Trf($"有新版 {found.Version}"), found.Notes, Trf($"更新到 {found.Version}"), Tr("下载新版，换上后再打开，先看说明再决定"), InstallUpdateCommand),
+            _ => null,
+        };
+        UpdateBanner = banner is null || _dismissedNotices.Contains(banner.Key) ? null : banner;
+    }
+
+    /// <summary>Until the next start; the menu still has it.</summary>
+    [RelayCommand]
+    private void CloseUpdateBanner()
+    {
+        if (UpdateBanner is not { } banner) return;
+        _dismissedNotices.Add(banner.Key);
+        UpdateBanner = null;
+    }
+
+    /// <summary>The button of the strip: what was found is known, so nothing is looked for again.</summary>
+    [RelayCommand(CanExecute = nameof(CanUpdateProgram))]
+    private Task InstallUpdateAsync() => ExclusiveAsync(() => Updates is { Available: { } found } updates ? OfferDownloadAsync(updates, found) : Task.CompletedTask);
+
+    /// <summary>One question for all of it: download, close, open again.</summary>
+    private async Task OfferDownloadAsync(IProgramUpdates updates, ProgramRelease found)
+    {
         var notes = found.Notes.Length > 0 ? "\n\n" + found.Notes : "";
-        if (await _shell.ConfirmAsync(Trf($"新版 {found.Version} 已经准备好"), Trf($"重启后就会换上，mod 和设置都不变。现在不重启，就在下次打开程序时换。{notes}"), Tr("现在重启"), destructive: false)) Restart();
+        if (!await _shell.ConfirmAsync(Trf($"有新版 {found.Version}"), Trf($"更新到 {found.Version}？\n会从 GitHub 下载并核对，然后关闭程序，换上新版再打开。mod 和设置都不变。{notes}"), Tr("更新"), destructive: false)) return;
+        if (await RunBusyAsync(Trf($"正在下载 Mirrorgun {found.Version}…"), Tr("没有更新成功"), cancellable: true, (progress, ct) => updates.DownloadAsync(progress, ct))) Restart();
+    }
+
+    /// <summary>Also there when the start failed: that is when somebody looks for the version and the page.</summary>
+    private bool CanOpenAbout() => !_exclusive;
+
+    [RelayCommand(CanExecute = nameof(CanOpenAbout))]
+    private async Task OpenAboutAsync()
+    {
+        var version = Updates?.CurrentVersion ?? typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? string.Empty;
+        var check = false;
+        await ExclusiveAsync(async () => check = await _shell.ShowAboutAsync(new AboutInfo(version, new Uri(ProjectPages.Releases), new Uri(ProjectPages.Source), HasUpdates && State is not null)));
+        if (check) await UpdateProgramAsync();
+    }
+
+    private async Task OfferRestartAsync(ProgramRelease found)
+    {
+        var notes = found.Notes.Length > 0 ? "\n\n" + found.Notes : "";
+        if (await _shell.ConfirmAsync(Trf($"新版 {found.Version} 已经准备好"), Trf($"重启后就会换上，mod 和设置都不变。现在不重启也可以，以后点主窗口上方的“重启并更新”再换。{notes}"), Tr("现在重启"), destructive: false)) Restart();
     }
 
     /// <summary>Not while something runs: closing the window would ask and cancel it.</summary>
@@ -93,15 +136,13 @@ public sealed partial class MainViewModel
         return true;
     }
 
-    private IEnumerable<(string Key, string Text, bool Serious, NoticeAction Action)> UpdateNotices()
+    private IEnumerable<(string Key, string Text, bool Serious)> UpdateNotices()
     {
         if (Updates is not { } updates) yield break;
         if (updates.TakenBack is { } failed)
-            yield return ($"update-failed|{failed}", Trf($"新版 {failed} 没能正常打开，已经换回 {updates.CurrentVersion}。mod 和设置都没有变，这个版本不会再自动安装。"), true, NoticeAction.None);
+            yield return ($"update-failed|{failed}", Trf($"新版 {failed} 没能正常打开，已经换回 {updates.CurrentVersion}。mod 和设置都没有变，以后不再提示这个版本。想再试一次，可以点“更多 → 检查程序更新”。"), true);
         if (updates.JustInstalled is { } now)
-            yield return ($"updated|{now.Version}", now.Notes.Length > 0 ? Trf($"已经更新到 {now.Version}：{now.Notes}") : Trf($"已经更新到 {now.Version}。"), false, NoticeAction.None);
-        if (updates.Ready is { } ready)
-            yield return ($"update|{ready.Version}", Trf($"新版 {ready.Version} 已经准备好，下次打开程序时换上，也可以现在重启。mod 和设置都不变。"), false, NoticeAction.Restart);
+            yield return ($"updated|{now.Version}", now.Notes.Length > 0 ? Trf($"已经更新到 {now.Version}：{now.Notes}") : Trf($"已经更新到 {now.Version}。"), false);
     }
 
     // ---- the library beside the program ---------------------------------------------------------------------

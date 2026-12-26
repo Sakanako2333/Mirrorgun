@@ -1,0 +1,169 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using RonMods.Contracts;
+
+namespace RonMods.Manager;
+
+public sealed partial class ModManager
+{
+    /// <summary>Mods whose library files are being read outside the queue, with the number of readers. Lock before use.</summary>
+    private readonly Dictionary<Guid, int> _exporting = [];
+
+    private void RequireNotExporting(ModPackage mod, string action)
+    {
+        lock (_exporting)
+            if (_exporting.ContainsKey(mod.Id))
+                throw new ManagerException(Trf($"“{mod.Name}”正在导出，现在不能{action}。什么都没有改动，请等导出完成或取消导出后再试。"));
+    }
+
+    private static bool IsHollow(ModPackage mod) => !mod.InstallFiles.Any() || mod.Ue4ss is { NeedsReimport: true };
+
+    private static void RequireDestination(string destination)
+    {
+        if (string.IsNullOrWhiteSpace(destination)) throw new ManagerException(Tr("没有选择导出的位置，没有生成文件。"));
+    }
+
+    private sealed record ExportJob(IReadOnlyList<ModPackage> Mods, IReadOnlyDictionary<(Guid, string), string> Paths);
+
+    /// <summary>
+    /// Copying gigabytes would hold up the queue, so only this preparation runs in it. Meanwhile everything except
+    /// removing or updating an exported mod is harmless: other operations only read the library files.
+    /// Nothing may fail between this and <see cref="RunExport"/>, which releases the mods again.
+    /// </summary>
+    private ExportJob TakeForExport(IReadOnlyList<ModPackage> mods)
+    {
+        var paths = new Dictionary<(Guid, string), string>();
+        foreach (var mod in mods)
+            foreach (var file in mod.Files) paths[(mod.Id, file.LibraryPath)] = store.GetSourcePath(mod, file);
+        lock (_exporting)
+            foreach (var mod in mods) _exporting[mod.Id] = _exporting.GetValueOrDefault(mod.Id) + 1;
+        return new ExportJob(mods, paths);
+    }
+
+    private async Task RunExport(string what, ExportJob job, CancellationToken ct, Func<Func<ModPackage, ModFile, string>, Task> write)
+    {
+        try
+        {
+            await Outside(what, ct, async () =>
+            {
+                await write((mod, file) => job.Paths[(mod.Id, file.LibraryPath)]).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_exporting)
+                foreach (var mod in job.Mods)
+                    if (--_exporting[mod.Id] == 0) _exporting.Remove(mod.Id);
+        }
+    }
+
+    public async Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var (name, buildId, job) = await Enqueue(Tr("导出分组"), ct, _ =>
+        {
+            RequireDestination(destination);
+            RequireLibrary();
+            var group = FindGroup(groupId);
+            var members = group.ModIds.ToHashSet();
+            var byId = store.Mods.ToDictionary(m => m.Id);
+            var mods = Normalize(store.ActiveProfile, store.Mods).Order.Where(members.Contains).Select(id => byId[id]).ToArray();
+            if (mods.Length == 0) throw new ManagerException(Trf($"分组“{group.Name}”里没有 mod，没有生成文件。请先把 mod 加入分组。"));
+            var hollow = mods.Where(IsHollow).Select(m => $"“{m.Name}”").ToArray();
+            if (hollow.Length > 0)
+                throw new ManagerException(Trf($"这些 mod 的文件不在 mod 库里，或者不完整，不能导出：{string.Join(Tr("、"), hollow)}。没有生成文件。请先把它们移出分组，或者重新导入后再试。"));
+            return Task.FromResult((group.Name, _game?.BuildId, TakeForExport(mods)));
+        }, publish: false).ConfigureAwait(false);
+        await RunExport(Tr("导出分组"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct)).ConfigureAwait(false);
+    }
+
+    // ---- one mod as an ordinary zip ----
+
+    public ModExportPlan PlanModExport(Guid modId)
+    {
+        // From the published state: this runs on the caller's thread, and the store belongs to the queue.
+        var rows = RequireState().Mods;
+        var mod = rows.FirstOrDefault(r => r.Mod.Id == modId)?.Mod ?? throw new ManagerException(Tr("找不到这个 mod，它可能已经被删除。什么都没有改动。"));
+        RequireExportable(mod);
+        var files = mod.Files.Where(f => f.Selected).ToArray();
+        var languages = LanguagesToExport(mod);
+        long SizeOf(string language) => files.Where(f => f.Language?.Language == language).Sum(f => f.Size);
+        return new ModExportPlan(
+            ZipName(mod),
+            languages.Length == 0 ? files.Sum(f => f.Size) : files.Where(f => f.Language is null).Sum(f => f.Size) + languages.Max(SizeOf),
+            languages,
+            languages is [var only] ? only : LanguageInUse(mod, rows) is { } used && languages.Contains(used) ? used : null,
+            // What the text inside the zip goes by as well.
+            mod.Source.IsPatch == true,
+            mod.Ue4ss is not null,
+            mod.NeedsRonbank,
+            // Documents are never kept, and a UE4SS or ronbank in the archive is no part of the mod. Neither is worth a word.
+            mod.Files.Any(f => !f.Selected && f.Target is not null && f.Kind.CanDeploy() && f.Kind is not (FileKind.Ue4ssCore or FileKind.BankLoader)));
+    }
+
+    public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var (mod, chosen, job) = await Enqueue(Tr("导出 mod"), ct, _ =>
+        {
+            RequireDestination(destination);
+            RequireLibrary();
+            var found = FindMod(modId);
+            RequireExportable(found);
+            var languages = LanguagesToExport(found);
+            var one = languages.Length == 0 ? null : languages.FirstOrDefault(l => l == language)
+                ?? throw new ManagerException(Trf($"“{found.Name}”有几种语言，一个 zip 里只能放一种。没有生成文件，请先选择语言。"));
+            return Task.FromResult((found, one, TakeForExport([found])));
+        }, publish: false).ConfigureAwait(false);
+        await RunExport(Tr("导出 mod"), job, ct, source => packs.ExportZipAsync(mod, chosen, file => source(mod, file), destination, progress, ct)).ConfigureAwait(false);
+    }
+
+    private static void RequireExportable(ModPackage mod)
+    {
+        if (IsHollow(mod)) throw new ManagerException(Trf($"“{mod.Name}”的文件不在 mod 库里，或者不完整，不能导出。没有生成文件。请重新导入它之后再试。"));
+    }
+
+    /// <summary>
+    /// Empty when there is nothing to choose. A part of the mod that does not come in the chosen language is left out of the
+    /// zip, so only the languages with the most parts are offered.
+    /// </summary>
+    private static string[] LanguagesToExport(ModPackage mod)
+    {
+        var parts = mod.InstallFiles.Select(f => f.Language).OfType<FileLanguage>().Distinct().CountBy(l => l.Language).ToArray();
+        return parts.Length < 2 ? [] : parts.Where(p => p.Value == parts.Max(o => o.Value)).Select(p => p.Key).ToArray();
+    }
+
+    /// <summary>The language that goes into the game, or would if the mod were on. Null when that is none or more than one.</summary>
+    private static string? LanguageInUse(ModPackage mod, IReadOnlyList<ModRow> rows)
+    {
+        var enabled = rows.Where(r => r.Enabled || r.Mod.Id == mod.Id).Select(r => r.Mod).ToArray();
+        var languages = new Dictionary<Guid, IReadOnlyList<string>>();
+        ImportMatch.OnlyLanguagesInUse(enabled, rows.Select(r => r.Mod).ToArray(), languages);
+        return languages.GetValueOrDefault(mod.Id) is [var one] ? one : null;
+    }
+
+    [GeneratedRegex(@"(\.part\d+\.rar|\.(zip|7z)\.\d+|\.(zip|7z|rar|ronpack|pak|bank))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ArchiveEnding();
+
+    /// <summary>Windows allows 255 characters for a name; the rest is for the ending and for " (1)".</summary>
+    private const int MaxZipName = 200;
+
+    /// <summary>Both names may come from another player's pack, so nothing in them is taken for granted.</summary>
+    internal static string ZipName(ModPackage mod)
+    {
+        var name = Clean(ArchiveEnding().Replace((mod.Source.OriginalFileName ?? string.Empty).Trim(), string.Empty));
+        if (name.Length == 0) name = Clean(mod.Name);
+        if (name.Length == 0) name = "mod";
+        name += ".zip";
+        // All that can still be wrong with it is a name such as CON.
+        return SafePath.TryNormalize(name, out _, out _) ? name : "_" + name;
+
+        static string Clean(string text)
+        {
+            // Format characters can turn the reading direction and hide the real ending.
+            var clean = string.Concat(text.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != UnicodeCategory.Format)
+                .Select(c => c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*' ? '_' : c));
+            if (clean.Length > MaxZipName) clean = clean[..(char.IsHighSurrogate(clean[MaxZipName - 1]) ? MaxZipName - 1 : MaxZipName)];
+            return clean.Trim().TrimEnd('.', ' ');
+        }
+    }
+}

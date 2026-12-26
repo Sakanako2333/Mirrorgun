@@ -9,13 +9,16 @@ public sealed partial class ModManager
     private static readonly TimeSpan HashWait = TimeSpan.FromMilliseconds(700);
 
     private sealed class ImportSession(IReadOnlyList<string> paths, ImportMatch match, IReadOnlyList<ModPackage> library,
-        Task<string?> hash, CancellationTokenSource hashCancel, ModPackage? currentLoader, bool canUseBundledLoader) : IImportSession
+        Task<string?> hash, CancellationTokenSource hashCancel, ModPackage? currentLoader, bool canUseBundledLoader, FoundRonbank? ronbank, ModPackage? currentBankLoader) : IImportSession
     {
         public IReadOnlyList<string> SourcePaths => paths;
         public PackageAnalysis Analysis => match.Analysis;
         public Task<string?> Hash => hash;
         public ModPackage? CurrentLoader => currentLoader;
         public bool CanUseBundledLoader => canUseBundledLoader;
+        public FoundRonbank? FoundRonbank => ronbank;
+        public RonbankCheck? Ronbank => match.Analysis.IsBankLoaderOnly ? ronbank?.Check : null;
+        public ModPackage? CurrentBankLoader => currentBankLoader;
         public volatile bool Committed;
         public volatile bool Disposed;
 
@@ -87,13 +90,15 @@ public sealed partial class ModManager
         try
         {
             var listing = await archives.ListAsync(sources, ct).ConfigureAwait(false);
+            var ronbank = await FindRonbank(sources, listing, ct).ConfigureAwait(false);
+            listing = listing with { RonbankDll = ronbank?.Entry };
             var analysis = WithFolderName(sources, listing, analyzer.Analyze(listing));
             var library = store.Mods.ToArray();
             var match = Compare(sources, analysis, library);
             if (match.Existing is null && !hash.IsCompleted && library.Any(m => m.Source.Sha256 is not null))
                 await Task.WhenAny(hash, Task.Delay(HashWait, ct)).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            return new ImportSession(sources, match, library, hash, hashCancel, store.Loader, MayKeepBundledLoader(analysis));
+            return new ImportSession(sources, match, library, hash, hashCancel, store.Loader, MayKeepBundledLoader(analysis), ronbank, store.BankLoader);
         }
         catch
         {
@@ -121,17 +126,20 @@ public sealed partial class ModManager
             if (analysis.Issues.FirstOrDefault(i => i.Severity == IssueSeverity.Blocking) is { } blocking)
                 throw new ManagerException(blocking.Message);
 
-            if (analysis is { IsLoaderOnly: true, Loader: { } onlyLoader })
+            if (analysis is { IsLoaderOnly: true, Loader: not null } or { IsBankLoaderOnly: true, BankLoader: not null })
             {
                 var loaderHash = await import.Hash.WaitAsync(ct).ConfigureAwait(false);
-                var kept = await KeepLoader(op, import, onlyLoader, analysis.Source with { Sha256 = loaderHash ?? analysis.Source.Sha256 }, progress, ct).ConfigureAwait(false);
+                var loaderSource = analysis.Source with { Sha256 = loaderHash ?? analysis.Source.Sha256 };
+                var kept = await (analysis is { IsLoaderOnly: true, Loader: { } onlyLoader }
+                    ? KeepLoader(op, import, onlyLoader, loaderSource, progress, ct)
+                    : KeepBankLoader(op, import, analysis.BankLoader!, choices.TrustBankLoader, loaderSource, progress, ct)).ConfigureAwait(false);
                 import.Committed = true;
                 return kept;
             }
 
             // The store keeps its own file under this name at the root of every mod folder.
             var resolved = analyzer.Resolve(analysis, choices).Where(f => !string.Equals(f.LibraryPath, "ronmods-mod.json", StringComparison.OrdinalIgnoreCase)).ToArray();
-            static bool Needed(ModFile f) => f.Selected && f.Target is not null && f.Kind.CanDeploy() && f.Kind != FileKind.Ue4ssCore;
+            static bool Needed(ModFile f) => f.Selected && f.Target is not null && f.Kind.CanDeploy() && f.Kind is not (FileKind.Ue4ssCore or FileKind.BankLoader);
             var needed = resolved.Where(Needed).ToArray();
             if (needed.Length == 0)
                 throw new ManagerException(Tr("按现在的选择，没有可以安装的文件，库没有改动。可以回到上一步换一种选择。"));

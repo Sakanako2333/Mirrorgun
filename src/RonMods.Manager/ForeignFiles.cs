@@ -50,7 +50,7 @@ internal sealed class ForeignFiles
 
         AddPaks(environment.ForeignPaks);
         AddVoice(returning);
-        AddLoaders(environment.Ue4ss.Problem == Ue4ssProblem.ProxyOfOtherTool);
+        AddLoaders(environment.Ue4ss.Problem == Ue4ssProblem.ProxyOfOtherTool, environment.Ronbank == RonbankFound.ByHand);
 
         if (environment.Findings.Any(f => f.Kind == EnvironmentFindingKind.ModIoFolder))
             LeftAlone.Add(Tr("游戏内置的 mod 功能（mod.io）下载的 mod 不会移动。请在游戏的 mod 菜单里取消订阅，否则它们会继续生效。"));
@@ -161,12 +161,14 @@ internal sealed class ForeignFiles
     }
 
     /// <param name="otherProxy">The dwmapi.dll is not that of UE4SS.</param>
-    private void AddLoaders(bool otherProxy)
+    /// <param name="ronbankByHand">The dsound.dll is ronbank and not ours.</param>
+    private void AddLoaders(bool otherProxy, bool ronbankByHand)
     {
         var (folders, files) = List(GameFolders.Binaries);
         static string Name(string path) => path[(path.LastIndexOf('/') + 1)..];
         static bool Is(string path, params string[] names) => names.Contains(Name(path), StringComparer.OrdinalIgnoreCase);
         static bool IsUe4ss(string path) => Name(path).StartsWith("UE4SS", StringComparison.OrdinalIgnoreCase);
+        static bool IsAt(string path, string place) => path.Equals(place, StringComparison.OrdinalIgnoreCase);
         bool IsProxyOfUe4ss(string path) => Is(path, "dwmapi.dll") && !otherProxy;
 
         var unsure = new List<string>();
@@ -174,11 +176,16 @@ internal sealed class ForeignFiles
         foreach (var file in files.Where(f => Is(f, ProxyNames) || (Is(f, "dwmapi.dll") && otherProxy)))
         {
             // Files of ours or of Vortex are sorted out by AddFile.
-            var owner = IsOurs(file) || IsVortex(file) ? ProxyOwner.Known : OwnerOf(file);
+            var owner = IsOurs(file) || IsVortex(file) || (ronbankByHand && IsAt(file, RonbankPaths.Dll)) ? ProxyOwner.Known : OwnerOf(file);
             reShadeFound |= owner == ProxyOwner.ReShade;
             if (owner == ProxyOwner.Unknown) unsure.Add(Name(file));
             else AddFile(file);
         }
+
+        // Settings that were there before ours stay when our ronbank leaves, so they are listed as well.
+        var ronbankMoves = ronbankByHand && !IsVortex(RonbankPaths.Dll);
+        foreach (var file in files.Where(f => IsAt(f, RonbankPaths.Settings) || IsAt(f, RonbankPaths.Log)))
+            if (ronbankMoves || _staying.Contains(file)) AddFile(file);
 
         var loader = files.Concat(folders).Any(p => IsUe4ss(p) || IsProxyOfUe4ss(p));
         // One of the unknown files may be a renamed ReShade: then its settings must not be taken away from it.

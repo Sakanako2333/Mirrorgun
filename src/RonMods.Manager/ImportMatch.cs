@@ -35,7 +35,7 @@ internal sealed partial class ImportMatch
     /// <param name="readName">Takes the Nexus additions off a file name.</param>
     public static ImportMatch Find(PackageAnalysis analysis, IReadOnlyList<ModPackage> library, IReadOnlySet<Guid> enabled, IEnumerable<string> hints, Func<string, string> readName)
     {
-        if (analysis.IsLoaderOnly) return new ImportMatch { Analysis = analysis };
+        if (analysis.IsLoaderOnly || analysis.IsBankLoaderOnly) return new ImportMatch { Analysis = analysis };
         var known = library.Select(m => KnownOf(m, enabled.Contains(m.Id), m.Source.OriginalFileName is { Length: > 0 } original ? [m.Name.Trim(), readName(original)] : [m.Name.Trim()])).ToList();
         var own = FilesOf(analysis.Files.Where(f => f.Kind.CanDeploy() && f.Kind != FileKind.Ue4ssCore && (f.Target is not null || f.Kind == FileKind.VoiceOver)).Select(f => (f.SourcePath, f.Kind, f.Target, f.Size)));
         var name = analysis.SuggestedName.Trim();

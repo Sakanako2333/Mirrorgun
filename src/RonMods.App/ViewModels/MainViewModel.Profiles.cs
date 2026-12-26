@@ -189,9 +189,10 @@ public sealed partial class MainViewModel
             // Files that change later are news again, also after this notice was dismissed.
             Add($"env|{finding.Kind}|{string.Join('|', files)}", finding.Message, true, NoticeAction.GameFiles, files);
         }
-        foreach (var (key, text, serious, action) in UpdateNotices())
-            Add(key, text, serious, action);
-        foreach (var (key, text, action) in BlockNotices(state))
+        ShowUpdateBanner();
+        foreach (var (key, text, serious) in UpdateNotices())
+            Add(key, text, serious, NoticeAction.None);
+        foreach (var (key, text, action) in ToolNotices(state))
             Add(key, text, false, action);
         foreach (var text in _managerNotices)
             Add($"note|{text}", text, false, state.OtherLibraryFound && _libraryNotices.Contains(text) ? NoticeAction.OtherLibrary : NoticeAction.None);
@@ -220,7 +221,7 @@ public sealed partial class MainViewModel
 
     private void DismissNotice(NoticeViewModel notice)
     {
-        _dismissedNotices.Add(notice.Key);
+        _dismissedNotices.UnionWith(notice.Key.Split(KeySeparator));
         _managerNotices.Remove(notice.Text);
         if (State is { } state) SyncNotices(state);
     }
@@ -238,7 +239,7 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void DismissAllNotices()
     {
-        foreach (var notice in Notices) _dismissedNotices.Add(notice.Key);
+        foreach (var notice in Notices) _dismissedNotices.UnionWith(notice.Key.Split(KeySeparator));
         _managerNotices.Clear();
         if (State is { } state) SyncNotices(state);
     }
@@ -252,16 +253,18 @@ public sealed partial class MainViewModel
             if (notice.ShowFiles) NoticesExpanded = true;
             else if (!HasMoreNotices) NoticesExpanded = false;
         }));
+        NoticeLink Ue4ss() => new(Tr("下载 UE4SS"), Tr("从 GitHub 下载官方文件（约 9 MB），核对后存进 mod 库"), DownloadUe4ssCommand);
+        NoticeLink Ronbank() => new(Tr("下载 ronbank"), RonbankInfo.DownloadTip, DownloadRonbankCommand);
         notice.Links = action switch
         {
             NoticeAction.LostBackup => [showFiles],
             NoticeAction.Environment => [new NoticeLink(Tr("查看"), Tr("看看在游戏目录里发现了什么"), OpenEnvironmentCommand)],
             NoticeAction.Preview => [new NoticeLink(Tr("查看"), Tr("看看应用时会改动哪些文件"), ReviewPendingCommand)],
-            NoticeAction.Ue4ssDownload =>
-                [new NoticeLink(Tr("下载 UE4SS"), Tr("从 GitHub 下载官方文件（约 9 MB），核对后存进 mod 库"), DownloadUe4ssCommand)],
+            NoticeAction.Ue4ssDownload => [Ue4ss()],
+            NoticeAction.RonbankDownload => [Ronbank()],
+            NoticeAction.BothDownloads => [Ue4ss(), Ronbank()],
             NoticeAction.TakeOver => [new NoticeLink(Tr("由管理器接管…"), Tr("把游戏里现在的 UE4SS 移到一边，换成 mod 库里的那份"), TakeOverUe4ssCommand)],
             NoticeAction.OtherLibrary => [new NoticeLink(Tr("改用这个库…"), Tr("以后就用现在这个文件夹里的 mod 库"), AdoptLibraryCommand)],
-            NoticeAction.Restart => [new NoticeLink(Tr("现在重启"), Tr("关闭程序，换上新版再打开"), RestartForUpdateCommand)],
             NoticeAction.Blocked => [new NoticeLink(Tr("查看"), Tr("在列表里只看还没有装进游戏的 mod"), ShowBlockedCommand)],
             NoticeAction.GameFiles =>
             [

@@ -14,13 +14,14 @@ public sealed partial class ImportWindow : DialogWindow
     {
         _model = model;
         DataContext = model;
-        if (model.IsLoader) Title = Tr("导入 UE4SS");
+        if (model.IsLoader) Title = Trf($"导入 {model.LoaderName}");
         model.CloseRequested += decision => Close(decision);
     }
 
     protected override Control? InitialFocus => _model switch
     {
         null => null,
+        { AsksForTrust: true } => TrustBox,
         { IsLoader: true } => ImportButton,
         { IsNormal: false } => CancelButton,
         { HasImportKinds: true } model => model.AddAsPatch ? PatchRadio : model.AddAsNew ? AddRadio : UpdateRadio,

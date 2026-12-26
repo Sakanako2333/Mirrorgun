@@ -40,9 +40,9 @@ public sealed partial class MainViewModel
         var rest = blocked.Except(missing).Except(broken).ToList();
         if (rest.Count > 0)
             yield return ($"block|rest|{BlockKey(rest)}", Trf($"{Subject(rest)}没有装进游戏。{(rest.Count == 1 ? Tr("选中它") : Tr("选中它们"))}，右边会写明原因和怎么处理。"), NoticeAction.Blocked);
-
-        static string Subject(List<ModRow> mods) => mods.Count == 1 ? $"“{mods[0].Mod.Name}”" : Trf($"有 {Texts.Count(mods.Count)} 个 mod ");
     }
+
+    private static string Subject(List<ModRow> mods) => mods.Count == 1 ? $"“{mods[0].Mod.Name}”" : Trf($"有 {Texts.Count(mods.Count)} 个 mod ");
 
     /// <summary>Once per situation, and it never stands in the way: the other mods work without these.</summary>
     private async Task<bool> ConfirmBlockedAsync(ManagerState state)
@@ -68,31 +68,10 @@ public sealed partial class MainViewModel
     }
 
     [RelayCommand]
-    private async Task OpenUe4ssPageAsync()
-    {
-        if (await _shell.OpenPageAsync(new Uri(Ue4ssPaths.DownloadPage)))
-            ResultText = Trf($"下载页已经在浏览器里打开。下载 {BlockInfo.DownloadName}，不用解压，直接拖进这个窗口。");
-        else
-            await _shell.ShowErrorAsync(Tr("没有打开下载页"), Trf($"没能打开浏览器。可以复制这个地址，自己在浏览器里打开：\n{Ue4ssPaths.DownloadPage}"));
-    }
+    private Task OpenUe4ssPageAsync() => OpenToolPageAsync(HelperTool.Ue4ss);
 
-    /// <summary>The player's click is the consent. When it does not work, the page in the browser is offered instead.</summary>
     [RelayCommand(CanExecute = nameof(CanImport))]
-    private Task DownloadUe4ssAsync() => ExclusiveAsync(async () =>
-    {
-        ModPackage? loader = null;
-        string? error = null;
-        var done = await RunBusyAsync(Tr("正在下载 UE4SS…"), Tr("没有下载成功"), cancellable: true, async (progress, ct) =>
-        {
-            try { loader = await _manager.DownloadUe4ssAsync(progress, ct); }
-            catch (ManagerException ex) { error = ex.Message; }
-        });
-        if (error is not null)
-        {
-            if (await _shell.ConfirmAsync(Tr("没有下载成功"), error, Tr("打开下载页"), destructive: false)) await OpenUe4ssPageAsync();
-        }
-        else if (done) ResultText = DescribeImport([], loader);
-    });
+    private Task DownloadUe4ssAsync() => DownloadToolAsync(HelperTool.Ue4ss, _manager.DownloadUe4ssAsync);
 
     private bool CanResolveBlock() => _selectedRows.Count == 1 && Detail?.Block is { } block && (block.Action == BlockAction.DownloadPage || (CanEdit && block.HasAction));
 
@@ -143,24 +122,20 @@ public sealed partial class MainViewModel
         })) ResultText = Tr("已清除保管的文件。");
     });
 
-    /// <summary>What to say after an import when the new mods are not going to work yet, or when UE4SS itself arrived.</summary>
-    private string DescribeImport(IReadOnlyList<ModPackage> mods, ModPackage? loader)
+    /// <summary>What to say after an import when the new mods are not going to work yet.</summary>
+    private string DescribeImport(IReadOnlyList<ModPackage> mods)
     {
         if (State is not { } state) return string.Empty;
-        if (loader is not null)
-        {
-            var version = string.IsNullOrWhiteSpace(loader.Version) ? Tr("UE4SS（版本不明）") : $"UE4SS {loader.Version}";
-            var next = state.Ue4ss.CanTakeOver ? Tr("游戏里那份有问题的还在，要先由管理器接管。")
-                : state.Preview.HasChanges && state.Ue4ss.NeededBy > 0 ? Tr("点“应用”后，需要它的 mod 就会装进游戏。") : string.Empty;
-            return Trf($"{version} 已就绪。{next}");
-        }
         var ids = mods.Select(m => m.Id).ToHashSet();
         var blocked = BlockedMods(state).Where(m => ids.Contains(m.Mod.Id)).ToList();
-        return blocked.Count switch
+        var text = blocked.Count switch
         {
             0 => string.Empty,
             1 when mods.Count == 1 => Trf($"它还没有装进游戏：{BlockInfo.Short(blocked[0].Blocked!.Reason)}。"),
             _ => Trf($"其中 {Texts.Count(blocked.Count)} 个还没有装进游戏，选中它们可以看到原因。"),
         };
+        var silent = state.Ronbank.IsMissing ? SilentMods(state).Count(m => m.Blocked is null && ids.Contains(m.Mod.Id)) : 0;
+        if (silent == 0) return text;
+        return Append(text, mods.Count == 1 ? Tr("它的声音还不会播放：还差 ronbank。") : Trf($"其中 {Texts.Count(silent)} 个的声音还不会播放：还差 ronbank。"));
     }
 }

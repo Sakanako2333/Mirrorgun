@@ -61,11 +61,16 @@ public sealed class FakeInspector(Probe probe) : IEnvironmentInspector
     public List<EnvironmentFinding> Findings { get; } = [];
     /// <summary>What somebody else put into the game.</summary>
     public Ue4ssState ByOthers = Ue4ssState.None;
+    public RonbankFound RonbankByOthers;
 
     public EnvironmentReport Inspect(GameInstall game, string libraryRoot, AppSettings settings, IReadOnlySet<InstallTarget> managed)
     {
         probe.Hit("inspector.Inspect");
-        return new EnvironmentReport(Findings.ToArray(), ForeignPaks.ToArray()) { Ue4ss = Look(managed) };
+        return new EnvironmentReport(Findings.ToArray(), ForeignPaks.ToArray())
+        {
+            Ue4ss = Look(managed),
+            Ronbank = managed.Contains(InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll)) ? RonbankFound.Managed : RonbankByOthers,
+        };
     }
 
     /// <summary>Like the real one, our own files in the game count as well.</summary>
@@ -89,6 +94,8 @@ public sealed class FakeArchives(Probe probe) : IArchiveService
     public Dictionary<string, Dictionary<string, string>> Sources { get; } = [];
     public List<string> Extracted { get; } = [];
     public bool Truncate;
+    /// <summary>Name of a file that a virus scanner takes away as soon as it is on the disk.</summary>
+    public string? Quarantined;
 
     public bool CanOpen(string path) => Sources.ContainsKey(path);
 
@@ -111,6 +118,7 @@ public sealed class FakeArchives(Probe probe) : IArchiveService
             var content = Sources[paths[0]][entry];
             File.WriteAllText(full, Truncate ? content[..^1] : content);
             Extracted.Add(entry);
+            if (Path.GetFileName(entry) == Quarantined) File.Delete(full);
         }
         // Fails late on purpose: the partly written folder is the manager's problem then.
         probe.Hit("archives.Extract");
@@ -132,6 +140,7 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
         if (path.StartsWith("UE4SS/")) return (FileKind.Ue4ssCore, null);
         if (path.StartsWith("Lost/")) return (FileKind.Ue4ssMod, null);
         if (path.StartsWith("Mods/")) return path == "Mods/mods.txt" ? (FileKind.Ue4ssCore, null) : (FileKind.Ue4ssMod, InstallTarget.Create(TargetRoot.Game, GameFolders.Binaries + "/ue4ss/" + path));
+        if (path.StartsWith("ModBanks/")) return (FileKind.FmodBank, InstallTarget.Create(TargetRoot.Game, GameFolders.Fmod + "/" + path));
         if (path.StartsWith("LogicMods/")) return (FileKind.LogicModPak, InstallTarget.Create(TargetRoot.Game, GameFolders.Paks + "/" + path));
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
@@ -146,14 +155,31 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
     public PackageAnalysis Analyze(PackageListing listing)
     {
         probe.Hit("analyzer.Analyze");
-        var files = listing.Entries.Select(e => new PlannedFile(e.Path, e.Size, Classify(e.Path).Kind, Classify(e.Path).Target)).ToArray();
+        Hints.Add(listing.RonbankDll);
+        var ronbank = Ronbank(listing);
+        var files = listing.Entries.Select(e => ronbank?.Files.Any(f => f.SourcePath == e.Path) == true ? new PlannedFile(e.Path, e.Size, FileKind.BankLoader, null)
+            : new PlannedFile(e.Path, e.Size, Classify(e.Path).Kind, Classify(e.Path).Target)).ToArray();
         return new PackageAnalysis(Path.GetFileNameWithoutExtension(listing.SourceName), "1.0",
             new ModSource(listing.SourceName, null, NexusId, NexusVersion, NexusUploadedAt), files, [], [], Issues.ToArray())
         {
             Loader = Loader(listing),
+            BankLoader = ronbank,
+            IsBankLoaderOnly = ronbank is not null && files.All(f => f.Target is null),
             IsLoaderOnly = listing.Entries.All(e => e.Path.StartsWith("UE4SS/")),
             ModsTxtPath = listing.Entries.FirstOrDefault(e => e.Path == "Mods/mods.txt")?.Path,
         };
+    }
+
+    /// <summary>The hint of every listing that was analysed.</summary>
+    public List<string?> Hints { get; } = [];
+
+    /// <summary>Like the real one, a dll in the folder of a script mod belongs to that mod.</summary>
+    private static BundledBankLoader? Ronbank(PackageListing listing)
+    {
+        if (listing.RonbankDll is not { } dll || dll.StartsWith("Mods/")) return null;
+        var ini = dll[..^RonbankPaths.DllName.Length] + RonbankPaths.SettingsName;
+        PlannedFile File(PackageEntry e, string target) => new(e.Path, e.Size, FileKind.BankLoader, InstallTarget.Create(TargetRoot.Game, target));
+        return new BundledBankLoader([File(listing.Entries.Single(e => e.Path == dll), RonbankPaths.Dll), .. listing.Entries.Where(e => e.Path == ini).Select(e => File(e, RonbankPaths.Settings))]);
     }
 
     /// <summary>The path below "UE4SS/" is the one below Win64.</summary>
@@ -546,6 +572,23 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
 
     public void RemoveLoader() { probe.Hit("store.RemoveLoader"); Loader = null; Directory.Delete(Path.Combine(LibraryRoot, "ue4ss"), true); }
 
+    public ModPackage? BankLoader { get; private set; }
+
+    public ModPackage SetBankLoader(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit("store.SetBankLoader");
+        Assert.Contains(files, f => f.Target!.Equals(InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll)));
+        Assert.All(files, f => Assert.True(f.Selected && f.Kind == FileKind.BankLoader && RonbankPaths.Fits(f.Target!) && File.Exists(Path.Combine(stagingFolder, f.LibraryPath))));
+        var folder = Path.Combine(LibraryRoot, "ronbank");
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(LibraryRoot);
+        Directory.Move(stagingFolder, folder);
+        return BankLoader = new ModPackage(IModStore.BankLoaderId, "ronbank", "ronbank", version, source, DateTimeOffset.UtcNow, files, null);
+    }
+
+    public void RemoveBankLoader() { probe.Hit("store.RemoveBankLoader"); BankLoader = null; Directory.Delete(Path.Combine(LibraryRoot, "ronbank"), true); }
+
     public string EmptyFile
     {
         get
@@ -557,7 +600,8 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         }
     }
 
-    public string GetSourcePath(ModPackage mod, ModFile file) => mod.Id == IModStore.LoaderId ? Path.Combine(LibraryRoot, "ue4ss", file.LibraryPath) : Path.Combine(ModFolder(mod.FolderName), file.LibraryPath);
+    public string GetSourcePath(ModPackage mod, ModFile file) => mod.Id == IModStore.LoaderId ? Path.Combine(LibraryRoot, "ue4ss", file.LibraryPath)
+        : mod.Id == IModStore.BankLoaderId ? Path.Combine(LibraryRoot, "ronbank", file.LibraryPath) : Path.Combine(ModFolder(mod.FolderName), file.LibraryPath);
 
     public void SetActiveProfile(Guid id)
     {
@@ -682,12 +726,33 @@ public sealed class World : IDisposable
         Game = new GameInstall(Path.Combine(Root, "game"), Path.Combine(Root, "localappdata"), "100", null);
         Locator.Folders[Game.RootPath] = Game;
         if (withGame) Locator.Detected = Game;
-        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this));
+        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this))
+        {
+            RonbankReleases = [new RonbankRelease("0.1.0", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(KnownRonbank))), "")],
+        };
     }
 
     /// <summary>What "GitHub" answers; null = the good file.</summary>
     public Exception? DownloadFailure { get; set; }
     public string? DownloadFolder { get; private set; }
+
+    /// <summary>Content of the dll that counts as a known release here.</summary>
+    public const string KnownRonbank = "MZ ronbank loader 0.1.0";
+
+    private sealed class FakeRonbankDownload(World world) : IRonbankDownload
+    {
+        public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        {
+            world.DownloadFolder = folder;
+            Directory.CreateDirectory(folder);
+            if (world.DownloadFailure is { } failure) throw failure;
+            var zip = Path.Combine(folder, RonbankPaths.DownloadName);
+            var made = world.Archive(RonbankPaths.DownloadName, ("Core/dsound.dll", KnownRonbank), ("Core/ronbank.ini", "log=1"), ("fomod/info.xml", "x"));
+            File.Move(made, zip);
+            world.Archives.Sources[zip] = world.Archives.Sources[made];
+            return Task.FromResult(zip);
+        }
+    }
 
     private sealed class FakeDownload(World world) : IUe4ssDownload
     {

@@ -98,6 +98,16 @@ public sealed class FakePacks(Probe probe) : IModPackService
         Exported = (groupName, modsInOrder.Select(m => m.Name).ToArray(), gameBuildId, modsInOrder.SelectMany(m => m.InstallFiles.Select(f => File.ReadAllText(sourcePath(m, f)))).ToArray());
     }
 
+    public (string Mod, string? Language, string Destination, string[] Contents) ExportedZip;
+
+    public async Task ExportZipAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        probe.Hit("packs.ExportZip");
+        ExportStarted.TrySetResult();
+        if (HoldExport is { } hold) await hold.Task.WaitAsync(ct);
+        ExportedZip = (mod.Name, language, destination, mod.InstallFiles.Where(f => language is null || f.Language is null || f.Language.Language == language).Select(f => File.ReadAllText(sourcePath(f))).ToArray());
+    }
+
     public bool IsPack(string path) => ByPath.ContainsKey(path);
 
     public Task<PackContents> ReadAsync(string packPath, CancellationToken ct)

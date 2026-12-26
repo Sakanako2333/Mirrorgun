@@ -109,6 +109,22 @@ internal sealed class FakeManager : IModManager
         return Task.CompletedTask;
     }
 
+    public Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        Record("download ronbank");
+        if (DownloadFailure is not null) throw DownloadFailure;
+        var loader = SamplesRonbank.Installed();
+        Update(State! with { Ronbank = State.Ronbank with { Loader = loader } });
+        return Task.FromResult(loader);
+    }
+
+    public Task RemoveRonbankAsync()
+    {
+        Record("remove ronbank");
+        Update(State! with { Ronbank = State.Ronbank with { Loader = null } });
+        return Task.CompletedTask;
+    }
+
     public Task DeletePlayerFilesAsync(string folder, CancellationToken ct)
     {
         Record("delete " + folder);

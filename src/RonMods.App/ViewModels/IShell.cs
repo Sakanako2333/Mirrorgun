@@ -1,4 +1,5 @@
 using RonMods.Contracts;
+using RonMods.Dialogs;
 using RonMods.Ui;
 
 namespace RonMods.App.ViewModels;
@@ -31,6 +32,15 @@ public interface IShell
 
     /// <summary>Where to save an exported group; null when cancelled.</summary>
     Task<string?> PickPackDestinationAsync(string suggestedName);
+
+    /// <summary>What exporting one mod as a zip means, and which language goes into it; null when cancelled.</summary>
+    Task<ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan);
+
+    /// <summary>Where to save the zip of one mod; null when cancelled.</summary>
+    Task<string?> PickZipDestinationAsync(string suggestedName);
+
+    /// <summary>True when the player wants to look for a new version of the program.</summary>
+    Task<bool> ShowAboutAsync(AboutInfo info);
 
     Task<string?> GetClipboardTextAsync();
 

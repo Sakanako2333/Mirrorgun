@@ -79,16 +79,26 @@ public sealed partial class ModManager
         var files = loader.Files.Where(f => f.Target is not null && !f.Target.Equals(target)).Select(f => new ModFile(f.SourcePath, FileKind.Ue4ssCore, f.Target, f.Size, true)).ToArray();
         var text = Ue4ssPaths.StandardModsTxt(files.Select(f => Ue4ssPaths.ModFolder(f.Target!)).OfType<string>());
 
+        return await Keep(op, import, files, staging =>
+        {
+            WriteGenerated(staging, modsTxt, text);
+            return store.SetLoader(staging, loader.Version, source, [.. files, new ModFile(modsTxt, FileKind.Ue4ssCore, target, Encoding.UTF8.GetByteCount(text), true) { Generated = true }]);
+        }, progress, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>For UE4SS and ronbank: extracts the files and hands the folder over to the store.</summary>
+    /// <param name="handOver">Gets the staging folder. It is removed when this throws.</param>
+    private async Task<ModPackage> Keep(Op op, ImportSession import, IReadOnlyList<ModFile> files, Func<string, ModPackage> handOver, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
         var staging = store.CreateStagingFolder();
         var handedOver = false;
         try
         {
             await archives.ExtractAsync(import.SourcePaths, files.Select(f => f.LibraryPath).ToHashSet(StringComparer.Ordinal), staging, progress, ct).ConfigureAwait(false);
             CheckExtracted(staging, files);
-            WriteGenerated(staging, modsTxt, text);
             ct.ThrowIfCancellationRequested();
             op.Mutated = true;
-            var kept = store.SetLoader(staging, loader.Version, source, [.. files, new ModFile(modsTxt, FileKind.Ue4ssCore, target, Encoding.UTF8.GetByteCount(text), true) { Generated = true }]);
+            var kept = handOver(staging);
             handedOver = true;
             return kept;
         }
@@ -98,17 +108,24 @@ public sealed partial class ModManager
         }
     }
 
-    public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        Download(Tr("下载 UE4SS"), Ue4ssPaths.DownloadName, ue4ssDownload is null ? null : ue4ssDownload.FetchAsync, null, progress, ct);
+
+    /// <param name="fetch">Null when this build cannot download it.</param>
+    /// <param name="check">Throws when the downloaded file did not turn out to be what was asked for.</param>
+    private async Task<ModPackage> Download(string what, string fileName, Func<string, IProgress<OperationProgress>?, CancellationToken, Task<string>>? fetch,
+        Action<PackageAnalysis>? check, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         RequireState();
-        if (ue4ssDownload is null) throw new ManagerException(Trf($"现在不能自动下载。请自己下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来。"));
+        if (fetch is null) throw new ManagerException(Trf($"现在不能自动下载。请自己下载 {fileName}，不用解压，直接拖进来。"));
         if (store.LibraryProblem is { } problem) throw new ManagerException(problem);
         var folder = Path.Combine(Path.GetTempPath(), "Mirrorgun-" + Guid.NewGuid().ToString("N"));
         try
         {
             // Beside the queue: a slow connection must not hold up anything else.
-            var zip = await Outside(Tr("下载 UE4SS"), ct, () => ue4ssDownload.FetchAsync(folder, progress, ct)).ConfigureAwait(false);
+            var zip = await Outside(what, ct, () => fetch(folder, progress, ct)).ConfigureAwait(false);
             await using var session = await BeginImportAsync([zip], ct).ConfigureAwait(false);
+            check?.Invoke(session.Analysis);
             return await CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), replaceModId: null, progress, ct).ConfigureAwait(false);
         }
         finally

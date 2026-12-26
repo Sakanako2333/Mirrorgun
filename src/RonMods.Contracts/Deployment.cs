@@ -15,7 +15,7 @@ public sealed record DesiredFile(Guid ModId, string ModName, string SourcePath, 
     /// A file in a script folder or of UE4SS. When it was changed after installing, the change is the player's: not
     /// drift, never overwritten or lost. Rules: docs/UE4SS设计.md 3.5.
     /// </summary>
-    public bool KeepsPlayerChanges => Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore;
+    public bool KeepsPlayerChanges => Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
 }
 
 /// <summary>Turns enabled mods + order into final targets.</summary>

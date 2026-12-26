@@ -14,7 +14,7 @@ public enum ImportMode
     Blocked,
     /// <summary>Nothing in the archive can be installed: an explanation and 关闭 only.</summary>
     NothingInstallable,
-    /// <summary>The archive is UE4SS itself: a short question whether to keep or replace it, nothing about mods.</summary>
+    /// <summary>The archive is UE4SS or ronbank itself: a short question whether to keep or replace it, nothing about mods.</summary>
     Loader,
 }
 
@@ -42,19 +42,22 @@ public sealed partial class ImportViewModel : ObservableObject
     private bool _nameEdited;
 
     public ImportViewModel(IImportSession session)
-        : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor)
+        : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor,
+            session.Ronbank, session.CurrentBankLoader)
     {
     }
 
     /// <param name="findExisting">Asked again on confirming: the exact match for a big archive may be found late.</param>
     public ImportViewModel(PackageAnalysis analysis, ModPackage? existingMod = null, IReadOnlyList<string>? sourcePaths = null,
         ModPackage? currentLoader = null, bool canUseBundledLoader = false, Func<ModPackage?>? findExisting = null,
-        ExistingRelation relation = ExistingRelation.SameMod, IReadOnlyDictionary<string, PatchedMod>? patchFor = null)
+        ExistingRelation relation = ExistingRelation.SameMod, IReadOnlyDictionary<string, PatchedMod>? patchFor = null,
+        RonbankCheck? ronbank = null, ModPackage? currentBankLoader = null)
     {
         _analysis = analysis;
-        if (analysis.IsLoaderOnly) existingMod = null;
+        var toolOnly = analysis.IsLoaderOnly || analysis.IsBankLoaderOnly;
+        if (toolOnly) existingMod = null;
         _existing = existingMod;
-        _findExisting = analysis.IsLoaderOnly || findExisting is null ? () => _existing : findExisting;
+        _findExisting = toolOnly || findExisting is null ? () => _existing : findExisting;
         _name = analysis.SuggestedName ?? string.Empty;
         _relation = relation;
         _replaceExisting = existingMod is not null && relation == ExistingRelation.SameMod;
@@ -110,7 +113,7 @@ public sealed partial class ImportViewModel : ObservableObject
 
         var nothing = analysis.Issues.FirstOrDefault(i => i.Code == IssueCode.NothingInstallable);
         var wrongPackage = analysis.Issues.FirstOrDefault(i => i.Code == IssueCode.WrongUe4ssPackage);
-        if (analysis.IsLoaderOnly && analysis.Issues.All(i => i.Severity != IssueSeverity.Blocking)) Mode = ImportMode.Loader;
+        if (toolOnly && analysis.Issues.All(i => i.Severity != IssueSeverity.Blocking)) Mode = ImportMode.Loader;
         else if (nothing is not null || !analysis.Files.Any(IsModFile)) Mode = ImportMode.NothingInstallable;
         else if (analysis.Issues.Any(i => i.Severity == IssueSeverity.Blocking)) Mode = ImportMode.Blocked;
         else Mode = ImportMode.Normal;
@@ -118,7 +121,9 @@ public sealed partial class ImportViewModel : ObservableObject
         // The message about a wrong UE4SS download already says which one is right.
         nothing ??= IsNothingInstallable ? wrongPackage : null;
         NothingInstallableTitle = wrongPackage is null ? Tr("这个压缩包里没有可以安装的内容") : Tr("下载的不是要用的那个 UE4SS");
-        NothingInstallableAdvice = wrongPackage is not null && IsNothingInstallable
+        // Nor is there anything to install by hand in an archive with the tool for authors of sounds.
+        var converter = analysis.Files.Any(f => FileName(f.SourcePath).Equals("ronbank.exe", StringComparison.OrdinalIgnoreCase));
+        NothingInstallableAdvice = (wrongPackage is not null || converter) && IsNothingInstallable
             ? Tr("没有文件被导入，游戏也没有被改动。")
             : Tr("没有文件被导入，游戏也没有被改动。可以关闭这个窗口，按 mod 页面上的说明手动安装。");
         NothingInstallableText = string.IsNullOrWhiteSpace(nothing?.Message) ? NothingInstallableDefault : nothing!.Message;
@@ -142,8 +147,11 @@ public sealed partial class ImportViewModel : ObservableObject
         BundledLoaderText = !CanUseBundledLoader ? string.Empty
             : analysis.Loader!.Version is { } bundled ? Trf($"版本 {bundled}。你现在还没有 UE4SS，脚本要靠它运行。建议不勾，导入后点“下载 UE4SS”用官方的；连不上网时再用这份。")
             : Trf($"版本不明。你现在还没有 UE4SS，脚本要靠它运行。建议不勾，导入后点“下载 UE4SS”用官方的 {Ue4ssPaths.KnownReleases[0].Version}；连不上网时再用这份。");
-        (LoaderTitle, LoaderText) = IsLoader ? DescribeLoader(analysis.Loader?.Version, currentLoader) : (string.Empty, string.Empty);
-        _replacesLoader = currentLoader is not null;
+        _isRonbank = analysis.IsBankLoaderOnly;
+        AsksForTrust = IsLoader && _isRonbank && ronbank is not { IsKnown: true };
+        (LoaderTitle, LoaderText) = !IsLoader ? (string.Empty, string.Empty)
+            : _isRonbank ? DescribeRonbank(ronbank?.Version, currentBankLoader) : DescribeLoader(analysis.Loader?.Version, currentLoader);
+        _replacesLoader = (_isRonbank ? currentBankLoader : currentLoader) is not null;
 
         Issues = BuildIssues(analysis with { Issues = analysis.Issues.Except(besideChoices).ToList() }, nothing);
 
@@ -164,10 +172,21 @@ public sealed partial class ImportViewModel : ObservableObject
     public string NothingInstallableTitle { get; }
     public string NothingInstallableAdvice { get; }
 
-    // ---- UE4SS ----
+    // ---- UE4SS and ronbank ----
 
     private readonly bool _replacesLoader;
+    private readonly bool _isRonbank;
     public bool IsLoader => Mode == ImportMode.Loader;
+    public string LoaderName => _isRonbank ? "ronbank" : "UE4SS";
+
+    /// <summary>A build of ronbank that nobody looked at is kept only when the player says so; it starts off.</summary>
+    public bool AsksForTrust { get; }
+
+    [ObservableProperty]
+    private bool _trustBankLoader;
+
+    partial void OnTrustBankLoaderChanged(bool value) => Recompute();
+
     public string LoaderTitle { get; }
     public string LoaderText { get; }
 
@@ -178,8 +197,8 @@ public sealed partial class ImportViewModel : ObservableObject
     [ObservableProperty]
     private bool _useBundledLoader;
 
-    /// <summary>What ends up in the game as part of the mod. UE4SS's own files never do.</summary>
-    private static bool IsModFile(PlannedFile file) => file.Kind.CanDeploy() && file.Kind != FileKind.Ue4ssCore;
+    /// <summary>What ends up in the game as part of the mod. The files of UE4SS and ronbank never do.</summary>
+    private static bool IsModFile(PlannedFile file) => file.Kind.CanDeploy() && file.Kind is not (FileKind.Ue4ssCore or FileKind.BankLoader);
 
     private static (string Title, string Text) DescribeLoader(string? version, ModPackage? current)
     {
@@ -191,6 +210,16 @@ public sealed partial class ImportViewModel : ObservableObject
             return (Trf($"重新保存 {name}"), Tr("现在用的就是这个版本。它的文件坏了或不见了时，可以重新保存一份。"));
         return (Trf($"把 UE4SS 从 {Format.Ue4ssVersion(current.Version)} 换成{(unknown.Length > 0 ? Tr("另一个版本（版本不明）") : " " + version)}"),
             Trf($"同一时间只能用一个版本，换好后所有脚本 mod 都用新的。旧脚本不一定适合新版本，有问题时可以再换回来。\n你改过的 UE4SS-settings.ini 不会沿用，旧的会单独保管。{unknown}"));
+    }
+
+    private static (string Title, string Text) DescribeRonbank(string? version, ModPackage? current)
+    {
+        var name = version is null ? Tr("ronbank（没有核对过的版本）") : $"ronbank {version}";
+        if (current is null)
+            return (Trf($"保存 {name}"), Tr("ronbank 让游戏加载 mod 新增的声音，本身不是 mod，不会出现在列表里。有启用的 mod 需要它时，应用后会一起装进游戏。"));
+        if (version is not null && version == current.Version)
+            return (Trf($"重新保存 {name}"), Tr("现在用的就是这个版本。它的文件坏了或不见了时，可以重新保存一份。"));
+        return (Trf($"换成 {name}"), Trf($"mod 库里已经有 ronbank（{Format.Ue4ssVersion(current.Version)}），会换成这一份。同一时间只能用一个版本。\n你改过的 ronbank.ini 会保留。"));
     }
 
     public string SourceLine { get; }
@@ -365,7 +394,8 @@ public sealed partial class ImportViewModel : ObservableObject
     /// <summary>The answers as the manager needs them. Only meaningful while <see cref="CanImport"/> is true.</summary>
     public ImportDecision BuildDecision()
     {
-        // For UE4SS itself there is nothing to choose.
+        // For the tools themselves there is nothing to choose.
+        if (IsLoader && _isRonbank) return new ImportDecision(ImportChoices.Defaults(_analysis) with { TrustBankLoader = AsksForTrust && TrustBankLoader }, null);
         if (IsLoader) return new ImportDecision(ImportChoices.Defaults(_analysis) with { UseBundledLoader = true }, null);
         var selected = Groups.ToDictionary(g => g.Id, g => (IReadOnlySet<string>)g.SelectedIds.ToHashSet());
         var folders = VoiceQuestions.Where(q => q.Error is null).ToDictionary(q => q.Id, q => q.NormalizedFolder);
@@ -379,7 +409,7 @@ public sealed partial class ImportViewModel : ObservableObject
         var installed = new List<FileListRow>();
         var skipped = new List<FileListRow>();
         var hasPak = false;
-        var loaderTargets = IsLoader ? _analysis.Loader?.Files.Where(f => f.Target is not null).DistinctBy(f => f.SourcePath).ToDictionary(f => f.SourcePath, f => f.Target!, StringComparer.Ordinal) : null;
+        var loaderTargets = IsLoader ? (_isRonbank ? _analysis.BankLoader?.Files : _analysis.Loader?.Files)?.Where(f => f.Target is not null).DistinctBy(f => f.SourcePath).ToDictionary(f => f.SourcePath, f => f.Target!, StringComparer.Ordinal) : null;
         foreach (var file in _analysis.Files)
         {
             var source = Format.ArchivePath(file.SourcePath);
@@ -416,7 +446,7 @@ public sealed partial class ImportViewModel : ObservableObject
 
         installed.Sort((a, b) => string.Compare(a.Outcome, b.Outcome, StringComparison.OrdinalIgnoreCase));
         skipped.Sort((a, b) => string.Compare(a.Source, b.Source, StringComparison.OrdinalIgnoreCase));
-        var summary = IsLoader ? Trf($"共 {Format.Files(installed.Count + skipped.Count)}。有启用的 mod 需要 UE4SS 时，{Format.Count(installed.Count)} 个会放进游戏。")
+        var summary = IsLoader ? Trf($"共 {Format.Files(installed.Count + skipped.Count)}。有启用的 mod 需要 {LoaderName} 时，{Format.Count(installed.Count)} 个会放进游戏。")
             : skipped.Count == 0
             ? Trf($"共 {Format.Files(installed.Count)}，启用并应用后都会放进游戏。")
             : Trf($"共 {Format.Files(installed.Count + skipped.Count)}：{Format.Count(installed.Count)} 个在启用并应用后放进游戏，{Format.Count(skipped.Count)} 个不会。");
@@ -472,7 +502,7 @@ public sealed partial class ImportViewModel : ObservableObject
 
     private string? FindBlockReason()
     {
-        if (IsLoader) return null;
+        if (IsLoader) return AsksForTrust && !TrustBankLoader ? Tr("要保存的话，先勾选上面那一项。") : null;
         if (IsNothingInstallable) return Tr("这个压缩包里没有可以安装的内容。");
         if (IsBlocked) return Tr("有问题需要先解决，原因见上面标着“无法导入”的说明。");
         if (_mustChooseAgain) return Trf($"请选择更新“{ExistingName}”，还是作为补丁包或另一个 mod 添加。");
@@ -507,6 +537,9 @@ public sealed partial class ImportViewModel : ObservableObject
             issues.Add(new AnalysisIssue(IssueSeverity.Warning, IssueCode.VoiceReplacesCharacter,
                 Tr("这个语音包里没有的台词，在游戏里不会有声音，不会用原版语音代替。"), []));
         }
+
+        if (AsksForTrust)
+            issues.Add(new AnalysisIssue(IssueSeverity.Warning, IssueCode.ContainsCode, Tr("没有核对过这个版本，它会在游戏里运行代码。"), []));
 
         var result = issues
             .OrderByDescending(issue => issue.Severity)

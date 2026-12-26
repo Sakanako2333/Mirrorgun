@@ -135,7 +135,7 @@ public sealed partial class MainViewModel
             var leftOut = status == RowStatus.Blocked && row.Blocked?.Reason == BlockReason.NothingToInstall;
             if (leftOut || (status == RowStatus.Applied && skipped.Count > 0 && row.Mod.InstallFiles.All(f => skipped.Any(s => s.Target == f.Target)))) status = RowStatus.Skipped;
             vm.Update(row, enabled, status, text, tip, conflict,
-                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()));
+                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()), RonbankInfo.Of(row.Mod, state, enabled));
             vm.CanEdit = canEdit;
             all.Add(vm);
         }

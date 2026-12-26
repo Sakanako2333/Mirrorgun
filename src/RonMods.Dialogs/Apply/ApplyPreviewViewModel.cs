@@ -13,6 +13,7 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
     private const int OpenBackupsUpTo = 6;
 
     private const string Ue4ss = "UE4SS";
+    private const string Ronbank = "ronbank";
     private static string UnknownMod => Tr("不属于现有 mod 的文件");
 
     public ApplyPreviewViewModel(DeploymentPreview preview)
@@ -145,8 +146,13 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
 
     private static string? OwnerName(DeployStep step) =>
         step.ModId == IModStore.LoaderId ? Ue4ss
+        : step.ModId == IModStore.BankLoaderId ? Ronbank
         : !string.IsNullOrWhiteSpace(step.ModName) ? step.ModName
-        : step.ModId is null && Ue4ssPaths.Fits(FileKind.Ue4ssCore, step.Target) ? Ue4ss : null;
+        : step.ModId is null && Ue4ssPaths.Fits(FileKind.Ue4ssCore, step.Target) ? Ue4ss
+        : step.ModId is null && IsRonbank(step.Target) ? Ronbank : null;
+
+    private static bool IsRonbank(InstallTarget target) =>
+        RonbankPaths.Fits(target) || (target.Root == TargetRoot.Game && target.RelativePath.Equals(RonbankPaths.Log, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>What happens to files the player changed. Changed code that gives way to a new version is said apart: there is something to do about it.</summary>
     private void AddPlayerFiles(IReadOnlyList<PlayerFileStep> files)
@@ -165,7 +171,7 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         }
 
         static List<string> Paths(IEnumerable<PlayerFileStep> steps, bool withAction) => steps
-            .Select(f => $"{f.Folder}/{f.Path}".Replace('/', '\\') + (withAction ? f.Action switch
+            .Select(f => $"{Format.KeptFolder(f.Folder)}/{f.Path}".Replace('/', '\\') + (withAction ? f.Action switch
             {
                 PlayerFileAction.Store => Tr("（随 mod 移出，单独保管）"),
                 PlayerFileAction.PutBack => Tr("（放回游戏）"),

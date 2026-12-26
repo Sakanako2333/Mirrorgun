@@ -29,6 +29,9 @@ public interface ISettingsHost
 /// <param name="Code">Null = the language of Windows.</param>
 public sealed record LanguageChoice(string? Code, string Name);
 
+/// <param name="Code">As in <see cref="AppSettings.Theme"/>.</param>
+public sealed record ThemeOption(string? Code, string Name);
+
 /// <summary>The result of the last action, shown next to the control that caused it.</summary>
 public sealed partial class InlineMessage : ObservableObject
 {
@@ -136,6 +139,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public InlineMessage CopiesMessage { get; } = new();
 
     public InlineMessage LanguageMessage { get; } = new();
+    public InlineMessage ThemeMessage { get; } = new();
 
     /// <summary>Stands outside the list, because the last entry takes the list with it.</summary>
     public InlineMessage SetAsideMessage { get; } = new();
@@ -147,7 +151,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(ChangeGameCommand), nameof(DetectGameCommand), nameof(OpenGameCommand),
         nameof(ChangeLibraryCommand), nameof(OpenLibraryCommand), nameof(RestoreCommand), nameof(CloseCommand),
         nameof(FullResetCommand), nameof(PutBackCommand), nameof(OpenSetAsideCommand),
-        nameof(OpenUe4ssPageCommand), nameof(DownloadUe4ssCommand), nameof(RemoveUe4ssCommand), nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand))]
+        nameof(OpenUe4ssPageCommand), nameof(DownloadUe4ssCommand), nameof(RemoveUe4ssCommand),
+        nameof(OpenRonbankPageCommand), nameof(DownloadRonbankCommand), nameof(RemoveRonbankCommand), nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -260,6 +265,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         new(Chinese, "简体中文"), // zh only
         new(EnglishCode, "English"),
     ];
+
+    public IReadOnlyList<ThemeOption> Themes { get; } = [new(null, Tr("跟随 Windows")), new("light", Tr("浅色")), new("dark", Tr("深色"))];
+
+    [ObservableProperty] private ThemeOption? _selectedTheme;
+
+    partial void OnSelectedThemeChanged(ThemeOption? value)
+    {
+        if (!_loading && value is not null) _ = RunAsync(ThemeMessage, async () =>
+        {
+            if (_manager.State is { } state) await _manager.UpdateSettingsAsync(state.Settings with { Theme = value.Code });
+        });
+    }
 
     partial void OnSelectedLanguageChanged(LanguageChoice? value)
     {
@@ -434,9 +451,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             OnPropertyChanged(nameof(GameText));
             OnPropertyChanged(nameof(DetectText));
             KeepSeparateCopies = state?.Settings.KeepSeparateCopies ?? true;
+            SelectedTheme = Themes.FirstOrDefault(t => t.Code == state?.Settings.Theme) ?? Themes[0];
             SelectedLanguage = Languages.FirstOrDefault(l => l.Code == state?.Settings.Language) ?? Languages[0];
             SetAside = state?.SetAside.OrderByDescending(e => e.CreatedAt).Select(e => new SetAsideRow(e)).ToList() ?? [];
             LoadUe4ss(state);
+            LoadRonbank(state);
             LibraryFolder = state?.LibraryRoot ?? string.Empty;
             EnableAfterImport = state?.Settings.EnableAfterImport ?? true;
             AutoUpdate = state?.Settings.AutoUpdate ?? true;

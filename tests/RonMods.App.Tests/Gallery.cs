@@ -21,7 +21,7 @@ internal static class Gallery
     private static readonly ThemeVariant[] Dark = [ThemeVariant.Dark];
     private static readonly ThemeVariant[] Light = [ThemeVariant.Light];
 
-    private sealed record Scene(string Name, Size Size, ThemeVariant[] Themes, DemoOptions Options, Func<MainWindow, Task>? Arrange = null, double Scaling = 1, bool WaitForStart = true, Func<Contracts.ManagerState, Contracts.ManagerState>? Adjust = null, bool Dialog = false);
+    private sealed record Scene(string Name, Size Size, ThemeVariant[] Themes, DemoOptions Options, Func<MainWindow, Task>? Arrange = null, double Scaling = 1, bool WaitForStart = true, Func<Contracts.ManagerState, Contracts.ManagerState>? Adjust = null, bool Dialog = false, Contracts.IProgramUpdates? Updates = null);
 
     private static IEnumerable<Scene> Scenes()
     {
@@ -158,6 +158,29 @@ internal static class Gallery
         yield return new("ue4ss-by-hand-1440", Large, Both, Scripts(DemoUe4ss.ByHand), w => Select(w, "RPG-7"));
         yield return new("ue4ss-broken-1000", Small, Both, Scripts(DemoUe4ss.Broken), w => Select(w, "击杀提示"));
         yield return new("ue4ss-broken-alone-1000", Small, Light, Scripts(DemoUe4ss.BrokenAlone), w => Select(w, "击杀提示"));
+        DemoOptions Sounds(DemoRonbank kind, DemoUe4ss scripts = DemoUe4ss.NoScripts) => instant with { Ronbank = kind, Ue4ss = scripts };
+        // The other notices of the demo would stand in front.
+        Task Quiet(MainWindow w, string name)
+        {
+            foreach (var other in w.Model.Notices.Where(n => n.Links.All(l => l.Command != w.Model.DownloadRonbankCommand)).ToList()) other.DismissCommand.Execute(null);
+            return Select(w, name);
+        }
+        yield return new("ronbank-missing-1000", Small, Both, Sounds(DemoRonbank.Missing), w => Quiet(w, "M110 狙击"));
+        yield return new("ronbank-missing-1440", Large, Both, Sounds(DemoRonbank.Missing), w => Quiet(w, "M110 狙击"));
+        yield return new("ronbank-both-1000", Small, Both, Sounds(DemoRonbank.Missing, DemoUe4ss.Missing), w => Quiet(w, "击杀提示"));
+        yield return new("ronbank-both-open-1000", Small, Dark, Sounds(DemoRonbank.Missing, DemoUe4ss.Missing), w => { w.Model.ExpandNoticesCommand.Execute(null); return Select(w, "M110 狙击"); });
+        yield return new("ronbank-arrived-1000", Small, Light, Sounds(DemoRonbank.Missing), async w => { await w.Model.DownloadRonbankCommand.ExecuteAsync(null); await Select(w, "M110 狙击"); });
+        yield return new("ronbank-installed-1000", Small, Light, Sounds(DemoRonbank.Installed), w => Select(w, "M110 狙击"));
+        yield return new("ronbank-by-hand-1000", Small, Light, Sounds(DemoRonbank.ByHand), w => Select(w, "M110 狙击"));
+        yield return new("ronbank-other-tool-1000", Small, Both, Sounds(DemoRonbank.OtherTool), w => Select(w, "M110 狙击"));
+        yield return new("export-menu-1000", Small, Both, Sounds(DemoRonbank.Installed), async w => { await Select(w, "HK416D"); await RightClick(w, 1, openGroups: false); });
+        yield return new("export-gun-1000", Small, Both, Sounds(DemoRonbank.Installed), async w => { await Select(w, "M110 狙击"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
+        yield return new("export-voices-1000", Small, Light, Sounds(DemoRonbank.Installed), async w => { await Select(w, "队友语音"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
+        var release = new Contracts.ProgramRelease("0.7.1", Contracts.Language.IsEnglish ? "Fixes two problems with importing." : "修了两个导入的问题。");
+        yield return new("about-update-found-1000", Small, Both, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Available = release });
+        yield return new("about-update-ready-1000", Small, Light, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Ready = release });
+        yield return new("about-menu-1000", Small, Both, instant, w => Open(w, "MoreButton"));
+        yield return new("about-window-1000", Small, Both, instant, async w => { _ = w.Model.OpenAboutCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
         yield return new("skipped-1000", Small, Both, instant, w => Select(w, "Forest House"), Adjust: ReviewTests.WithSkippedMap);
         yield return new("ue4ss-same-folder-1440", Large, Both, Scripts(DemoUe4ss.Ready), async w => { await Drop(w, "Kill Feed 脚本.zip"); await Select(w, "击杀提示"); }, Adjust: Ue4ssTests.WithSameFolder);
         yield return new("ue4ss-launch-1000", Small, Both, Scripts(DemoUe4ss.Missing), async w => { _ = w.Model.LaunchCommand.ExecuteAsync(null); await Headless.Settle(); }, Dialog: true);
@@ -244,7 +267,7 @@ internal static class Gallery
             {
                 Application.Current!.RequestedThemeVariant = theme;
                 RonMods.Contracts.IModManager manager = scene.Adjust is { } adjust ? new HookedManager(scene.Options) { Adjust = adjust } : new DemoManager(scene.Options);
-                var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = scene.Size.Width, Height = scene.Size.Height };
+                var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener(), updates: scene.Updates) { Width = scene.Size.Width, Height = scene.Size.Height };
                 window.Show();
                 window.SetRenderScaling(scene.Scaling);
                 if (scene.WaitForStart) await Headless.WaitFor(() => window.Model.State is not null, "start");

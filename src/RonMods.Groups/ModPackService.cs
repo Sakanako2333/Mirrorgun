@@ -5,7 +5,7 @@ using RonMods.Contracts;
 
 namespace RonMods.Groups;
 
-/// <summary>Reads and writes *.ronpack. The layout is described in PackFormat.cs.</summary>
+/// <summary>Reads and writes *.ronpack, and writes single mods as ordinary zips. The layouts are described in PackFormat.cs and ZipLayout.cs.</summary>
 public sealed class ModPackService : IModPackService
 {
     private const int BufferSize = 1 << 20;
@@ -29,6 +29,9 @@ public sealed class ModPackService : IModPackService
         string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => ExportCoreAsync(groupName, modsInOrder, sourcePath, gameBuildId, Path.GetFullPath(destination), progress, ct), ct);
 
+    public Task ExportZipAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        Task.Run(() => ExportZipCoreAsync(mod, language, sourcePath, Path.GetFullPath(destination), progress, ct), ct);
+
     public Task<PackContents> ReadAsync(string packPath, CancellationToken ct) => Task.Run(async () =>
     {
         using var pack = await PackReader.OpenAsync(packPath, ct).ConfigureAwait(false);
@@ -42,7 +45,7 @@ public sealed class ModPackService : IModPackService
         string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (mods.Count == 0) throw new ArchiveException(Tr("这个分组里没有 mod，没有导出任何内容。请先把 mod 加入分组。"));
-        var files = mods.Select(m => m.InstallFiles.Where(f => PackFormat.IsPackable(f.Kind)).Concat(m.Files.Where(f => PackFormat.IsPackableDocument(f) && IsIntact(f, sourcePath(m, f)))).ToArray()).ToArray();
+        var files = mods.Select(m => FilesOf(m, f => sourcePath(m, f))).ToArray();
         for (var i = 0; i < mods.Count; i++)
         {
             if (mods[i].Ue4ss is { NeedsReimport: true })
@@ -51,36 +54,86 @@ public sealed class ModPackService : IModPackService
                 throw new ArchiveException(Trf($"“{mods[i].Name}”里没有可以导出的文件，没有导出任何内容。请先把它移出分组。"));
         }
 
-        var manifest = new ManifestDto(PackFormat.FormatName, PackFormat.VersionFor(files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
-            [.. mods.Select((m, i) => (ModDto?)new ModDto(m.Name, m.Version, m.Notes, PackFormat.ToDto(m.Source),
-                [.. files[i].Select(f => (FileDto?)new FileDto(f.LibraryPath, f.Kind.ToString(), f.Target?.Root.ToString(), f.Target?.RelativePath, f.Size, f.Language?.Language, f.Language?.Group))]))]);
+        var manifest = NewManifest(groupName, mods, files, gameBuildId);
         PackContents contents;
         try { contents = PackFormat.Validate(manifest); }
         catch (PackRuleException e) { throw new ArchiveException(Trf($"这个分组不能导出，没有生成文件。原因：{e.Message}。请先把有问题的 mod 移出分组。"), e); }
         var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, PackFormat.Json);
         if (manifestBytes.Length > PackFormat.MaxManifestSize) throw new ArchiveException(Tr("这个分组的文件太多，不能导出，没有生成文件。请分成几个小一些的分组。"));
 
+        await WriteZipAsync(destination, contents.TotalSize, manifestBytes.Length, progress, async (zip, meter) =>
+        {
+            await WriteSmallAsync(zip, PackFormat.ManifestEntry, manifestBytes, ct).ConfigureAwait(false);
+            var hashes = new List<List<string?>?>();
+            for (var i = 0; i < mods.Count; i++)
+            {
+                meter.Message = Trf($"正在导出“{contents.Mods[i].Name}”");
+                var modHashes = new List<string?>();
+                foreach (var file in files[i])
+                    modHashes.Add(await AddFileAsync(zip, PackFormat.EntryName(i, file.LibraryPath), mods[i], file, sourcePath(mods[i], file), meter, ct).ConfigureAwait(false));
+                hashes.Add(modHashes);
+            }
+            await WriteSmallAsync(zip, PackFormat.HashesEntry, JsonSerializer.SerializeToUtf8Bytes(new HashesDto(hashes), PackFormat.Json), ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private async Task ExportZipCoreAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        if (mod.Ue4ss is { NeedsReimport: true })
+            throw new ArchiveException(Trf($"“{mod.Name}”是用旧版管理器导入的，它的脚本部分不在 mod 库里，导出后别人用不了，所以没有生成文件。请先重新导入这个 mod。"));
+        var all = FilesOf(mod, sourcePath);
+        var languages = all.Select(f => f.Language?.Language).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        if (languages.Length > 0)
+        {
+            if (language is null && languages.Length > 1)
+                throw new ArchiveException(Trf($"“{mod.Name}”有几种语言，一个 zip 里只能放一种，所以没有生成文件。请先选一种语言，再导出。"));
+            language ??= languages[0];
+            if (!languages.Contains(language, StringComparer.Ordinal))
+                throw new ArchiveException(Trf($"“{mod.Name}”里没有这种语言：{ModLanguage.DisplayName(language)}。没有生成文件，请换一种语言再导出。"));
+        }
+        var files = all.Where(f => f.Language is null || f.Language.Language == language).Where(f => f.Target is not null || !ZipLayout.IsOwnGuide(f, sourcePath(f))).ToArray();
+        if (!files.Any(f => PackFormat.IsPackable(f.Kind)))
+            throw new ArchiveException(Trf($"“{mod.Name}”里没有可以导出的文件，所以没有生成文件。"));
+
+        // The rules for a pack also make sure that nothing leaves the folder of its kind and no two files get one place.
+        PackContents contents;
+        try { contents = PackFormat.Validate(NewManifest(mod.Name, [mod], [files], null)); }
+        catch (PackRuleException e) { throw new ArchiveException(Trf($"“{mod.Name}”不能导出，没有生成文件。原因：{e.Message}。请重新导入这个 mod 再试。"), e); }
+
+        var shown = contents.Mods[0];
+        var guide = ZipLayout.Guide(shown.Name, shown.Version, mod.Source.IsPatch is true, languages.Length > 1 ? language : null, files);
+        var names = ZipLayout.EntryNames(files);
+        await WriteZipAsync(destination, contents.TotalSize, guide.Length, progress, async (zip, meter) =>
+        {
+            meter.Message = Trf($"正在导出“{shown.Name}”");
+            await WriteSmallAsync(zip, ZipLayout.GuideName, guide, ct).ConfigureAwait(false);
+            for (var i = 0; i < files.Length; i++)
+                await AddFileAsync(zip, names[i], mod, files[i], sourcePath(files[i]), meter, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>What of a mod is handed on: the installable files, then the documents.</summary>
+    private static ModFile[] FilesOf(ModPackage mod, Func<ModFile, string> sourcePath) =>
+        [.. mod.InstallFiles.Where(f => PackFormat.IsPackable(f.Kind)), .. mod.Files.Where(f => PackFormat.IsPackableDocument(f) && IsIntact(f, sourcePath(f)))];
+
+    private static ManifestDto NewManifest(string groupName, IReadOnlyList<ModPackage> mods, IReadOnlyList<ModFile[]> files, string? gameBuildId) =>
+        new(PackFormat.FormatName, PackFormat.VersionFor(files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
+            [.. mods.Select((m, i) => (ModDto?)new ModDto(m.Name, m.Version, m.Notes, PackFormat.ToDto(m.Source),
+                [.. files[i].Select(f => (FileDto?)new FileDto(f.LibraryPath, f.Kind.ToString(), f.Target?.Root.ToString(), f.Target?.RelativePath, f.Size, f.Language?.Language, f.Language?.Group))]))]);
+
+    /// <summary>Writes beside the destination first, so that a failed or cancelled export leaves nothing and an existing file as it was.</summary>
+    /// <param name="total">Bytes of the mod files, for the progress.</param>
+    /// <param name="extra">Bytes of what we add ourselves.</param>
+    private async Task WriteZipAsync(string destination, long total, long extra, IProgress<OperationProgress>? progress, Func<ZipArchive, Meter, Task> write, CancellationToken ct)
+    {
         var temporary = $"{destination}.{Guid.NewGuid():N}.tmp";
         try
         {
-            EnsureSpace(Path.GetDirectoryName(destination)!, contents.TotalSize + manifestBytes.Length, Tr("没有生成文件"));
+            EnsureSpace(Path.GetDirectoryName(destination)!, total + extra, Tr("没有生成文件"));
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.Asynchronous))
             {
                 await using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
-                {
-                    await WriteSmallAsync(zip, PackFormat.ManifestEntry, manifestBytes, ct).ConfigureAwait(false);
-                    var meter = new Meter(progress, contents.TotalSize);
-                    var hashes = new List<List<string?>?>();
-                    for (var i = 0; i < mods.Count; i++)
-                    {
-                        meter.Message = Trf($"正在导出“{contents.Mods[i].Name}”");
-                        var modHashes = new List<string?>();
-                        foreach (var file in files[i])
-                            modHashes.Add(await AddFileAsync(zip, mods[i], i, file, sourcePath(mods[i], file), meter, ct).ConfigureAwait(false));
-                        hashes.Add(modHashes);
-                    }
-                    await WriteSmallAsync(zip, PackFormat.HashesEntry, JsonSerializer.SerializeToUtf8Bytes(new HashesDto(hashes), PackFormat.Json), ct).ConfigureAwait(false);
-                }
+                    await write(zip, new Meter(progress, total)).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
             ct.ThrowIfCancellationRequested();
@@ -98,11 +151,11 @@ public sealed class ModPackService : IModPackService
     /// <summary>A lost or edited readme is left out; it is no reason to refuse the export.</summary>
     private static bool IsIntact(ModFile file, string source) => new FileInfo(source) is { Exists: true } info && info.Length == file.Size;
 
-    private static async Task<string> AddFileAsync(ZipArchive zip, ModPackage mod, int index, ModFile file, string source, Meter meter, CancellationToken ct)
+    private static async Task<string> AddFileAsync(ZipArchive zip, string entry, ModPackage mod, ModFile file, string source, Meter meter, CancellationToken ct)
     {
         if (!File.Exists(source)) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 在 mod 库里找不到，导出已取消，没有生成文件。请重新导入这个 mod。"));
         await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        await using var output = NewEntry(zip, PackFormat.EntryName(index, file.LibraryPath)).Open();
+        await using var output = NewEntry(zip, entry).Open();
         var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
         // The library copy is not what was imported, so it must not be handed on.
         if (size != file.Size) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 大小与导入时不一致，可能已损坏。导出已取消，没有生成文件。请重新导入这个 mod。"));

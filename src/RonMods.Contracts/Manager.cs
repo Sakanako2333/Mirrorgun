@@ -37,6 +37,8 @@ public sealed record ManagerState(
 
     public Ue4ssStatus Ue4ss { get; init; } = Ue4ssStatus.None;
 
+    public RonbankStatus Ronbank { get; init; } = RonbankStatus.None;
+
     /// <summary>The player's own versions of script files that are out of the game now.</summary>
     public IReadOnlyList<StoredPlayerFiles> StoredPlayerFiles { get; init; } = [];
 
@@ -104,6 +106,12 @@ public interface IImportSession : IAsyncDisposable
     /// <summary>The UE4SS already in the library, for "replace 3.0.1 with 4.0.0?".</summary>
     ModPackage? CurrentLoader => null;
 
+    /// <summary>For an archive that is only ronbank: whether this build is known. Null for everything else.</summary>
+    RonbankCheck? Ronbank => null;
+
+    /// <summary>The ronbank already in the library.</summary>
+    ModPackage? CurrentBankLoader => null;
+
     /// <summary>The bundled UE4SS may be offered: complete, and neither library nor game has one.</summary>
     bool CanUseBundledLoader => false;
 }
@@ -128,7 +136,7 @@ public interface IModManager
 
     Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct);
     /// <param name="replaceExisting">Update <see cref="IImportSession.ExistingMod"/> instead of adding a second mod.</param>
-    /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS.</returns>
+    /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS, <see cref="IModStore.BankLoader"/> for one that is only ronbank.</returns>
     Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct);
 
     /// <summary>
@@ -231,6 +239,20 @@ public interface IModManager
     Task RemoveUe4ssAsync();
     /// <param name="folder"><see cref="StoredPlayerFiles.Folder"/>. Deletes for good; the UI asks first.</param>
     Task DeletePlayerFilesAsync(string folder, CancellationToken ct);
+
+    // ---- ronbank ----
+    /// <summary>As <see cref="DownloadUe4ssAsync"/>, for ronbank.</summary>
+    Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Removes our copy from the library. It leaves the game with the next apply; the sounds that need it stay installed but silent.</summary>
+    Task RemoveRonbankAsync() => throw new NotSupportedException();
+
+    // ---- one mod as an ordinary zip ----
+    /// <summary>For the confirmation before an export. Changes nothing.</summary>
+    /// <exception cref="ManagerException">The mod has no files in the library that could be exported.</exception>
+    ModExportPlan PlanModExport(Guid modId) => throw new NotSupportedException();
+    /// <summary>Writes one mod as a zip that also works without this program, see <see cref="IModPackService.ExportZipAsync"/>.</summary>
+    /// <param name="language">One of <see cref="ModExportPlan.Languages"/>; null when there are none.</param>
+    Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     // ---- Nexus: public data only; the user downloads in the browser ----
     /// <exception cref="ManagerException">Not a Ready or Not mod address, page not found, or offline.</exception>

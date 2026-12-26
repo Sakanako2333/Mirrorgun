@@ -7,5 +7,6 @@
  "这个压缩包没有通过签名核对，不是正式发布的 Mirrorgun": "This archive did not pass the signature check and is not a published version of Mirrorgun",
  "更新文件和作者发布的不一致，已经丢掉": "The update file differs from what the author published and was discarded",
  "正在下载新版本 {0}…": "Downloading version {0}…",
- "{0}。程序没有变化，可以以后再试。": "{0}. The program has not changed. You can try again later."
+ "{0}。程序没有变化，可以以后再试。": "{0}. The program has not changed. You can try again later.",
+ "还没有找到新版本": "No newer version has been found yet"
 }

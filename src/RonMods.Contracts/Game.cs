@@ -55,6 +55,8 @@ public sealed record EnvironmentFinding(EnvironmentFindingKind Kind, IssueSeveri
 public sealed record EnvironmentReport(IReadOnlyList<EnvironmentFinding> Findings, IReadOnlyList<string> ForeignPaks)
 {
     public Ue4ssState Ue4ss { get; init; } = Ue4ssState.None;
+
+    public RonbankFound Ronbank { get; init; }
 }
 
 /// <summary>Read-only look at the game folder. Must never write.</summary>

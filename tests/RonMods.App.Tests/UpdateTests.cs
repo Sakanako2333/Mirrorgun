@@ -7,10 +7,11 @@ public class UpdateTests
 {
     private readonly FakeShell _shell = new();
 
-    private sealed class FakeUpdates : IProgramUpdates
+    internal sealed class FakeUpdates : IProgramUpdates
     {
         public string CurrentVersion => "0.6.0";
         public ProgramRelease? Ready { get; set; }
+        public ProgramRelease? Available { get; set; }
         public ProgramRelease? JustInstalled { get; init; }
         public string? TakenBack { get; init; }
         public string? CannotReplace { get; set; }
@@ -18,9 +19,16 @@ public class UpdateTests
         public bool InstallAfterExit { get; set; }
         public Func<ProgramRelease?> Found { get; set; } = () => null;
         public int Checks { get; private set; }
-        public Task<ProgramRelease?> CheckAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { Checks++; return Task.FromResult(Ready = Found()); }
+        public int Downloads { get; private set; }
+        public Exception? DownloadFailure { get; set; }
+        public Task<ProgramRelease?> CheckAsync(CancellationToken ct) { Checks++; return Task.FromResult(Available = Found()); }
+        public Task<ProgramRelease> DownloadAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+        {
+            Downloads++;
+            return DownloadFailure is null ? Task.FromResult(Ready = Available!) : Task.FromException<ProgramRelease>(DownloadFailure);
+        }
         public bool IsPackage(string path) => path.Contains("Mirrorgun");
-        public Task<ProgramRelease?> TakePackageAsync(string path, CancellationToken ct) => CheckAsync(null, ct);
+        public Task<ProgramRelease?> TakePackageAsync(string path, CancellationToken ct) => Task.FromResult(Ready = Found());
     }
 
     private async Task<(MainViewModel Model, HookedManager Manager, List<string> Restarts)> StartAsync(FakeUpdates updates, Func<ManagerState, ManagerState>? adjust = null)
@@ -36,16 +44,71 @@ public class UpdateTests
     }
 
     [Fact]
-    public Task A_new_version_is_fetched_quietly_and_offered_in_a_notice() => Headless.Run(async () =>
+    public Task A_new_version_is_told_quietly_and_fetched_only_after_a_yes() => Headless.Run(async () =>
     {
         var updates = new FakeUpdates { Found = () => new ProgramRelease("0.6.1", "修了几个问题") };
         var (model, _, restarts) = await StartAsync(updates);
         Assert.Empty(_shell.Confirms);
-        var notice = model.Notices.Single(n => n.Text.Contains("0.6.1"));
+        Assert.Equal(("有新版 0.6.1", "修了几个问题", "更新到 0.6.1"), (model.UpdateBanner!.Title, model.UpdateBanner.Notes, model.UpdateBanner.Button));
+        Assert.DoesNotContain(model.Notices, n => n.Text.Contains("0.6.1"));
+        _shell.Confirm = false;
+        await model.InstallUpdateCommand.ExecuteAsync(null);
+        Assert.Contains("修了几个问题", Assert.Single(_shell.Confirms));
+        Assert.Equal((1, 0, false), (updates.Checks, updates.Downloads, updates.InstallAfterExit));
+
+        _shell.Confirm = true;
+        updates.DownloadFailure = new ManagerException("下载到一半断开了。");
+        await model.InstallUpdateCommand.ExecuteAsync(null);
+        Assert.Contains("断开", Assert.Single(_shell.Errors).Message);
         Assert.False(updates.InstallAfterExit);
-        Assert.Single(notice.Links).Command.Execute(null);
+        Assert.Empty(restarts);
+
+        updates.DownloadFailure = null;
+        await model.InstallUpdateCommand.ExecuteAsync(null);
         Assert.True(updates.InstallAfterExit);
         Assert.Single(restarts);
+    });
+
+    [Fact]
+    public Task A_version_that_is_already_there_only_needs_the_restart() => Headless.Run(async () =>
+    {
+        var release = new ProgramRelease("0.6.1", "");
+        var updates = new FakeUpdates { IsCheckDue = false, Ready = release, Available = release };
+        var (model, _, restarts) = await StartAsync(updates);
+        Assert.False(updates.InstallAfterExit);
+        Assert.Equal("重启并更新", model.UpdateBanner!.Button);
+        model.UpdateBanner.Command.Execute(null);
+        Assert.True(updates.InstallAfterExit);
+        Assert.Single(restarts);
+        Assert.Equal(0, updates.Downloads);
+    });
+
+    [Fact]
+    public Task Closed_it_stays_away_until_there_is_another_version() => Headless.Run(async () =>
+    {
+        var updates = new FakeUpdates { IsCheckDue = false, Available = new ProgramRelease("0.6.1", "") };
+        var (model, manager, _) = await StartAsync(updates);
+        Assert.False(model.UpdateBanner!.HasNotes);
+        model.CloseUpdateBannerCommand.Execute(null);
+        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.Null(model.UpdateBanner);
+        updates.Available = new ProgramRelease("0.6.2", "");
+        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("更新到 0.6.2", model.UpdateBanner?.Button);
+    });
+
+    [Fact]
+    public Task The_about_window_can_start_the_same_check() => Headless.Run(async () =>
+    {
+        var updates = new FakeUpdates { IsCheckDue = false };
+        var (model, _, _) = await StartAsync(updates);
+        await model.OpenAboutCommand.ExecuteAsync(null);
+        Assert.Equal(("0.6.0", true), (_shell.About!.Version, _shell.About.CanCheckUpdates));
+        Assert.Equal(0, updates.Checks);
+        _shell.CheckFromAbout = true;
+        await model.OpenAboutCommand.ExecuteAsync(null);
+        Assert.Equal(1, updates.Checks);
+        Assert.Contains("已经是最新版", model.ResultText);
     });
 
     [Fact]
@@ -80,7 +143,7 @@ public class UpdateTests
         _shell.Confirm = false;
         await model.UpdateProgramCommand.ExecuteAsync(null);
         Assert.Empty(restarts);
-        Assert.False(updates.InstallAfterExit);
+        Assert.Equal((0, false), (updates.Downloads, updates.InstallAfterExit));
         _shell.Confirm = true;
         // A package dropped on the window is no mod.
         await model.ImportPathsAsync(["/x/Mirrorgun-0.6.1-win-x64.zip"]);
@@ -98,6 +161,26 @@ public class UpdateTests
         Assert.Contains(done.Notices, n => n.Text == "已经更新到 0.6.0：可以自动更新了" && !n.Serious);
         var (back, _, _) = await StartAsync(new FakeUpdates { IsCheckDue = false, TakenBack = "0.6.1" });
         Assert.Contains(back.Notices, n => n.Text.Contains("0.6.1 没能正常打开") && n.Serious);
+    });
+
+    [Fact]
+    public Task The_theme_button_switches_at_once_and_is_remembered() => Headless.Run(async () =>
+    {
+        string? saved = "light";
+        var manager = new HookedManager { Adjust = s => s with { Settings = s.Settings with { Theme = saved } } };
+        var shown = new List<string?>();
+        var model = new MainViewModel(manager, _shell, isDirectory: _ => false) { ShowTheme = shown.Add };
+        await model.StartAsync();
+        Assert.Equal(["light"], shown);
+        model.IsDark = false;
+        await model.ToggleThemeCommand.ExecuteAsync(null);
+        Assert.Equal(["light", "dark"], shown);
+        Assert.Contains(manager.Calls, c => c.StartsWith("UpdateSettings", StringComparison.Ordinal));
+        // Chosen in the settings window meanwhile: follow Windows.
+        saved = null;
+        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.Null(shown[^1]);
+        Assert.Equal(3, shown.Count);
     });
 
     [Theory]

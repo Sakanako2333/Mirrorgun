@@ -112,8 +112,9 @@ internal static class LogText
         Guid id => state?.Mods.FirstOrDefault(m => m.Mod.Id == id) is { } row ? $"“{row.Mod.Name}”" : id.ToString("N")[..8],
         ManagerState => "新状态",
         ModPackage mod => Mod(mod),
-        IImportSession session => $"{Analysis(session.Analysis)}{(session.ExistingMod is { } old ? $"\n库里已有：“{old.Name}”（{session.Relation}）" : "")}{(session.PatchFor.Count > 0 ? $"\n像是补丁：{string.Join("、", session.PatchFor.Values.Select(p => $"“{p.Mod.Name}”{(p.Enabled ? "" : "（停用）")}").Distinct())}" : "")}",
-        ImportChoices choices => $"“{choices.Name}”{string.Concat(choices.SelectedOptions.Select(o => $"\n选择 {o.Key}：{string.Join("、", o.Value)}"))}{string.Concat(choices.VoiceFolders.Select(v => $"\n语音 {v.Key} → {v.Value}"))}{(choices.UseBundledLoader ? "\n同时使用包里的 UE4SS" : "")}",
+        IImportSession session => $"{Analysis(session.Analysis)}{(session.Ronbank is { } bank ? $"\nronbank 版本 {bank.Version ?? "没有核对过"}" : "")}{(session.ExistingMod is { } old ? $"\n库里已有：“{old.Name}”（{session.Relation}）" : "")}{(session.PatchFor.Count > 0 ? $"\n像是补丁：{string.Join("、", session.PatchFor.Values.Select(p => $"“{p.Mod.Name}”{(p.Enabled ? "" : "（停用）")}").Distinct())}" : "")}",
+        ImportChoices choices => $"“{choices.Name}”{string.Concat(choices.SelectedOptions.Select(o => $"\n选择 {o.Key}：{string.Join("、", o.Value)}"))}{string.Concat(choices.VoiceFolders.Select(v => $"\n语音 {v.Key} → {v.Value}"))}{(choices.UseBundledLoader ? "\n同时使用包里的 UE4SS" : "")}{(choices.TrustBankLoader ? "\n信任没有核对过的 ronbank" : "")}",
+        ModExportPlan plan => $"{plan.FileName}，{plan.Size} 字节，语言 {List(plan.Languages)}（在用 {plan.CurrentLanguage ?? "无"}），补丁：{(plan.IsPatch ? "是" : "否")}",
         ImportDecision decision => $"{(decision.ReplaceModId is null ? "作为新的 mod" : "更新现有的 mod")} {Value(decision.Choices, state)}",
         PackPreview pack => $"{pack.FilePath}，分组“{pack.Contents.GroupName}”{Lines(pack.Mods.Select(m => $"{m.Mod.Name}：{m.Status}{(m.NeedsTrust ? "，要先信任" : "")}"))}",
         DeploymentPreview preview => Preview(preview),
@@ -129,6 +130,7 @@ internal static class LogText
         yield return ("游戏", state.Game is { } game ? $"{game.RootPath}，版本 {game.BuildId ?? "未知"}" : state.UnreachableGameFolder is { } away ? $"现在读不到 {away}" : "没有找到");
         yield return ("设置", $"mod 库 {state.LibraryRoot}，{(state.Settings.KeepSeparateCopies ? "各留一份" : "省空间")}，导入后启用：{(state.Settings.EnableAfterImport ? "是" : "否")}，界面 {(IsEnglish ? EnglishCode : Chinese)}（设置 {state.Settings.Language ?? "跟随系统"}）");
         yield return ("UE4SS", $"游戏里 {state.Ue4ss.Game.Owner} {state.Ue4ss.Game.Version} {state.Ue4ss.Game.Layout} 问题 {state.Ue4ss.Game.Problem} BPModLoader {state.Ue4ss.Game.BpModLoader}；库里 {state.Ue4ss.Loader?.Version ?? "没有"}；有 {state.Ue4ss.NeededBy} 个 mod 需要");
+        yield return ("ronbank", $"游戏里 {state.Ronbank.Game}；库里 {(state.Ronbank.Loader is { } bank ? bank.Version ?? "版本不明" : "没有")}；有 {state.Ronbank.NeededBy} 个 mod 需要");
         yield return ("方案", $"“{state.ActiveProfile.Name}”，共 {state.Profiles.Count} 个方案");
         yield return ("mod 列表", $"{state.Mods.Count} 个{Lines(state.Mods.Select(m => $"{m.Order,3} {(m.Enabled ? "开" : "关")} {(m.Applied ? "已应用" : "未应用")} {m.Mod.Name} [{m.Mod.FolderName}]{(m.Blocked is { } b ? $" 挡住：{b.Reason} {b.Message}" : "")}{(m.OverriddenBy.Count > 0 ? $" 输给：{string.Join("、", m.OverriddenBy)}" : "")}{(m.PatchedBy.Count > 0 ? $" 被补丁换掉一部分：{string.Join("、", m.PatchedBy)}" : "")}{(m.Languages is { } l ? $" 语言：{(l.Count > 0 ? string.Join("、", l) : "都不用")}" : "")}"))}");
         yield return ("待应用", Preview(state.Preview));

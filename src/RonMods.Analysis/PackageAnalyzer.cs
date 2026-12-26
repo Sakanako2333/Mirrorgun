@@ -8,7 +8,7 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
     public PackageAnalysis Analyze(PackageListing listing)
     {
         ArgumentNullException.ThrowIfNull(listing);
-        var items = Classifier.Classify(listing.Entries ?? [], listing.SourceName, out var scripts, out var namedFolder);
+        var items = Classifier.Classify(listing.Entries ?? [], listing.SourceName, listing.RonbankDll, out var scripts, out var namedFolder);
         var (name, version, source) = SourceNames.Parse(listing.SourceName);
 
         var questions = VoiceQuestions(items, name);
@@ -18,15 +18,20 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
         var wrongPackage = installable ? null : ScriptScan.WrongPackage(items, listing.SourceName);
         var loader = wrongPackage is null ? scripts.Loader(items) : null;
         var loaderOnly = !installable && loader is { Complete: true };
+        var bankLoader = BankLoader(items);
+        var bankLoaderOnly = !installable && !loaderOnly && wrongPackage is null && bankLoader is not null;
+        if (bankLoaderOnly) name = "ronbank";
         var modsTxt = scripts.ModsTxt(items);
         var issues = Issues.Build(items, listing.Rejected ?? [], collidingPaths, doubtfulPaths,
-            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder));
+            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder), bankLoaderOnly);
 
         var files = items.Select(i => new PlannedFile(i.Path, i.Entry.Size, i.Kind, i.Target)).ToList();
         return new PackageAnalysis(name, version, source, files, variants, questions, issues)
         {
             Loader = loader,
             IsLoaderOnly = loaderOnly,
+            BankLoader = bankLoader,
+            IsBankLoaderOnly = bankLoaderOnly,
             ModsTxtPath = modsTxt,
             NamedScriptFolder = namedFolder,
         };
@@ -93,7 +98,7 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
         foreach (var file in analysis.Files)
         {
             var target = file.Target ?? voiceTargets.GetValueOrDefault(file.SourcePath);
-            // A copy of a game file, and UE4SS itself, keep their kind but have no place to go: never part of the install.
+            // A copy of a game file, UE4SS itself and ronbank keep their kind but have no place to go: never part of the install.
             var selected = !excluded.Contains(file.SourcePath) && !(target is null && file.Kind.CanDeploy());
             var language = languages.GetValueOrDefault(file.SourcePath);
             // Only one language is in the game at a time.
@@ -102,6 +107,14 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
             result.Add(new ModFile(file.SourcePath, file.Kind, target, file.Size, selected) { Language = selected ? language : null });
         }
         return result;
+    }
+
+    private static BundledBankLoader? BankLoader(List<Item> items)
+    {
+        PlannedFile? File(string name, string target) => items.FirstOrDefault(i => i.Kind == FileKind.BankLoader && i.LowerName == name) is { } item
+            ? new PlannedFile(item.Path, item.Entry.Size, FileKind.BankLoader, InstallTarget.Create(TargetRoot.Game, target)) : null;
+        if (File(RonbankPaths.DllName, RonbankPaths.Dll) is not { } dll) return null;
+        return new BundledBankLoader(File(RonbankPaths.SettingsName, RonbankPaths.Settings) is { } settings ? [dll, settings] : [dll]);
     }
 
     private static List<VoiceFolderQuestion> VoiceQuestions(List<Item> items, string modName)

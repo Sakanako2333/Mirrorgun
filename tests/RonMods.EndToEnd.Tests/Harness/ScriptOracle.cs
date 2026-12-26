@@ -117,6 +117,9 @@ internal sealed class PlayerFiles(GameSandbox sandbox)
     private readonly List<PlayerFile> _files = [];
     private int _counter;
 
+    /// <summary>The player's own ronbank.ini, once it was changed.</summary>
+    public byte[]? RonbankSettings { get; set; }
+
     public ScriptPlan Installed { get; private set; } = ScriptPlan.Nothing;
     public IReadOnlyList<PlayerFile> All => _files;
 

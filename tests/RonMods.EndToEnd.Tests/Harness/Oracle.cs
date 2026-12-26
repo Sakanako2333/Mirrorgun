@@ -33,6 +33,8 @@ internal static class Oracle
     public static string LibraryFile(ManagerState state, ModPackage mod, ModFile file) =>
         Path.Combine(state.LibraryRoot, "mods", mod.FolderName, file.LibraryPath.Replace('/', Path.DirectorySeparatorChar));
 
+    private static bool IsExtraBank(InstallTarget target) => target.RelativePath.StartsWith(GameFolders.Fmod + "/ModBanks/", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Enabled mods of the active profile, lowest priority first.</summary>
     public static IReadOnlyList<ModPackage> EnabledInOrder(ManagerState state)
     {
@@ -134,6 +136,12 @@ internal static class Oracle
         }
 
         foreach (var (key, bytes, why) in scripts.Expected().Concat(edits?.InGame() ?? [])) expected[key] = (bytes, why);
+
+        // ronbank: one copy, only while a sound needs it, and never where another dsound.dll was before.
+        if (state.Ronbank.Loader is { } ronbank && installed.Any(m => m.InstallFiles.Any(f => IsExtraBank(f.Target!))) && baseline.Find($"{GameRoot}/{GameFolders.Binaries}/dsound.dll") is null)
+            foreach (var file in ronbank.InstallFiles)
+                expected[KeyOf(file.Target!)] = (file.Target!.RelativePath.EndsWith(".ini", StringComparison.Ordinal) && edits?.RonbankSettings is { } own
+                    ? own : File.ReadAllBytes(Path.Combine(state.LibraryRoot, "ronbank", file.LibraryPath.Replace('/', Path.DirectorySeparatorChar))), "ronbank from the library");
 
         foreach (var (key, want) in expected.OrderBy(e => e.Key, StringComparer.Ordinal))
         {

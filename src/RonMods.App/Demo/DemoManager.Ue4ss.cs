@@ -89,7 +89,7 @@ public sealed partial class DemoManager
     public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (_options.Offline) throw new ManagerException(Trf($"现在连不上 GitHub，UE4SS 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来。"));
-        await WorkAsync(Tr("正在下载 UE4SS…"), progress, ct, () => _loader = DemoData.Loader("4.0.0"));
+        await WorkAsync(Trf($"正在下载 {"UE4SS"}…"), progress, ct, () => _loader = DemoData.Loader("4.0.0"));
         return _loader!;
     }
 

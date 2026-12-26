@@ -15,7 +15,6 @@ internal enum Note
     OldVoiceLayout = 1 << 4,
     WavVoice = 1 << 5,
     OldWorldGen = 1 << 6,
-    ModBank = 1 << 7,
     ProjectAsset = 1 << 8,
     ToolSample = 1 << 9,
     PreviewVideo = 1 << 10,
@@ -105,8 +104,8 @@ internal static partial class Classifier
     [GeneratedRegex(@"(?<![a-z])(original|vanilla|stock|unmodded)(?![a-z])|原版", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MaybeStockFolder();
 
-    // "Club-Backup", "ClubOriginal", "ReadyOrNot_StartupMovie_old", "Weapons.bak".
-    [GeneratedRegex(@"(?i:[-_ .(](old|orig|original|backup|bak)\)?)$|[a-z](Original|Backup)$", RegexOptions.CultureInvariant)]
+    // "Club-Backup", "ClubOriginal", "Club(OG)", "ClubOG", "ReadyOrNot_StartupMovie_old", "Weapons.bak".
+    [GeneratedRegex(@"(?i:[-_ .(](old|og|orig|original|backup|bak)\)?)$|[a-z](Original|Backup|OG)$", RegexOptions.CultureInvariant)]
     private static partial Regex StockCopyStem();
 
     // The game's own archives: pakchunk0-WindowsNoEditor.pak, pakchunk10optional-Windows_0_P.pak, pakchunk3_s2-Windows.pak.
@@ -132,7 +131,8 @@ internal static partial class Classifier
     /// <summary>A dll that starts with the game when it lies beside the game's exe.</summary>
     public static bool IsProxyDll(Item item) => item.Kind == FileKind.Injector && ProxyDlls.Contains(item.LowerName);
 
-    public static List<Item> Classify(IReadOnlyList<PackageEntry> entries, string? sourceName, out ScriptScan scripts, out string? namedFolder)
+    /// <param name="ronbankDll">See <see cref="PackageListing.RonbankDll"/>.</param>
+    public static List<Item> Classify(IReadOnlyList<PackageEntry> entries, string? sourceName, string? ronbankDll, out ScriptScan scripts, out string? namedFolder)
     {
         var items = new List<Item>(entries.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -152,14 +152,27 @@ internal static partial class Classifier
             });
         }
 
-        namedFolder = FolderlessScript.AddFolder(items, sourceName);
+        var bankLoader = BankLoaderPaths(items, ronbankDll);
+        namedFolder = FolderlessScript.AddFolder(items, sourceName, bankLoader);
         var context = new Context(items);
         scripts = context.Scripts;
         foreach (var item in items) ClassifyOne(item, context);
+        // Inside a script folder it is a file of that mod: the folder stays whole, and the game does not load the dll from there.
+        if (!items.Any(i => i.Path == ronbankDll && i.Kind == FileKind.Ue4ssMod))
+            foreach (var item in items.Where(i => bankLoader.Contains(i.Path))) Set(item, FileKind.BankLoader);
         DropStockCopiesBesideTheMod(items);
         DropSecondDownloads(items);
         RepairCopyNames(items);
         return items;
+    }
+
+    /// <summary>ronbank's dll and the settings beside it; empty when the archive has none.</summary>
+    private static HashSet<string> BankLoaderPaths(List<Item> items, string? ronbankDll)
+    {
+        var dll = items.FirstOrDefault(i => i.Path == ronbankDll && i.LowerName == RonbankPaths.DllName);
+        if (dll is null) return [];
+        var settings = items.Where(i => i.LowerName == RonbankPaths.SettingsName && i.Dir.Equals(dll.Dir, StringComparison.OrdinalIgnoreCase)).MinBy(i => i.Path, StringComparer.Ordinal);
+        return settings is null ? [dll.Path] : [dll.Path, settings.Path];
     }
 
     [GeneratedRegex(@"\s*\(\d+\)(?=\.pak$)", RegexOptions.CultureInvariant)]
@@ -212,7 +225,7 @@ internal static partial class Classifier
         item.Target = null;
         item.Character = null;
         item.LooseVoiceFolder = null;
-        item.Notes = (item.Notes & ~(Note.ModBank | Note.OldVoiceLayout)) | Note.GameFile;
+        item.Notes = (item.Notes & ~Note.OldVoiceLayout) | Note.GameFile;
     }
 
     /// <summary>Facts about the whole archive that single files are judged against.</summary>
@@ -290,7 +303,9 @@ internal static partial class Classifier
             return;
         }
 
-        var stockCopy = extension is ".bank" or ".mp4" && (InStockCopyFolder(item) || StockCopyStem().IsMatch(item.Name[..^extension.Length]));
+        // Such a name is one the game does not load, so nothing is lost. Below ModBanks every name is played: "AK_OG.bank" is a gun.
+        var stockCopy = extension is ".bank" or ".mp4" && (InStockCopyFolder(item)
+            || (StockCopyStem().IsMatch(item.Name[..^extension.Length]) && !item.Lower[..^1].Contains("modbanks")));
 
         switch (extension)
         {
@@ -369,7 +384,6 @@ internal static partial class Classifier
         if (below == item.Name && LastIndexOf(lower, dirCount, "modbanks") is var modBanks && modBanks >= 0)
             below = string.Join('/', item.Segments, modBanks, item.Segments.Length - modBanks);
         SetTarget(item, FileKind.FmodBank, TargetRoot.Game, GameFolders.Fmod + "/" + below);
-        if (item.Kind == FileKind.FmodBank && below.StartsWith("ModBanks/", StringComparison.OrdinalIgnoreCase)) item.Notes |= Note.ModBank;
     }
 
     private static void ClassifyVoice(Item item, Context context)

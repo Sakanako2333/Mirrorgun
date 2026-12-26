@@ -32,6 +32,7 @@ internal static class Composition
             new ModPackService(),
             new NexusClient(paths),
             new StockFileWatch(paths),
-            new Ue4ssDownload());
+            new Ue4ssDownload(),
+            ronbankDownload: new RonbankDownload());
     }
 }

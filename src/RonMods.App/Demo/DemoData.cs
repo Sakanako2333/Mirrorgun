@@ -62,7 +62,7 @@ internal static class DemoData
         Add(Tr("Hotel Rooftop 酒店天台"), "Hotel_Rooftop", "0.9", 5870, false, false, [Pak("pakchunk99-Mods_HotelRooftop.pak", 1413)]);
         Add(Tr("真实枪声（Weapons.bank）"), "Real_Gunfire", "5.2", 811, true, true, [Bank("Weapons.bank", 912)]);
         Add(Tr("Tactical Gunfire 枪声重制"), "Tactical_Gunfire", "2.4", 2302, true, true, [Bank("Weapons.bank", 644), Pak("pakchunk99-Mods_TacticalGunfire_P.pak", 22)]);
-        Add(Tr("主菜单音乐替换"), "MainMenu_Music", "1.0", 3340, false, true, [Bank("MainMenu.bank", 84)]);
+        Add(Tr("主菜单音乐替换"), "MainMenu_Music", "1.0", 3340, false, true, [Bank("Music.bank", 84)]);
         Add(Tr("Judge 中文语音包"), "Judge_CN_Voice", "1.8", 5243, true, true, Voice("SWATJudge", 1204, 310));
         Add(Tr("TOC 无线电女声"), "TOC_Female", "1.1", 4790, true, true, Voice("TOC", 620, 142));
         Add(Tr("跳过开场动画"), "Skip_Intro", "1.0", 1090, true, true, [Movie("VOID_Logo.mp4", 1), Movie("Intro_Sequence.mp4", 1)]);
@@ -113,6 +113,34 @@ internal static class DemoData
             return new Entry(new ModPackage(id, name, folder, version, source, Imported.AddDays(n), files, null), enabled, enabled, []);
         }
     }
+
+    /// <summary>A gun with sounds of its own, a voice pack in two languages, and a patch.</summary>
+    /// <param name="deployed">In the game from the start.</param>
+    public static IEnumerable<Entry> Sounds(bool deployed)
+    {
+        var n = 0;
+        yield return Mod(Tr("M110 狙击枪（自带枪声）"), "M110", "1.1", 9443,
+            [Pak("pakchunk99-Mods_M110_P.pak", 118), Pak("pakchunk99-Mods_M110_Tan_P.pak", 40, selected: false), SoundBank("ModBanks/M110.bank", 12)], Tr("朋友推荐的，配消音器用。"));
+        yield return Mod(Tr("队友语音（中文和日文）"), "Teammate_Voices", "2.0", 9512, [VoicePak("CN", "zh", 96), VoicePak("JP", "ja", 104)]);
+        yield return Mod(Tr("M110 换色补丁"), "M110_Patch", "1.0", 9443, [Pak("pakchunk99-Mods_M110_Colour_P.pak", 9)], patch: true);
+
+        Entry Mod(string name, string folder, string version, int nexus, IReadOnlyList<ModFile> files, string? notes = null, bool patch = false)
+        {
+            var id = new Guid(0x534E4400 + n++, 0x4F55, 0x4E44, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7);
+            var source = new ModSource($"{folder}-{nexus}-{version.Replace('.', '-')}-1797480690.zip", null, nexus, version, Imported.AddDays(-4)) { IsPatch = patch };
+            return new Entry(new ModPackage(id, name, folder, version, source, Imported.AddDays(n), files, notes), true, deployed, []);
+        }
+
+        static ModFile SoundBank(string path, long megabytes) => new(path, FileKind.FmodBank, Target(TargetRoot.Game, $"{GameFolders.Fmod}/{path}"), megabytes * Mb, true);
+        static ModFile VoicePak(string suffix, string language, long megabytes) => Pak($"pakchunk99-Mods_TeamVoice{suffix}_P.pak", megabytes) with { Language = new FileLanguage("voice", language) };
+    }
+
+    /// <summary>Our copy of ronbank.</summary>
+    public static ModPackage BankLoader(string? version) => new(IModStore.BankLoaderId, "ronbank", "ronbank", version, new ModSource(RonbankPaths.DownloadName, null, null, null, null), Imported,
+    [
+        new ModFile(RonbankPaths.DllName, FileKind.BankLoader, Target(TargetRoot.Game, RonbankPaths.Dll), 313_344, true),
+        new ModFile(RonbankPaths.SettingsName, FileKind.BankLoader, Target(TargetRoot.Game, RonbankPaths.Settings), 1_100, true),
+    ], null);
 
     public static ModFile[] Script(string folder, params (string Path, int Kilobytes)[] files) => files.Select(f =>
         new ModFile($"ue4ss/Mods/{folder}/{f.Path}", FileKind.Ue4ssMod, Target(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{folder}/{f.Path}"), f.Kilobytes * 1024L, true)).ToArray();

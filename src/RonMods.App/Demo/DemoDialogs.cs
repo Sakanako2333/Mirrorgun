@@ -18,8 +18,11 @@ public sealed class DemoDialogs : IDialogs
         if (existing is not null) text += Trf($"\nmod 库里已经有“{existing.Name}”，会用新的文件替换它。");
         if (analysis.IsLoaderOnly)
             text = Trf($"UE4SS {analysis.Loader?.Version}\n运行脚本 mod 的工具，会存进 mod 库。") + (session.CurrentLoader is { } old ? Trf($"\n现在的版本是 {old.Version}，会换成这个。") : string.Empty);
-        return await AskAsync(owner, analysis.IsLoaderOnly ? Tr("导入 UE4SS") : Tr("导入 mod"), text, Tr("导入"), false)
-            ? new ImportDecision(ImportChoices.Defaults(analysis), existing?.Id)
+        var unknown = analysis.IsBankLoaderOnly && session.Ronbank is not { IsKnown: true };
+        if (analysis.IsBankLoaderOnly)
+            text = Tr("ronbank 让游戏加载 mod 新增的声音，会存进 mod 库。") + (unknown ? Tr("\n没有核对过这个版本，它会在游戏里运行代码。点“导入”表示你信任它。") : string.Empty);
+        return await AskAsync(owner, analysis.IsLoaderOnly ? Tr("导入 UE4SS") : analysis.IsBankLoaderOnly ? Tr("导入 ronbank") : Tr("导入 mod"), text, Tr("导入"), unknown)
+            ? new ImportDecision(ImportChoices.Defaults(analysis) with { TrustBankLoader = unknown }, existing?.Id)
             : null;
     }
 

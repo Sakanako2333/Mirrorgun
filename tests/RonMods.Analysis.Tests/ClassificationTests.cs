@@ -115,10 +115,29 @@ public class FmodTests
         var issue = analysis.Issue(IssueCode.NeedsBankLoader);
         Assert.Equal([bank], issue.Paths);
         Assert.Contains("9485", issue.Message);
+        Assert.Contains("下载 ronbank", issue.Message);
+        // Installed like everything else, so the import needs no second look.
+        Assert.Equal(IssueSeverity.Info, issue.Severity);
+        Assert.Equal(2, analysis.ResolveDefaults().InstalledSources().Length);
+    }
+
+    [Theory]
+    // Of an old version of the game, of its newest maps, and a name nobody knows: the list of the game changes, so a name says nothing.
+    [InlineData("MainMenu.bank")]
+    [InlineData("FMOD/Desktop/Lantern.bank")]
+    [InlineData("FMOD/Desktop/My Guns.bank")]
+    [InlineData("FMOD/Desktop/Other/My Guns.bank")]
+    public void Bank_outside_ModBanks_does_not_ask_for_the_loader(string path)
+    {
+        var analysis = Analyze(path, "Club.bank");
+        Assert.NotNull(analysis.File(path).Target);
+        Assert.False(analysis.Has(IssueCode.NeedsBankLoader));
     }
 
     [Theory]
     [InlineData("ModBanks/A.bank", "ModBanks/A.bank")]
+    [InlineData("ReadyOrNot/Content/FMOD/Desktop/ModBanks/AK_OG.bank", "ModBanks/AK_OG.bank")]
+    [InlineData("ModBanks/M4_old.bank", "ModBanks/M4_old.bank")]
     [InlineData("Desktop/ModBanks/A.bank", "ModBanks/A.bank")]
     [InlineData("Sound Pack/modbanks/Guns/A.bank", "modbanks/Guns/A.bank")]
     public void ModBanks_is_kept_without_the_folders_above_it(string path, string below)
@@ -175,6 +194,8 @@ public class MovieTests
     [Theory]
     [InlineData("ReadyOrNot/Content/Movies/ReadyOrNot_StartupMovie.mp4", "ReadyOrNot/Content/Movies/ReadyOrNot_StartupMovie_old.mp4", FileKind.Movie)]
     [InlineData("Club.bank", "ClubOriginal.bank", FileKind.FmodBank)]
+    [InlineData("Song/Club.bank", "Song/Club(OG).bank", FileKind.FmodBank)]
+    [InlineData("Club.bank", "ClubOG.bank", FileKind.FmodBank)]
     [InlineData("ReadyOrNot/Content/FMOD/Desktop/Club.bank", "ReadyOrNot/Content/FMOD/Desktop/Club-Backup.bank", FileKind.FmodBank)]
     [InlineData("Alarm Sound/Club.bank", "Original .bank File/Club.bank", FileKind.FmodBank)]
     [InlineData("Loud/UI.bank", "Vanilla/UI.bank", FileKind.FmodBank)]

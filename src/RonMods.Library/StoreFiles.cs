@@ -19,6 +19,7 @@ internal sealed class SettingsFile
     /// <summary>Nullable so that a file written before this setting existed reads as the default, true.</summary>
     [JsonPropertyName("keepSeparateCopies")] public bool? KeepSeparateCopies { get; set; }
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Language { get; set; }
+    [JsonPropertyName("theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Theme { get; set; }
     [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
     /// <summary>Id from the marker file of the library at <see cref="LibraryRoot"/> (or at the default place).</summary>
@@ -34,13 +35,15 @@ internal sealed class LibraryFile
     [JsonPropertyName("mods")] public List<ModDto?>? Mods { get; set; }
     /// <summary>Our copy of UE4SS; left out when there is none.</summary>
     [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ModDto? Loader { get; set; }
+    /// <summary>Our copy of ronbank, since 0.7.0; left out when there is none.</summary>
+    [JsonPropertyName("bankLoader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ModDto? BankLoader { get; set; }
 }
 
 /// <summary>The file inside every mod folder. It repeats the library entry so the library can be rebuilt from the folders.</summary>
 internal sealed class ModMetaFile
 {
     [JsonPropertyName("format")] public int Format { get; set; }
-    /// <summary><see cref="StoreFormat.LoaderRole"/> for our copy of UE4SS; left out for mods.</summary>
+    /// <summary><see cref="LoaderKind.Role"/> for our copies of UE4SS and ronbank; left out for mods.</summary>
     [JsonPropertyName("role"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Role { get; set; }
     [JsonPropertyName("mod")] public ModDto? Mod { get; set; }
 }
@@ -105,6 +108,8 @@ internal sealed class FileDto
     // Read, but a value that makes no sense counts as absent.
     [JsonPropertyName("generated"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Generated { get; set; }
     [JsonPropertyName("sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Sha256 { get; set; }
+    /// <summary>"ronbank" for a file of ronbank in a mod; see <see cref="StoreFormat.ToDto(StoredMod)"/>.</summary>
+    [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Loader { get; set; }
     // Both or neither.
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Language { get; set; }
     [JsonPropertyName("languageGroup"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LanguageGroup { get; set; }
@@ -163,6 +168,32 @@ internal sealed record StoredMod(ModPackage Package, Guid Revision)
     public IReadOnlyDictionary<string, Dictionary<string, JsonElement>>? FileExtra { get; init; }
 }
 
+/// <summary>A loader that the library keeps one copy of, beside the mods.</summary>
+internal sealed class LoaderKind
+{
+    public static readonly LoaderKind Ue4ss = new() { Id = IModStore.LoaderId, Name = "UE4SS", Role = "ue4ss", Step = "loader", Files = FileKind.Ue4ssCore, Fits = t => Ue4ssPaths.Fits(FileKind.Ue4ssCore, t) };
+    public static readonly LoaderKind Ronbank = new() { Id = IModStore.BankLoaderId, Name = "ronbank", Role = "ronbank", Step = "bank-loader", Files = FileKind.BankLoader, Fits = RonbankPaths.Fits, MainFile = RonbankPaths.DllName };
+    public static readonly IReadOnlyList<LoaderKind> All = [Ue4ss, Ronbank];
+
+    public required Guid Id { get; init; }
+    public required string Name { get; init; }
+    /// <summary>"role" in its ronmods-mod.json, and the name of its folder. On players' disks: never change it.</summary>
+    public required string Role { get; init; }
+    /// <summary>Name for <see cref="ModStore.Fault"/>.</summary>
+    public required string Step { get; init; }
+    public required FileKind Files { get; init; }
+    public required Func<InstallTarget, bool> Fits { get; init; }
+    /// <summary>A copy without this file is of no use. Null when that is not checked.</summary>
+    public string? MainFile { get; init; }
+
+    public static LoaderKind? Of(Guid id) => All.FirstOrDefault(k => k.Id == id);
+    public static LoaderKind? Of(FileKind files) => All.FirstOrDefault(k => k.Files == files);
+
+    public ModDto? EntryIn(LibraryFile? file) => this == Ue4ss ? file?.Loader : file?.BankLoader;
+    public bool IsPart(ModFile file) => file is { Selected: true, Target: { } target } && file.Kind == Files && Fits(target);
+    public bool IsUsable(IReadOnlyList<ModFile> files) => MainFile is null || files.Any(f => f.Target!.RelativePath.EndsWith("/" + MainFile, StringComparison.OrdinalIgnoreCase));
+}
+
 internal static class StoreFormat
 {
     /// <summary>
@@ -174,11 +205,8 @@ internal static class StoreFormat
     /// <summary>Lives in the root of every mod folder. A mod may not contain a file of this name itself.</summary>
     public const string ModMetaFileName = "ronmods-mod.json";
 
-    /// <summary>"role" in the ronmods-mod.json of our copy of UE4SS.</summary>
-    public const string LoaderRole = "ue4ss";
-
     /// <summary>The files whose hash is kept: those a player may edit in the game folder.</summary>
-    public static bool IsHashed(ModFile file) => file.Selected && file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore;
+    public static bool IsHashed(ModFile file) => file.Selected && file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
 
     /// <summary>Reads the top-level "format" number without interpreting the rest. Null when missing or not valid JSON.</summary>
     public static int? PeekFormat(ReadOnlySpan<byte> utf8)
@@ -199,6 +227,11 @@ internal static class StoreFormat
         catch (JsonException) { return null; }
     }
 
+    /// <remarks>
+    /// Up to 0.6.0 a file whose kind it does not know is dropped from the record for good. So a file of ronbank in a mod is
+    /// written as what those versions take it for, an injector, with a mark that they keep as an unknown field. The copy in
+    /// <see cref="LibraryFile.BankLoader"/> needs no such care: they never read it.
+    /// </remarks>
     public static ModDto ToDto(StoredMod stored)
     {
         var mod = stored.Package;
@@ -224,7 +257,8 @@ internal static class StoreFormat
             Files = mod.Files.Select(f => (FileDto?)new FileDto
             {
                 Path = f.LibraryPath,
-                Kind = f.Kind.ToString(),
+                Kind = (IsLeftOutRonbank(f) ? FileKind.Injector : f.Kind).ToString(),
+                Loader = IsLeftOutRonbank(f) ? Element(LoaderKind.Ronbank.Role) : null,
                 TargetRoot = f.Target?.Root.ToString(),
                 Target = f.Target?.RelativePath,
                 Size = f.Size,
@@ -243,6 +277,8 @@ internal static class StoreFormat
             Extra = stored.Extra,
         };
     }
+
+    private static bool IsLeftOutRonbank(ModFile file) => file is { Kind: FileKind.BankLoader, Selected: false, Target: null };
 
     private static readonly JsonElement True = JsonSerializer.SerializeToElement(true, StoreJsonContext.Readable.Boolean);
 
@@ -303,27 +339,24 @@ internal static class StoreFormat
         return new StoredMod(package, dto.Revision) { Extra = dto.Extra, FileExtra = fileExtra.Count > 0 ? fileExtra : null };
     }
 
-    /// <summary>A mod entry. Only our own copy of UE4SS may install UE4SS files, so in a mod they are never more than a name.</summary>
+    /// <summary>A mod entry. Only our own copies of UE4SS and ronbank may install their files, so in a mod they are never more than a name.</summary>
     public static StoredMod? ModFromDto(ModDto? dto, out int droppedFiles)
     {
-        if (FromDto(dto, out droppedFiles) is not { } stored || stored.Package.Id == IModStore.LoaderId) return null;
-        if (!stored.Package.Files.Any(IsInstalledCore)) return stored;
-        return stored with { Package = stored.Package with { Files = [.. stored.Package.Files.Select(f => IsInstalledCore(f) ? f with { Target = null, Selected = false, Sha256 = null } : f)] } };
+        if (FromDto(dto, out droppedFiles) is not { } stored || LoaderKind.Of(stored.Package.Id) is not null) return null;
+        if (!stored.Package.Files.Any(IsInstalledLoader)) return stored;
+        return stored with { Package = stored.Package with { Files = [.. stored.Package.Files.Select(f => IsInstalledLoader(f) ? f with { Target = null, Selected = false, Sha256 = null } : f)] } };
     }
 
-    /// <summary>The entry of our copy of UE4SS. Files that may not be part of it are dropped.</summary>
-    public static StoredMod? LoaderFromDto(ModDto? dto, out int droppedFiles)
+    /// <summary>The entry of our copy of a loader. Files that may not be part of it are dropped.</summary>
+    public static StoredMod? LoaderFromDto(LoaderKind kind, ModDto? dto, out int droppedFiles)
     {
-        if (FromDto(dto, out droppedFiles) is not { } stored || stored.Package.Id != IModStore.LoaderId) return null;
-        var files = stored.Package.Files.Where(IsLoaderFile).ToList();
+        if (FromDto(dto, out droppedFiles) is not { } stored || stored.Package.Id != kind.Id) return null;
+        var files = stored.Package.Files.Where(kind.IsPart).ToList();
         droppedFiles += stored.Package.Files.Count - files.Count;
-        return files.Count == 0 ? null : stored with { Package = stored.Package with { FolderName = LoaderRole, Files = files } };
+        return files.Count == 0 || !kind.IsUsable(files) ? null : stored with { Package = stored.Package with { FolderName = kind.Role, Files = files } };
     }
 
-    public static bool IsLoaderFile(ModFile file) =>
-        file is { Selected: true, Kind: FileKind.Ue4ssCore, Target: { } target } && Ue4ssPaths.Fits(FileKind.Ue4ssCore, target);
-
-    public static bool IsInstalledCore(ModFile file) => file.Kind == FileKind.Ue4ssCore && (file.Selected || file.Target is not null);
+    public static bool IsInstalledLoader(ModFile file) => LoaderKind.Of(file.Kind) is not null && (file.Selected || file.Target is not null);
 
     private static bool TryReadFile(FileDto? dto, out ModFile file)
     {
@@ -339,6 +372,8 @@ internal static class StoreFormat
             if (!SafePath.TryNormalize(dto.Target, out var relative, out _)) return false;
             target = InstallTarget.Create(root, relative);
         }
+        if (kind == FileKind.Injector && target is null && !dto.Selected && dto.Loader is { ValueKind: JsonValueKind.String } loader && loader.ValueEquals(LoaderKind.Ronbank.Role))
+            kind = FileKind.BankLoader;
         file = new ModFile(path, kind, target, dto.Size, dto.Selected) { Generated = dto.Generated is { ValueKind: JsonValueKind.True } };
         if (IsHashed(file) && dto.Sha256 is { ValueKind: JsonValueKind.String } text && text.GetString() is { Length: 64 } hash && hash.All(char.IsAsciiHexDigit))
             file = file with { Sha256 = hash.ToLowerInvariant() };

@@ -8,6 +8,7 @@ namespace RonMods.Updates;
 /// <summary>
 /// &lt;DataRoot&gt;/update: ready/ holds the next version (Mirrorgun.exe, update.json, update.json.sig), incoming/ one that is
 /// not checked yet, memory.json what happened. ready/ is only ever made by renaming incoming/, so it is complete.
+/// found/ has the description of a newer version that nobody downloaded yet.
 /// </summary>
 internal sealed class UpdateFolder(string root, string publicKey)
 {
@@ -15,6 +16,7 @@ internal sealed class UpdateFolder(string root, string publicKey)
     private string Ready => Path.Combine(root, "ready");
     public string Incoming => Path.Combine(root, "incoming");
     public string ReadyProgram => Path.Combine(Ready, ProgramName);
+    private string Found => Path.Combine(root, "found");
     private string MemoryFile => Path.Combine(root, "memory.json");
 
     public UpdateMemory Memory
@@ -46,6 +48,30 @@ internal sealed class UpdateFolder(string root, string publicKey)
             return info is not null && IsProgram(ReadyProgram, info) ? info : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public ReleaseInfo? ReadFound()
+    {
+        try
+        {
+            return File.Exists(Path.Combine(Found, ReleaseInfo.FileName))
+                ? ReleaseInfo.Read(File.ReadAllBytes(Path.Combine(Found, ReleaseInfo.FileName)), File.ReadAllBytes(Path.Combine(Found, ReleaseInfo.SignatureName)), publicKey) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Half written it does not match its signature, which counts as nothing found.</summary>
+    public void WriteFound((byte[] Json, byte[] Signature)? files)
+    {
+        Clear(Found);
+        if (files is not { } found) return;
+        try
+        {
+            Directory.CreateDirectory(Found);
+            File.WriteAllBytes(Path.Combine(Found, ReleaseInfo.FileName), found.Json);
+            File.WriteAllBytes(Path.Combine(Found, ReleaseInfo.SignatureName), found.Signature);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* found again with the next check */ }
     }
 
     public static bool IsProgram(string path, ReleaseInfo info)

@@ -83,6 +83,12 @@ internal sealed class HookedManager : IModManager
     public async Task SetScriptFoldersAsideAsync(Guid modId, IProgress<OperationProgress>? progress, CancellationToken ct)
     { await Enter("SetScriptFoldersAside", ct); await _inner.SetScriptFoldersAsideAsync(modId, progress, ct); }
     public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadUe4ss", ct); return await _inner.DownloadUe4ssAsync(progress, ct); }
+    public async Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadRonbank", ct); return await _inner.DownloadRonbankAsync(progress, ct); }
+    public async Task RemoveRonbankAsync() { await Enter("RemoveRonbank"); await _inner.RemoveRonbankAsync(); }
+    public string? ExportProblem { get; set; }
+    public ModExportPlan PlanModExport(Guid modId) => ExportProblem is null ? _inner.PlanModExport(modId) : throw new ManagerException(ExportProblem);
+    public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter($"ExportMod {language ?? "-"} {destination}", ct); await _inner.ExportModAsync(modId, language, destination, progress, ct); }
     public async Task RemoveUe4ssAsync() { await Enter("RemoveUe4ss"); await _inner.RemoveUe4ssAsync(); }
     public async Task DeletePlayerFilesAsync(string folder, CancellationToken ct) { await Enter("DeletePlayerFiles " + folder, ct); await _inner.DeletePlayerFilesAsync(folder, ct); }
     public async Task<NexusLookup> LookupNexusAsync(string address, CancellationToken ct) { await Enter("LookupNexus", ct); return await _inner.LookupNexusAsync(address, ct); }
@@ -121,6 +127,15 @@ internal sealed class FakeShell : IShell
     public Task<PackDecision?> ShowPackImportAsync(PackPreview pack, string groupName, bool enable, Func<string, string?> validateName) => Task.FromResult(Pack(pack, groupName));
     public Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable) { Linkable = linkable; return Task.FromResult(Nexus(lookup)); }
     public Task<string?> PickPackDestinationAsync(string suggestedName) { SuggestedPackName = suggestedName; return Task.FromResult(PackDestination); }
+    /// <summary>Answer to the export window; null = cancelled.</summary>
+    public Func<ModPackage, ModExportPlan, RonMods.Dialogs.ModExportDecision?> Export { get; set; } = (_, plan) => new(plan.CurrentLanguage);
+    public string? ZipDestination { get; set; }
+    public string? SuggestedZipName { get; private set; }
+    public Task<RonMods.Dialogs.ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan) => Task.FromResult(Export(mod, plan));
+    public Task<string?> PickZipDestinationAsync(string suggestedName) { SuggestedZipName = suggestedName; return Task.FromResult(ZipDestination); }
+    public RonMods.Dialogs.AboutInfo? About { get; private set; }
+    public bool CheckFromAbout { get; set; }
+    public Task<bool> ShowAboutAsync(RonMods.Dialogs.AboutInfo info) { About = info; return Task.FromResult(CheckFromAbout); }
     public Task<string?> GetClipboardTextAsync() => Task.FromResult(Clipboard);
     public Task<bool> OpenPageAsync(Uri page) { Opened.Add(page); return Task.FromResult(BrowserWorks); }
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) { Previews++; return Task.FromResult(ApprovePreview); }

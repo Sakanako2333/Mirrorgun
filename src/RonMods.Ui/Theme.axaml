@@ -9,38 +9,40 @@
       <x:Double x:Key="FontTitle">20</x:Double>
       <CornerRadius x:Key="RadiusControl">4</CornerRadius>
       <CornerRadius x:Key="RadiusPanel">6</CornerRadius>
+      <!-- The colours of the author's X-Lab: black with lilac, and cool grey with teal. Where its text was too pale on a tinted
+           ground (warnings in the light theme), a darker shade of the same hue. -->
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="WindowBrush" Color="#16181A" />
-          <SolidColorBrush x:Key="PanelBrush" Color="#1E2124" />
-          <SolidColorBrush x:Key="RaisedBrush" Color="#282C30" />
-          <SolidColorBrush x:Key="HoverBrush" Color="#2E3338" />
-          <SolidColorBrush x:Key="LineBrush" Color="#353A40" />
-          <SolidColorBrush x:Key="TextBrush" Color="#ECEEF0" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#A3ABB3" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#B4CC5A" />
-          <SolidColorBrush x:Key="OnAccentBrush" Color="#171A0C" />
-          <SolidColorBrush x:Key="AccentSoftBrush" Color="#2C331C" />
-          <SolidColorBrush x:Key="WarningBrush" Color="#E9B44C" />
-          <SolidColorBrush x:Key="WarningSoftBrush" Color="#3A301A" />
-          <SolidColorBrush x:Key="DangerBrush" Color="#F0796B" />
-          <SolidColorBrush x:Key="DangerSoftBrush" Color="#3D2421" />
+          <SolidColorBrush x:Key="WindowBrush" Color="#000000" />
+          <SolidColorBrush x:Key="PanelBrush" Color="#0F0F10" />
+          <SolidColorBrush x:Key="RaisedBrush" Color="#1E1E21" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#29282D" />
+          <SolidColorBrush x:Key="LineBrush" Color="#333238" />
+          <SolidColorBrush x:Key="TextBrush" Color="#EDEBF5" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#A8ABB5" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#BFA8F0" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#0F0F14" />
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#2B2734" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#FFC757" />
+          <SolidColorBrush x:Key="WarningSoftBrush" Color="#312919" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FF6B8C" />
+          <SolidColorBrush x:Key="DangerSoftBrush" Color="#311C22" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="WindowBrush" Color="#F4F5F3" />
-          <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="RaisedBrush" Color="#ECEEEA" />
-          <SolidColorBrush x:Key="HoverBrush" Color="#E6E9E2" />
-          <SolidColorBrush x:Key="LineBrush" Color="#D5D9D0" />
-          <SolidColorBrush x:Key="TextBrush" Color="#1B1E1A" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#5B635A" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#566B12" />
+          <SolidColorBrush x:Key="WindowBrush" Color="#EAECEE" />
+          <SolidColorBrush x:Key="PanelBrush" Color="#FDFEFE" />
+          <SolidColorBrush x:Key="RaisedBrush" Color="#EFF4F4" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#DFE7E8" />
+          <SolidColorBrush x:Key="LineBrush" Color="#CDD6D7" />
+          <SolidColorBrush x:Key="TextBrush" Color="#1F1C29" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#585D69" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#0D5C66" />
           <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="AccentSoftBrush" Color="#E7EDD0" />
-          <SolidColorBrush x:Key="WarningBrush" Color="#8A5A00" />
-          <SolidColorBrush x:Key="WarningSoftBrush" Color="#FBEFD3" />
-          <SolidColorBrush x:Key="DangerBrush" Color="#B3372A" />
-          <SolidColorBrush x:Key="DangerSoftBrush" Color="#FBE3DF" />
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#D5E6E8" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#855900" />
+          <SolidColorBrush x:Key="WarningSoftBrush" Color="#F5ECD8" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#C21A45" />
+          <SolidColorBrush x:Key="DangerSoftBrush" Color="#FAE4EA" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

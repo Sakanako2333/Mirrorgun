@@ -44,6 +44,15 @@ Script settings you changed are kept: they are moved to a separate folder when y
 
 Scripts are code that runs on your computer. Only use sources you trust. When you import somebody's `.ronpack` and it would enable script mods, the program asks whether you trust them. If you do not tick the box, they are not enabled. That includes script mods that are already in your library but switched off.
 
+## Sound mods that need ronbank
+
+Some gun mods bring their own sound files in a `ModBanks` folder. The game does not load them by itself; they need ronbank. Without it the mod is installed as usual, only these sounds stay silent.
+When you turn on such a mod and ronbank is missing, a “Download ronbank” button appears, and only when you press it version 0.1.0 (about 155 KB) is downloaded from GitHub, checked, and kept in the mod library. You can also get the loader yourself (`ronbank-loader-0.1.0.zip`, or the Loader file of mod 9485 on Nexus) and drag it into the window without unpacking it.
+A version the program does not know is only accepted when you tick a box in the import window, because it runs code in the game.
+ronbank is put into the game when an enabled mod needs it, and taken out again when none does. Your changes to `ronbank.ini` are kept.
+If the game already has a ronbank that you installed yourself, that one is used and not replaced. If another tool already has a `dsound.dll` in the game's `Win64` folder, the program leaves it alone and these sounds will not play.
+The converter `ronbank.exe` is for mod authors; you do not need it here.
+
 ## Updates and patches
 
 When an archive has something to do with a mod in your library, the import window asks what it is and starts with the most likely answer:
@@ -69,6 +78,13 @@ Drag the handle on the left to change the order. For a few mods the file name de
 
 Select some mods, right-click, and add them to a group. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
 Others can drag this file into their Mirrorgun. Get the permission of the mod authors before you pass on their mods. Your notes are exported too.
+
+## Exporting one mod as a zip
+
+Right-click a mod and choose “Export as zip…”. The files are laid out like the game folder, with a short text on how to install them: the other person can unpack it into the `Ready Or Not` folder, or drag it into Mirrorgun.
+Your notes, script settings you changed, and parts you left out during the import are not included, so it is not exactly the author's archive. UE4SS and ronbank are not included either.
+When a patch has several languages, only one fits into the zip. To send several mods or all languages to a friend who uses Mirrorgun, export a group.
+Please get the author's permission before you pass on somebody else's mod.
 
 ## Profiles
 
@@ -129,15 +145,15 @@ If step 1 says that original files could not be put back, let Steam verify the g
 
 ## Updates of the program
 
-Once a day the program looks for a new version of itself on GitHub, downloads it in the background and installs it the next time you open it, or at once when you press “Restart now”. Only `Mirrorgun.exe` is replaced. Your mods and settings stay as they are. If a new version does not open, the previous one is put back.
-You can turn this off in the settings (“Update by itself”) and check at any time with “More → Check for program updates”.
+Once a day the program looks for a new version of itself on GitHub. If there is one, an “Update to x.y.z” button appears at the top of the main window. Only when you press it the new version is downloaded, and the program restarts with it. Until then you keep the version you have. Only `Mirrorgun.exe` is replaced. Your mods and settings stay as they are. If a new version does not open, the previous one is put back.
+You can turn this off in the settings (“Tell me about new versions”) and check at any time with “More → Check for program updates”.
 If you cannot reach GitHub, drag an archive of the new version into the window. Updates carry the author's signature, and anything that does not match is refused.
 
 When you come from 0.5 and the mod library is still in the old default place, it moves next to the program by itself if both are on the same drive. Otherwise you are asked first. A place you chose yourself stays; to move it, use “More → Move the mod library next to the program”. Mods that are installed in the game are not affected.
 
 ## Internet access
 
-To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. Otherwise it does not go online. Nexus is contacted:
+To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS” or “Download ronbank”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. Otherwise it does not go online. Nexus is contacted:
 
 - when the program starts, if at least one mod is linked to a Nexus page and was not checked for a day. Without linked mods it is not contacted.
 - when you check for updates, look up a Nexus address, or link a mod to its page.

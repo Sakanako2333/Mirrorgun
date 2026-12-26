@@ -82,10 +82,10 @@ internal static partial class PackFormat
     public static bool IsPackableDocument(ModFile file) =>
         file.Kind == FileKind.Document && file.Size <= MaxDocumentSize && DocumentExtensions.Contains(Path.GetExtension(file.LibraryPath));
 
-    private static bool NeedsUe4ss(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.LogicModPak;
+    public static bool NeedsUe4ss(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.LogicModPak;
 
-    /// <summary>What a pack may install. UE4SS itself is never part of one.</summary>
-    public static bool IsPackable(FileKind kind) => kind.CanDeploy() && kind != FileKind.Ue4ssCore;
+    /// <summary>What a pack or an exported zip may install. UE4SS itself and ronbank are never part of one.</summary>
+    public static bool IsPackable(FileKind kind) => kind.CanDeploy() && kind is not (FileKind.Ue4ssCore or FileKind.BankLoader);
 
     public static int VersionFor(IEnumerable<ModFile> files) => files.Any(f => NeedsUe4ss(f.Kind)) ? VersionWithUe4ss : 1;
 

@@ -17,8 +17,9 @@ internal static partial class FolderlessScript
     private static readonly HashSet<string> OtherContent = new(StringComparer.Ordinal) { ".pak", ".utoc", ".ucas", ".bank", ".mp4", ".sav", ".zip", ".7z", ".rar" };
 
     /// <summary>Puts the missing folder into the segments. <see cref="Item.Path"/> stays what it is in the archive.</summary>
+    /// <param name="bankLoader">Paths of ronbank's files. Its place is beside the game's exe, so lying next to the script does not make it part of it.</param>
     /// <returns>The name of the folder; null when nothing was changed.</returns>
-    public static string? AddFolder(List<Item> items, string? sourceName)
+    public static string? AddFolder(List<Item> items, string? sourceName, HashSet<string> bankLoader)
     {
         if (string.IsNullOrWhiteSpace(sourceName)) return null;
         var starts = items.Where(i => !Classifier.IsJunk(i) && ScriptScan.IsNamelessStart(i.Lower)).Select(i => string.Join('/', i.Lower, 0, i.Lower.Length - 2)).Distinct().ToList();
@@ -35,6 +36,7 @@ internal static partial class FolderlessScript
             var item = items[n];
             if (Classifier.IsJunk(item) || item.Lower.Length <= depth || string.Join('/', item.Lower, 0, depth) != place) continue;
             var isDirectly = item.Lower.Length == depth + 1;
+            if (isDirectly && bankLoader.Contains(item.Path)) continue;
             var own = isDirectly ? item.LowerName == Ue4ssPaths.EnabledFile : item.Lower[depth] is "scripts" or "dlls";
             // mods.txt lies beside the folder, not in it.
             if (!own && !(all && !(isDirectly && item.LowerName.StartsWith("mods.", StringComparison.Ordinal)))) continue;

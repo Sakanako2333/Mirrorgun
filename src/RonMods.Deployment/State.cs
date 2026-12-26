@@ -22,12 +22,23 @@ internal sealed record DirRef(TargetRoot Root, string RelativePath);
 
 internal sealed class Manifest
 {
-    public const int CurrentVersion = 1;
-    public int Version { get; set; } = CurrentVersion;
+    /// <summary>
+    /// 2 = has files of ronbank, which no program before 0.7.0 knows. Everything else is still written as 1, so that a
+    /// player who does not use ronbank can go back to an older program.
+    /// </summary>
+    public const int CurrentVersion = 2;
+    public int Version { get; set; } = 1;
     /// <summary>The transaction that wrote this file. Equal to the journal's id means that transaction is committed.</summary>
     public string? LastTxId { get; set; }
     public string? GameBuildId { get; set; }
     public List<ManifestEntry> Entries { get; set; } = [];
+    /// <summary>
+    /// On disk only, see <see cref="ForDisk"/>: the entries of <see cref="FileKind.BankLoader"/>. An older program reads
+    /// the whole file before it looks at the version. A kind it does not know among Entries would make the records
+    /// "damaged" for it, and then it forgets everything that is installed; a list it does not know is passed over.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ManifestEntry>? BankLoader { get; set; }
     /// <summary>Folders in the game or save folder that did not exist before we created them.</summary>
     public List<DirRef> CreatedDirs { get; set; } = [];
     /// <summary>Saves we installed that the game has rewritten since. They are the game's now; remembered only so that this is said once.</summary>
@@ -44,6 +55,20 @@ internal sealed class Manifest
     /// mod is imported again (the library file then has another size or time).
     /// </summary>
     public List<DamagedSource> DamagedSources { get; set; } = [];
+
+    [JsonIgnore]
+    public bool HasBankLoader => Entries.Any(e => e.Kind == FileKind.BankLoader);
+
+    public Manifest ForDisk()
+    {
+        var copy = (Manifest)MemberwiseClone();
+        (copy.Version, copy.BankLoader) = (1, null);
+        if (!HasBankLoader) return copy;
+        copy.Version = 2;
+        copy.Entries = Entries.Where(e => e.Kind != FileKind.BankLoader).ToList();
+        copy.BankLoader = Entries.Where(e => e.Kind == FileKind.BankLoader).ToList();
+        return copy;
+    }
 }
 
 /// <param name="MtimeTicks">Time of the damaged library file when the damage was seen.</param>
@@ -88,7 +113,8 @@ internal sealed class JournalOp
 
 internal sealed class Journal
 {
-    public int Version { get; set; } = Manifest.CurrentVersion;
+    /// <summary>2 when files of ronbank are installed before or after the run, like the manifest's.</summary>
+    public int Version { get; set; } = 1;
     public string TxId { get; set; } = "";
     public List<JournalOp> Ops { get; set; } = [];
     /// <summary>Our own replaced or removed files, parked under a temporary name; deleted once committed.</summary>
@@ -109,7 +135,8 @@ internal sealed partial class StateJson : JsonSerializerContext;
 /// <summary>&lt;library&gt;/set-aside/&lt;id&gt;/manifest.json; the files themselves are below files/ with their path in the game folder.</summary>
 internal sealed class SetAsideManifest
 {
-    public int Version { get; set; } = Manifest.CurrentVersion;
+    public const int CurrentVersion = 1;
+    public int Version { get; set; } = CurrentVersion;
     public string Id { get; set; } = "";
     /// <summary>The game folder they came from; several game folders can share one library.</summary>
     public string GameId { get; set; } = "";
@@ -137,7 +164,7 @@ internal static class StateFiles
         path.EndsWith(Temp, StringComparison.OrdinalIgnoreCase) || path.EndsWith(Old, StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(Moving, StringComparison.OrdinalIgnoreCase) || path.EndsWith(New, StringComparison.OrdinalIgnoreCase);
 
-    public static byte[] Serialize(Manifest manifest) => JsonSerializer.SerializeToUtf8Bytes(manifest, StateJson.Default.Manifest);
+    public static byte[] Serialize(Manifest manifest) => JsonSerializer.SerializeToUtf8Bytes(manifest.ForDisk(), StateJson.Default.Manifest);
     public static byte[] Serialize(Journal journal) => JsonSerializer.SerializeToUtf8Bytes(journal, StateJson.Default.Journal);
     public static string Serialize(StoreIndex index) => JsonSerializer.Serialize(index, StateJson.Default.StoreIndex);
     public static string Serialize(SetAsideManifest manifest) => JsonSerializer.Serialize(manifest, StateJson.Default.SetAsideManifest);
@@ -150,7 +177,7 @@ internal static class StateFiles
             var data = fs.ReadAll(path);
             if (data is null) return null;
             var manifest = JsonSerializer.Deserialize(data, StateJson.Default.SetAsideManifest);
-            if (manifest is null || manifest.Version != Manifest.CurrentVersion || manifest.Files is null || manifest.Dirs is null) return null;
+            if (manifest is null || manifest.Version != SetAsideManifest.CurrentVersion || manifest.Files is null || manifest.Dirs is null) return null;
             if (manifest.Files.Concat(manifest.Dirs).Any(f => !SafePath.TryNormalize(f, out var normalized, out _) || normalized != f)) return null;
             return manifest;
         }
@@ -176,6 +203,7 @@ internal static class StateFiles
             var manifest = JsonSerializer.Deserialize(data, StateJson.Default.Manifest);
             if (manifest is null || manifest.Version < 1 || manifest.Entries is null || manifest.CreatedDirs is null) return (new Manifest(), LoadStatus.Damaged);
             if (manifest.Version > Manifest.CurrentVersion) return (new Manifest(), LoadStatus.Newer);
+            if (manifest.BankLoader is { } loader) (manifest.Entries, manifest.BankLoader) = ([.. manifest.Entries, .. loader], null);
             manifest.HandedOver ??= [];
             manifest.LeftInPlace ??= [];
             manifest.FoundFiles ??= [];

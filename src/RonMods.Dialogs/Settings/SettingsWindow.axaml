@@ -59,9 +59,20 @@
 
         <StackPanel Name="UpdateSection" Spacing="4">
           <TextBlock Classes="section" Text="{l:Tr '程序更新'}" />
-          <CheckBox Name="AutoUpdateBox" Content="{l:Tr '自动更新'}" IsChecked="{Binding AutoUpdate}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
-          <TextBlock Classes="caption" Text="{l:Tr '每天从 GitHub 检查一次。有新版时在后台下载，下次打开程序时换上。只换程序，不动 mod 和设置。'}" TextWrapping="Wrap" />
+          <CheckBox Name="AutoUpdateBox" Content="{l:Tr '有新版时提醒我'}" IsChecked="{Binding AutoUpdate}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
+          <TextBlock Classes="caption" Text="{l:Tr '每天从 GitHub 检查一次，有新版时主窗口上方会出现更新按钮，点了才会下载和安装。只换程序，不动 mod 和设置。'}" TextWrapping="Wrap" />
           <ContentControl Content="{Binding UpdateMessage}" IsVisible="{Binding UpdateMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Name="ThemeSection" Spacing="8">
+          <TextBlock Classes="section" Text="{l:Tr '外观'}" />
+          <ComboBox Name="ThemeBox" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" IsEnabled="{Binding IsIdle}" MinWidth="200"
+                    AutomationProperties.Name="{l:Tr '外观'}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="vm:ThemeOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <ContentControl Content="{Binding ThemeMessage}" IsVisible="{Binding ThemeMessage.HasText}" />
         </StackPanel>
 
         <StackPanel Name="LanguageSection" Spacing="8">
@@ -89,15 +100,30 @@
           <ContentControl Content="{Binding Ue4ssMessage}" IsVisible="{Binding Ue4ssMessage.HasText}" />
         </StackPanel>
 
+        <StackPanel Name="RonbankSection" Spacing="8">
+          <TextBlock Classes="section" Text="{l:Tr 'ronbank（让游戏加载 mod 新增声音的工具）'}" />
+          <Grid ColumnDefinitions="Auto,*">
+            <s:ToneIcon Tone="Warning" IsVisible="{Binding RonbankNeedsAttention}" />
+            <TextBlock Name="RonbankLine" Grid.Column="1" Text="{Binding RonbankText}" TextWrapping="Wrap" />
+          </Grid>
+          <TextBlock Classes="caption" Text="{Binding RonbankNote}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="DownloadRonbankButton" Content="{Binding DownloadRonbankText}" Command="{Binding DownloadRonbankCommand}" IsVisible="{Binding CanDownloadRonbank}" />
+            <Button Name="RonbankPageButton" Content="{l:Tr '打开下载页'}" Command="{Binding OpenRonbankPageCommand}" IsVisible="{Binding ShowRonbankPage}" AutomationProperties.Name="{l:Tr '打开 ronbank 下载页'}" />
+            <Button Name="RemoveRonbankButton" Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveRonbankCommand}" IsVisible="{Binding HasOwnRonbank}" AutomationProperties.Name="{l:Tr '移除 ronbank'}" />
+          </StackPanel>
+          <ContentControl Content="{Binding RonbankMessage}" IsVisible="{Binding RonbankMessage.HasText}" />
+        </StackPanel>
+
         <StackPanel Name="PlayerFilesSection" Spacing="8" IsVisible="{Binding HasPlayerFiles}">
-          <TextBlock Classes="section" Text="{l:Tr '你改过的脚本设置'}" />
-          <TextBlock Classes="caption" Text="{l:Tr '脚本 mod 停用、更新或移除时，你改过的文件和它生成的文件会保管在这里，再启用时放回游戏。更新换下来的旧版也留在这里；你改过的代码，装回原来那个版本时会放回。'}" TextWrapping="Wrap" />
+          <TextBlock Classes="section" Text="{l:Tr '你改过的设置'}" />
+          <TextBlock Classes="caption" Text="{l:Tr '脚本 mod 停用、更新或移除时，你改过的文件和它生成的文件会保管在这里，再启用时放回游戏。UE4SS 和 ronbank 的设置也一样。更新换下来的旧版也留在这里；你改过的代码，装回原来那个版本时会放回。'}" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding PlayerFiles}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:PlayerFilesRow">
                 <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3" Background="Transparent" ToolTip.Tip="{Binding FilesTip}">
                   <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Classes="caption" Text="{Binding Detail}" />
                   </StackPanel>
                   <Button Grid.Column="1" Content="{l:Tr '打开文件夹'}" CommandParameter="{Binding}"

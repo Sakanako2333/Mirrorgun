@@ -4,7 +4,7 @@ using RonMods.Contracts;
 namespace RonMods.Deployment;
 
 /// <summary>
-/// Identity of a file in a script folder or of UE4SS, the same in both layouts. Folder is also its folder below
+/// Identity of a file in a script folder, of UE4SS or of ronbank, the same in both layouts. Folder is also its folder below
 /// player-files.
 /// </summary>
 internal sealed record PlayerKey(string Folder, string Path)
@@ -28,6 +28,8 @@ internal static class PlayerStore
 {
     /// <summary>Folder name for the files of UE4SS itself.</summary>
     public const string LoaderFolder = "UE4SS";
+    /// <summary>Folder name for the files of ronbank. Not "ronbank": a script mod may be called that and have files here already.</summary>
+    public const string BankLoaderFolder = "ronbank-loader";
     public const string SharedFolder = "shared";
     public const string IndexFile = "index.json";
     /// <summary>Changed files that do not fit the installed version, by date.</summary>
@@ -35,20 +37,24 @@ internal static class PlayerStore
     public const string LogFolder = "_日志"; // zh only
     /// <summary>For a file of a mod whose own name is one of the names used here.</summary>
     private const string EscapeFolder = "_原名"; // zh only
-    /// <summary>Inside <see cref="LoaderFolder"/>: files of a script mod that happens to be called UE4SS.</summary>
+    /// <summary>Inside the folder of a loader: files of a script mod that happens to have the same name.</summary>
     public const string SameNamePrefix = "_mod/";
     public const string SettingsFile = "UE4SS-settings.ini";
     public const string LoaderDll = "UE4SS.dll";
 
     private static readonly string[] Taken = [IndexFile, IndexFile + ".tmp", OutdatedFolder, LogFolder, EscapeFolder];
 
-    public static bool Keeps(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore;
+    public static bool Keeps(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
 
     public static Ue4ssLayout LayoutOf(InstallTarget target) =>
         target.RelativePath.StartsWith(Ue4ssPaths.Root(Ue4ssLayout.New) + "/", StringComparison.OrdinalIgnoreCase) ? Ue4ssLayout.New : Ue4ssLayout.Old;
 
+    /// <summary>The store folder of a loader that a script folder of this name would share. Null for all other names.</summary>
+    private static string? LoaderNamed(string folder) => Same(folder, LoaderFolder) ? LoaderFolder : Same(folder, BankLoaderFolder) ? BankLoaderFolder : null;
+
     public static PlayerKey KeyOf(FileKind kind, InstallTarget target)
     {
+        if (kind == FileKind.BankLoader) return new PlayerKey(BankLoaderFolder, Same(target.RelativePath, RonbankPaths.Dll) ? RonbankPaths.DllName : RonbankPaths.SettingsName);
         var modsRoot = Ue4ssPaths.ModsRoot(Ue4ssLayout.New) + "/";
         var inNew = Ue4ssPaths.ToLayout(target, Ue4ssLayout.New).RelativePath;
         var belowMods = inNew.StartsWith(modsRoot, StringComparison.OrdinalIgnoreCase) ? inNew[modsRoot.Length..] : null;
@@ -56,7 +62,7 @@ internal static class PlayerStore
         {
             if (Ue4ssPaths.ModFolder(target) is not { } folder) return new PlayerKey(SharedFolder, belowMods![(SharedFolder.Length + 1)..]);
             var path = Ue4ssPaths.PathInModFolder(target)!;
-            return Same(folder, LoaderFolder) ? new PlayerKey(LoaderFolder, SameNamePrefix + path) : new PlayerKey(folder, path);
+            return LoaderNamed(folder) is { } shared ? new PlayerKey(shared, SameNamePrefix + path) : new PlayerKey(folder, path);
         }
         if (belowMods is not null) return new PlayerKey(LoaderFolder, "Mods/" + belowMods);
         if (Same(target.RelativePath, Ue4ssPaths.Proxy)) return new PlayerKey(LoaderFolder, "dwmapi.dll");
@@ -66,7 +72,7 @@ internal static class PlayerStore
 
     /// <summary>What the keys of all files in one folder below Mods begin with. The store folder comes first.</summary>
     public static (string Folder, string Prefix) KeysOf(string modFolder, bool ofLoader) =>
-        ofLoader ? (LoaderFolder, $"Mods/{modFolder}/") : Same(modFolder, LoaderFolder) ? (LoaderFolder, SameNamePrefix) : (modFolder, "");
+        ofLoader ? (LoaderFolder, $"Mods/{modFolder}/") : LoaderNamed(modFolder) is { } shared ? (shared, SameNamePrefix) : (modFolder, "");
 
     /// <summary>Where a file lies inside its store folder.</summary>
     public static string ToStored(string path) => Taken.Contains(path.Split('/')[0], StringComparer.OrdinalIgnoreCase) ? $"{EscapeFolder}/{path}" : path;
@@ -80,6 +86,12 @@ internal static class PlayerStore
 
     public static bool IsLoaderDll(FileKind kind, InstallTarget target) =>
         kind == FileKind.Ue4ssCore && KeyOf(kind, target) is { } key && Same(key.Path, LoaderDll);
+
+    public static bool IsBankDll(FileKind kind, InstallTarget target) => kind == FileKind.BankLoader && Same(target.RelativePath, RonbankPaths.Dll);
+
+    /// <summary>Settings: the player's version is right for every version of the mod or loader.</summary>
+    public static bool IsEditable(InstallTarget target) =>
+        Ue4ssPaths.IsPlayerEditable(target) || (target.Root == TargetRoot.Game && Same(target.RelativePath, RonbankPaths.Settings));
 
     public static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 

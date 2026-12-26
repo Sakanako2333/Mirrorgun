@@ -6,7 +6,8 @@ namespace RonMods.Updates;
 
 /// <summary>
 /// Looks for a new version on GitHub, without the API and without an account: the newest release always answers at one
-/// address. It is downloaded, checked against the author's signature and left for the next start.
+/// address. A new version is only
+/// downloaded when the player asks for it, and checked against the author's signature.
 /// </summary>
 public sealed class ProgramUpdates : IProgramUpdates
 {
@@ -36,12 +37,16 @@ public sealed class ProgramUpdates : IProgramUpdates
         JustInstalled = start.Installed;
         TakenBack = start.TakenBack;
         Ready = Newer(_folder.ReadReady())?.ToRelease();
+        _found = Newer(_folder.ReadFound());
     }
+
+    private ReleaseInfo? _found;
 
     internal static Version OwnVersion => typeof(ProgramUpdates).Assembly.GetName().Version is { } v ? new Version(v.Major, v.Minor, v.Build) : new Version(0, 0, 0);
 
     public string CurrentVersion => _current.ToString(3);
     public ProgramRelease? Ready { get; private set; }
+    public ProgramRelease? Available => _found is { } found && _folder.Memory.Failed != found.Version ? found.ToRelease() : null;
     public ProgramRelease? JustInstalled { get; }
     public string? TakenBack { get; }
     public bool InstallAfterExit { get; set; }
@@ -67,28 +72,41 @@ public sealed class ProgramUpdates : IProgramUpdates
 
     private ReleaseInfo? Newer(ReleaseInfo? info) => info is not null && info.Number > _current ? info : null;
 
-    public async Task<ProgramRelease?> CheckAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<ProgramRelease?> CheckAsync(CancellationToken ct) => ReportingAsync(async () =>
     {
+        var json = await SmallAsync(ReleaseInfo.FileName, ct).ConfigureAwait(false);
+        var signature = await SmallAsync(ReleaseInfo.SignatureName, ct).ConfigureAwait(false);
+        if (ReleaseInfo.Read(json, signature, _publicKey) is not { } info) throw Failed(Tr("GitHub 上的更新信息没有通过签名核对"));
+        _folder.Memory = _folder.Memory with { CheckedAt = _clock.GetUtcNow() };
+        _found = Newer(info);
+        // Remembered, because the next check may be a day away and the program is started more often than that.
+        _folder.WriteFound(_found is null ? null : (json, signature));
+        return _found?.ToRelease();
+    }, ct);
+
+    public Task<ProgramRelease> DownloadAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => ReportingAsync(async () =>
+    {
+        if (_found is not { } info) throw Failed(Tr("还没有找到新版本"));
+        // One that did not start here before is tried again: the player wants it.
+        if (_folder.Memory is { Failed: not null } memory) _folder.Memory = memory with { Failed = null };
+        if (Newer(_folder.ReadReady()) is { } waiting && waiting.Number >= info.Number) return Ready = waiting.ToRelease();
         try
         {
-            var json = await SmallAsync(ReleaseInfo.FileName, ct).ConfigureAwait(false);
-            var signature = await SmallAsync(ReleaseInfo.SignatureName, ct).ConfigureAwait(false);
-            if (ReleaseInfo.Read(json, signature, _publicKey) is not { } info) throw Failed(Tr("GitHub 上的更新信息没有通过签名核对"));
-            _folder.Memory = _folder.Memory with { CheckedAt = _clock.GetUtcNow() };
-            // One that did not start here is not fetched again by itself; the player can still drop it on the window.
-            if (Newer(info) is null || _folder.Memory.Failed == info.Version) return null;
-            if (Newer(_folder.ReadReady()) is { } waiting && waiting.Number >= info.Number) return Ready = waiting.ToRelease();
-
             Directory.CreateDirectory(_folder.Incoming);
             var zip = Path.Combine(_folder.Incoming, info.PackageName);
-            await DownloadAsync($"{_base}/download/v{info.Version}/{info.PackageName}", zip, info, progress, ct).ConfigureAwait(false);
+            await FetchAsync($"{_base}/download/v{info.Version}/{info.PackageName}", zip, info, progress, ct).ConfigureAwait(false);
             return await TakeAsync(zip, info, ct).ConfigureAwait(false);
         }
+        finally { _folder.ClearIncoming(); }
+    }, ct);
+
+    private static async Task<T> ReportingAsync<T>(Func<Task<T>> work, CancellationToken ct)
+    {
+        try { return await work().ConfigureAwait(false); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Failed(Tr("GitHub 太久没有回应")); }
         catch (HttpRequestException e) { throw Failed(e.StatusCode is { } code ? Trf($"GitHub 没有给出更新文件（{(int)code}）") : Tr("现在连不上 GitHub"), e); }
         catch (HttpIOException e) { throw Failed(Tr("下载到一半断开了"), e); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Failed(Trf($"保存更新文件时出错：{e.Message}"), e); }
-        finally { _folder.ClearIncoming(); }
     }
 
     public bool IsPackage(string path) =>
@@ -124,7 +142,7 @@ public sealed class ProgramUpdates : IProgramUpdates
         return length > ReleaseInfo.MaxBytes ? throw Failed(Tr("GitHub 上的更新信息没有通过签名核对")) : buffer[..length];
     }
 
-    private async Task DownloadAsync(string address, string target, ReleaseInfo info, IProgress<OperationProgress>? progress, CancellationToken ct)
+    private async Task FetchAsync(string address, string target, ReleaseInfo info, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         var expected = info.PackageSize;
         var most = expected > 0 ? expected : info.Size + (16 << 20);

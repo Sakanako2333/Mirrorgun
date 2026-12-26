@@ -7,9 +7,6 @@ public sealed partial class ModManager
     // Only touched from inside a queued operation.
     private bool _groupsLoaded;
 
-    /// <summary>Mods whose library files are being read outside the queue, with the number of readers. Lock before use.</summary>
-    private readonly Dictionary<Guid, int> _exporting = [];
-
     /// <summary>Groups are a convenience: whatever is wrong with them must not keep the mods from working.</summary>
     private void LoadGroups(List<string> notices)
     {
@@ -109,57 +106,4 @@ public sealed partial class ModManager
         op.Mutated = true;
         store.SaveProfile(profile with { Enabled = set });
     });
-
-    // ---- export ----
-
-    private void RequireNotExporting(ModPackage mod, string action)
-    {
-        lock (_exporting)
-            if (_exporting.ContainsKey(mod.Id))
-                throw new ManagerException(Trf($"“{mod.Name}”正在导出，现在不能{action}。什么都没有改动，请等导出完成或取消导出后再试。"));
-    }
-
-    private sealed record ExportJob(string GroupName, IReadOnlyList<ModPackage> Mods, IReadOnlyDictionary<(Guid, string), string> Paths, string? BuildId);
-
-    /// <summary>
-    /// Copying gigabytes would hold up the queue, so only the preparation runs in it. Meanwhile everything except
-    /// removing or updating an exported mod is harmless: other operations only read the library files.
-    /// </summary>
-    public async Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
-    {
-        var job = await Enqueue(Tr("导出分组"), ct, _ =>
-        {
-            if (string.IsNullOrWhiteSpace(destination)) throw new ManagerException(Tr("没有选择导出的位置，没有生成文件。"));
-            RequireLibrary();
-            var group = FindGroup(groupId);
-            var members = group.ModIds.ToHashSet();
-            var byId = store.Mods.ToDictionary(m => m.Id);
-            var mods = Normalize(store.ActiveProfile, store.Mods).Order.Where(members.Contains).Select(id => byId[id]).ToArray();
-            if (mods.Length == 0) throw new ManagerException(Trf($"分组“{group.Name}”里没有 mod，没有生成文件。请先把 mod 加入分组。"));
-            var hollow = mods.Where(m => !m.InstallFiles.Any() || m.Ue4ss is { NeedsReimport: true }).Select(m => $"“{m.Name}”").ToArray();
-            if (hollow.Length > 0)
-                throw new ManagerException(Trf($"这些 mod 的文件不在 mod 库里，或者不完整，不能导出：{string.Join(Tr("、"), hollow)}。没有生成文件。请先把它们移出分组，或者重新导入后再试。"));
-            var paths = new Dictionary<(Guid, string), string>();
-            foreach (var mod in mods)
-                foreach (var file in mod.Files) paths[(mod.Id, file.LibraryPath)] = store.GetSourcePath(mod, file);
-            // Last, so that nothing can fail between taking the mods and handing the job over.
-            lock (_exporting)
-                foreach (var mod in mods) _exporting[mod.Id] = _exporting.GetValueOrDefault(mod.Id) + 1;
-            return Task.FromResult(new ExportJob(group.Name, mods, paths, _game?.BuildId));
-        }, publish: false).ConfigureAwait(false);
-        try
-        {
-            await Outside(Tr("导出分组"), ct, async () =>
-            {
-                await packs.ExportAsync(job.GroupName, job.Mods, (mod, file) => job.Paths[(mod.Id, file.LibraryPath)], job.BuildId, destination, progress, ct).ConfigureAwait(false);
-                return true;
-            }).ConfigureAwait(false);
-        }
-        finally
-        {
-            lock (_exporting)
-                foreach (var mod in job.Mods)
-                    if (--_exporting[mod.Id] == 0) _exporting.Remove(mod.Id);
-        }
-    }
 }

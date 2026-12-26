@@ -66,6 +66,13 @@ public sealed class UpdateTests : IDisposable
         _hub.Files[$"https://hub.test/releases/download/v{version}/Mirrorgun-{version}-win-x64.zip"] = r.Zip;
     }
 
+    private async Task<ProgramRelease> FetchAsync()
+    {
+        var updates = Updates();
+        await updates.CheckAsync(Ct);
+        return await updates.DownloadAsync(null, Ct);
+    }
+
     private static Process? Greets(string program, string hello) { File.WriteAllText(hello, "hi"); return null; }
 
     private void AssertOldProgram()
@@ -81,17 +88,27 @@ public sealed class UpdateTests : IDisposable
         Publish("0.6.1", Release("0.6.1"));
         var updates = Updates();
         Assert.True(updates.IsCheckDue);
-        Assert.Equal("0.6.1", (await updates.CheckAsync(null, Ct))!.Version);
-        Assert.Equal("新功能", updates.Ready!.Notes);
+        Assert.Equal("0.6.1", (await updates.CheckAsync(Ct))!.Version);
         Assert.False(updates.IsCheckDue);
+        Assert.Equal(new ProgramRelease("0.6.1", "新功能"), updates.Available);
+        // Only looked at: nothing of the program came, and it is still offered after a restart without asking again.
+        Assert.Null(updates.Ready);
+        Assert.Equal(2, _hub.Agents.Count);
+        Assert.Equal("0.6.1", Updates().Available!.Version);
+
+        await updates.DownloadAsync(null, Ct);
+        Assert.Equal("新功能", updates.Ready!.Notes);
         AssertOldProgram();
         Assert.All(_hub.Agents, a => Assert.Equal("Mirrorgun/0.6.0", a));
-        // Known already: not downloaded twice, and still there after a restart.
+        // Not downloaded twice, and a start alone does not install it.
         var asked = _hub.Agents.Count;
-        await Updates().CheckAsync(null, Ct);
-        Assert.Equal(asked + 2, _hub.Agents.Count);
+        await Updates().DownloadAsync(null, Ct);
+        Assert.Equal(asked, _hub.Agents.Count);
+        Assert.Equal(UpdateStart.Nothing, Swap(Greets).OnStart([]));
+        AssertOldProgram();
+        Assert.NotNull(Updates().Ready);
 
-        Assert.True(Swap(Greets).OnStart([]).Exit);
+        Assert.True(Swap(Greets).Install());
         Assert.Equal("program 0.6.1", File.ReadAllText(Exe));
         Assert.Equal("program 0.6.0", File.ReadAllText(Path.Combine(Folder, "Mirrorgun.old.exe")));
         Assert.Equal("mods", File.ReadAllText(Path.Combine(Folder, "Library", "mine.txt")));
@@ -107,38 +124,53 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal(UpdateStart.Nothing, Swap(Greets, "0.6.1").OnStart([]));
         Assert.Equal(["Library", "Mirrorgun.exe"], Directory.GetFileSystemEntries(Folder).Select(Path.GetFileName).Order());
         Assert.Null(Updates("0.6.1").Ready);
+        Assert.Null(Updates("0.6.1").Available);
         _clock.Now += TimeSpan.FromDays(1);
         Assert.True(Updates("0.6.1").IsCheckDue);
-        Assert.Null(await Updates("0.6.1").CheckAsync(null, Ct));
+        Assert.Null(await Updates("0.6.1").CheckAsync(Ct));
     }
 
     [Fact(DisplayName = "新版打不开时换回旧版，并且不再自动装它")]
     public async Task A_version_that_does_not_start_is_taken_back()
     {
         Publish("0.6.1", Release("0.6.1"));
-        await Updates().CheckAsync(null, Ct);
-        var tries = 0;
-        var start = Swap((_, _) => { tries++; return null; }).OnStart([]);
-        Assert.False(start.Exit);
-        Assert.Equal("0.6.1", start.TakenBack);
+        await FetchAsync();
+        Assert.False(Swap((_, _) => null).Install());
         AssertOldProgram();
-        Assert.Equal(UpdateStart.Nothing, Swap((_, _) => { tries++; return null; }).OnStart([]));
-        Assert.Equal(1, tries);
+        Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
+        Assert.Equal(UpdateStart.Nothing, Swap(Greets).OnStart([]));
+        // Not offered again by itself, only to somebody who asks for it.
         _clock.Now += TimeSpan.FromDays(2);
-        Assert.Null(await Updates().CheckAsync(null, Ct));
-        // The next one is tried again.
+        var updates = Updates();
+        Assert.Equal("0.6.1", (await updates.CheckAsync(Ct))!.Version);
+        Assert.Null(updates.Available);
+        await updates.DownloadAsync(null, Ct);
+        Assert.True(Swap(Greets).Install());
+    }
+
+    [Fact(DisplayName = "打不开的版本之后又有新的，照常提示")]
+    public async Task The_next_version_is_offered_again()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await FetchAsync();
+        Assert.False(Swap((_, _) => null).Install());
         Publish("0.6.2", Release("0.6.2"));
-        Assert.Equal("0.6.2", (await Updates().CheckAsync(null, Ct))!.Version);
-        Assert.True(Swap(Greets).OnStart([]).Exit);
+        var updates = Updates();
+        await updates.CheckAsync(Ct);
+        Assert.Equal("0.6.2", updates.Available!.Version);
+        await updates.DownloadAsync(null, Ct);
+        Assert.True(Swap(Greets).Install());
+        Assert.Equal("program 0.6.2", File.ReadAllText(Exe));
     }
 
     [Fact(DisplayName = "新版一启动就退出时，不用等满时间就换回")]
     public async Task A_version_that_ends_at_once_is_taken_back()
     {
         Publish("0.6.1", Release("0.6.1"));
-        await Updates().CheckAsync(null, Ct);
-        var start = Swap((_, _) => Process.Start(new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd" : "/bin/sh", OperatingSystem.IsWindows() ? "/c exit 3" : "-c \"exit 3\"") { UseShellExecute = false, CreateNoWindow = true })).OnStart([]);
-        Assert.Equal("0.6.1", start.TakenBack);
+        await FetchAsync();
+        var swap = Swap((_, _) => Process.Start(new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd" : "/bin/sh", OperatingSystem.IsWindows() ? "/c exit 3" : "-c \"exit 3\"") { UseShellExecute = false, CreateNoWindow = true }));
+        Assert.False(swap.Install());
+        Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
         AssertOldProgram();
     }
 
@@ -163,22 +195,33 @@ public sealed class UpdateTests : IDisposable
         if (what == "missing zip") _hub.Files.Remove("https://hub.test/releases/download/v0.6.1/Mirrorgun-0.6.1-win-x64.zip");
         if (what == "missing info") _hub.Files.Clear();
         var updates = Updates();
-        var error = await Assert.ThrowsAsync<ManagerException>(() => updates.CheckAsync(null, Ct));
+        var error = await Assert.ThrowsAsync<ManagerException>(async () => { await updates.CheckAsync(Ct); await updates.DownloadAsync(null, Ct); });
         Assert.EndsWith("程序没有变化，可以以后再试。", error.Message);
         Assert.Null(updates.Ready);
-        Assert.Equal(UpdateStart.Nothing, Swap(Greets).OnStart([]));
+        Assert.False(Swap(Greets).Install());
         AssertOldProgram();
         Assert.False(Directory.Exists(Path.Combine(Data, "update", "incoming")));
+    }
+
+    [Fact(DisplayName = "记下来的“有新版”被人改过，就当没有")]
+    public async Task A_remembered_version_that_was_changed_is_not_offered()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await Updates().CheckAsync(Ct);
+        var file = Path.Combine(Data, "update", "found", "update.json");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("0.6.1", "0.9.9"));
+        Assert.Null(Updates().Available);
+        await Assert.ThrowsAsync<ManagerException>(() => Updates().DownloadAsync(null, Ct));
     }
 
     [Fact(DisplayName = "放在那里等着的新版被人改过，就不装")]
     public async Task A_waiting_version_that_was_changed_is_not_installed()
     {
         Publish("0.6.1", Release("0.6.1"));
-        await Updates().CheckAsync(null, Ct);
+        await FetchAsync();
         File.WriteAllText(Path.Combine(Data, "update", "ready", "Mirrorgun.exe"), "program 0.6.X");
         Assert.Null(Updates().Ready);
-        Assert.False(Swap(Greets).OnStart([]).Exit);
+        Assert.False(Swap(Greets).Install());
         AssertOldProgram();
     }
 
@@ -188,7 +231,7 @@ public sealed class UpdateTests : IDisposable
     {
         var release = Release(version);
         Publish(version, release);
-        Assert.Null(await Updates().CheckAsync(null, Ct));
+        Assert.Null(await Updates().CheckAsync(Ct));
         var zip = Path.Combine(_root, "Mirrorgun.zip");
         File.WriteAllBytes(zip, release.Zip);
         Assert.True(Updates().IsPackage(zip));
@@ -203,7 +246,7 @@ public sealed class UpdateTests : IDisposable
         var updates = Updates();
         Assert.True(updates.IsPackage(zip));
         Assert.Equal("0.6.1", (await updates.TakePackageAsync(zip, Ct))!.Version);
-        Assert.True(Swap(Greets).OnStart([]).Exit);
+        Assert.True(Swap(Greets).Install());
         Assert.Empty(_hub.Agents);
         // A mod that is only called like it goes on as a mod.
         var mod = Path.Combine(_root, "Mirrorgun skin.zip");
@@ -218,11 +261,11 @@ public sealed class UpdateTests : IDisposable
         Publish("0.6.1", Release("0.6.1"));
         _hub.Trouble = kind;
         var watch = Stopwatch.StartNew();
-        await Assert.ThrowsAsync<ManagerException>(() => Updates().CheckAsync(null, Ct));
+        await Assert.ThrowsAsync<ManagerException>(FetchAsync);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
         AssertOldProgram();
         _hub.Trouble = null;
-        Assert.NotNull(await Updates().CheckAsync(null, Ct));
+        Assert.NotNull(await FetchAsync());
     }
 
     [Fact(DisplayName = "两次改名之间断电，手动打开旧的那个就能恢复")]

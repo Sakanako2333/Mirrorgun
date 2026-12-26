@@ -13,6 +13,7 @@ namespace RonMods.Library;
 /// &lt;LibraryRoot&gt;/replaced/&lt;FolderName&gt;/                  the old files of a mod while ReplaceMod is running
 /// &lt;LibraryRoot&gt;/trash/                                  folders on their way to being deleted
 /// &lt;LibraryRoot&gt;/ue4ss/, ue4ss-replaced/, ue4ss-empty/     our copy of UE4SS; see ModStore.Loader.cs
+/// &lt;LibraryRoot&gt;/ronbank/, ronbank-replaced/               our copy of ronbank; the same
 /// </code>
 /// ronmods-mod.json repeats the library entry of its mod (id, name, version, source, file list with targets), so
 /// when library.json and its .bak are both unusable the library is rebuilt from the folders with ids intact and
@@ -172,6 +173,7 @@ public sealed partial class ModStore : IModStore, IDisposable
                 EnableAfterImport = settingsFile.EnableAfterImport,
                 KeepSeparateCopies = settingsFile.KeepSeparateCopies ?? true,
                 Language = settingsFile.Language,
+                Theme = settingsFile.Theme,
                 AutoUpdate = settingsFile.AutoUpdate ?? true,
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
             };
@@ -185,17 +187,21 @@ public sealed partial class ModStore : IModStore, IDisposable
 
         var libraryDirty = libraryRecovered;
         var mods = ReadMods(libraryFile, warnings, ref libraryDirty);
-        var loader = ReadLoader(libraryFile, warnings, ref libraryDirty);
+        var loaders = new Dictionary<LoaderKind, StoredMod>();
+        foreach (var kind in LoaderKind.All)
+            if (ReadLoader(kind, kind.EntryIn(libraryFile), warnings, ref libraryDirty) is { } recorded) loaders[kind] = recorded;
 
         var settingsDirty = false;
         FollowMove(ref settings, settingsFile?.LibraryId, warnings, ref settingsDirty);
-        LocateLibrary(ref settings, settingsFile?.LibraryId, mods.Count > 0 || loader is not null, warnings, ref settingsDirty);
+        LocateLibrary(ref settings, settingsFile?.LibraryId, mods.Count > 0 || loaders.Count > 0, warnings, ref settingsDirty);
         _parkedDone.Clear();
         if (_ready)
         {
             RecoverInterruptedReplace(mods, warnings, ref libraryDirty);
             ReconcileWithFolders(mods, libraryLost, warnings, ref libraryDirty);
-            loader = ReconcileLoader(loader, warnings, ref libraryDirty);
+            foreach (var kind in LoaderKind.All)
+                if (ReconcileLoader(kind, loaders.GetValueOrDefault(kind), warnings, ref libraryDirty) is { } actual) loaders[kind] = actual;
+                else loaders.Remove(kind);
         }
 
         var profilesDirty = profilesRecovered;
@@ -204,7 +210,7 @@ public sealed partial class ModStore : IModStore, IDisposable
 
         _settings = settings;
         SetMods(mods);
-        _loader = loader;
+        _loaders = loaders;
         _profiles = profiles;
         _warnings = warnings;
         _loaded = true;
@@ -563,7 +569,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         var file = new ModMetaFile
         {
             Format = StoreFormat.Current,
-            Role = stored.Package.Id == IModStore.LoaderId ? StoreFormat.LoaderRole : null,
+            Role = LoaderKind.Of(stored.Package.Id)?.Role,
             Mod = StoreFormat.ToDto(stored),
         };
         var path = Path.Combine(folder, StoreFormat.ModMetaFileName);
@@ -729,17 +735,20 @@ public sealed partial class ModStore : IModStore, IDisposable
         _stamps[path] = FileStamp.Of(path);
     }
 
-    private void WriteLibrary(List<StoredMod> mods) => WriteLibrary(mods, _loader);
+    private void WriteLibrary(List<StoredMod> mods) => WriteLibrary(mods, _loaders);
 
-    private void WriteLibrary(List<StoredMod> mods, StoredMod? loader)
+    private void WriteLibrary(List<StoredMod> mods, IReadOnlyDictionary<LoaderKind, StoredMod> loaders)
     {
         var file = new LibraryFile
         {
             Format = StoreFormat.Current,
             Mods = mods.Select(m => (ModDto?)StoreFormat.ToDto(m)).ToList(),
-            Loader = loader is null ? null : StoreFormat.ToDto(loader),
+            Loader = Entry(LoaderKind.Ue4ss),
+            BankLoader = Entry(LoaderKind.Ronbank),
         };
         WriteData(LibraryName, JsonSerializer.SerializeToUtf8Bytes(file, StoreJsonContext.Readable.LibraryFile));
+
+        ModDto? Entry(LoaderKind kind) => loaders.TryGetValue(kind, out var loader) ? StoreFormat.ToDto(loader) : null;
     }
 
     private void WriteProfiles(List<Profile> profiles)
@@ -764,6 +773,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             EnableAfterImport = settings.EnableAfterImport,
             KeepSeparateCopies = settings.KeepSeparateCopies,
             Language = settings.Language,
+            Theme = settings.Theme,
             AutoUpdate = settings.AutoUpdate,
             LibraryStaysAt = settings.LibraryStaysAt,
             LibraryId = _libraryId,
@@ -788,12 +798,17 @@ public sealed partial class ModStore : IModStore, IDisposable
     // ---------------------------------------------------------------- settings and profiles
 
     /// <summary>The language in the settings, read before anything else because it decides every text. Null = not chosen or not readable.</summary>
-    public static string? ReadLanguage(string dataRoot)
+    public static string? ReadLanguage(string dataRoot) => ReadEarly(dataRoot, "language");
+
+    /// <summary>The same for the theme, so that the window does not open in the wrong colours first.</summary>
+    public static string? ReadTheme(string dataRoot) => ReadEarly(dataRoot, "theme");
+
+    private static string? ReadEarly(string dataRoot, string name)
     {
         try
         {
             using var file = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dataRoot, SettingsName)));
-            return file.RootElement.TryGetProperty("language", out var language) ? language.GetString() : null;
+            return file.RootElement.TryGetProperty(name, out var value) ? value.GetString() : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }
@@ -872,7 +887,7 @@ public sealed partial class ModStore : IModStore, IDisposable
     {
         if (LibraryProblem is not null) return null; // nothing of ours can be reached there
         if (_mods.Any(m => Directory.Exists(ModFolder(m.Package.FolderName)))) return IsEnglish ? " mods" : " mod";
-        if (Directory.Exists(LoaderFolder)) return " UE4SS";
+        if (LoaderKind.All.FirstOrDefault(k => Directory.Exists(LoaderFolder(k))) is { } loader) return " " + loader.Name;
         foreach (var (folder, what) in new[] { ("originals", Tr("游戏原文件的备份")), ("set-aside", Tr("从游戏里挪出来保管的文件")) })
         {
             var path = Path.Combine(_libraryRoot, folder);

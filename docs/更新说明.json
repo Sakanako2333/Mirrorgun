@@ -1,4 +1,8 @@
 {
+ "0.7.0": {
+  "zh": "可以把单个 mod 导出成 zip；支持需要 ronbank 的枪械声音 mod，缺的时候可以一键下载；“更多”里新增“关于”，能打开发布页面；以后有新版只提醒，点了更新按钮才下载。",
+  "en": "One mod can be exported as a zip, and gun sound mods that need ronbank are supported, with a button to download it. The new About window links to the release page. New versions are only announced from now on and downloaded when you press the button."
+ },
  "0.6.0": {
   "zh": "程序现在会自动更新；mod 库默认放在程序旁边，旧的会自动搬过来；外面少一层文件夹的脚本 mod 也能直接导入。",
   "en": "The program now updates by itself, the mod library is kept next to the program (an old one moves there), and script mods packed without their folder can be imported."

@@ -154,6 +154,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         UnreachableFolder = state.UnreachableGameFolder ?? string.Empty;
         CanBrowse = HasGame || ShowUnreachable;
         CanMoveLibrary = state.LibraryMove is not null;
+        SyncTheme(state.Settings.Theme);
         SyncNotices(state);
         SyncProfiles(state);
         UpdatePending(state);
@@ -277,8 +278,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RemoveFromGroupCommand.NotifyCanExecuteChanged();
         PasteAddressCommand.NotifyCanExecuteChanged();
         DownloadUe4ssCommand.NotifyCanExecuteChanged();
+        DownloadRonbankCommand.NotifyCanExecuteChanged();
+        ExportSelectedCommand.NotifyCanExecuteChanged();
         CheckUpdatesCommand.NotifyCanExecuteChanged();
         UpdateProgramCommand.NotifyCanExecuteChanged();
+        OpenAboutCommand.NotifyCanExecuteChanged();
+        InstallUpdateCommand.NotifyCanExecuteChanged();
         MoveLibraryCommand.NotifyCanExecuteChanged();
         OpenSelectedPageCommand.NotifyCanExecuteChanged();
         LinkSelectedCommand.NotifyCanExecuteChanged();

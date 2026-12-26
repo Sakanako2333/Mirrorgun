@@ -9,11 +9,12 @@ namespace RonMods.App.Demo;
 /// <param name="Offline">Nexus cannot be reached.</param>
 /// <param name="GameFilesChanged">Somebody overwrote files of the game.</param>
 /// <param name="Ue4ss">Script mods and the UE4SS they find.</param>
+/// <param name="Ronbank">Mods with new sounds and the ronbank they find.</param>
 /// <param name="GameUnreachable">The drive with the game is missing until the second look.</param>
 public sealed record DemoOptions(TimeSpan StartDelay, TimeSpan QuickDelay, TimeSpan WorkDuration, bool GameFound = true, bool EmptyLibrary = false, int FillerMods = 0, int Groups = 3, bool Offline = false,
-    bool GameFilesChanged = false, bool GameUnreachable = false, DemoUe4ss Ue4ss = DemoUe4ss.NoScripts)
+    bool GameFilesChanged = false, bool GameUnreachable = false, DemoUe4ss Ue4ss = DemoUe4ss.NoScripts, DemoRonbank Ronbank = DemoRonbank.NoSounds)
 {
-    public static DemoOptions Default { get; } = new(TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3), GameFilesChanged: true, Ue4ss: DemoUe4ss.Missing);
+    public static DemoOptions Default { get; } = new(TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3), GameFilesChanged: true, Ue4ss: DemoUe4ss.Missing, Ronbank: DemoRonbank.Missing);
 
     /// <summary>No waiting at all, for tests and screenshots.</summary>
     public static DemoOptions Instant { get; } = new(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
@@ -29,7 +30,7 @@ public sealed partial class DemoManager : IModManager
 {
     private static readonly HashSet<string> GameOriginals = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Weapons.bank", "MainMenu.bank", "VOID_Logo.mp4", "Intro_Sequence.mp4", "Loading_Briefing.mp4",
+        "Weapons.bank", "Music.bank", "VOID_Logo.mp4", "Intro_Sequence.mp4", "Loading_Briefing.mp4",
     };
 
     private sealed record Placed(Guid ModId, string ModName, InstallTarget Target, FileKind Kind, long Size);
@@ -51,7 +52,7 @@ public sealed partial class DemoManager : IModManager
     public DemoManager(DemoOptions? options = null)
     {
         _options = options ?? DemoOptions.Default;
-        var entries = _options.EmptyLibrary ? [] : DemoData.Build().Concat(_options.Ue4ss == DemoUe4ss.NoScripts ? [] : DemoData.Scripts()).Concat(DemoData.Filler(_options.FillerMods)).ToList();
+        var entries = _options.EmptyLibrary ? [] : DemoData.Build().Concat(_options.Ue4ss == DemoUe4ss.NoScripts ? [] : DemoData.Scripts()).Concat(_options.Ronbank == DemoRonbank.NoSounds ? [] : DemoData.Sounds(_options.Ronbank != DemoRonbank.Ready)).Concat(DemoData.Filler(_options.FillerMods)).ToList();
         foreach (var entry in entries)
         {
             _mods[entry.Mod.Id] = entry.Mod;
@@ -68,6 +69,7 @@ public sealed partial class DemoManager : IModManager
         _groups.AddRange(DemoData.Groups(entries, _options.EmptyLibrary ? 0 : _options.Groups));
 
         InitializeUe4ss();
+        InitializeRonbank();
 
         // What is "in the game" at the start: the plan of the mods marked as deployed, in the same order.
         var deployedBefore = daily with { Enabled = entries.Where(e => e.Deployed).Select(e => e.Mod.Id).ToHashSet() };
@@ -193,6 +195,8 @@ public sealed partial class DemoManager : IModManager
         public ModPackage? ExistingMod { get; } = existing;
         public ModPackage? CurrentLoader { get; init; }
         public bool CanUseBundledLoader { get; init; }
+        public RonbankCheck? Ronbank { get; init; }
+        public ModPackage? CurrentBankLoader { get; init; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -203,6 +207,7 @@ public sealed partial class DemoManager : IModManager
         if (fileName.Contains("损坏") || fileName.Contains("broken", StringComparison.OrdinalIgnoreCase)) // zh only
             throw new ManagerException(Trf($"{fileName} 打不开，文件可能没有下载完整。mod 库和游戏目录都没有改动，重新下载后再导入。"));
 
+        if (BeginRonbank(paths, fileName) is { } ronbank) return ronbank;
         var name = Path.GetFileNameWithoutExtension(fileName);
         var dash = name.IndexOf('-');
         if (dash > 0 && name[(dash + 1)..].All(c => char.IsDigit(c) || c == '-')) name = name[..dash];
@@ -229,6 +234,11 @@ public sealed partial class DemoManager : IModManager
         ModPackage? result = null;
         await WorkAsync(Tr("正在把文件放进 mod 库"), progress, ct, () =>
         {
+            if (session.Analysis.IsBankLoaderOnly)
+            {
+                result = KeepBankLoader(session, choices);
+                return;
+            }
             if (KeepLoader(session, choices) && session.Analysis.IsLoaderOnly)
             {
                 result = _loader;
@@ -279,7 +289,7 @@ public sealed partial class DemoManager : IModManager
                 byTarget[target.Key] = new Placed(mod.Id, mod.Name, target, file.Kind, file.Size);
             }
         }
-        foreach (var file in LoaderFiles(profile)) byTarget[file.Target.Key] = file;
+        foreach (var file in LoaderFiles(profile).Concat(BankLoaderFiles(profile))) byTarget[file.Target.Key] = file;
         return [.. byTarget.Values];
     }
 
@@ -402,6 +412,7 @@ public sealed partial class DemoManager : IModManager
             Updates = new Dictionary<Guid, UpdateInfo>(_updates),
             SetAside = _setAside.ToList(),
             Ue4ss = Ue4ssStatusOf(profile),
+            Ronbank = RonbankStatusOf(profile),
             StoredPlayerFiles = _stored.ToList(),
             UnreachableGameFolder = _unreachable,
         };

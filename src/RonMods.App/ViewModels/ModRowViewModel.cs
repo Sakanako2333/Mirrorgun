@@ -47,6 +47,10 @@ public sealed partial class ModRowViewModel : ObservableObject
     [ObservableProperty] private bool _isBlocked;
     [ObservableProperty] private string _blockText = string.Empty;
     [ObservableProperty] private string _blockTip = string.Empty;
+    /// <summary>Installed or about to be, but some of its sounds do not play.</summary>
+    [ObservableProperty] private bool _isSilent;
+    [ObservableProperty] private string _silentText = string.Empty;
+    [ObservableProperty] private string _silentTip = string.Empty;
     [ObservableProperty] private string _conflictText = string.Empty;
     [ObservableProperty] private string _conflictTip = string.Empty;
     [ObservableProperty] private bool _hasConflict;
@@ -92,7 +96,7 @@ public sealed partial class ModRowViewModel : ObservableObject
     }
 
     internal void Update(ModRow row, bool enabled, RowStatus status, string conflictText, string conflictTip, RowConflict conflict,
-        string groupName, UpdateMark mark, string skipped)
+        string groupName, UpdateMark mark, string skipped, RonbankInfo? ronbank = null)
     {
         Row = row;
         _skipped = skipped;
@@ -109,6 +113,8 @@ public sealed partial class ModRowViewModel : ObservableObject
         HasConflict = conflict != RowConflict.None;
         HasHint = conflictText.Length > 0;
         IsOverridden = conflict == RowConflict.Loses;
+        SilentText = ronbank?.Hint ?? string.Empty;
+        SilentTip = SilentText.Length > 0 ? Trf($"{ronbank!.Message}\n选中这一行可以看怎么处理。") : string.Empty;
         Show(enabled, status);
     }
 
@@ -121,6 +127,8 @@ public sealed partial class ModRowViewModel : ObservableObject
         WillDisable = status == RowStatus.WillDisable;
         WillUpdate = status == RowStatus.WillUpdate;
         IsBlocked = status == RowStatus.Blocked;
+        // One thing at a time: what keeps the whole mod out comes first.
+        IsSilent = enabled && !IsBlocked && SilentText.Length > 0;
         BlockText = IsBlocked ? BlockInfo.Short(Row.Blocked!.Reason) : string.Empty;
         BlockTip = IsBlocked ? Trf($"{Row.Blocked!.Message}\n选中这一行可以看怎么处理。") : string.Empty;
         IsPending = WillEnable || WillDisable || WillUpdate;

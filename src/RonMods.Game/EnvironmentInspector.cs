@@ -3,7 +3,7 @@ using RonMods.Contracts;
 namespace RonMods.Game;
 
 /// <summary>
-/// Looks at what else lives in and around the game folder. It lists folders and reads a few small text files: nothing
+/// Looks at what else lives in and around the game folder. It lists folders and reads a few small files: nothing
 /// is created, changed, opened for writing or deleted, and a folder that is missing or may not be read never makes it fail.
 /// </summary>
 public sealed class EnvironmentInspector : IEnvironmentInspector
@@ -51,6 +51,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
         private readonly List<string> _modIoFolders = [];
         private int _modIoPaks;
         private Ue4ssState _ue4ss = Ue4ssState.None;
+        private RonbankFound _ronbank;
 
         public EnvironmentReport Run(string? libraryRoot, AppSettings settings)
         {
@@ -62,6 +63,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
                 InspectPaks();
                 InspectVoiceFolder();
                 InspectUe4ss();
+                _ronbank = RonbankLook.At(GamePath(RonbankPaths.Dll), IsManaged(TargetRoot.Game, RonbankPaths.Dll));
             }
             else
             {
@@ -77,7 +79,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             ReportGameUpdate(settings);
             ReportUnreadable();
 
-            return new EnvironmentReport(_findings.OrderByDescending(finding => finding.Severity).ToArray(), _foreignPaks.ToArray()) { Ue4ss = _ue4ss };
+            return new EnvironmentReport(_findings.OrderByDescending(finding => finding.Severity).ToArray(), _foreignPaks.ToArray()) { Ue4ss = _ue4ss, Ronbank = _ronbank };
         }
 
         private void InspectPaks()

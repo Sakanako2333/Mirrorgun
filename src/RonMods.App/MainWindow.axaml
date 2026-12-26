@@ -45,7 +45,7 @@
     </DataTemplate>
   </Window.Resources>
 
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
 
     <!-- ===== Toolbar: profile, search, import, more, launch ===== -->
     <Grid Grid.Row="0" Margin="16,12,16,10">
@@ -124,6 +124,13 @@
             </Button.Flyout>
           </Button>
         </StackPanel>
+        <Button Name="ThemeButton" Classes="icon" Command="{Binding ToggleThemeCommand}" VerticalAlignment="Center" Padding="8"
+                AutomationProperties.Name="{l:Tr '切换深色和浅色'}" ToolTip.Tip="{l:Tr '切换深色和浅色。想跟随 Windows，在设置里选'}">
+          <Panel>
+            <Path Classes="icon strong" Data="{StaticResource IconSun}" Width="16" Height="16" IsVisible="{Binding IsDark}" />
+            <Path Classes="icon strong" Data="{StaticResource IconMoon}" Width="16" Height="16" IsVisible="{Binding !IsDark}" />
+          </Panel>
+        </Button>
         <Button Name="MoreButton" Content="{l:Tr '更多'}" ToolTip.Tip="{l:Tr '检查更新、刷新、检查游戏目录、还原游戏和设置'}">
           <Button.Flyout>
             <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -139,6 +146,7 @@
               <MenuItem Header="{l:Tr '设置…'}" Command="{Binding OpenSettingsCommand}" />
               <MenuItem Header="{l:Tr '检查程序更新'}" Command="{Binding UpdateProgramCommand}" IsVisible="{Binding HasUpdates}" />
               <MenuItem Header="{l:Tr '打开日志文件夹'}" Command="{Binding OpenLogFolderCommand}" IsVisible="{Binding HasLog}" />
+              <MenuItem Name="AboutMenu" Header="{l:Tr '关于 Mirrorgun…'}" Command="{Binding OpenAboutCommand}" />
             </MenuFlyout>
           </Button.Flyout>
         </Button>
@@ -152,8 +160,28 @@
       </StackPanel>
     </Grid>
 
+    <!-- ===== A new version: more visible than the notices ===== -->
+    <Border Grid.Row="1" Name="UpdateStrip" Classes="update" Margin="16,0,16,10" IsVisible="{Binding UpdateBanner, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <Border Grid.Column="0" Classes="updatemark" Margin="0,0,12,0" VerticalAlignment="Center">
+          <Path Classes="icon onaccent" Data="{StaticResource IconUpdate}" Width="14" Height="14" />
+        </Border>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Classes="updatetitle" Text="{Binding UpdateBanner.Title}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding UpdateBanner.Notes}" IsVisible="{Binding UpdateBanner.HasNotes}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding UpdateBanner.Notes}" />
+        </StackPanel>
+        <Button Grid.Column="2" Name="UpdateButton" Classes="primary" Command="{Binding UpdateBanner.Command}" ToolTip.Tip="{Binding UpdateBanner.Tip}" Padding="18,9" Margin="16,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="{Binding UpdateBanner.Button}" />
+        </Button>
+        <Button Grid.Column="3" Classes="icon" Padding="6" Command="{Binding CloseUpdateBannerCommand}" Margin="6,0,0,0" VerticalAlignment="Center"
+                AutomationProperties.Name="{l:Tr '这次先不更新'}" ToolTip.Tip="{l:Tr '这次先不更新，下次打开再提示'}">
+          <Path Classes="icon strong" Data="{StaticResource IconClose}" Width="12" Height="12" />
+        </Button>
+      </Grid>
+    </Border>
+
     <!-- ===== Notices: one quiet line, the rest on demand ===== -->
-    <Border Grid.Row="1" Classes="notice" Margin="16,0,16,10" IsVisible="{Binding HasNotices}">
+    <Border Grid.Row="2" Classes="notice" Margin="16,0,16,10" IsVisible="{Binding HasNotices}">
       <Panel>
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding !NoticesExpanded}">
           <Path Grid.Column="0" Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,0,10,0" />
@@ -209,7 +237,7 @@
     </Border>
 
     <!-- ===== Content ===== -->
-    <Panel Grid.Row="2" Margin="16,0,16,12">
+    <Panel Grid.Row="3" Margin="16,0,16,12">
 
       <!-- Starting up -->
       <StackPanel IsVisible="{Binding ShowLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" Width="260">
@@ -394,6 +422,7 @@
                     <MenuItem Header="{l:Tr '移出分组'}" Command="{Binding RemoveFromGroupCommand}" />
                     <Separator />
                     <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameSelectedCommand}" InputGesture="F2" />
+                    <MenuItem Name="ExportMenu" Header="{l:Tr '导出为 zip…'}" Command="{Binding ExportSelectedCommand}" IsVisible="{Binding !ShowDetailMulti}" />
                     <MenuItem Header="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" InputGesture="Delete" />
                   </ContextMenu>
                 </ListBox.ContextMenu>
@@ -427,6 +456,9 @@
                       <Grid Grid.Column="6" ColumnDefinitions="Auto,Auto,Auto,*" Margin="8,0,0,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding IsBlocked}" ToolTip.Tip="{Binding BlockTip}">
                           <TextBlock Classes="cell warn" Text="{Binding BlockText}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding IsSilent}" ToolTip.Tip="{Binding SilentTip}">
+                          <TextBlock Classes="cell warn" Text="{Binding SilentText}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding HasUpdate}"
                                     ToolTip.Tip="{l:Tr 'Nexus 上有新版。选中这一行可以看详情。'}">
@@ -501,6 +533,15 @@
                       <TextBlock Text="{Binding Block.Message}" TextWrapping="Wrap" />
                       <Button Name="BlockButton" Classes="small" Content="{Binding Block.ActionText}" IsVisible="{Binding Block.HasAction, FallbackValue=False}" HorizontalAlignment="Left"
                               Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ResolveBlockCommand}" ToolTip.Tip="{Binding Block.ActionTip}" />
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Sounds that only play with ronbank -->
+                  <Border Name="RonbankPanel" Classes="conflict" Classes.wins="{Binding !Ronbank.Silent, FallbackValue=False}" IsVisible="{Binding HasRonbank}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="{Binding Ronbank.Message}" TextWrapping="Wrap" />
+                      <Button Name="RonbankButton" Classes="small" Content="{l:Tr '下载 ronbank'}" IsVisible="{Binding Ronbank.CanDownload, FallbackValue=False}" HorizontalAlignment="Left"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DownloadRonbankCommand}" ToolTip.Tip="{x:Static vm:RonbankInfo.DownloadTip}" />
                     </StackPanel>
                   </Border>
 
@@ -646,7 +687,7 @@
     </Panel>
 
     <!-- ===== Bottom bar: status, pending changes, progress ===== -->
-    <Border Grid.Row="3" Classes="bottombar" Classes.pending="{Binding ShowPendingBar}" Height="52">
+    <Border Grid.Row="4" Classes="bottombar" Classes.pending="{Binding ShowPendingBar}" Height="52">
       <Grid ColumnDefinitions="*,Auto" Margin="16,0">
         <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="16" VerticalAlignment="Center" IsVisible="{Binding !IsBusy}">
           <TextBlock Classes="muted" Text="{Binding StatusText}" FontSize="13" VerticalAlignment="Center" />
@@ -677,7 +718,7 @@
     </Border>
 
     <!-- ===== Shown while files are dragged over the window ===== -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Name="DropOverlay" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource WindowBrush}" Opacity="0.94">
+    <Border Grid.Row="0" Grid.RowSpan="5" Name="DropOverlay" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource WindowBrush}" Opacity="0.94">
       <Panel Margin="24">
         <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeDashArray="6,4" RadiusX="8" RadiusY="8" />
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">

@@ -1,0 +1,45 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.About"
+                x:Class="RonMods.Dialogs.About.AboutWindow"
+                x:DataType="vm:AboutViewModel"
+                Title="{l:Tr '关于 Mirrorgun'}"
+                Width="500" SizeToContent="Height" MinHeight="160" MaxHeight="580" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20,24,20" Spacing="18">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="Mirrorgun" />
+          <TextBlock Name="VersionText" Classes="muted" Text="{Binding Version}" />
+          <TextBlock Text="{l:Tr '《严阵以待》（Ready or Not）的 mod 管理器'}" TextWrapping="Wrap" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <StackPanel Spacing="6">
+          <Button Name="ReleasesButton" Content="{l:Tr '发布页面（下载和更新记录）'}" Command="{Binding OpenReleasesCommand}" HorizontalAlignment="Left"
+                  ToolTip.Tip="{l:Tr '在浏览器里打开 GitHub 上的发布页面'}" />
+          <SelectableTextBlock Name="ReleaseAddressText" FontFamily="{DynamicResource MonoFont}" FontSize="{DynamicResource FontCaption}" Text="{Binding ReleaseAddress}" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasProblem}">
+            <s:ToneIcon Tone="Warning" />
+            <TextBlock Name="ProblemText" Grid.Column="1" Text="{Binding Problem}" TextWrapping="Wrap" />
+          </Grid>
+        </StackPanel>
+
+        <StackPanel Spacing="4">
+          <TextBlock Classes="label" Text="{l:Tr '许可和源码'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="21" Text="{l:Tr '许可是 GPL-3.0，源码公开在 GitHub：'}" />
+          <SelectableTextBlock Name="SourceAddressText" FontFamily="{DynamicResource MonoFont}" FontSize="{DynamicResource FontCaption}" Text="{Binding SourceAddress}" TextWrapping="Wrap" />
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '许可全文和用到的组件的许可，在下载的压缩包里：LICENSE.txt 和 Third-party-licences.txt。'}" />
+        </StackPanel>
+
+        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。'}" />
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Name="CheckUpdatesButton" Content="{l:Tr '检查程序更新'}" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding CanCheckUpdates}" />
+        <Button Name="CloseButton" Content="{l:Tr '关闭'}" Command="{Binding CloseCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

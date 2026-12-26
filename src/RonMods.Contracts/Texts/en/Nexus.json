@@ -12,5 +12,6 @@
  "现在连不上 GitHub": "Cannot connect to GitHub now",
  "下载到一半断开了": "The connection was lost during the download",
  "下载到的文件和官方公布的不一致，已经丢掉": "The downloaded file does not match the official one and was discarded",
- "{0}，UE4SS 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {1}，不用解压，直接拖进来。": "{0}. UE4SS was not downloaded and nothing was changed. You can try again, or download {1} yourself and drag it in without extracting it."
+ "正在下载 {0}…": "Downloading {0}…",
+ "{0}，{1} 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {2}，不用解压，直接拖进来。": "{0}. {1} was not downloaded and nothing was changed. You can try again, or download {2} yourself and drag it in without extracting it."
 }

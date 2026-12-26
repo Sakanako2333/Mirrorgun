@@ -34,8 +34,9 @@ internal sealed class Plan
     public List<SkippedFile> Skipped { get; } = [];
     public List<DamagedSource> DamagedSources { get; } = [];
 
-    public Journal ToJournal(string txId) => new()
+    public Journal ToJournal(string txId, bool hadBankLoader) => new()
     {
+        Version = hadBankLoader || Entries.Concat(Placed.Select(p => p.Entry)).Any(e => e.Kind == FileKind.BankLoader) ? 2 : 1,
         TxId = txId, Ops = [.. Vacate, .. MkDirs, .. Arrive], Cleanup = Cleanup, RemoveDirs = RemoveDirs, PruneDirs = PruneDirs,
     };
 }
@@ -198,7 +199,7 @@ internal sealed partial class Planner
         var slots = Classify();
         var byKey = slots.ToDictionary(s => s.Target.Key);
         var wanted = new HashSet<string>();
-        foreach (var file in desired)
+        foreach (var file in WithoutBlockedBankLoader(desired, byKey))
         {
             _ct.ThrowIfCancellationRequested();
             Validate(file);
@@ -309,6 +310,8 @@ internal sealed partial class Planner
             throw new DeploymentException(Trf($"{name} 属于管理器不自动安装的类型（{file.Kind}）。没有做任何改动。"));
         if (file.Kind is FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore && !Ue4ssPaths.Fits(file.Kind, file.Target))
             throw new DeploymentException(Trf($"{name} 不在 UE4SS 或 LogicMods 的文件夹里，管理器不会把这类文件写到别的地方。没有做任何改动。"));
+        if (file.Kind == FileKind.BankLoader && !RonbankPaths.Fits(file.Target))
+            throw new DeploymentException(Trf($"{name} 不是 ronbank 的文件应在的位置，管理器不会把 ronbank 写到别的地方。没有做任何改动。"));
         if (StateFiles.IsReserved(name))
             throw new DeploymentException(Trf($"{name} 的名字和管理器的临时文件冲突，不能安装。没有做任何改动。"));
         var fileName = name[(name.LastIndexOf('/') + 1)..];
@@ -1157,7 +1160,7 @@ internal sealed partial class Planner
 
         var skipped = 0;
         var held = new HeldFolders(_manifest);
-        var heldBack = new HashSet<(string Place, string Mod, bool OfLoader)>();
+        var heldBack = new HashSet<(string Place, string Mod, string SwitchOff)>();
         foreach (var relative in manifest.Dirs)
         {
             var target = InstallTarget.Create(TargetRoot.Game, relative);
@@ -1197,8 +1200,8 @@ internal sealed partial class Planner
                 _plan.Steps.Add(new DeployStep(DeployAction.RestoreOriginal, target, null, stat.Size, false));
             }
         }
-        foreach (var group in heldBack.GroupBy(h => (h.Mod, h.OfLoader)))
-            _plan.Warnings.Add(Trf($"{string.Join(Tr("、"), group.Select(h => h.Place))} 没有放回：管理器现在装着 {group.Key.Mod}，用的是同一个位置，两份混在一起就分不开了。你的那份保留在 {filesRoot}，没有动；先停用 {(group.Key.OfLoader ? Tr("需要 UE4SS 的 mod") : group.Key.Mod)} 并点“应用”，再来放回。"));
+        foreach (var group in heldBack.GroupBy(h => (h.Mod, h.SwitchOff)))
+            _plan.Warnings.Add(Trf($"{string.Join(Tr("、"), group.Select(h => h.Place))} 没有放回：管理器现在装着 {group.Key.Mod}，用的是同一个位置，两份混在一起就分不开了。你的那份保留在 {filesRoot}，没有动；先停用 {group.Key.SwitchOff} 并点“应用”，再来放回。"));
         if (skipped == 0)
         {
             var manifestPath = Path.Combine(folder, "manifest.json");
@@ -1211,29 +1214,31 @@ internal sealed partial class Planner
     }
 
     /// <summary>
-    /// Places where files put back would mix with a mod that is installed: whole script folders, and what a UE4SS of ours
-    /// writes itself. From then on they would count as made by that mod, and leave the game with it.
+    /// Places where files put back would mix with a mod that is installed: whole script folders, what a UE4SS of ours
+    /// writes itself, and everything of ronbank. From then on they would count as made by that mod, and leave the game with it.
     /// </summary>
     private sealed class HeldFolders
     {
-        private readonly Dictionary<string, (string Place, string Mod, bool OfLoader)> _folders = [];
-        private readonly List<(string Path, string Mod)> _runtime = [];
+        private readonly Dictionary<string, (string Place, string Mod, string SwitchOff)> _folders = [];
+        private readonly List<(string Path, string Mod, string SwitchOff)> _runtime = [];
 
         public HeldFolders(Manifest manifest)
         {
             foreach (var entry in manifest.Entries)
             {
                 var target = InstallTarget.Create(entry.Root, entry.RelativePath);
-                if (FolderOf(entry.Kind, target) is { } folder) _folders.TryAdd(folder.Id, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader));
-                if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName)));
+                if (FolderOf(entry.Kind, target) is { } folder) _folders.TryAdd(folder.Id, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 mod") : entry.ModName));
+                if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName, Tr("需要 UE4SS 的 mod"))));
+                if (PlayerStore.IsBankDll(entry.Kind, target))
+                    foreach (var path in new[] { RonbankPaths.Dll, RonbankPaths.Settings, RonbankPaths.Log }) _runtime.Add((path, entry.ModName, Tr("需要 ronbank 的 mod")));
             }
         }
 
-        public (string Place, string Mod, bool OfLoader)? Find(InstallTarget target)
+        public (string Place, string Mod, string SwitchOff)? Find(InstallTarget target)
         {
             if (Ue4ssPaths.ModFolder(target) is { } name && _folders.TryGetValue(new ModsFolder(name, PlayerStore.LayoutOf(target), false).Id, out var found)) return found;
-            foreach (var (path, mod) in _runtime)
-                if (path.EndsWith('/') ? target.RelativePath.StartsWith(path, StringComparison.OrdinalIgnoreCase) : PlayerStore.Same(target.RelativePath, path)) return (path.TrimEnd('/'), mod, true);
+            foreach (var (path, mod, switchOff) in _runtime)
+                if (path.EndsWith('/') ? target.RelativePath.StartsWith(path, StringComparison.OrdinalIgnoreCase) : PlayerStore.Same(target.RelativePath, path)) return (path.TrimEnd('/'), mod, switchOff);
             return null;
         }
     }

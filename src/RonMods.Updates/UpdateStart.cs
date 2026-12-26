@@ -4,14 +4,13 @@ using RonMods.Contracts;
 namespace RonMods.Updates;
 
 /// <summary>What the start of the program found out about updates.</summary>
-/// <param name="Exit">Another version has been started; this process has nothing left to do.</param>
-public sealed record UpdateStart(ProgramRelease? Installed, string? TakenBack, bool Exit)
+public sealed record UpdateStart(ProgramRelease? Installed, string? TakenBack)
 {
-    public static readonly UpdateStart Nothing = new(null, null, false);
+    public static readonly UpdateStart Nothing = new(null, null);
 }
 
 /// <summary>
-/// Puts the waiting version in the place of the running one. Windows lets a running program be renamed but not
+/// Puts the waiting version in the place of the running one, when the player asked for it. Windows lets a running program be renamed but not
 /// overwritten: Mirrorgun.exe becomes Mirrorgun.old.exe, the new one takes its name and is started. When it does not
 /// say within half a minute that its window is open, everything is put back and the old one goes on.
 /// The process that installs is always the old version, so a broken new one cannot get in the way of its own removal.
@@ -50,7 +49,7 @@ public sealed class ProgramSwap
         return Process.Start(info);
     }
 
-    /// <summary>Called before anything else at every start.</summary>
+    /// <summary>Called before anything else at every start. A version that waits goes on waiting until the player says so.</summary>
     public UpdateStart OnStart(string[] args)
     {
         // First start of a new version: the old process is still waiting for the word.
@@ -58,22 +57,12 @@ public sealed class ProgramSwap
         {
             HelloFile = hello;
             var info = _folder.ReadReady();
-            return new UpdateStart(info is not null && info.Number == _current ? info.ToRelease() : new ProgramRelease(_current.ToString(3), ""), null, false);
+            return new UpdateStart(info is not null && info.Number == _current ? info.ToRelease() : new ProgramRelease(_current.ToString(3), ""), null);
         }
         TidyUp();
-        var memory = _folder.Memory;
-        if (memory is { Failed: { } failed, FailedShown: false })
-        {
-            _folder.Memory = memory with { FailedShown = true };
-            return new UpdateStart(null, failed, false);
-        }
-        return Install() ? UpdateStart.Nothing with { Exit = true } : _folder.Memory is { Failed: { } now, FailedShown: false } after ? Shown(after, now) : UpdateStart.Nothing;
-    }
-
-    private UpdateStart Shown(UpdateMemory memory, string failed)
-    {
+        if (_folder.Memory is not { Failed: { } failed, FailedShown: false } memory) return UpdateStart.Nothing;
         _folder.Memory = memory with { FailedShown = true };
-        return new UpdateStart(null, failed, false);
+        return new UpdateStart(null, failed);
     }
 
     internal string? HelloFile { get; private set; }
@@ -117,7 +106,7 @@ public sealed class ProgramSwap
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Nothing has changed; tried again at the next start.
+            // Nothing has changed; the version goes on waiting.
             TryDelete(New);
             return false;
         }

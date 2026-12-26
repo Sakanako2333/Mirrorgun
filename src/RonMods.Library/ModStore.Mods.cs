@@ -23,7 +23,7 @@ public sealed partial class ModStore
         if (!_loaded) throw NotLoaded();
         if (!FolderNames.IsValid(mod.FolderName)) throw new ArgumentException(Trf($"mod 的文件夹名不合规：{mod.FolderName}"), nameof(mod)).ForPlayer();
         var relative = SafePath.Normalize(file.LibraryPath);
-        return Path.Combine(mod.Id == IModStore.LoaderId ? LoaderFolder : ModFolder(mod.FolderName), relative.Replace('/', Path.DirectorySeparatorChar));
+        return Path.Combine(LoaderKind.Of(mod.Id) is { } kind ? LoaderFolder(kind) : ModFolder(mod.FolderName), relative.Replace('/', Path.DirectorySeparatorChar));
     }
 
     public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable)
@@ -303,11 +303,11 @@ public sealed partial class ModStore
         return staging;
     }
 
-    /// <summary>In a mod UE4SS's own files are only remembered by name; what is installed comes from <see cref="Loader"/>.</summary>
+    /// <summary>In a mod the files of UE4SS and ronbank are only remembered by name; what is installed comes from <see cref="Loader"/> and <see cref="BankLoader"/>.</summary>
     private static IReadOnlyList<ModFile> CheckNoLoaderFiles(IReadOnlyList<ModFile> files)
     {
-        if (files?.FirstOrDefault(f => f is not null && StoreFormat.IsInstalledCore(f)) is { } core)
-            throw new ArgumentException(Trf($"UE4SS 自己的文件不能作为 mod 的一部分安装：{core.LibraryPath}。没有改动任何文件。"), nameof(files)).ForPlayer();
+        if (files?.FirstOrDefault(f => f is not null && StoreFormat.IsInstalledLoader(f)) is { } file)
+            throw new ArgumentException(Trf($"{LoaderKind.Of(file.Kind)!.Name} 自己的文件不能作为 mod 的一部分安装：{file.LibraryPath}。没有改动任何文件。"), nameof(files)).ForPlayer();
         return files!;
     }
 

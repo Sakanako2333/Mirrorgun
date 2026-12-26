@@ -1,0 +1,110 @@
+namespace RonMods.Contracts;
+
+/// <summary>
+/// Persistent mod library, profiles and settings. All writes are atomic (temp file + rename) and keep the previous
+/// version, so a crash never leaves a half-written file. A damaged file falls back to the previous version.
+/// Layout: &lt;libraryRoot&gt;/mods/&lt;FolderName&gt;/... and &lt;DataRoot&gt;/{settings,library,profiles}.json
+/// </summary>
+public interface IModStore
+{
+    AppSettings Settings { get; }
+    IReadOnlyList<ModPackage> Mods { get; }
+    IReadOnlyList<Profile> Profiles { get; }
+    Profile ActiveProfile { get; }
+    string LibraryRoot { get; }
+
+    /// <summary>Messages about recovered or damaged files, shown once after start.</summary>
+    IReadOnlyList<string> LoadWarnings { get; }
+
+    void Load();
+
+    /// <summary>
+    /// Null when the library can be used. Otherwise why not (Chinese): folder not reachable, or a different library is at
+    /// this place now. Looks at the disk each time. While it is set nothing is written to or deleted from the library.
+    /// </summary>
+    string? LibraryProblem => null;
+
+    /// <summary>
+    /// Uses the library that is at the root now although our records were made with another one. Only on the player's
+    /// explicit request. No effect when it is the right one already.
+    /// </summary>
+    void AdoptLibrary() => throw new NotSupportedException();
+
+    /// <summary>LibraryProblem is set because a different library is there, so <see cref="AdoptLibrary"/> would solve it.</summary>
+    bool IsOtherLibrary => false;
+    void SaveSettings(AppSettings settings);
+
+    /// <summary>Called with the old and the new folder whenever the library turns out to be somewhere else, before anything reads from it.</summary>
+    LibraryMoved? LibraryMoved { get => null; set { } }
+
+    /// <summary>Null when the library is beside the program, or cannot go there.</summary>
+    LibraryMoveOffer? MoveOffer => null;
+
+    /// <summary>
+    /// Moves the library with everything in it. On one drive a rename; otherwise every file is copied and compared
+    /// before the old folder is deleted. Interrupted at any point, the next <see cref="Load"/> goes on or goes back.
+    /// </summary>
+    void MoveLibrary(string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Empty folder on the library drive to extract into; hand it to <see cref="AddMod"/> afterwards.</summary>
+    string CreateStagingFolder();
+
+    /// <summary>
+    /// Moves the staged files into the library and adds the mod to the end of every profile's order; enabled only in
+    /// the active profile and only when <paramref name="enable"/> is set.
+    /// </summary>
+    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable);
+
+    /// <summary>Same id, order and enabled state; new files. The old files are removed only after the new ones are in place.</summary>
+    ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files);
+
+    void UpdateMod(ModPackage mod);
+    void RemoveMod(Guid id);
+
+    /// <summary>
+    /// Removes it only when it is still exactly the mod that <see cref="AddMod"/> returned; false when it was updated or
+    /// removed in the meantime, also by another window. For undoing an import.
+    /// </summary>
+    bool RemoveModIfUnchanged(ModPackage added) { RemoveMod(added.Id); return true; }
+    string GetSourcePath(ModPackage mod, ModFile file);
+
+    /// <summary>
+    /// Our one copy of UE4SS, in &lt;LibraryRoot&gt;/ue4ss with its own ronmods-mod.json. Not in <see cref="Mods"/> and in no
+    /// profile. Always has the id <see cref="LoaderId"/>; <see cref="GetSourcePath"/> works for it too.
+    /// </summary>
+    ModPackage? Loader { get; }
+
+    static readonly Guid LoaderId = new("5d0f2f0a-6b0e-4d5f-9a57-7e34c0a4e455");
+
+    /// <summary>
+    /// Takes the staged files as the new copy and removes the old one, as safely as <see cref="ReplaceMod"/>. All files
+    /// are selected, of kind Ue4ssCore, and have targets that pass <see cref="Ue4ssPaths.Fits"/>.
+    /// </summary>
+    ModPackage SetLoader(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files);
+
+    void RemoveLoader();
+
+    /// <summary>Absolute path of an empty file the store keeps in the library (created when missing), as source for an enabled.txt that belongs to no mod.</summary>
+    string EmptyFile { get; }
+
+    void SetActiveProfile(Guid id);
+    Profile CreateProfile(string name, Guid? copyFrom);
+    void SaveProfile(Profile profile);
+    void DeleteProfile(Guid id);
+}
+
+/// <param name="copied">On another drive: the files are new ones, no longer the same as those in the game.</param>
+public delegate void LibraryMoved(string from, string to, bool copied);
+
+public enum LibraryMoveKind
+{
+    /// <summary>The player chose the place: offered in the settings only.</summary>
+    Possible,
+    /// <summary>Worth one question.</summary>
+    Ask,
+    /// <summary>Nobody chose the old place and it takes no time: done at the start.</summary>
+    Automatic,
+}
+
+/// <param name="Size">Bytes of the mods in it.</param>
+public sealed record LibraryMoveOffer(LibraryMoveKind Kind, string From, string To, bool SameDrive, long Size);

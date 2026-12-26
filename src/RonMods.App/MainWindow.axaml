@@ -1,0 +1,690 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+        xmlns:vm="using:RonMods.App.ViewModels"
+        x:Class="RonMods.App.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="{l:Tr 'Mirrorgun：Ready or Not mod 管理器'}"
+        Width="1180" Height="760"
+        MinWidth="1000" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        DragDrop.AllowDrop="True">
+
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Ctrl+I" Command="{Binding ImportCommand}" />
+    <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
+  </Window.KeyBindings>
+
+  <Window.Resources>
+    <ItemsPanelTemplate x:Key="LinkRow"><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+    <DataTemplate x:Key="NoticeLinkTemplate" x:DataType="vm:NoticeLink">
+      <Button Classes="link" Content="{Binding Text}" Command="{Binding Command}" ToolTip.Tip="{Binding Tip}" />
+    </DataTemplate>
+    <!-- The commands belong to the window's model; the text to the selected mod -->
+    <DataTemplate x:Key="NexusSection" x:DataType="vm:NexusInfo">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="label" Text="Nexus" />
+        <Border Classes="nexus" Classes.news="{Binding HasUpdate}" Classes.prominent="{Binding Prominent}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding Headline}" TextWrapping="Wrap" />
+            <TextBlock Classes="caption" Text="{Binding FileLine}" IsVisible="{Binding HasFileLine}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Text="{Binding Advice}" IsVisible="{Binding HasAdvice}" TextWrapping="Wrap" FontSize="13" />
+            <Button Classes="small" Content="{l:Tr '打开下载页'}" IsVisible="{Binding CanOpen}" HorizontalAlignment="Left"
+                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenSelectedPageCommand}" ToolTip.Tip="{l:Tr '在浏览器里打开 Nexus 上的下载页'}" />
+            <Button Classes="small" Content="{l:Tr '关联 Nexus 地址…'}" IsVisible="{Binding IsUnlinked}" HorizontalAlignment="Left"
+                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).LinkSelectedCommand}" />
+          </StackPanel>
+        </Border>
+        <StackPanel IsVisible="{Binding IsLinked}" Spacing="2">
+          <TextBlock Classes="caption" Text="{Binding Footnote}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Margin="-6,0,0,0">
+            <Button Classes="link small" Content="{l:Tr '更改地址…'}" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).LinkSelectedCommand}" />
+            <Button Classes="link small" Content="{l:Tr '取消关联…'}" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).UnlinkSelectedCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+    <!-- ===== Toolbar: profile, search, import, more, launch ===== -->
+    <Grid Grid.Row="0" Margin="16,12,16,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="6*" MaxWidth="380" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+        <TextBlock Name="ProfileLabel" Text="{l:Tr '方案'}" Classes="muted" VerticalAlignment="Center" />
+        <ComboBox Name="ProfileBox"
+                  ItemsSource="{Binding Profiles}"
+                  SelectedItem="{Binding SelectedProfile}"
+                  IsEnabled="{Binding CanEdit}"
+                  Width="180" VerticalAlignment="Center"
+                  AutomationProperties.LabeledBy="{Binding #ProfileLabel}"
+                  ToolTip.Tip="{l:Tr '每个方案记着自己启用了哪些 mod 和它们的顺序'}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ProfileItemViewModel">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Name="ProfileMenuButton" Classes="icon" IsEnabled="{Binding CanEdit}"
+                AutomationProperties.Name="{l:Tr '管理方案'}" ToolTip.Tip="{l:Tr '新建、复制、重命名或删除方案'}">
+          <Path Classes="icon strong" Data="{StaticResource IconMore}" Width="16" Height="16" />
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedLeft">
+              <MenuItem Header="{l:Tr '新建空白方案…'}" Command="{Binding NewProfileCommand}" />
+              <MenuItem Header="{l:Tr '复制当前方案…'}" Command="{Binding CopyProfileCommand}" />
+              <Separator />
+              <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameProfileCommand}" />
+              <MenuItem Header="{l:Tr '删除…'}" Command="{Binding DeleteProfileCommand}" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
+      </StackPanel>
+
+      <TextBox Grid.Column="1" Name="SearchBox"
+               Text="{Binding SearchText}"
+               IsEnabled="{Binding CanBrowse}"
+               PlaceholderText="{l:Tr '搜索名称、来源文件或备注'}"
+               VerticalAlignment="Center" Margin="20,0,0,0"
+               AutomationProperties.Name="{l:Tr '搜索 mod'}"
+               ToolTip.Tip="{l:Tr '搜索（Ctrl+F），按 Esc 清空'}">
+        <TextBox.InnerLeftContent>
+          <Path Classes="icon" Data="{StaticResource IconSearch}" Margin="10,0,0,0" />
+        </TextBox.InnerLeftContent>
+        <TextBox.InnerRightContent>
+          <Button Classes="icon" Padding="6" Command="{Binding ClearSearchCommand}" Focusable="False"
+                  IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                  AutomationProperties.Name="{l:Tr '清空搜索'}" ToolTip.Tip="{l:Tr '清空搜索'}">
+            <Path Classes="icon" Data="{StaticResource IconClose}" Width="12" Height="12" />
+          </Button>
+        </TextBox.InnerRightContent>
+      </TextBox>
+
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+        <StackPanel Orientation="Horizontal">
+          <Button Name="ImportButton" Command="{Binding ImportCommand}" CornerRadius="4,0,0,4"
+                  ToolTip.Tip="{l:Tr '导入压缩包、mod 文件或分组文件（Ctrl+I）。也可以直接把文件拖进窗口'}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Path Classes="icon strong" Data="{StaticResource IconImport}" />
+              <TextBlock Text="{l:Tr '导入…'}" />
+            </StackPanel>
+          </Button>
+          <Button Name="ImportMenuButton" IsEnabled="{Binding CanEdit}" CornerRadius="0,4,4,0" Margin="-1,0,0,0" Padding="8,7" VerticalAlignment="Stretch"
+                  AutomationProperties.Name="{l:Tr '其他导入方式'}" ToolTip.Tip="{l:Tr '其他导入方式'}">
+            <Path Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" />
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="{l:Tr '选择文件…'}" Command="{Binding ImportCommand}" InputGesture="Ctrl+I" />
+                <MenuItem Header="{l:Tr '粘贴 Nexus 地址…'}" Command="{Binding PasteAddressCommand}" InputGesture="Ctrl+V" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+        </StackPanel>
+        <Button Name="MoreButton" Content="{l:Tr '更多'}" ToolTip.Tip="{l:Tr '检查更新、刷新、检查游戏目录、还原游戏和设置'}">
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight">
+              <MenuItem Header="{l:Tr '检查 mod 更新'}" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !IsCheckingUpdates}" />
+              <MenuItem Header="{l:Tr '停止检查更新'}" Command="{Binding StopCheckingUpdatesCommand}" IsVisible="{Binding IsCheckingUpdates}" />
+              <MenuItem Header="{l:Tr '刷新'}" Command="{Binding RefreshCommand}" InputGesture="F5" />
+              <MenuItem Header="{l:Tr '检查游戏目录…'}" Command="{Binding OpenEnvironmentCommand}" />
+              <Separator />
+              <MenuItem Header="{l:Tr '移除所有 mod…'}" Command="{Binding RestoreAllCommand}" />
+              <MenuItem Header="{l:Tr '还原成原版…'}" Command="{Binding FullResetCommand}" />
+              <Separator />
+              <MenuItem Header="{l:Tr '把 mod 库搬到程序旁边…'}" Command="{Binding MoveLibraryCommand}" IsVisible="{Binding CanMoveLibrary}" />
+              <MenuItem Header="{l:Tr '设置…'}" Command="{Binding OpenSettingsCommand}" />
+              <MenuItem Header="{l:Tr '检查程序更新'}" Command="{Binding UpdateProgramCommand}" IsVisible="{Binding HasUpdates}" />
+              <MenuItem Header="{l:Tr '打开日志文件夹'}" Command="{Binding OpenLogFolderCommand}" IsVisible="{Binding HasLog}" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
+        <Button Name="LaunchButton" Classes="primary" Command="{Binding LaunchCommand}"
+                ToolTip.Tip="{l:Tr '先应用还没应用的改动，再通过 Steam 启动游戏'}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Classes="icon onaccent" Data="{StaticResource IconPlay}" Width="12" Height="12" />
+            <TextBlock Text="{l:Tr '启动游戏'}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- ===== Notices: one quiet line, the rest on demand ===== -->
+    <Border Grid.Row="1" Classes="notice" Margin="16,0,16,10" IsVisible="{Binding HasNotices}">
+      <Panel>
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding !NoticesExpanded}">
+          <Path Grid.Column="0" Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,0,10,0" />
+          <TextBlock Grid.Column="1" Text="{Binding TopNotice.Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                     ToolTip.Tip="{Binding TopNotice.Text}" />
+          <ItemsControl Grid.Column="2" ItemsSource="{Binding TopNotice.Links}" ItemsPanel="{StaticResource LinkRow}" ItemTemplate="{StaticResource NoticeLinkTemplate}" Margin="8,0,0,0" VerticalAlignment="Center" />
+          <Button Grid.Column="3" Classes="link" Command="{Binding ExpandNoticesCommand}" IsVisible="{Binding HasMoreNotices}" Margin="4,0,0,0"
+                  ToolTip.Tip="{l:Tr '展开全部提示'}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{Binding MoreNoticesText}" />
+              <Path Classes="icon" Data="{StaticResource IconChevronDown}" Width="10" Height="10" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="4" Classes="icon" Padding="6" Command="{Binding TopNotice.DismissCommand}" Margin="4,0,0,0"
+                  AutomationProperties.Name="{l:Tr '不再提示'}" ToolTip.Tip="{l:Tr '知道了，不再提示'}">
+            <Path Classes="icon strong" Data="{StaticResource IconClose}" Width="12" Height="12" />
+          </Button>
+        </Grid>
+
+        <StackPanel Spacing="6" IsVisible="{Binding NoticesExpanded}">
+          <ScrollViewer MaxHeight="150" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Notices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NoticeViewModel">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,2">
+                    <Path Grid.Column="0" Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,6,10,0" VerticalAlignment="Top" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="0,4,0,0" Spacing="4">
+                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                      <ItemsControl ItemsSource="{Binding Files}" IsVisible="{Binding ShowFiles}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String">
+                            <TextBlock Classes="path" Text="{Binding}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding}" Margin="0,1" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                    <ItemsControl Grid.Column="2" ItemsSource="{Binding Links}" ItemsPanel="{StaticResource LinkRow}" ItemTemplate="{StaticResource NoticeLinkTemplate}" Margin="8,0,0,0" VerticalAlignment="Top" />
+                    <Button Grid.Column="3" Classes="icon" Padding="6" Command="{Binding DismissCommand}" Margin="4,0,0,0" VerticalAlignment="Top"
+                            AutomationProperties.Name="{l:Tr '不再提示'}" ToolTip.Tip="{l:Tr '知道了，不再提示'}">
+                      <Path Classes="icon strong" Data="{StaticResource IconClose}" Width="12" Height="12" />
+                    </Button>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+            <Button Classes="link" Content="{l:Tr '全部不再提示'}" Command="{Binding DismissAllNoticesCommand}" />
+            <Button Classes="link" Content="{l:Tr '收起'}" Command="{Binding CollapseNoticesCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Panel>
+    </Border>
+
+    <!-- ===== Content ===== -->
+    <Panel Grid.Row="2" Margin="16,0,16,12">
+
+      <!-- Starting up -->
+      <StackPanel IsVisible="{Binding ShowLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" Width="260">
+        <TextBlock Text="{l:Tr '正在读取 mod 库…'}" Classes="muted" HorizontalAlignment="Center" />
+        <ProgressBar IsIndeterminate="True" Height="4" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource LineBrush}" />
+      </StackPanel>
+
+      <!-- Start failed -->
+      <StackPanel IsVisible="{Binding ShowStartFailed}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
+        <TextBlock Classes="title" Text="{l:Tr '没有读取成功'}" />
+        <TextBlock Text="{Binding StartError}" TextWrapping="Wrap" Classes="muted" />
+        <Button Classes="primary" Content="{l:Tr '再试一次'}" Command="{Binding RetryStartCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+
+      <!-- First run: the game was not found -->
+      <StackPanel IsVisible="{Binding ShowGameMissing}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
+        <TextBlock Classes="title" Text="{l:Tr '没有找到 Ready or Not'}" />
+        <TextBlock TextWrapping="Wrap" Classes="muted"
+                   Text="{l:Tr '先选一下游戏装在哪里。要选的是 Steam 里名为 Ready Or Not 的文件夹，一般在 steamapps\\common 下面。'}" />
+        <Button Name="PickGameButton" Classes="primary" Content="{l:Tr '选择游戏文件夹…'}" Command="{Binding PickGameFolderCommand}" HorizontalAlignment="Left" />
+        <TextBlock Classes="caption" Text="{l:Tr '选好之前不会改动任何文件。'}" />
+      </StackPanel>
+
+      <!-- No mods yet -->
+      <StackPanel IsVisible="{Binding ShowNoMods}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
+        <TextBlock Classes="title" Text="{l:Tr '还没有 mod'}" />
+        <TextBlock TextWrapping="Wrap" Classes="muted"
+                   Text="{l:Tr '把下载好的压缩包（zip、7z、rar）或 pak 文件拖进这个窗口，也可以点下面的按钮来选。'}" />
+        <Button Name="EmptyImportButton" Classes="primary" Content="{l:Tr '导入 mod…'}" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
+        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '导入只是放进 mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
+      </StackPanel>
+
+      <!-- The game folder is known, but cannot be read. The list below stays, for looking only -->
+      <DockPanel>
+      <Border Name="UnreachablePanel" DockPanel.Dock="Top" Classes="notice" Padding="16,12" Margin="0,0,0,10" IsVisible="{Binding ShowUnreachable}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Path Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,3,10,0" VerticalAlignment="Top" />
+          <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock Text="{l:Tr '现在读不到游戏文件夹'}" FontWeight="SemiBold" />
+            <TextBlock Classes="path" Text="{Binding UnreachableFolder}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding UnreachableFolder}" />
+            <TextBlock TextWrapping="Wrap" Text="{l:Tr '里面还装着 mod。如果游戏在移动硬盘或另一个盘上，接好后点“重试”；游戏换了地方，就重新选择文件夹。'}" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
+            <Button Name="RetryGameButton" Classes="primary" Content="{l:Tr '重试'}" Command="{Binding RefreshCommand}" />
+            <Button Name="OtherGameButton" Content="{l:Tr '选择其他文件夹…'}" Command="{Binding PickGameFolderCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- The list and the detail panel -->
+      <Grid IsVisible="{Binding ShowWorkspace}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="12" />
+          <ColumnDefinition Width="0.5*" MinWidth="300" MaxWidth="400" />
+        </Grid.ColumnDefinitions>
+
+        <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*">
+          <!-- Filter and order commands -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+            <ListBox Grid.Column="0" Name="FilterList"
+                     ItemsSource="{Binding Filters}"
+                     SelectedItem="{Binding SelectedFilter}"
+                     SelectionMode="AlwaysSelected"
+                     ItemContainerTheme="{StaticResource FilterChipItem}"
+                     Background="Transparent" Padding="0" HorizontalAlignment="Left"
+                     AutomationProperties.Name="{l:Tr '筛选'}">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="4" />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:FilterOptionViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding Label}" />
+                    <TextBlock Text="{Binding Count}" Opacity="0.75" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- Groups: a menu, not a tree, so that the list below stays the load order -->
+            <Button Grid.Column="1" Name="GroupsButton" Classes="small groups" Classes.active="{Binding SelectedGroup, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    IsVisible="{Binding HasGroups}" HorizontalAlignment="Left" Margin="8,0" ToolTip.Tip="{Binding GroupButtonTip}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding GroupButtonText}" TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                <Path Grid.Column="1" Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" Margin="6,0,0,0" />
+              </Grid>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="grouplist">
+                  <StackPanel Width="320">
+                    <ScrollViewer MaxHeight="330" HorizontalScrollBarVisibility="Disabled">
+                      <ItemsControl Name="GroupItems" ItemsSource="{Binding Groups}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:GroupViewModel">
+                            <Border Classes="grouprow" Classes.selected="{Binding IsSelected}">
+                              <Grid ColumnDefinitions="36,*,Auto">
+                                <Button Grid.Column="0" Theme="{StaticResource GroupSwitchButton}" Classes.on="{Binding IsOn}" Classes.partial="{Binding IsPartial}"
+                                        Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding SwitchName}" ToolTip.Tip="{Binding SwitchTip}" />
+                                <Button Grid.Column="1" Classes="groupname" Command="{Binding ShowCommand}" ToolTip.Tip="{l:Tr '只看这个分组'}">
+                                  <StackPanel>
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="caption" Text="{Binding CountText}" />
+                                  </StackPanel>
+                                </Button>
+                                <Button Grid.Column="2" Classes="icon" AutomationProperties.Name="{l:Tr '管理分组'}" ToolTip.Tip="{l:Tr '重命名、导出或解散'}" Margin="0,0,12,0">
+                                  <Path Classes="icon strong" Data="{StaticResource IconMore}" Width="16" Height="16" />
+                                  <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                      <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameCommand}" />
+                                      <MenuItem Header="{l:Tr '导出…'}" Command="{Binding ExportCommand}" />
+                                      <Separator />
+                                      <MenuItem Header="{l:Tr '解散…'}" Command="{Binding DissolveCommand}" />
+                                    </MenuFlyout>
+                                  </Button.Flyout>
+                                </Button>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Margin="12,8,12,8" Text="{l:Tr '点名称只看这一组。要加 mod，先选中再按右键。'}" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+
+            <Button Grid.Column="2" Name="OrderButton" Classes="small" Content="{l:Tr '调整顺序'}" IsEnabled="{Binding CanReorder}"
+                    ToolTip.Tip="{l:Tr '移动选中的 mod。也可以拖动每行左边的把手'}" ToolTip.ShowOnDisabled="True">
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="{l:Tr '上移'}" Command="{Binding MoveUpCommand}" InputGesture="Alt+Up" />
+                  <MenuItem Header="{l:Tr '下移'}" Command="{Binding MoveDownCommand}" InputGesture="Alt+Down" />
+                  <MenuItem Header="{l:Tr '移到最上面'}" Command="{Binding MoveToTopCommand}" InputGesture="Alt+Home" />
+                  <MenuItem Header="{l:Tr '移到最下面'}" Command="{Binding MoveToBottomCommand}" InputGesture="Alt+End" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
+
+          <!-- What the order means, or why it cannot be changed right now -->
+          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="2,6,0,6" MinHeight="28">
+            <Path Grid.Column="0" Classes="icon" Data="{StaticResource IconInfo}" Margin="0,0,8,0" />
+            <TextBlock Grid.Column="1" Name="OrderHintText" Classes="caption" Text="{Binding OrderHint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding OrderHint}" />
+            <Button Grid.Column="2" Classes="link small" Content="{l:Tr '显示全部'}" Command="{Binding ShowAllCommand}" IsVisible="{Binding ShowResetFilter}" />
+          </Grid>
+
+          <Border Grid.Row="2" Classes="panel" ClipToBounds="True">
+            <Grid RowDefinitions="Auto,*">
+              <!-- Column captions; the widths are the same as in the row template below -->
+              <Border Grid.Row="0" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Height="30">
+                <Grid ColumnDefinitions="{l:Columns Zh='24,34,3*,110,66,78,2*', En='24,34,3*,108,62,112,2*'}" Margin="4,0,12,0">
+                  <TextBlock Grid.Column="2" Classes="header" Text="{l:Tr '名称'}" />
+                  <TextBlock Grid.Column="3" Classes="header" Text="{l:Tr '类型'}" Margin="12,0,0,0" />
+                  <TextBlock Grid.Column="4" Classes="header" Text="{l:Tr '大小'}" TextAlignment="Right" />
+                  <TextBlock Grid.Column="5" Classes="header" Text="{l:Tr '状态'}" Margin="16,0,0,0" />
+                  <TextBlock Grid.Column="6" Classes="header" Text="{l:Tr '提示'}" Margin="8,0,0,0" />
+                </Grid>
+              </Border>
+
+              <ListBox Grid.Row="1" Name="ModList"
+                       SelectionMode="Multiple"
+                       ItemContainerTheme="{StaticResource ModRowItem}"
+                       Background="Transparent" Padding="0"
+                       IsVisible="{Binding ShowList}"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       AutomationProperties.Name="{l:Tr 'mod 列表，顺序就是加载顺序'}">
+                <ListBox.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="{l:Tr '启用'}" Command="{Binding EnableSelectedCommand}" />
+                    <MenuItem Header="{l:Tr '停用'}" Command="{Binding DisableSelectedCommand}" />
+                    <Separator />
+                    <MenuItem Header="{l:Tr '上移'}" Command="{Binding MoveUpCommand}" InputGesture="Alt+Up" />
+                    <MenuItem Header="{l:Tr '下移'}" Command="{Binding MoveDownCommand}" InputGesture="Alt+Down" />
+                    <MenuItem Header="{l:Tr '移到最上面'}" Command="{Binding MoveToTopCommand}" InputGesture="Alt+Home" />
+                    <MenuItem Header="{l:Tr '移到最下面'}" Command="{Binding MoveToBottomCommand}" InputGesture="Alt+End" />
+                    <Separator />
+                    <MenuItem Name="GroupMenu" Header="{l:Tr '加入分组'}" />
+                    <MenuItem Header="{l:Tr '移出分组'}" Command="{Binding RemoveFromGroupCommand}" />
+                    <Separator />
+                    <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameSelectedCommand}" InputGesture="F2" />
+                    <MenuItem Header="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" InputGesture="Delete" />
+                  </ContextMenu>
+                </ListBox.ContextMenu>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ModRowViewModel">
+                    <Grid ColumnDefinitions="{l:Columns Zh='24,34,3*,110,66,78,2*', En='24,34,3*,108,62,112,2*'}" Margin="4,0,12,0" Classes="rowgrid" Classes.dragging="{Binding IsDragSource}">
+                      <Border Grid.Column="0" Classes="grip" PointerPressed="OnGripPressed"
+                              Classes.blocked="{Binding !$parent[ListBox].((vm:MainViewModel)DataContext).CanReorder}"
+                              ToolTip.Tip="{l:Tr '按住拖动，调整加载顺序'}">
+                        <Path Classes="icon" Data="{StaticResource IconGrip}" Width="14" Height="14" HorizontalAlignment="Center" />
+                      </Border>
+                      <CheckBox Grid.Column="1" Theme="{StaticResource RowCheckBox}"
+                                IsChecked="{Binding IsEnabled}" IsEnabled="{Binding CanEdit}" Focusable="False"
+                                AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{l:Tr '启用或停用'}" />
+                      <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="name" Classes.off="{Binding !IsEnabled}" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                        <Border Grid.Column="1" Classes="grouptag" IsVisible="{Binding ShowGroup}" ToolTip.Tip="{Binding GroupName, StringFormat={l:Tr '分组：{0}'}}">
+                          <TextBlock Text="{Binding GroupName}" />
+                        </Border>
+                      </Grid>
+                      <TextBlock Grid.Column="3" Classes="cell" Text="{Binding KindsText}" Margin="12,0,0,0" ToolTip.Tip="{Binding KindsText}" />
+                      <TextBlock Grid.Column="4" Classes="cell" Text="{Binding SizeText}" TextAlignment="Right" />
+                      <Grid Grid.Column="5" ColumnDefinitions="16,*" Margin="16,0,0,0" Background="Transparent" ToolTip.Tip="{Binding StatusTip}">
+                        <Path Classes="icon" Data="{StaticResource IconCheck}" Width="11" Height="11" HorizontalAlignment="Left" IsVisible="{Binding IsApplied}" />
+                        <Path Classes="icon strong" Data="{StaticResource IconPlus}" Width="11" Height="11" HorizontalAlignment="Left" IsVisible="{Binding WillEnable}" />
+                        <Path Classes="icon strong" Data="{StaticResource IconMinus}" Width="11" Height="11" HorizontalAlignment="Left" IsVisible="{Binding WillDisable}" />
+                        <Path Classes="icon strong" Data="{StaticResource IconSwap}" Width="11" Height="11" HorizontalAlignment="Left" IsVisible="{Binding WillUpdate}" />
+                        <Path Classes="icon warn" Data="{StaticResource IconWarning}" Width="12" Height="12" HorizontalAlignment="Left" IsVisible="{Binding IsBlocked}" />
+                        <TextBlock Grid.Column="1" Classes="cell" Classes.strong="{Binding IsPending}" Classes.warn="{Binding IsBlocked}" Text="{Binding StatusText}" />
+                      </Grid>
+                      <Grid Grid.Column="6" ColumnDefinitions="Auto,Auto,Auto,*" Margin="8,0,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding IsBlocked}" ToolTip.Tip="{Binding BlockTip}">
+                          <TextBlock Classes="cell warn" Text="{Binding BlockText}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding HasUpdate}"
+                                    ToolTip.Tip="{l:Tr 'Nexus 上有新版。选中这一行可以看详情。'}">
+                          <Path Classes="icon accent" Data="{StaticResource IconUpdate}" Width="11" Height="11" />
+                          <TextBlock Classes="cell accent" Text="{l:Tr '有更新'}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding MayHaveUpdate}"
+                                    ToolTip.Tip="{l:Tr 'Nexus 页面上有更新的文件，但分不清是不是用来替换这个 mod 的。选中这一行可以看详情。'}">
+                          <TextBlock Classes="cell" Text="{l:Tr '可能有新版'}" />
+                        </StackPanel>
+                        <Grid Grid.Column="3" ColumnDefinitions="Auto,*" Background="Transparent" IsVisible="{Binding HasHint}" ToolTip.Tip="{Binding ConflictTip}">
+                          <Path Classes="icon warn" Data="{StaticResource IconWarning}" Width="12" Height="12" Margin="0,0,5,0" IsVisible="{Binding IsOverridden}" />
+                          <TextBlock Grid.Column="1" Classes="cell" Classes.warn="{Binding IsOverridden}" Text="{Binding ConflictText}" />
+                        </Grid>
+                      </Grid>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+
+              <!-- Insertion mark while a row is dragged -->
+              <Canvas Grid.Row="1" Name="DragLayer" IsHitTestVisible="False" ClipToBounds="True">
+                <Border Name="DropMark" Height="2" Background="{DynamicResource AccentBrush}" IsVisible="False" />
+              </Canvas>
+
+              <!-- Search or filter found nothing -->
+              <StackPanel Grid.Row="1" IsVisible="{Binding ShowNoMatches}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="380">
+                <TextBlock Text="{Binding NoMatchesText}" TextWrapping="Wrap" TextAlignment="Center" />
+                <Button Name="ShowAllButton" Content="{l:Tr '显示全部'}" Command="{Binding ShowAllCommand}" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- Detail panel -->
+        <Border Grid.Column="2" Classes="panel" ClipToBounds="True">
+          <Panel>
+            <!-- Nothing selected -->
+            <StackPanel IsVisible="{Binding ShowDetailEmpty}" Margin="16" Spacing="10">
+              <TextBlock Classes="section" Text="{l:Tr '没有选中 mod'}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{l:Tr '点一下列表里的 mod，可以看到它的文件放到哪里、从哪里来，以及和别的 mod 有没有冲突。'}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{l:Tr '按住 Ctrl 或 Shift 再点，可以选中多个，一起启用、停用或移除。'}" />
+            </StackPanel>
+
+            <!-- Several selected -->
+            <StackPanel IsVisible="{Binding ShowDetailMulti}" Margin="16" Spacing="12">
+              <TextBlock Classes="section" Text="{Binding MultiTitle}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MultiInfo}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="{l:Tr '启用'}" Command="{Binding EnableSelectedCommand}" />
+                <Button Content="{l:Tr '停用'}" Command="{Binding DisableSelectedCommand}" />
+                <Button Name="MultiGroupButton" Content="{l:Tr '分组'}" IsEnabled="{Binding CanEdit}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
+                <Button Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
+              </StackPanel>
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '空格键：一起启用或停用。Delete 键：移除。'}" />
+            </StackPanel>
+
+            <!-- One selected -->
+            <Grid RowDefinitions="*,Auto" IsVisible="{Binding ShowDetailSingle}">
+              <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="16,16,16,12" Spacing="18" DataContext="{Binding Detail}" x:DataType="vm:DetailViewModel">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="section" Text="{Binding Name}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Classes="caption" Text="{Binding Summary}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StateLine}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" Text="{Binding GroupLine}" IsVisible="{Binding HasGroupLine}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="13" />
+                  </StackPanel>
+
+                  <!-- What keeps the mod out of the game, and the way out of it -->
+                  <Border Name="BlockPanel" Classes="conflict" IsVisible="{Binding HasBlock}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="{Binding Block.Message}" TextWrapping="Wrap" />
+                      <Button Name="BlockButton" Classes="small" Content="{Binding Block.ActionText}" IsVisible="{Binding Block.HasAction, FallbackValue=False}" HorizontalAlignment="Left"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ResolveBlockCommand}" ToolTip.Tip="{Binding Block.ActionTip}" />
+                    </StackPanel>
+                  </Border>
+
+                  <!-- News from Nexus comes first; without news the same section stands further down -->
+                  <ContentControl Content="{Binding Nexus}" ContentTemplate="{StaticResource NexusSection}" IsVisible="{Binding Nexus.Prominent, FallbackValue=False}" />
+
+                  <!-- Files that were left out on purpose -->
+                  <Border Name="SkippedPanel" Classes="conflict" IsVisible="{Binding HasSkipped}">
+                    <TextBlock Text="{Binding SkippedText}" TextWrapping="Wrap" />
+                  </Border>
+
+                  <StackPanel Spacing="10" IsVisible="{Binding HasConflicts}">
+                    <TextBlock Classes="label" Text="{Binding ConflictsHeader}" />
+                    <ItemsControl ItemsSource="{Binding Conflicts}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="14" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ConflictViewModel">
+                          <Border Classes="conflict" Classes.wins="{Binding SelfWins}">
+                            <StackPanel Spacing="6">
+                              <TextBlock Text="{Binding Sentence}" TextWrapping="Wrap" />
+                              <TextBlock Classes="muted" Text="{Binding Advice}" TextWrapping="Wrap" FontSize="13" />
+                              <Button Classes="small" Command="{Binding MoveBelowWinnerCommand}" IsVisible="{Binding CanMoveBelowWinner}"
+                                      HorizontalAlignment="Left" MaxWidth="260" ToolTip.Tip="{Binding MoveText}">
+                                <TextBlock Text="{Binding MoveText}" TextTrimming="CharacterEllipsis" />
+                              </Button>
+                              <ToggleButton Classes="link small" IsChecked="{Binding ShowItems}" Content="{Binding ItemsHeader}" IsVisible="{Binding CanShowItems}" HorizontalAlignment="Left" Margin="-6,0,0,0" FontSize="13" />
+                              <StackPanel Spacing="4" IsVisible="{Binding ShowItems}">
+                                <ItemsControl ItemsSource="{Binding Items}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                      <TextBlock Classes="path" Text="{Binding}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding}" Margin="0,1" Foreground="{DynamicResource TextMutedBrush}" />
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="caption" Text="{Binding MoreItemsText}" IsVisible="{Binding HasMoreItems}" />
+                              </StackPanel>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="label" Text="{l:Tr '文件和去向'}" />
+                    <ItemsControl ItemsSource="{Binding Files}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="10" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DetailFile">
+                          <StackPanel Spacing="2" Background="Transparent" ToolTip.Tip="{Binding Tip}">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <TextBlock Grid.Column="0" Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="13" />
+                              <TextBlock Grid.Column="1" Classes="caption" Text="{Binding SizeText}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Classes="caption" Text="{Binding Destination}" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+
+                  <!-- The script part: what the player may edit, and what is kept of it -->
+                  <StackPanel Name="ScriptPanel" Spacing="6" IsVisible="{Binding HasScript}">
+                    <TextBlock Classes="label" Text="{l:Tr '脚本'}" />
+                    <Grid ColumnDefinitions="72,*" IsVisible="{Binding Script.HasFolders, FallbackValue=False}">
+                      <TextBlock Classes="caption" Text="{l:Tr '文件夹'}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Script.Folders}" FontSize="13" TextWrapping="Wrap" />
+                    </Grid>
+                    <Grid ColumnDefinitions="72,*" IsVisible="{Binding Script.HasSettings, FallbackValue=False}">
+                      <TextBlock Classes="caption" Text="{l:Tr '设置文件'}" Margin="0,2,0,0" />
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <ItemsControl ItemsSource="{Binding Script.SettingsFiles}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                              <TextBlock Classes="path" Text="{Binding}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding}" Margin="0,2" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="caption" Text="{Binding Script.MoreSettings}" IsVisible="{Binding Script.HasMoreSettings, FallbackValue=False}" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="caption" Text="{Binding Script.Warning}" IsVisible="{Binding Script.HasWarning, FallbackValue=False}" TextWrapping="Wrap" />
+                    <StackPanel Name="StoredPanel" Spacing="4" Margin="0,4,0,0" IsVisible="{Binding Script.HasStored, FallbackValue=False}">
+                      <TextBlock Text="{Binding Script.StoredText}" FontSize="13" TextWrapping="Wrap" />
+                      <TextBlock Classes="path muted" Text="{Binding Script.StoredLocation}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Script.StoredLocation}" />
+                      <TextBlock Classes="caption" Text="{l:Tr '想看里面的文件，可以在“设置”里打开这个文件夹。'}" TextWrapping="Wrap" />
+                      <Button Name="ClearStoredButton" Classes="small danger" Content="{l:Tr '清除…'}" HorizontalAlignment="Left"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ClearPlayerFilesCommand}" ToolTip.Tip="{l:Tr '删除保管着的这些文件，不能恢复'}" />
+                    </StackPanel>
+                  </StackPanel>
+
+                  <ContentControl Content="{Binding Nexus}" ContentTemplate="{StaticResource NexusSection}" IsVisible="{Binding Nexus.IsPlain, FallbackValue=False}" />
+
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="label" Text="{l:Tr '来源'}" />
+                    <ItemsControl ItemsSource="{Binding Facts}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="5" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DetailFact">
+                          <Grid ColumnDefinitions="72,*">
+                            <TextBlock Grid.Column="0" Classes="caption" Text="{Binding Label}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Value}" TextTrimming="CharacterEllipsis" FontSize="13" ToolTip.Tip="{Binding Value}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+
+                  <StackPanel Spacing="8">
+                    <TextBlock Name="NotesLabel" Classes="label" Text="{l:Tr '备注'}" />
+                    <TextBox Name="NotesBox" Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140"
+                             PlaceholderText="{l:Tr '写给自己看的，离开输入框时自动保存'}"
+                             LostFocus="OnNotesLostFocus"
+                             AutomationProperties.LabeledBy="{Binding #NotesLabel}" />
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+
+              <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="small" Content="{l:Tr '重命名…'}" Command="{Binding RenameSelectedCommand}" />
+                  <Button Name="DetailGroupButton" Classes="small" Content="{l:Tr '分组'}" IsEnabled="{Binding CanEdit}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
+                  <Button Classes="small danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Panel>
+        </Border>
+      </Grid>
+      </DockPanel>
+    </Panel>
+
+    <!-- ===== Bottom bar: status, pending changes, progress ===== -->
+    <Border Grid.Row="3" Classes="bottombar" Classes.pending="{Binding ShowPendingBar}" Height="52">
+      <Grid ColumnDefinitions="*,Auto" Margin="16,0">
+        <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="16" VerticalAlignment="Center" IsVisible="{Binding !IsBusy}">
+          <TextBlock Classes="muted" Text="{Binding StatusText}" FontSize="13" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Name="ResultLabel" Text="{Binding ResultText}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding ResultText}" Margin="0,0,16,0" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+
+        <!-- Pending changes: only there when something waits to be applied -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding ShowPendingBar}">
+          <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+            <TextBlock Name="PendingLabel" Text="{Binding PendingText}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+            <TextBlock Classes="caption" Text="{l:Tr '启动游戏时会自动应用'}" HorizontalAlignment="Right" />
+          </StackPanel>
+          <Button Name="ReviewButton" Content="{l:Tr '查看'}" Command="{Binding ReviewPendingCommand}" ToolTip.Tip="{l:Tr '看看应用时会改动哪些文件'}" />
+          <Button Name="ApplyButton" Content="{l:Tr '应用'}" Command="{Binding ApplyCommand}" ToolTip.Tip="{l:Tr '把改动写入游戏目录'}" />
+        </StackPanel>
+
+        <!-- A long operation is running -->
+        <Grid Grid.Column="0" Grid.ColumnSpan="2" ColumnDefinitions="*,220,Auto" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
+          <TextBlock Grid.Column="0" Name="BusyLabel" Text="{Binding BusyMessage}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding BusyMessage}" />
+          <ProgressBar Grid.Column="1" Name="BusyBar" Height="4" Margin="16,0" VerticalAlignment="Center"
+                       IsIndeterminate="{Binding BusyIndeterminate}" Value="{Binding BusyValue}" Maximum="{Binding BusyMaximum}"
+                       Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource LineBrush}" />
+          <Button Grid.Column="2" Name="CancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" IsVisible="{Binding BusyCancellable}" />
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- ===== Shown while files are dragged over the window ===== -->
+    <Border Grid.Row="0" Grid.RowSpan="4" Name="DropOverlay" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource WindowBrush}" Opacity="0.94">
+      <Panel Margin="24">
+        <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeDashArray="6,4" RadiusX="8" RadiusY="8" />
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+          <TextBlock Name="DropTitle" Classes="title" Text="{l:Tr '松开鼠标，导入这些文件'}" HorizontalAlignment="Center" />
+          <TextBlock Name="DropHint" Classes="muted" Text="{l:Tr '每个压缩包算一个 mod，会一个一个地导入。分组文件也可以。'}" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Panel>
+    </Border>
+  </Grid>
+</Window>

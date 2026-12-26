@@ -1,0 +1,324 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RonMods.Dialogs.Apply;
+using RonMods.Dialogs.Common;
+using RonMods.Dialogs.Findings;
+using RonMods.Dialogs.Import;
+using RonMods.Dialogs.Nexus;
+using RonMods.Dialogs.Packs;
+using RonMods.Dialogs.Reset;
+using RonMods.Dialogs.Settings;
+using RonMods.Dialogs.Shell;
+using GroupRow = RonMods.Dialogs.Apply.GroupRow;
+
+namespace RonMods.Dialogs.Tests;
+
+/// <summary>
+/// Renders every dialog in its main states to PNG files, in the dark and the light theme, at 150 % scaling.
+/// Run with: tools/dev.sh dialogs run tests/RonMods.Dialogs.Tests --gallery &lt;folder&gt; [name filter]
+/// </summary>
+internal static class Gallery
+{
+    private const double Scaling = 1.5;
+    private static readonly Size OwnerSize = new(1000, 640);
+
+    /// <param name="WorkArea">Simulated screen work area in DIPs; null = the owner window's size.</param>
+    private sealed record Scene(string Name, Func<DialogWindow> Create, Func<DialogWindow, Task>? Arrange = null, Size? WorkArea = null);
+
+    public static int Run(string folder, string? filter)
+    {
+        Directory.CreateDirectory(folder);
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
+        var failures = session.Dispatch(() => RenderAll(folder, filter), CancellationToken.None).GetAwaiter().GetResult();
+        Console.WriteLine(failures == 0 ? "gallery: all dialogs fit and keep their buttons visible" : $"gallery: {failures} problem(s), see above");
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static IEnumerable<Scene> Scenes()
+    {
+        yield return new Scene("import-simple", () => Import(Samples.Simple()));
+        yield return new Scene("import-version-required", () => Import(Samples.TwoVersions()));
+        yield return new Scene("import-version-chosen", () => Import(Samples.TwoVersions()),
+            async w => { var g = (SingleChoiceGroupViewModel)Model(w).Groups[0]; g.SelectedOption = g.Options[1]; await Settle(); });
+        yield return new Scene("import-collection", () => Import(Samples.Collection()),
+            async w => { var g = (MultiChoiceGroupViewModel)Model(w).Groups[0]; g.Toggle(g.Options[1]); g.Toggle(g.Options[4]); await Settle(); });
+        yield return new Scene("import-voice", () => Import(Samples.LooseVoices()));
+        yield return new Scene("import-voice-invalid", () => Import(Samples.LooseVoices(withSuggestions: false)),
+            async w => { Model(w).VoiceQuestions[0].Folder = "SWAT:Judge?"; await Settle(); });
+        yield return new Scene("import-issues", () => Import(Samples.WithIssues()),
+            async w => { Model(w).Issues[0].IsExpanded = true; await Settle(); });
+        yield return new Scene("import-blocked", () => Import(Samples.Blocked()));
+        yield return new Scene("import-nothing-installable", () => Import(Samples.OnlyUe4ss()));
+        yield return new Scene("import-update-existing", () => Import(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")));
+        var found = Samples.Mod("Gunfighter Sounds", "2.0");
+        yield return new Scene("import-patch", () => new ImportWindow(new ImportViewModel(Samples.UpdatePack(), patchFor: Samples.UpdatePackIsFor())));
+        yield return new Scene("import-other-file", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Voices", "2.0"), relation: RonMods.Contracts.ExistingRelation.OtherFileOfPage)));
+        yield return new Scene("import-late-match", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Pack", "1.0"), findExisting: () => found)),
+            async w => { Model(w).ImportCommand.Execute(null); await Settle(); });
+        yield return new Scene("import-add-as-new", () => Import(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")),
+            async w => { Model(w).AddAsNew = true; await Settle(); });
+        yield return new Scene("import-stress", () => Import(Samples.Stress()));
+        yield return new Scene("import-stress-small-screen", () => Import(Samples.Stress()), null, new Size(667, 427));
+        yield return new Scene("import-none-and-exclusive", () => Import(Samples.OptionalAlternatives()),
+            async w => { var g = (SingleChoiceGroupViewModel)Model(w).Groups[0]; g.SelectedOption = g.Options[0]; await Settle(); });
+        yield return new Scene("pack-import", () => new PackImportWindow(new PackImportViewModel(Samples.Pack(), "周末联机", true, Samples.ProfileNameRule)));
+        yield return new Scene("pack-name-taken", () => new PackImportWindow(new PackImportViewModel(Samples.Pack(), "默认", true, Samples.ProfileNameRule)));
+        yield return new Scene("pack-200", () => new PackImportWindow(new PackImportViewModel(Samples.BigPack(), "全部武器", false, Samples.ProfileNameRule)));
+        yield return new Scene("pack-small-screen", () => new PackImportWindow(new PackImportViewModel(Samples.Pack(), "周末联机", true, Samples.ProfileNameRule)), null, new Size(667, 427));
+        yield return new Scene("nexus-new", () => new NexusModWindow(new NexusModViewModel(Samples.Lookup(), [])));
+        yield return new Scene("nexus-new-linkable", () => new NexusModWindow(new NexusModViewModel(Samples.Lookup(), [Samples.Mod("简洁 HUD")])));
+        yield return new Scene("nexus-same-name", () => new NexusModWindow(new NexusModViewModel(Samples.Lookup(), [Samples.Mod("Bomb Vest Suspects")])));
+        yield return new Scene("nexus-in-library", () => new NexusModWindow(new NexusModViewModel(Samples.Lookup(LinkedMod()), [])));
+        yield return new Scene("nexus-hidden", () => new NexusModWindow(new NexusModViewModel(Samples.Lookup(available: false), [])));
+        yield return new Scene("nexus-long-small-screen", () => new NexusModWindow(new NexusModViewModel(Samples.Lookup(summary: string.Concat(Enumerable.Repeat("A very long summary that somebody pasted from the description page. ", 20))), [Samples.Mod("简洁 HUD")])), null, new Size(667, 427));
+        yield return new Scene("filelist-simple", () => new FileListWindow(new ImportViewModel(Samples.WithIssues()).CreateFileList()));
+        yield return new Scene("filelist-3000", () => new FileListWindow(new ImportViewModel(Samples.Stress()).CreateFileList()));
+        yield return new Scene("import-script", () => Import(SamplesUe4ss.Mixed()));
+        yield return new Scene("import-script-bundled", () => new ImportWindow(new ImportViewModel(SamplesUe4ss.Mixed(SamplesUe4ss.Loader("4.0.0")), canUseBundledLoader: true)));
+        yield return new Scene("import-script-bundled-unknown", () => new ImportWindow(new ImportViewModel(SamplesUe4ss.Mixed(SamplesUe4ss.Loader(null)), canUseBundledLoader: true)));
+        yield return new Scene("import-ue4ss-new", () => Import(SamplesUe4ss.LoaderOnly()));
+        yield return new Scene("import-ue4ss-replace", () => new ImportWindow(new ImportViewModel(SamplesUe4ss.LoaderOnly(), currentLoader: SamplesUe4ss.Installed("3.0.1"))));
+        yield return new Scene("import-ue4ss-unknown", () => new ImportWindow(new ImportViewModel(SamplesUe4ss.LoaderOnly(null), currentLoader: SamplesUe4ss.Installed("4.0.0"))));
+        yield return new Scene("import-ue4ss-wrong", () => Import(SamplesUe4ss.WrongPackage()));
+        yield return new Scene("filelist-ue4ss", () => new FileListWindow(new ImportViewModel(SamplesUe4ss.LoaderOnly()).CreateFileList()));
+        yield return new Scene("pack-code", () => new PackImportWindow(new PackImportViewModel(SamplesUe4ss.Pack(), "周末联机", true, Samples.ProfileNameRule)),
+            w => ShowSection(w, "TrustNoteText"));
+        yield return new Scene("pack-code-not-enabled", () => new PackImportWindow(new PackImportViewModel(SamplesUe4ss.Pack(), "周末联机", false, Samples.ProfileNameRule)),
+            w => ShowSection(w, "TrustNoteText"));
+        yield return new Scene("apply-ue4ss", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(SamplesUe4ss.Preview())),
+            async w => { ((ApplyPreviewViewModel)w.DataContext!).Rows.OfType<NoticeRow>().Last().Notice.IsExpanded = true; await Settle(); });
+        yield return new Scene("settings-ue4ss-missing", () => Ue4ssSettings(SamplesUe4ss.Status()), w => ShowSection(w, "Ue4ssSection"));
+        yield return new Scene("settings-ue4ss-ready", () => Ue4ssSettings(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("4.0.0")), stored: true), w => ShowSection(w, "PlayerFilesSection"));
+        yield return new Scene("settings-ue4ss-by-hand", () => Ue4ssSettings(SamplesUe4ss.Status(RonMods.Contracts.Ue4ssOwner.ByHand)), w => ShowSection(w, "Ue4ssSection"));
+        yield return new Scene("settings-ue4ss-broken", () => Ue4ssSettings(SamplesUe4ss.Status(RonMods.Contracts.Ue4ssOwner.ByHand, null, RonMods.Contracts.Ue4ssProblem.BothLayouts)), w => ShowSection(w, "Ue4ssSection"));
+        yield return new Scene("import-map", () => Import(Samples.Map()));
+        yield return new Scene("apply-preview", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(Samples.Preview())),
+            async w => { ((ApplyPreviewViewModel)w.DataContext!).Rows.OfType<NoticeRow>().First().Notice.IsExpanded = true; await Settle(); });
+        yield return new Scene("apply-preview-3000", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(Samples.BigPreview())),
+            async w => { var m = (ApplyPreviewViewModel)w.DataContext!; m.Toggle(m.Rows.OfType<GroupRow>().Last()); await Settle();
+                w.GetVisualDescendants().OfType<PreviewListBox>().First().ScrollIntoView(m.Rows.Count / 2); await Settle(); });
+        yield return new Scene("apply-preview-small-screen", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(Samples.Preview())), null, new Size(667, 427));
+        yield return new Scene("apply-reorder", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(Samples.Reorder())));
+        yield return new Scene("apply-records-only", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], Samples.Preview().Drifted))));
+        yield return new Scene("apply-nothing", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []))));
+        yield return new Scene("settings", () => new SettingsWindow(new FakeManager()));
+        yield return new Scene("settings-no-game", () => new SettingsWindow(new FakeManager(hasGame: false)),
+            async w => { ((SettingsViewModel)w.DataContext!).DetectGameCommand.Execute(null); await Settle(); });
+        yield return new Scene("settings-error", () => new SettingsWindow(new FakeManager()),
+            async w => { ((SettingsViewModel)w.DataContext!).GameMessage.Set(Tone.Danger, "旧的游戏文件夹里还装着 mod，现在不能更改。请先用下面的“还原游戏”移除它们，再更改文件夹。"); await Settle(); });
+        yield return new Scene("settings-restoring", () => new SettingsWindow(new FakeManager()),
+            async w => { var m = (SettingsViewModel)w.DataContext!; m.IsBusy = true; m.IsRestoring = true; m.IsProgressUnknown = false; m.ProgressValue = 42; m.ProgressText = "正在移除 mod 文件（1,260 / 3,000）"; await Settle(); });
+        yield return new Scene("settings-restored", () => new SettingsWindow(new FakeManager()),
+            async w => { ((SettingsViewModel)w.DataContext!).RestoreResult.Set(Tone.Success, "已完成：mod 已经从游戏里移除，游戏原文件已经放回。mod 库没有变化。现在用的是方案“原版”，切回原来的方案就能重新启用 mod。"); await Settle(); });
+        yield return new Scene("settings-small-screen", () => new SettingsWindow(new FakeManager()), null, new Size(667, 427));
+        yield return new Scene("settings-copies", () => new SettingsWindow(new FakeManager()),
+            async w => { ((SettingsViewModel)w.DataContext!).ShareFiles = true; await Settle(); });
+        yield return new Scene("settings-set-aside", () => new SettingsWindow(WithSetAside()), w => ShowSection(w, "SetAsideSection"));
+        yield return new Scene("settings-restore-section", () => new SettingsWindow(new FakeManager()), w => ShowSection(w, "RestoreSection"));
+        yield return new Scene("settings-put-back-partly", () => new SettingsWindow(WithSetAside(stay: 1)), async w =>
+        {
+            var m = (SettingsViewModel)w.DataContext!;
+            await m.PutBackCommand.ExecuteAsync(m.SetAside[0]);
+            await ShowSection(w, "SetAsideResult");
+        });
+        yield return new Scene("settings-library-moved", () => new SettingsWindow(new FakeManager()), async w =>
+        {
+            ((SettingsViewModel)w.DataContext!).LibraryMessage.Set(Tone.Success, "已更改。mod 库放在你选的文件夹里面单独的一个文件夹：\nE:\\Games\\Library");
+            await Settle();
+        });
+        yield return new Scene("settings-unreachable", () =>
+        {
+            var manager = new FakeManager(hasGame: false);
+            manager.State = manager.State! with { UnreachableGameFolder = @"F:\SteamLibrary\steamapps\common\Ready Or Not" };
+            return new SettingsWindow(manager);
+        });
+        var foreign = Samples.ResetPlan();
+        yield return new Scene("reset-ask", () => Reset(foreign));
+        yield return new Scene("reset-ask-small-screen", () => Reset(foreign), null, new Size(667, 427));
+        yield return new Scene("reset-ask-files", () => Reset(foreign),
+            async w => { ((FullResetViewModel)w.DataContext!).Remarks[0].IsExpanded = true; await Settle(); w.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd(); await Settle(); });
+        yield return new Scene("reset-ask-many", () => Reset(foreign with { ForeignFiles = Enumerable.Range(1, 900).Select(i => $"ReadyOrNot/Content/VO_MOD/line_{i:0000}.ogg").ToList() }));
+        yield return new Scene("reset-ask-nothing-foreign", () => Reset(new(0, [], [], [])));
+        yield return new Scene("reset-working", () => Reset(foreign, (_, progress, ct) => Never(progress, ct)), async w => { _ = ((FullResetViewModel)w.DataContext!).ResetCommand.ExecuteAsync(null); await Task.Delay(50); await Settle(); });
+        yield return new Scene("reset-done", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(Samples.SetAside()[1], true, []))), StartReset);
+        yield return new Scene("reset-done-by-hand", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(Samples.SetAside()[1], false, ["有 1 个文件正被别的程序占用，没有移走：dxgi.dll。关掉那个程序后可以再做一次。"]))), StartReset);
+        yield return new Scene("reset-failed", () => Reset(foreign, (_, _, _) => throw new RonMods.Contracts.ManagerException("游戏正在运行，现在不能改动它的文件。没有改动任何文件。")), StartReset);
+        yield return new Scene("apply-unrecorded", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []) { Unrecorded = 1204 })));
+        yield return new Scene("restore-confirm", () => new ConfirmWindow(new ConfirmViewModel(SettingsViewModel.RestoreTitle, SettingsViewModel.RestoreMessage, "还原", true)));
+        yield return new Scene("environment", () => new EnvironmentWindow(new EnvironmentViewModel(Samples.Environment())),
+            async w => { ((EnvironmentViewModel)w.DataContext!).Findings[1].IsExpanded = true; await Settle(); });
+        yield return new Scene("environment-empty", () => new EnvironmentWindow(new EnvironmentViewModel(new([], []))));
+        yield return new Scene("choose", () => new ChooseWindow(new ChooseViewModel("这些 pak 怎么导入",
+            "你一起拖进来 31 个 pak：\npakchunk999-95式gtsi951_P.pak\npakchunk999-CODSPEAR_P.pak\n……\n\n是各自独立的 mod，还是同一个 mod 的几个文件？独立的 mod 每个有自己的开关。", "每个单独导入", "合成一个 mod")));
+        yield return new Scene("confirm-plain", () => new ConfirmWindow(new ConfirmViewModel(
+            "停用全部 mod", "要停用当前配置方案里的全部 12 个 mod 吗？\n它们会留在 mod 库里，点“应用”后才会从游戏里移除。", "全部停用", false)));
+        yield return new Scene("confirm-destructive", () => new ConfirmWindow(new ConfirmViewModel(
+            "删除 mod", "要删除“Gunfighter Gameplay Improvement 6.2”吗？\n它会先从游戏里移除，再从 mod 库里删除，库里的文件无法恢复。原来的压缩包不受影响。", "删除", true)));
+        yield return new Scene("prompt-empty", () => new PromptWindow(new PromptViewModel(
+            "新建配置方案", "配置方案的名称", "", "新建", Samples.ProfileNameRule)));
+        yield return new Scene("prompt-invalid", () => new PromptWindow(new PromptViewModel(
+            "重命名配置方案", "配置方案的名称", "联机用", "重命名", Samples.ProfileNameRule)),
+            async w => { ((PromptViewModel)w.DataContext!).Text = "默认"; await Settle(); });
+        yield return new Scene("error-short", () => new ErrorWindow(new ErrorViewModel(
+            "无法导入", "压缩包已损坏，无法读取：Forest House-1235-1-0-1797480690.zip。\n没有文件被导入。可以重新下载后再试。", _ => Task.CompletedTask)));
+        yield return new Scene("error-long-copied", () => new ErrorWindow(new ErrorViewModel(
+            "应用更改时出错", Samples.LongErrorText, _ => Task.CompletedTask)),
+            async w => { ((ErrorViewModel)w.DataContext!).CopyCommand.Execute(null); await Settle(); });
+    }
+
+    private static FullResetWindow Reset(RonMods.Contracts.FullResetPlan plan,
+        Func<IReadOnlyList<string>, IProgress<RonMods.Contracts.OperationProgress>?, CancellationToken, Task<RonMods.Contracts.FullResetResult>>? work = null) =>
+        new(new FullResetViewModel(Vanilla(new FakeManager { Plan = plan, Reset = work })));
+
+    private static FakeManager Vanilla(FakeManager manager)
+    {
+        manager.State = manager.State! with { ActiveProfile = manager.State.ActiveProfile with { Name = RonMods.Contracts.IModManager.VanillaProfileName } };
+        return manager;
+    }
+
+    private static async Task<RonMods.Contracts.FullResetResult> Never(IProgress<RonMods.Contracts.OperationProgress>? progress, CancellationToken ct)
+    {
+        progress?.Report(new("正在移除 mod 文件", 21, 37));
+        await Task.Delay(Timeout.Infinite, ct);
+        return new(null, true, []);
+    }
+
+    private static async Task StartReset(DialogWindow window)
+    {
+        await ((FullResetViewModel)window.DataContext!).ResetCommand.ExecuteAsync(null);
+        await Settle();
+    }
+
+    private static SettingsWindow Ue4ssSettings(RonMods.Contracts.Ue4ssStatus status, bool stored = false) =>
+        new(SamplesUe4ss.Manager(status, stored), _ => Task.FromResult(true));
+
+    private static FakeManager WithSetAside(int stay = 0)
+    {
+        var manager = new FakeManager { StayAside = stay };
+        manager.State = manager.State! with { SetAside = Samples.SetAside() };
+        return manager;
+    }
+
+    private static async Task ShowSection(DialogWindow window, string name)
+    {
+        window.GetVisualDescendants().OfType<Control>().Single(c => c.Name == name).BringIntoView();
+        await Settle();
+    }
+
+    private static RonMods.Contracts.ModPackage LinkedMod()
+    {
+        var mod = Samples.Mod("炸弹背心嫌犯", "1.1");
+        return mod with { Source = mod.Source with { NexusModId = 8536 } };
+    }
+
+    private static ImportWindow Import(RonMods.Contracts.PackageAnalysis analysis, RonMods.Contracts.ModPackage? existing = null) =>
+        new(new ImportViewModel(analysis, existing));
+
+    private static ImportViewModel Model(DialogWindow window) => (ImportViewModel)window.DataContext!;
+
+    private static async Task<int> RenderAll(string folder, string? filter)
+    {
+        var failures = 0;
+        foreach (var scene in Scenes())
+        {
+            if (filter is not null && !scene.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                Application.Current!.RequestedThemeVariant = variant;
+                var owner = new Window { Width = OwnerSize.Width, Height = OwnerSize.Height };
+                owner.Show();
+                var dialog = scene.Create();
+                try
+                {
+                    dialog.LimitTo(scene.WorkArea ?? OwnerSize);
+                    _ = dialog.ShowDialog<object?>(owner);
+                    dialog.SetRenderScaling(Scaling);
+                    await Settle();
+                    if (scene.Arrange is not null) await scene.Arrange(dialog);
+                    await Settle();
+
+                    var name = $"{scene.Name}.{(variant == ThemeVariant.Dark ? "dark" : "light")}.png";
+                    Save(dialog, Path.Combine(folder, name));
+                    var problems = Check(dialog, scene.WorkArea ?? OwnerSize);
+                    Console.WriteLine($"{name,-44} {dialog.ClientSize.Width:0}x{dialog.ClientSize.Height:0}  {(problems.Count == 0 ? "ok" : string.Join("; ", problems))}");
+                    failures += problems.Count;
+                    if (variant == ThemeVariant.Dark) RonMods.Tests.Shared.EnglishCheck.Report(scene.Name, dialog);
+                    // A dialog that is working holds itself open.
+                    if (dialog.DataContext is FullResetViewModel { IsWorking: true } busy) { busy.CancelCommand.Execute(null); await Task.Delay(20); await Settle(); }
+                }
+                finally
+                {
+                    dialog.Close();
+                    owner.Close();
+                    await Settle();
+                }
+            }
+        }
+        return failures;
+    }
+
+    internal static async Task Settle()
+    {
+        // Layout, bindings and deferred focus changes are queued on the dispatcher.
+        for (var i = 0; i < 3; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Yield();
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>The window must fit the work area, and every footer button must be fully inside the window.</summary>
+    internal static List<string> Check(DialogWindow dialog, Size workArea)
+    {
+        var problems = new List<string>();
+        var client = dialog.ClientSize;
+        if (client.Width > workArea.Width + 0.5 || client.Height > workArea.Height + 0.5)
+            problems.Add($"window {client.Width:0}x{client.Height:0} is larger than {workArea.Width:0}x{workArea.Height:0}");
+        var footers = dialog.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("footer")).ToList();
+        if (footers.Count == 0) problems.Add("no footer");
+        foreach (var button in footers.SelectMany(f => f.GetVisualDescendants().OfType<Button>()).Where(b => b.IsEffectivelyVisible))
+        {
+            var origin = button.TranslatePoint(default, dialog);
+            if (origin is null) { problems.Add("button not in window"); continue; }
+            var rect = new Rect(origin.Value, button.Bounds.Size);
+            if (rect.X < 0 || rect.Y < 0 || rect.Right > client.Width + 0.5 || rect.Bottom > client.Height + 0.5)
+                problems.Add($"button \"{button.Content}\" is outside the window ({rect})");
+        }
+        return problems;
+    }
+
+    /// <summary>Saves the rendered client area below a drawn title strip (the headless platform has no real title bar).</summary>
+    private static void Save(DialogWindow dialog, string path)
+    {
+        using var frame = dialog.CaptureRenderedFrame() ?? throw new InvalidOperationException("nothing was rendered");
+        const double captionHeight = 32;
+        var width = frame.PixelSize.Width;
+        var caption = (int)Math.Round(captionHeight * Scaling);
+        using var target = new RenderTargetBitmap(new PixelSize(width, frame.PixelSize.Height + caption), new Vector(96 * Scaling, 96 * Scaling));
+        using (var context = target.CreateDrawingContext())
+        {
+            var dipWidth = width / Scaling;
+            var dipHeight = frame.PixelSize.Height / Scaling;
+            context.FillRectangle(Brush(dialog, "RaisedBrush"), new Rect(0, 0, dipWidth, captionHeight));
+            var title = new FormattedText(dialog.Title ?? string.Empty, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(dialog.FontFamily), 12, Brush(dialog, "TextBrush"));
+            context.DrawText(title, new Point(12, (captionHeight - title.Height) / 2));
+            var close = new FormattedText("✕", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(dialog.FontFamily), 12, Brush(dialog, "TextMutedBrush"));
+            context.DrawText(close, new Point(dipWidth - 28, (captionHeight - close.Height) / 2));
+            context.DrawImage(frame, new Rect(0, 0, frame.PixelSize.Width, frame.PixelSize.Height), new Rect(0, captionHeight, dipWidth, dipHeight));
+            context.DrawRectangle(new Pen(Brush(dialog, "LineBrush"), 1), new Rect(0.5, 0.5, dipWidth - 1, dipHeight + captionHeight - 1));
+        }
+        target.Save(path, PngBitmapEncoderOptions.Default);
+    }
+
+    private static IBrush Brush(Window window, string key) =>
+        Application.Current!.TryGetResource(key, window.ActualThemeVariant, out var value) && value is IBrush brush ? brush : Brushes.Gray;
+}

@@ -1,0 +1,71 @@
+# Mirrorgun: source code
+
+Mirrorgun is a mod manager for the Steam version of Ready or Not (Windows x64). It is written in C# with .NET 10 and Avalonia 12.
+The interface is in English and Simplified Chinese, following the language of Windows. Code and comments are in English, some test names in Chinese.
+
+No open-source licence has been chosen yet.
+
+## Internet access
+
+All code that opens a network connection is in these three files:
+
+| File | Address | When |
+|---|---|---|
+| `src/RonMods.Nexus/NexusApi.cs` | `https://api.nexusmods.com/v2/graphql` | Update check at start-up if a linked mod was not checked for a day, "check updates", looking up or linking a mod page |
+| `src/RonMods.Nexus/Ue4ssDownload.cs` | The official UE4SS 4.0.0 release on GitHub | Only when the player presses the download button |
+| `src/RonMods.Updates/ProgramUpdates.cs` | Releases of this program on GitHub | Once a day, unless switched off, and when the player asks |
+
+- `NexusApi.cs` sends read-only GraphQL queries, without a key, login or cookies. `PageReader.cs` in the same folder builds the queries, and `PageStore.cs` caches the answers.
+- The headers `User-Agent`, `Application-Name` and `Application-Version` identify the program.
+- `Ue4ssDownload.cs` accepts the file only if its SHA-256 is the known value in `src/RonMods.Contracts/Ue4ss.cs`.
+- The automatic check starts in `src/RonMods.App/ViewModels/MainViewModel.Nexus.cs`.
+- Mod pages open in the player's browser (`src/RonMods.App/WindowShell.cs`). The game is started and verified through `steam://` links (`src/RonMods.Game/HostSystem.cs`).
+- Updates of the program are installed only with the author's signature (`src/RonMods.Updates/ReleaseInfo.cs`). There is no telemetry or crash upload. Logs are written to `%LocalAppData%\Mirrorgun\logs` only.
+
+## Texts
+
+Texts are written in Chinese where they are used, inside `Tr("…")` or `Trf($"…")`. The English ones are in `src/RonMods.Contracts/Texts/en/*.json`, by the Chinese text (see `src/RonMods.Contracts/Language.cs`). This lists every text without a translation:
+
+```
+dotnet run --project tools/texts -- check
+```
+
+## Projects
+
+| Project | Purpose |
+|---|---|
+| `RonMods.Contracts` | Shared types and interfaces |
+| `RonMods.Game` | Finds Steam and the game, starts it |
+| `RonMods.Archives` | Reads zip, 7z and rar archives |
+| `RonMods.Analysis` | Works out what an archive contains and where it belongs |
+| `RonMods.Paks` | Reads file lists of paks, finds conflicts |
+| `RonMods.Library` | Stores imported mods |
+| `RonMods.Deployment` | Installs and removes files, backs up originals, recovers after a crash |
+| `RonMods.Groups` | Groups and their export files |
+| `RonMods.Nexus` | Update checks and the UE4SS download |
+| `RonMods.Manager` | Connects the parts above |
+| `RonMods.Dialogs`, `RonMods.Ui`, `RonMods.App` | User interface |
+
+## Build
+
+Requirement: the .NET 10 SDK. NuGet packages are restored from nuget.org; versions are pinned in `Directory.Packages.props`.
+
+```
+sh tools/publish.sh
+```
+
+The program is written to `dist/Mirrorgun-<version>-win-x64/Mirrorgun.exe`. On Windows, run the script in Git Bash.
+
+## Tests
+
+Every folder in `tests` is a program of its own:
+
+```
+dotnet run --project tests/RonMods.Nexus.Tests
+```
+
+The tests use temporary folders and do not need the game. Two sets of test data are left out here, because they list files of other authors' mods and a private game folder.
+
+## AI disclosure
+
+Most of the code was written with generative AI (Claude), directed and tested by the author.

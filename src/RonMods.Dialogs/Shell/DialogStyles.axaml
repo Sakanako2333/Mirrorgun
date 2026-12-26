@@ -1,0 +1,201 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:RonMods.Dialogs.Shell"
+        x:Class="RonMods.Dialogs.Shell.DialogStyles">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <!-- Glyphs on a 16 x 16 grid. Filled ones use the even-odd rule so the mark inside is a hole. -->
+      <StreamGeometry x:Key="GlyphWarning">F0 M8,1.5 L15.2,14.5 H0.8 Z M7.2,6 V10.2 H8.8 V6 Z M7.2,11.3 V12.9 H8.8 V11.3 Z</StreamGeometry>
+      <StreamGeometry x:Key="GlyphDanger">F0 M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 Z M4.2,7.2 H11.8 V8.8 H4.2 Z</StreamGeometry>
+      <StreamGeometry x:Key="GlyphInfo">F0 M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 Z M7.2,7 H8.8 V11.8 H7.2 Z M7.2,4.2 H8.8 V5.8 H7.2 Z</StreamGeometry>
+      <StreamGeometry x:Key="GlyphSuccess">F0 M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 Z M4.3,8.3 L5.4,7.2 L7.1,8.9 L10.6,5.4 L11.7,6.5 L7.1,11.1 Z</StreamGeometry>
+      <StreamGeometry x:Key="GlyphChevronRight">M6,3.5 L10.5,8 L6,12.5</StreamGeometry>
+      <StreamGeometry x:Key="GlyphChevronDown">M3.5,6 L8,10.5 L12.5,6</StreamGeometry>
+      <StreamGeometry x:Key="GlyphArrow">M2.5,8 H13 M9.5,4.5 L13,8 L9.5,11.5</StreamGeometry>
+
+      <!-- A list row without the Fluent selection fill: the row content shows its own state. -->
+      <ControlTheme x:Key="RowItemTheme" TargetType="ListBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
+        <Setter Property="Padding" Value="6,2,18,2" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Background="{TemplateBinding Background}"
+                              BorderBrush="{TemplateBinding BorderBrush}"
+                              BorderThickness="{TemplateBinding BorderThickness}"
+                              CornerRadius="{TemplateBinding CornerRadius}"
+                              Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
+        <Style Selector="^:focus-visible">
+          <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+        </Style>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- ===== severity glyph ===== -->
+  <Style Selector="s|ToneIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Stretch" Value="None" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Margin" Value="0,2,8,0" />
+  </Style>
+  <Style Selector="s|ToneIcon:info">
+    <Setter Property="Data" Value="{StaticResource GlyphInfo}" />
+    <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}" />
+  </Style>
+  <Style Selector="s|ToneIcon:warning">
+    <Setter Property="Data" Value="{StaticResource GlyphWarning}" />
+    <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
+  </Style>
+  <Style Selector="s|ToneIcon:danger">
+    <Setter Property="Data" Value="{StaticResource GlyphDanger}" />
+    <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <Style Selector="s|ToneIcon:success">
+    <Setter Property="Data" Value="{StaticResource GlyphSuccess}" />
+    <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+  </Style>
+
+  <!-- ===== line glyphs ===== -->
+  <Style Selector="Path.glyph">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Stretch" Value="None" />
+    <Setter Property="Stroke" Value="{DynamicResource TextMutedBrush}" />
+    <Setter Property="StrokeThickness" Value="1.5" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="StrokeJoin" Value="Round" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Path.chevron">
+    <Setter Property="Data" Value="{StaticResource GlyphChevronRight}" />
+  </Style>
+  <Style Selector="Path.chevron.open">
+    <Setter Property="Data" Value="{StaticResource GlyphChevronDown}" />
+  </Style>
+  <Style Selector="Path.arrow">
+    <Setter Property="Data" Value="{StaticResource GlyphArrow}" />
+  </Style>
+
+  <!-- ===== text ===== -->
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.error">
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <Style Selector="TextBlock.warning">
+    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+  </Style>
+  <Style Selector="SelectableTextBlock">
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+
+  <!-- ===== layout pieces ===== -->
+  <Style Selector="Border.footer">
+    <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="24,12" />
+  </Style>
+  <Style Selector="Border.footer Button">
+    <Setter Property="MinWidth" Value="88" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <!-- An "info" finding has no fill; it keeps the notice padding so that the icons line up. -->
+  <Style Selector="Border.notice.plain">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="12,0" />
+  </Style>
+  <Style Selector="Button.compact">
+    <Setter Property="Padding" Value="10,3" />
+    <Setter Property="FontSize" Value="{DynamicResource FontCaption}" />
+  </Style>
+  <!-- Fluent draws hovered and disabled buttons with neutral colours; these keep what the button means. -->
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <Style Selector="Button.primary:not(:disabled) /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.primary:disabled">
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <!-- Room for the focus ring, which is drawn on the control's edge. -->
+  <Style Selector="RadioButton[Focusable=True]">
+    <Setter Property="Padding" Value="8,0,8,0" />
+  </Style>
+  <Style Selector="Border.divider">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource LineBrush}" />
+  </Style>
+
+  <!-- Scroll bars stay visible so that it is obvious when there is more to read. -->
+  <Style Selector="ScrollViewer">
+    <Setter Property="AllowAutoHide" Value="False" />
+  </Style>
+  <Style Selector="ListBox">
+    <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
+  </Style>
+  <Style Selector="ListBox.rows">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="ItemContainerTheme" Value="{StaticResource RowItemTheme}" />
+  </Style>
+
+  <!-- ===== text-like button for "show details" ===== -->
+  <Style Selector="Button.link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Padding" Value="2,0" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="LinkPresenter"
+                          Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}"
+                          CornerRadius="{TemplateBinding CornerRadius}"
+                          Padding="{TemplateBinding Padding}"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                          VerticalContentAlignment="Center" />
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.link:pointerover">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+  <Style Selector="Button.link:focus-visible">
+    <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="Button.link:disabled">
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+  </Style>
+  <Style Selector="Button.link TextBlock">
+    <Setter Property="TextDecorations" Value="Underline" />
+  </Style>
+</Styles>

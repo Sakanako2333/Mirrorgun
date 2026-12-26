@@ -1,0 +1,62 @@
+using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using RonMods.Contracts;
+using RonMods.Dialogs.Apply;
+using RonMods.Dialogs.Common;
+using RonMods.Dialogs.Findings;
+using RonMods.Dialogs.Import;
+using RonMods.Dialogs.Nexus;
+using RonMods.Dialogs.Packs;
+using RonMods.Dialogs.Reset;
+using RonMods.Dialogs.Settings;
+using RonMods.Dialogs.Shell;
+using RonMods.Ui;
+
+namespace RonMods.Dialogs;
+
+/// <summary>The modal windows of the app. Every method must be called on the UI thread with a visible owner.</summary>
+public sealed class Dialogs : IDialogs
+{
+    public Task<ImportDecision?> ShowImportAsync(Window owner, IImportSession session) =>
+        Show<ImportDecision?>(owner, new ImportWindow(new ImportViewModel(session)));
+
+    public Task<PackDecision?> ShowPackImportAsync(Window owner, PackPreview pack, string groupName, bool enable, Func<string, string?> validateName) =>
+        Show<PackDecision?>(owner, new PackImportWindow(new PackImportViewModel(pack, groupName, enable, validateName)));
+
+    public Task<NexusDecision?> ShowNexusModAsync(Window owner, NexusLookup lookup, IReadOnlyList<ModPackage> linkable) =>
+        Show<NexusDecision?>(owner, new NexusModWindow(new NexusModViewModel(lookup, linkable)));
+
+    public Task<bool> ShowApplyPreviewAsync(Window owner, DeploymentPreview preview) =>
+        Show<bool>(owner, new ApplyPreviewWindow(new ApplyPreviewViewModel(preview)));
+
+    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null) =>
+        Show<object?>(owner, new SettingsWindow(manager, openPage));
+
+    public Task ShowFullResetAsync(Window owner, IModManager manager) => Show<object?>(owner, new FullResetWindow(new FullResetViewModel(manager)));
+
+    public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>
+        Show<object?>(owner, new EnvironmentWindow(new EnvironmentViewModel(report)));
+
+    public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive) =>
+        Show<bool>(owner, new ConfirmWindow(new ConfirmViewModel(title, message, confirmText, destructive)));
+
+    public Task<bool?> ChooseAsync(Window owner, string title, string message, string first, string second) =>
+        Show<bool?>(owner, new ChooseWindow(new ChooseViewModel(title, message, first, second)));
+
+    public Task<string?> PromptAsync(Window owner, string title, string label, string initial, string confirmText, Func<string, string?> validate) =>
+        Show<string?>(owner, new PromptWindow(new PromptViewModel(title, label, initial, confirmText, validate)));
+
+    public Task ShowErrorAsync(Window owner, string title, string message)
+    {
+        ErrorWindow? window = null;
+        var model = new ErrorViewModel(title, message, text => window?.Clipboard is { } clipboard ? clipboard.SetTextAsync(text) : Task.CompletedTask);
+        window = new ErrorWindow(model);
+        return Show<object?>(owner, window);
+    }
+
+    private static Task<T> Show<T>(Window owner, DialogWindow window)
+    {
+        window.PrepareFor(owner);
+        return window.ShowDialog<T>(owner);
+    }
+}

@@ -1,0 +1,119 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RonMods.Contracts;
+
+namespace RonMods.Updates;
+
+/// <summary>
+/// &lt;DataRoot&gt;/update: ready/ holds the next version (Mirrorgun.exe, update.json, update.json.sig), incoming/ one that is
+/// not checked yet, memory.json what happened. ready/ is only ever made by renaming incoming/, so it is complete.
+/// </summary>
+internal sealed class UpdateFolder(string root, string publicKey)
+{
+    public const string ProgramName = "Mirrorgun.exe";
+    private string Ready => Path.Combine(root, "ready");
+    public string Incoming => Path.Combine(root, "incoming");
+    public string ReadyProgram => Path.Combine(Ready, ProgramName);
+    private string MemoryFile => Path.Combine(root, "memory.json");
+
+    public UpdateMemory Memory
+    {
+        get
+        {
+            try { return JsonSerializer.Deserialize(File.ReadAllBytes(MemoryFile), ReleaseJson.Default.UpdateMemory) ?? new(null, null, false, null); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(null, null, false, null); }
+        }
+        set
+        {
+            try
+            {
+                Directory.CreateDirectory(root);
+                File.WriteAllBytes(MemoryFile + ".tmp", JsonSerializer.SerializeToUtf8Bytes(value, ReleaseJson.Default.UpdateMemory));
+                File.Move(MemoryFile + ".tmp", MemoryFile, overwrite: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* asked again next time */ }
+        }
+    }
+
+    /// <summary>The version that waits, checked again completely: it has been lying on the disk where anybody could change it.</summary>
+    public ReleaseInfo? ReadReady()
+    {
+        try
+        {
+            if (!File.Exists(ReadyProgram)) return null;
+            var info = ReleaseInfo.Read(File.ReadAllBytes(Path.Combine(Ready, ReleaseInfo.FileName)), File.ReadAllBytes(Path.Combine(Ready, ReleaseInfo.SignatureName)), publicKey);
+            return info is not null && IsProgram(ReadyProgram, info) ? info : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public static bool IsProgram(string path, ReleaseInfo info)
+    {
+        using var stream = File.OpenRead(path);
+        return stream.Length == info.Size && Convert.ToHexStringLower(SHA256.HashData(stream)) == info.Sha256.ToLowerInvariant();
+    }
+
+    /// <summary>What a package says about itself, when the author signed it.</summary>
+    public ReleaseInfo? ReadPackage(string zip)
+    {
+        try
+        {
+            using var archive = ZipFile.OpenRead(zip);
+            return Small(archive, ReleaseInfo.FileName) is { } json && Small(archive, ReleaseInfo.SignatureName) is { } signature ? ReleaseInfo.Read(json, signature, publicKey) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
+
+    private static ZipArchiveEntry? Entry(ZipArchive archive, string name) => archive.Entries.FirstOrDefault(e => e.FullName == "Mirrorgun/" + name);
+
+    private static byte[]? Small(ZipArchive archive, string name)
+    {
+        if (Entry(archive, name) is not { Length: > 0 and <= ReleaseInfo.MaxBytes } entry) return null;
+        using var from = entry.Open();
+        using var to = new MemoryStream();
+        from.CopyTo(to);
+        return to.ToArray();
+    }
+
+    /// <summary>Takes the program out of the package and makes it the one that waits. False when it is not what the author published.</summary>
+    public bool Take(string zip, ReleaseInfo info, CancellationToken ct)
+    {
+        var folder = Path.Combine(Incoming, "unpacked");
+        Clear(folder);
+        Directory.CreateDirectory(folder);
+        using (var archive = ZipFile.OpenRead(zip))
+        {
+            if (Entry(archive, ProgramName) is not { } program || program.Length != info.Size) return false;
+            foreach (var name in new[] { ReleaseInfo.FileName, ReleaseInfo.SignatureName })
+                File.WriteAllBytes(Path.Combine(folder, name), Small(archive, name) ?? []);
+            using var from = program.Open();
+            using var to = File.Create(Path.Combine(folder, ProgramName));
+            var buffer = new byte[1 << 16];
+            long done = 0;
+            for (int read; (read = from.Read(buffer)) > 0;)
+            {
+                ct.ThrowIfCancellationRequested();
+                if ((done += read) > info.Size) return false;
+                to.Write(buffer, 0, read);
+            }
+            to.Flush(flushToDisk: true);
+        }
+        // The package has its own copy of what was read; it has to be the same release.
+        if (ReleaseInfo.Read(File.ReadAllBytes(Path.Combine(folder, ReleaseInfo.FileName)), File.ReadAllBytes(Path.Combine(folder, ReleaseInfo.SignatureName)), publicKey) is not { } inside
+            || inside.Sha256 != info.Sha256 || inside.Version != info.Version || !IsProgram(Path.Combine(folder, ProgramName), info)) return false;
+        Clear(Ready);
+        Directory.Move(folder, Ready);
+        Clear(Incoming);
+        return true;
+    }
+
+    public void ClearReady() => Clear(Ready);
+    public void ClearIncoming() => Clear(Incoming);
+
+    private static void Clear(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* overwritten or refused later */ }
+    }
+}

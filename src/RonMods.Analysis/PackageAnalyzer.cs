@@ -1,0 +1,146 @@
+using RonMods.Contracts;
+
+namespace RonMods.Analysis;
+
+/// <summary>Decides, file by file, what the content of a mod archive is and where it goes. Reads nothing from disk.</summary>
+public sealed class PackageAnalyzer : IPackageAnalyzer
+{
+    public PackageAnalysis Analyze(PackageListing listing)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+        var items = Classifier.Classify(listing.Entries ?? [], listing.SourceName, out var scripts, out var namedFolder);
+        var (name, version, source) = SourceNames.Parse(listing.SourceName);
+
+        var questions = VoiceQuestions(items, name);
+        var variants = Variants.Build(items, out var collidingPaths, out var doubtfulPaths);
+
+        var installable = items.Any(i => i.Target is not null || i.LooseVoiceFolder is not null);
+        var wrongPackage = installable ? null : ScriptScan.WrongPackage(items, listing.SourceName);
+        var loader = wrongPackage is null ? scripts.Loader(items) : null;
+        var loaderOnly = !installable && loader is { Complete: true };
+        var modsTxt = scripts.ModsTxt(items);
+        var issues = Issues.Build(items, listing.Rejected ?? [], collidingPaths, doubtfulPaths,
+            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder));
+
+        var files = items.Select(i => new PlannedFile(i.Path, i.Entry.Size, i.Kind, i.Target)).ToList();
+        return new PackageAnalysis(name, version, source, files, variants, questions, issues)
+        {
+            Loader = loader,
+            IsLoaderOnly = loaderOnly,
+            ModsTxtPath = modsTxt,
+            NamedScriptFolder = namedFolder,
+        };
+    }
+
+    public IReadOnlyList<ModFile> Resolve(PackageAnalysis analysis, ImportChoices choices)
+    {
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(choices);
+        var selectedOptions = choices.SelectedOptions ?? new Dictionary<string, IReadOnlySet<string>>();
+        var voiceFolders = choices.VoiceFolders ?? new Dictionary<string, string>();
+
+        foreach (var key in selectedOptions.Keys)
+            if (analysis.Variants.All(v => v.Id != key)) throw new ImportChoiceException(Trf($"选择里有这个 mod 没有的选项组“{key}”。请重新打开导入窗口再选一次。"));
+        foreach (var key in voiceFolders.Keys)
+            if (analysis.VoiceQuestions.All(q => q.Id != key)) throw new ImportChoiceException(Trf($"选择里有这个 mod 没有的语音问题“{key}”。请重新打开导入窗口再选一次。"));
+
+        // A file is left out as soon as one group lists it and none of the ticked options of that group contains it.
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        var languages = new Dictionary<string, FileLanguage>(StringComparer.Ordinal);
+        foreach (var group in analysis.Variants)
+        {
+            if (!selectedOptions.TryGetValue(group.Id, out var picked) || picked is null)
+                throw new ImportChoiceException(Trf($"还没有为“{group.Title}”做出选择。"));
+            foreach (var id in picked)
+                if (group.Options.All(o => o.Id != id)) throw new ImportChoiceException(Trf($"“{group.Title}”里没有选项“{id}”。请重新选择。"));
+            if (group.Mode == SelectionMode.ExactlyOne && picked.Count != 1)
+                throw new ImportChoiceException(picked.Count == 0 ? Trf($"“{group.Title}”需要选一个。") : Trf($"“{group.Title}”只能选一个。"));
+
+            var kept = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var option in group.Options)
+                if (picked.Contains(option.Id)) kept.UnionWith(option.SourcePaths);
+            foreach (var option in group.Options)
+                foreach (var path in option.SourcePaths)
+                    if (!kept.Contains(path)) excluded.Add(path);
+            if (group.Options.Any(o => o.FollowsLanguage && picked.Contains(o.Id)))
+                foreach (var option in group.Options.Where(o => o.Language is not null))
+                    foreach (var path in option.SourcePaths) languages[path] = new FileLanguage(group.Id, option.Language!);
+        }
+
+        var voiceTargets = new Dictionary<string, InstallTarget>(StringComparer.Ordinal);
+        foreach (var question in analysis.VoiceQuestions)
+        {
+            var anySelected = question.SourcePaths.Any(p => !excluded.Contains(p));
+            if (!voiceFolders.TryGetValue(question.Id, out var folder) || string.IsNullOrWhiteSpace(folder))
+            {
+                if (!anySelected) continue;
+                var where = question.SourceFolder.Length == 0 ? Tr("压缩包根目录") : $"“{question.SourceFolder}”";
+                throw new ImportChoiceException(Trf($"还没有选择{where}里的语音属于哪个角色。"));
+            }
+            folder = folder.Trim();
+            if (folder.Contains('/') || folder.Contains('\\') || !SafePath.TryNormalize(folder, out var safeFolder, out _) || safeFolder.Contains('/'))
+                throw new ImportChoiceException(Trf($"“{folder}”不能用作角色文件夹的名字。请只填文件夹名，不要带路径或特殊符号。"));
+            if (VoiceCharacters.TryGet(safeFolder, out var stock)) safeFolder = stock;
+            foreach (var path in question.SourcePaths)
+            {
+                var fileName = path[(path.LastIndexOf('/') + 1)..];
+                voiceTargets[path] = InstallTarget.Create(TargetRoot.Game, $"{GameFolders.VoiceMod}/{safeFolder}/{fileName}");
+            }
+        }
+
+        var result = new List<ModFile>(analysis.Files.Count);
+        var taken = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in analysis.Files)
+        {
+            var target = file.Target ?? voiceTargets.GetValueOrDefault(file.SourcePath);
+            // A copy of a game file, and UE4SS itself, keep their kind but have no place to go: never part of the install.
+            var selected = !excluded.Contains(file.SourcePath) && !(target is null && file.Kind.CanDeploy());
+            var language = languages.GetValueOrDefault(file.SourcePath);
+            // Only one language is in the game at a time.
+            if (selected && target is not null && !taken.TryAdd(target.Key + language?.Language, file.SourcePath))
+                throw new ImportChoiceException(Trf($"“{file.SourcePath}”和“{taken[target.Key + language?.Language]}”会装到游戏里的同一个位置（{target.RelativePath}）。请只保留其中一个。"));
+            result.Add(new ModFile(file.SourcePath, file.Kind, target, file.Size, selected) { Language = selected ? language : null });
+        }
+        return result;
+    }
+
+    private static List<VoiceFolderQuestion> VoiceQuestions(List<Item> items, string modName)
+    {
+        var questions = new List<VoiceFolderQuestion>();
+        foreach (var folder in items.Where(i => i.LooseVoiceFolder is not null).GroupBy(i => i.LooseVoiceFolder!, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(g => g.Key, NaturalComparer.Instance))
+        {
+            questions.Add(new VoiceFolderQuestion(
+                $"q{questions.Count + 1}",
+                folder.Key,
+                folder.Select(i => i.Path).ToList(),
+                SuggestCharacters(folder.Key + "/" + modName)));
+        }
+        return questions;
+    }
+
+    /// <summary>Stock character names that appear in the folder or mod name as whole words, longest first.</summary>
+    private static List<string> SuggestCharacters(string text)
+    {
+        var found = new List<(string Name, int Position)>();
+        foreach (var name in VoiceCharacters.All)
+        {
+            var from = 0;
+            while (from < text.Length)
+            {
+                var at = text.IndexOf(name, from, StringComparison.OrdinalIgnoreCase);
+                if (at < 0) break;
+                var end = at + name.Length;
+                if ((at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (end == text.Length || !char.IsLetterOrDigit(text[end])))
+                {
+                    found.Add((name, at));
+                    break;
+                }
+                from = at + 1;
+            }
+        }
+        var result = found.OrderByDescending(f => f.Name.Length).ThenBy(f => f.Position).Select(f => f.Name).ToList();
+        if (!result.Contains("SWATJudge") && text.Contains("judge", StringComparison.OrdinalIgnoreCase)) result.Add("SWATJudge");
+        return result.Take(5).ToList();
+    }
+}

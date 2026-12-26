@@ -1,0 +1,45 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Apply"
+                x:Class="RonMods.Dialogs.Apply.ApplyPreviewWindow"
+                x:DataType="vm:ApplyPreviewViewModel"
+                Title="{l:Tr '应用改动'}"
+                Width="720" MinWidth="460" MaxHeight="900" CanResize="True">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <TextBlock Name="SummaryText" Margin="24,20,24,12" Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="22" />
+    <vm:PreviewListBox x:Name="Rows" Grid.Row="1" Classes="rows" ItemsSource="{Binding Rows}" IsVisible="{Binding HasRows}"
+                       Margin="16,0,6,8" AutomationProperties.Name="{l:Tr '改动的文件'}">
+      <vm:PreviewListBox.DataTemplates>
+        <DataTemplate DataType="vm:NoticeRow">
+          <s:NoticeView DataContext="{Binding Notice}" Margin="0,2,0,6" />
+        </DataTemplate>
+        <DataTemplate DataType="vm:SectionRow">
+          <StackPanel Margin="0,10,0,2" Spacing="2">
+            <TextBlock Classes="label" Text="{Binding Title}" />
+            <TextBlock Classes="caption" Text="{Binding Explanation}" IsVisible="{Binding HasExplanation}" TextWrapping="Wrap" />
+          </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="vm:GroupRow">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Path Classes="glyph chevron" Classes.open="{Binding IsExpanded}" Margin="0,0,6,0" />
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" Margin="16,0,0,0" />
+          </Grid>
+        </DataTemplate>
+        <DataTemplate DataType="vm:FileRow">
+          <Grid ColumnDefinitions="*,Auto" Margin="22,0,0,0">
+            <TextBlock Classes="path" Text="{Binding Path}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Size}" VerticalAlignment="Center" Margin="16,0,0,0" />
+          </Grid>
+        </DataTemplate>
+      </vm:PreviewListBox.DataTemplates>
+    </vm:PreviewListBox>
+    <Border Grid.Row="2" Classes="footer">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Name="ApplyButton" Classes="primary" Content="{l:Tr '应用'}" Command="{Binding ApplyCommand}" IsVisible="{Binding CanApply}" />
+        <Button Name="CancelButton" Content="{Binding CancelText}" Command="{Binding CancelCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

@@ -1,0 +1,61 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Packs"
+                x:Class="RonMods.Dialogs.Packs.PackImportWindow"
+                x:DataType="vm:PackImportViewModel"
+                Title="{l:Tr '导入分组'}"
+                Width="640" SizeToContent="Height" MinHeight="180" MaxHeight="580" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Name="Body" Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20,24,20" Spacing="18">
+        <StackPanel Spacing="6">
+          <TextBlock Name="NameLabel" Classes="label" Text="{l:Tr '分组名称'}" />
+          <TextBox Name="NameBox" Text="{Binding GroupName}" MaxLength="100" AutomationProperties.LabeledBy="{Binding #NameLabel}" />
+          <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasNameError}">
+            <s:ToneIcon Tone="Danger" />
+            <TextBlock Name="NameErrorText" Grid.Column="1" Classes="error" Text="{Binding NameError}" TextWrapping="Wrap" />
+          </Grid>
+          <TextBlock Classes="caption" Text="{Binding SourceLine}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceLine}" />
+        </StackPanel>
+
+        <StackPanel Spacing="4">
+          <TextBlock Classes="label" Text="{Binding ModsLabel}" />
+          <ListBox Name="Rows" Classes="rows" ItemsSource="{Binding Rows}" MaxHeight="226" Margin="-8,0,0,0" AutomationProperties.Name="{Binding ModsLabel}">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:PackModRow">
+                <Grid ColumnDefinitions="*,72,184" Background="Transparent">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" MaxWidth="176" />
+                    <TextBlock Classes="warning" FontSize="12" Text="{l:Tr '含脚本'}" IsVisible="{Binding HasCode}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr '里面有会在你电脑上运行的代码。'}" />
+                    <TextBlock Classes="caption" Text="{Binding Version}" IsVisible="{Binding HasVersion}" VerticalAlignment="Center"
+                               MaxWidth="68" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Version}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Size}" TextAlignment="Right" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Status}" ToolTip.Tip="{Binding StatusTip}" FontSize="13" VerticalAlignment="Center" Margin="16,0,0,0" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Classes="caption" Text="{Binding OtherVersionNote}" IsVisible="{Binding HasOtherVersionNote}" TextWrapping="Wrap" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <StackPanel Spacing="2">
+          <CheckBox Name="EnableBox" IsChecked="{Binding Enable}" Content="{l:Tr '导入后启用这些 mod'}" />
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '只在当前方案里启用。启用后还要点“应用”，mod 才会放进游戏。'}" />
+        </StackPanel>
+
+        <StackPanel Spacing="2" IsVisible="{Binding AsksForTrust}">
+          <CheckBox Name="TrustBox" IsChecked="{Binding TrustCode}" IsEnabled="{Binding Enable}" Content="{l:Tr '我信任分享的人，一起启用'}" />
+          <TextBlock Name="TrustNoteText" Classes="caption" TextWrapping="Wrap" Text="{Binding TrustNote}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Name="ImportButton" Classes="primary" Content="{l:Tr '导入分组'}" Command="{Binding ImportCommand}" />
+        <Button Name="CancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

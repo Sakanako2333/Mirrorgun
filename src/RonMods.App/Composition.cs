@@ -1,0 +1,37 @@
+using RonMods.Analysis;
+using RonMods.Archives;
+using RonMods.Contracts;
+using RonMods.Deployment;
+using RonMods.Game;
+using RonMods.Groups;
+using RonMods.Library;
+using RonMods.Manager;
+using RonMods.Nexus;
+using RonMods.Paks;
+
+namespace RonMods.App;
+
+/// <summary>The one place that knows the concrete modules.</summary>
+internal static class Composition
+{
+    public static IModManager CreateManager(IAppPaths paths)
+    {
+        var priority = new PakPriority();
+        return new ModManager(
+            new GameLocator(paths),
+            new EnvironmentInspector(),
+            new ArchiveService(),
+            new PackageAnalyzer(),
+            new PakReader(),
+            priority,
+            new ConflictDetector(priority),
+            new LoadOrderPlanner(priority),
+            new ModStore(paths),
+            new DeploymentEngineFactory(Path.Combine(paths.DataRoot, "deploy")),
+            new GroupStore(paths),
+            new ModPackService(),
+            new NexusClient(paths),
+            new StockFileWatch(paths),
+            new Ue4ssDownload());
+    }
+}

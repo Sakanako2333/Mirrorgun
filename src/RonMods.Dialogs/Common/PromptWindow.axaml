@@ -1,0 +1,28 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Common"
+                x:Class="RonMods.Dialogs.Common.PromptWindow"
+                x:DataType="vm:PromptViewModel"
+                Title="{Binding Title}"
+                Width="460" SizeToContent="Height" MinHeight="150" MaxHeight="420" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20,24,18" Spacing="8">
+        <TextBlock Name="FieldLabel" Text="{Binding Label}" TextWrapping="Wrap" />
+        <TextBox Name="Input" Text="{Binding Text}" MaxLength="200" AutomationProperties.LabeledBy="{Binding #FieldLabel}" />
+        <!-- The line keeps its height so that the window does not jump while typing. -->
+        <Grid ColumnDefinitions="Auto,*" MinHeight="20">
+          <s:ToneIcon Tone="Danger" IsVisible="{Binding HasVisibleError}" />
+          <TextBlock Name="ErrorText" Grid.Column="1" Classes="error" Text="{Binding VisibleError}" TextWrapping="Wrap" />
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Name="ConfirmButton" Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+        <Button Name="CancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

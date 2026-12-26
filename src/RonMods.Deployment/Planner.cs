@@ -1,0 +1,1345 @@
+using RonMods.Contracts;
+
+namespace RonMods.Deployment;
+
+internal sealed class Plan
+{
+    // Run order: Vacate (everything that has to leave its place), MkDirs, Arrive.
+    public List<JournalOp> Vacate { get; } = [];
+    public List<JournalOp> MkDirs { get; } = [];
+    public List<JournalOp> Arrive { get; } = [];
+    public List<string> Cleanup { get; } = [];
+    public List<string> RemoveDirs { get; } = [];
+    public List<string> PruneDirs { get; } = [];
+    public List<DeployStep> Steps { get; } = [];
+    public List<DriftedFile> Drift { get; } = [];
+    public List<string> Warnings { get; } = [];
+    /// <summary>Entries of the next manifest that are known before running.</summary>
+    public List<ManifestEntry> Entries { get; } = [];
+    /// <summary>Entries that are completed from the result of their Place step.</summary>
+    public List<(JournalOp Op, ManifestEntry Entry)> Placed { get; } = [];
+    public List<DirRef> CreatedDirs { get; } = [];
+    /// <summary>Bytes that will be written, by the folder whose volume receives them.</summary>
+    public Dictionary<string, long> SpaceNeeded { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Bytes of paks that are copied only because the user did not choose to save space.</summary>
+    public long SeparateCopyBytes { get; set; }
+    /// <summary>Files with the right content that are not in the manifest yet.</summary>
+    public int Unrecorded { get; set; }
+    public SetAsideManifest? SetAside { get; set; }
+    public List<DirRef> HandedOver { get; } = [];
+    public List<DirRef> LeftInPlace { get; } = [];
+    public List<DirRef> FoundFiles { get; } = [];
+    public List<PlayerFileStep> PlayerFiles { get; } = [];
+    /// <summary>Wanted files that are deliberately not installed.</summary>
+    public List<SkippedFile> Skipped { get; } = [];
+    public List<DamagedSource> DamagedSources { get; } = [];
+
+    public Journal ToJournal(string txId) => new()
+    {
+        TxId = txId, Ops = [.. Vacate, .. MkDirs, .. Arrive], Cleanup = Cleanup, RemoveDirs = RemoveDirs, PruneDirs = PruneDirs,
+    };
+}
+
+/// <summary>Compares what should be installed with the manifest and the disk. Reads only.</summary>
+internal sealed partial class Planner
+{
+    private enum Status { None, Ours, Missing, Changed, Unsafe }
+    private enum Incoming { None, Keep, Convert, Adopt, Skip, Damaged, Needed, Relocate, Place, KeepPlayer, Carry }
+
+    private sealed class Slot(InstallTarget target, string path)
+    {
+        public InstallTarget Target { get; } = target;
+        public string Path { get; } = path;
+        public ManifestEntry? Entry;
+        public Status Status;
+        public FileStat? Stat;
+        public DesiredFile? Desired;
+        public Incoming In;
+        public Slot? RelocateFrom;
+        public bool Claimed;
+        public bool? ActuallyLinked;
+        /// <summary>Set for files that may carry changes of the player.</summary>
+        public PlayerKey? Key;
+        /// <summary>KeepPlayer: the player's file stays, but the mod's own version of it is another one now.</summary>
+        public bool NewBase;
+        /// <summary>The player's changed file belongs to an older version and makes room for the new one.</summary>
+        public bool Outdated;
+        /// <summary>Carry: the player's version that goes to this place; Stored when it comes out of player-files.</summary>
+        public string? CarryFrom;
+        public StoredFile? Stored;
+        /// <summary>The player's version goes from here to the other layout.</summary>
+        public bool CarriedAway;
+    }
+
+    private readonly IFileSystem _fs;
+    private readonly GameInstall _game;
+    private readonly Manifest _manifest;
+    private readonly string _txId;
+    private readonly int _maxPath;
+    private readonly CancellationToken _ct;
+    private readonly string _originals;
+    private readonly string _libraryRoot;
+    private readonly Plan _plan = new();
+    private readonly Dictionary<string, string?> _dirProblems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _hashes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FileStat?> _sourceStats = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _knownDirs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _plannedDirs = new(StringComparer.OrdinalIgnoreCase);
+
+    public Planner(IFileSystem fs, GameInstall game, string gameId, string libraryRoot, Manifest manifest, LoadStatus manifestStatus, string txId, int maxPath, string playerRoot, CancellationToken ct)
+    {
+        (_fs, _game, _gameId, _manifest, _manifestStatus, _txId, _maxPath, _ct) = (fs, game, gameId, manifest, manifestStatus, txId, maxPath, ct);
+        _libraryRoot = Path.GetFullPath(libraryRoot);
+        _playerRoot = Path.GetFullPath(playerRoot);
+        // One library can serve several game folders; each has its own originals.
+        _originals = Path.Combine(_libraryRoot, "originals", gameId);
+    }
+
+    private readonly string _gameId;
+    private readonly LoadStatus _manifestStatus;
+    private bool? _recordsLost;
+
+    /// <summary>
+    /// We installed files and no longer know which: the manifest is damaged, or it is gone while originals we backed
+    /// up are still in the library. A manifest that is merely missing is a game we never touched.
+    /// </summary>
+    private bool RecordsLost => _recordsLost ??= _manifestStatus == LoadStatus.Damaged ||
+        (_manifestStatus == LoadStatus.Missing && new[] { TargetRoot.Game, TargetRoot.LocalAppData }
+            .Any(root => _fs.ListFiles(Path.Combine(_originals, root.ToString())).Any(f => !StateFiles.IsReserved(f))));
+
+    private string RootDir(TargetRoot root) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(root == TargetRoot.Game ? _game.RootPath : _game.LocalAppDataPath));
+
+    private string Resolve(InstallTarget target) =>
+        Path.Combine(RootDir(target.Root), target.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    private string BackupPath(InstallTarget target) =>
+        Path.Combine(_originals, target.Root.ToString(), target.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    /// <summary>Where a file goes that must not be put back but is not ours to delete: an outdated backup, or a file the player put over one of ours.</summary>
+    private string SupersededPath(InstallTarget target) =>
+        Path.Combine(_originals, "_superseded", _txId, target.Root.ToString(), target.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    /// <summary>The same for any path below the game, the save folder or the backups. Null for other places.</summary>
+    private string? AsidePath(string path, string suffix)
+    {
+        foreach (var root in new[] { TargetRoot.Game, TargetRoot.LocalAppData })
+            if (path.StartsWith(RootDir(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return Path.Combine(_originals, "_superseded", _txId, root.ToString(), Path.GetRelativePath(RootDir(root), path)) + suffix;
+        return path.StartsWith(_originals + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(_originals, "_superseded", _txId, Path.GetRelativePath(_originals, path)) + suffix : null;
+    }
+
+    /// <summary>
+    /// An earlier run may have left a file under the temporary name this run is about to use, because it was not ours
+    /// to delete. It is moved to the kept files first: in the way it would stop the run, and undoing would take it for ours.
+    /// </summary>
+    private void FreeName(string path, string suffix)
+    {
+        var name = path + suffix;
+        if (_fs.Stat(name) is not { IsDirectory: false } left || AsidePath(path, suffix.Replace(".ronmods-", ".earlier-", StringComparison.Ordinal)) is not { } to) return;
+        EnsureLibraryDirs(to);
+        AddSpace(name, to, left.Size);
+        _plan.Vacate.Add(MoveOp(name, to, foreign: true));
+        _plan.Warnings.Add(Trf($"{name} 是以前的操作留下的旧文件，没有删除，移到了 {to}。确认不需要后可以手动删除。"));
+    }
+
+    // ---------- drift ----------
+
+    public List<DriftedFile> Drift()
+    {
+        Classify();
+        return _plan.Drift;
+    }
+
+    private List<Slot> Classify()
+    {
+        var slots = new List<Slot>(_manifest.Entries.Count);
+        foreach (var entry in _manifest.Entries)
+        {
+            _ct.ThrowIfCancellationRequested();
+            var target = InstallTarget.Create(entry.Root, entry.RelativePath);
+            var slot = new Slot(target, Resolve(target)) { Entry = entry, Key = PlayerStore.Keeps(entry.Kind) ? PlayerStore.KeyOf(entry.Kind, target) : null };
+            slots.Add(slot);
+            if (PathProblem(target, slot.Path) is { } problem)
+            {
+                slot.Status = Status.Unsafe;
+                _plan.Warnings.Add(Trf($"{slot.Path} 没有处理：{problem}。"));
+                continue;
+            }
+            slot.Stat = _fs.Stat(slot.Path);
+            slot.Status = StatusOf(entry, slot.Path, slot.Stat);
+            if (slot.Status == Status.Missing) _plan.Drift.Add(new DriftedFile(target, DriftKind.Missing, entry.ModName));
+            else if (slot.Status == Status.Changed && slot.Key is null) _plan.Drift.Add(new DriftedFile(target, DriftKind.Changed, entry.ModName));
+            else if (entry.HasBackup && _fs.Stat(BackupPath(target)) is null) _plan.Drift.Add(new DriftedFile(target, DriftKind.BackupMissing, entry.ModName) { FixedByApply = false });
+        }
+        return slots;
+    }
+
+    /// <summary>Is the file at the target still the one we installed?</summary>
+    private Status StatusOf(ManifestEntry entry, string path, FileStat? stat)
+    {
+        if (stat is null) return Status.Missing;
+        // A file the player may edit is ours only by content: file times have coarse steps on some disks, and an edit
+        // of the same length right after installing keeps both size and time. These files are small.
+        var contentDecides = PlayerStore.Keeps(entry.Kind) && entry.Sha256 is not null;
+        if (stat.Size == entry.Size && stat.MtimeTicks == entry.MtimeTicks && !contentDecides) return Status.Ours;
+        // Being the same file as the library copy proves nothing: writing into a hard link changes both.
+        // Same size, other time: a tool that copied the game folder without keeping times. Only the content can tell.
+        if (stat.Size == entry.Size && entry.Sha256 is not null && Hash(path) == entry.Sha256) return Status.Ours;
+        return Status.Changed;
+    }
+
+    // ---------- plan ----------
+
+    /// <param name="restoreOrphans">Also put back backups the manifest does not know (after a lost manifest).</param>
+    public Plan Build(IReadOnlyList<DesiredFile> desired, bool restoreOrphans)
+    {
+        var slots = Classify();
+        var byKey = slots.ToDictionary(s => s.Target.Key);
+        var wanted = new HashSet<string>();
+        foreach (var file in desired)
+        {
+            _ct.ThrowIfCancellationRequested();
+            Validate(file);
+            if (!wanted.Add(file.Target.Key)) throw new DeploymentException(Trf($"有两个文件要装到同一个位置：{file.Target.RelativePath}。没有做任何改动。"));
+            if (!byKey.TryGetValue(file.Target.Key, out var slot))
+            {
+                var path = Resolve(file.Target);
+                if (PathProblem(file.Target, path) is { } problem)
+                    throw new DeploymentException(Trf($"不能写入 {path}：{problem}。没有做任何改动。"));
+                slot = new Slot(file.Target, path) { Stat = _fs.Stat(path) };
+                slots.Add(slot);
+                byKey.Add(file.Target.Key, slot);
+            }
+            else if (slot.Status == Status.Unsafe)
+            {
+                throw new DeploymentException(Trf($"不能写入 {slot.Path}：{PathProblem(slot.Target, slot.Path)}。没有做任何改动。"));
+            }
+            slot.Desired = file;
+            if (file.KeepsPlayerChanges) slot.Key ??= PlayerStore.KeyOf(file.Kind, file.Target);
+        }
+        PreparePlayerFiles(slots);
+        FindDamagedSources(slots);
+
+        foreach (var slot in slots)
+            if (slot.Desired is { } file) slot.In = Decide(slot, file);
+        foreach (var slot in slots)
+            if (slot.In == Incoming.Needed) ChooseSource(slot, slots);
+        foreach (var slot in slots)
+            if (slot.Desired is { } file && slot.In is Incoming.Place or Incoming.Convert && _damaged.ContainsKey(file.SourcePath)) RefuseDamaged(slot, file);
+        foreach (var slot in slots)
+        {
+            _ct.ThrowIfCancellationRequested();
+            Emit(slot);
+        }
+        foreach (var putBack in _afterCarry) putBack();
+        if (restoreOrphans) RestoreOrphans(byKey);
+        // In every plan, so that a preview shows exactly what applying does.
+        RemoveUnrecorded(byKey, restoreOrphans);
+        FinishPlayerFiles(slots);
+        CarryLeftInPlace(restoreOrphans);
+        SetFoundAside();
+        PlanDirectoryRemoval();
+        SettleLostBackups();
+        return _plan;
+    }
+
+    /// <summary>
+    /// A lost backup cannot be repaired, so it is no reason to apply as long as the record that misses it stays. When
+    /// the record goes (the mod is switched off), applying does end it.
+    /// </summary>
+    private void SettleLostBackups()
+    {
+        var waiting = _plan.Entries.Concat(_plan.Placed.Select(p => p.Entry)).Where(e => e.HasBackup).Select(e => InstallTarget.Create(e.Root, e.RelativePath).Key).ToHashSet();
+        for (var i = 0; i < _plan.Drift.Count; i++)
+            if (_plan.Drift[i] is { Kind: DriftKind.BackupMissing } lost) _plan.Drift[i] = lost with { FixedByApply = !waiting.Contains(lost.Target.Key) };
+    }
+
+    /// <summary>Takes out the files of one mod. Every other entry is carried over untouched, drifted or not.</summary>
+    public Plan BuildRemoval(Guid modId)
+    {
+        var slots = Classify();
+        PreparePlayerFiles(slots);
+        foreach (var slot in slots)
+        {
+            _ct.ThrowIfCancellationRequested();
+            if (slot.Entry!.ModId == modId) Emit(slot);
+            else _plan.Entries.Add(slot.Entry);
+        }
+        foreach (var putBack in _afterCarry) putBack();
+        FinishPlayerFiles(slots);
+        _plan.HandedOver.AddRange(_manifest.HandedOver);
+        _plan.DamagedSources.AddRange(_manifest.DamagedSources);
+        CarryLeftInPlace(restoring: false);
+        SetFoundAside();
+        PlanDirectoryRemoval();
+        return _plan;
+    }
+
+    /// <summary>
+    /// Files we had to leave because their backup was unreachable (library on a drive that was not there). When the
+    /// backup can be read again, "remove all mods" can finish the job, and the player should hear that.
+    /// </summary>
+    private void CarryLeftInPlace(bool restoring)
+    {
+        var owned = _plan.Entries.Concat(_plan.Placed.Select(p => p.Entry)).Select(e => InstallTarget.Create(e.Root, e.RelativePath).Key).ToHashSet();
+        var added = _plan.LeftInPlace.ToList();
+        foreach (var left in _manifest.LeftInPlace)
+        {
+            var target = InstallTarget.Create(left.Root, left.RelativePath);
+            if (owned.Contains(target.Key) || added.Contains(left)) continue;
+            var path = Resolve(target);
+            if (PathProblem(target, path) is not null || _fs.Stat(path) is null) continue;
+            var backupIsBack = _fs.Stat(BackupPath(target)) is { IsDirectory: false };
+            // "Remove all mods" has just dealt with it as far as the backup allowed.
+            if (restoring && backupIsBack) continue;
+            _plan.LeftInPlace.Add(left);
+            if (backupIsBack)
+                _plan.Warnings.Add(Trf($"{path} 之前因为读不到原文件的备份而留在了游戏里。现在备份又能读到了，“移除所有 mod”可以把原文件放回去。"));
+        }
+    }
+
+    private void Validate(DesiredFile file)
+    {
+        var name = file.Target.RelativePath;
+        if (file.Kind == FileKind.PlayerSave)
+            throw new DeploymentException(Trf($"{name} 是玩家存档，管理器不会安装或覆盖存档。没有做任何改动。"));
+        if (!file.Kind.CanDeploy())
+            throw new DeploymentException(Trf($"{name} 属于管理器不自动安装的类型（{file.Kind}）。没有做任何改动。"));
+        if (file.Kind is FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore && !Ue4ssPaths.Fits(file.Kind, file.Target))
+            throw new DeploymentException(Trf($"{name} 不在 UE4SS 或 LogicMods 的文件夹里，管理器不会把这类文件写到别的地方。没有做任何改动。"));
+        if (StateFiles.IsReserved(name))
+            throw new DeploymentException(Trf($"{name} 的名字和管理器的临时文件冲突，不能安装。没有做任何改动。"));
+        var fileName = name[(name.LastIndexOf('/') + 1)..];
+        var inSaveFolder = file.Target.Root == TargetRoot.LocalAppData &&
+                           name.StartsWith(GameFolders.SaveGames + "/", StringComparison.OrdinalIgnoreCase);
+        if (file.Kind == FileKind.WorldGenSave)
+        {
+            if (!inSaveFolder || !fileName.EndsWith(".sav", StringComparison.OrdinalIgnoreCase) || !fileName.Contains("WorldGen", StringComparison.OrdinalIgnoreCase))
+                throw new DeploymentException(Trf($"{name} 不像地图缓存文件（应为存档文件夹里的 *WorldGen*.sav），为保护存档没有安装。没有做任何改动。"));
+        }
+        else if (file.Target.Root != TargetRoot.Game)
+        {
+            throw new DeploymentException(Trf($"{name} 不是地图缓存，不能写进存档所在的文件夹。没有做任何改动。"));
+        }
+    }
+
+    /// <summary>Null when the path is fine. Otherwise why we will not write there.</summary>
+    private string? PathProblem(InstallTarget target, string path, bool allowDirectory = false)
+    {
+        var root = RootDir(target.Root);
+        var full = Path.GetFullPath(path);
+        if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return Tr("它不在游戏或存档文件夹里面");
+        if (IsTooLong(full))
+            return Trf($"完整路径有 {full.Length} 个字符，加上临时文件名会超过 Windows 的 {_maxPath} 字符上限，可以把游戏移到路径更短的文件夹");
+        if (DirProblem(Path.GetDirectoryName(full)!, root) is { } problem) return problem;
+        var stat = _fs.Stat(full);
+        if (stat is { IsLink: true }) return Tr("这个位置是一个链接，指向别的地方");
+        if (stat is { IsDirectory: true } && !allowDirectory) return Tr("这个位置是一个文件夹");
+        return null;
+    }
+
+    /// <summary>Counted as Windows does, in UTF-16 units. While it is written, the file has one of our suffixes.</summary>
+    private bool IsTooLong(string fullPath) => fullPath.Length + StateFiles.Temp.Length >= _maxPath;
+
+    /// <summary>One entry per mod, naming its longest path.</summary>
+    public IReadOnlyList<RefusedMod> FindTooLong(IReadOnlyList<DesiredFile> desired)
+    {
+        var refused = new List<RefusedMod>();
+        foreach (var mod in desired.Select(f => (File: f, Path: Path.GetFullPath(Resolve(f.Target)))).Where(f => IsTooLong(f.Path)).GroupBy(f => f.File.ModId))
+        {
+            var (file, path) = mod.MaxBy(f => f.Path.Length);
+            var others = mod.Count() > 1 ? Trf($"（这样的文件共有 {mod.Count()} 个，这是最长的）") : "";
+            var advice = file.Target.Root == TargetRoot.Game
+                ? Tr("可以在 Steam 里把游戏移到路径更短的库文件夹，例如 D:\\SteamLibrary。在管理器里给 mod 改名没有用，安装用的文件夹名不会跟着变。")
+                : Tr("这个文件要放进游戏的存档文件夹，它的位置改不了，所以这个 mod 在这台电脑上装不了。在管理器里给 mod 改名没有用。");
+            refused.Add(new RefusedMod(mod.Key,
+                Trf($"{file.ModName} 有文件的路径太长：{path}，共 {path.Length} 个字符{others}。安装时还要加上临时文件名，最多只能有 {_maxPath - 1 - StateFiles.Temp.Length} 个字符，所以这个 mod 整个都不会装进游戏。{advice}")));
+        }
+        return refused;
+    }
+
+    private string? DirProblem(string dir, string root)
+    {
+        if (dir.Length <= root.Length) return null;
+        if (_dirProblems.TryGetValue(dir, out var known)) return known;
+        var problem = DirProblem(Path.GetDirectoryName(dir)!, root);
+        if (problem is null)
+        {
+            var stat = _fs.Stat(dir);
+            // A junction or symlink inside the game folder could send our writes anywhere on the disk.
+            if (stat is { IsLink: true }) problem = Trf($"路径中的 {dir} 是一个链接，指向别的地方");
+            else if (stat is { IsDirectory: false }) problem = Trf($"路径中的 {dir} 是文件而不是文件夹");
+        }
+        _dirProblems[dir] = problem;
+        return problem;
+    }
+
+    private FileStat? SourceStat(string path)
+    {
+        if (!_sourceStats.TryGetValue(path, out var stat)) _sourceStats[path] = stat = _fs.Stat(path);
+        return stat;
+    }
+
+    private string Hash(string path)
+    {
+        if (!_hashes.TryGetValue(path, out var hash)) _hashes[path] = hash = _fs.Hash(path, _ct);
+        return hash;
+    }
+
+    private bool Identical(string a, string b)
+    {
+        var x = _fs.Stat(a);
+        var y = _fs.Stat(b);
+        if (x is null || y is null || x.IsDirectory || y.IsDirectory) return false;
+        return x.Size == y.Size && (_fs.SameFile(a, b) || Hash(a) == Hash(b));
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private Incoming Decide(Slot slot, DesiredFile file)
+    {
+        if (slot.Key is not null && DecidePlayerFile(slot, file) is { } decided) return decided;
+        if (slot.Status == Status.Ours)
+        {
+            var entry = slot.Entry!;
+            var source = SourceStat(file.SourcePath);
+            if (SamePath(entry.SourcePath, file.SourcePath) && entry.Size == file.Size)
+            {
+                if (source is null)
+                {
+                    _plan.Warnings.Add(Trf($"mod 库里的 {file.SourcePath} 不见了。游戏里已经装好的那一份还在，没有改动。"));
+                    return Incoming.Keep;
+                }
+                if (source.Size == entry.Size && source.MtimeTicks == entry.SourceMtimeTicks)
+                {
+                    var want = WantLink(file);
+                    if (want == entry.Linked || entry.Found) return Incoming.Keep;
+                    // The record may be out of date (the game folder was copied to another disk); look at the disk.
+                    slot.ActuallyLinked = _fs.SameFile(slot.Path, file.SourcePath);
+                    var linkFailedBefore = want && entry.RequestedLink && !entry.Linked;
+                    return slot.ActuallyLinked == want || linkFailedBefore ? Incoming.Keep : Incoming.Convert;
+                }
+            }
+            if (!SameAsSource(slot, file)) return Incoming.Needed;
+            // The same archive was imported again: right content, but the link still leads to the old library file. Taking the
+            // file as it is would leave a copy, and the next look at the game would ask for another apply.
+            return !entry.Found && WantLink(file) is var link && _fs.SameFile(slot.Path, file.SourcePath) != link && !(link && entry.RequestedLink && !entry.Linked)
+                ? Incoming.Convert : Incoming.Adopt;
+        }
+        if (slot.Stat is null) return Incoming.Needed;
+        // Our file was written to in place and it is a hard link: the library copy got the same bytes. Installing
+        // "the mod" from there would pass the damaged copy off as the mod.
+        if (slot.Status == Status.Changed && SourceStat(file.SourcePath) is { IsDirectory: false } source2 && source2.Size == slot.Stat.Size && _fs.SameFile(slot.Path, file.SourcePath))
+            return Incoming.Damaged;
+        // Something that is not ours is there. In the save folder that always wins, whatever it is.
+        if (file.Target.Root == TargetRoot.LocalAppData) return Incoming.Skip;
+        return SameAsSource(slot, file) ? Incoming.Adopt : Incoming.Needed;
+    }
+
+    // ---------- library files damaged through a hard link ----------
+
+    private readonly Dictionary<string, DamagedSource> _damaged = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A link of ours that was written to in place has changed the library file as well. Seen once, that is remembered
+    /// with the size and time of the damaged library file: the link may leave the game (mod switched off, other load
+    /// order), and after that nothing else could tell that the library file is not what was imported.
+    /// </summary>
+    private void FindDamagedSources(List<Slot> slots)
+    {
+        foreach (var known in _manifest.DamagedSources)
+            if (SourceStat(known.Path) is { IsDirectory: false } now && now.Size == known.Size && now.MtimeTicks == known.MtimeTicks) _damaged[known.Path] = known;
+        foreach (var slot in slots)
+            if (slot is { Status: Status.Changed, Entry: { } entry } && IsDamagedLink(slot, entry.SourcePath))
+                _damaged[entry.SourcePath] = new DamagedSource(entry.SourcePath, slot.Stat!.Size, SourceStat(entry.SourcePath)!.MtimeTicks);
+        _plan.DamagedSources.AddRange(_damaged.Values.OrderBy(d => d.Path, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private bool IsDamagedLink(Slot slot, string source) =>
+        slot.Stat is { IsDirectory: false } && SourceStat(source) is { IsDirectory: false } stat && stat.Size == slot.Stat.Size && _fs.SameFile(slot.Path, source);
+
+    /// <summary>The file would be installed from a damaged library file: it is left out, the rest of the plan goes on.</summary>
+    private void RefuseDamaged(Slot slot, DesiredFile file)
+    {
+        var why = Trf($"mod 库里 {file.ModName} 的 {Path.GetFileName(file.SourcePath)} 被别的程序改写过（开着“省空间”时，游戏里和库里是同一个文件），已经不是导入时的内容，所以没有安装。请重新导入 {file.ModName}。");
+        _plan.Skipped.Add(new SkippedFile(slot.Target, file.ModId, why));
+        _plan.Warnings.Add(why);
+        // A separate copy that is still as we installed it stays; anything else is treated as not wanted.
+        if (slot.Status == Status.Ours) slot.In = Incoming.Keep;
+        else (slot.Desired, slot.In) = (null, Incoming.None);
+    }
+
+    /// <summary>Hard link (saves the space) or separate copy (the library stays safe when someone writes into the game folder).</summary>
+    private bool WantLink(DesiredFile file) =>
+        !file.SeparateCopy && !file.Kind.AlwaysCopy() && _fs.SameVolume(file.SourcePath, RootDir(file.Target.Root));
+
+    /// <summary>The file at the target already has the content we would install. A library file of the wrong size is damaged and never matches.</summary>
+    private bool SameAsSource(Slot slot, DesiredFile file) =>
+        SourceStat(file.SourcePath)?.Size == file.Size && Identical(slot.Path, file.SourcePath);
+
+    /// <summary>Is this file, by content, one of the files in the mod library? Then it is a mod file, not an original of the game.</summary>
+    private bool IsLibraryFile(string path)
+    {
+        var stat = _fs.Stat(path);
+        return stat is not null && LibraryBySize[stat.Size].Any(candidate => Hash(candidate) == Hash(path));
+    }
+
+    private ILookup<long, string> LibraryBySize => _libraryBySize ??= _fs.ListFiles(_libraryRoot)
+            .Where(f => !f.StartsWith(Path.Combine(_libraryRoot, "originals") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                        !f.StartsWith(Path.Combine(_libraryRoot, "set-aside") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Select(f => (Path: f, Stat: _fs.Stat(f))).Where(f => f.Stat is { IsDirectory: false })
+            .ToLookup(f => f.Stat!.Size, f => f.Path);
+
+    private ILookup<long, string>? _libraryBySize;
+
+    /// <summary>
+    /// A file we already installed from the same library file at another target is renamed instead of copied again;
+    /// changing the load order renames the ordered folder of every later mod.
+    /// </summary>
+    private void ChooseSource(Slot slot, List<Slot> slots)
+    {
+        var file = slot.Desired!;
+        var source = RequireSource(file);
+
+        _moveSources ??= slots
+            .Where(s => s.Status == Status.Ours && s.Entry is { HasBackup: false, Found: false } && s.In is not (Incoming.Keep or Incoming.Adopt or Incoming.Convert))
+            .ToLookup(s => s.Entry!.SourcePath, StringComparer.OrdinalIgnoreCase);
+        var from = _moveSources[file.SourcePath].FirstOrDefault(s =>
+            !s.Claimed && s != slot && s.Target.Root == file.Target.Root &&
+            s.Entry!.Size == source.Size && s.Entry.SourceMtimeTicks == source.MtimeTicks);
+        if (from is null)
+        {
+            slot.In = Incoming.Place;
+            return;
+        }
+        from.Claimed = true;
+        slot.RelocateFrom = from;
+        slot.In = Incoming.Relocate;
+    }
+
+    private FileStat RequireSource(DesiredFile file)
+    {
+        var source = SourceStat(file.SourcePath);
+        if (source is null || source.IsDirectory)
+            throw new DeploymentException(Trf($"mod 库里找不到 {file.ModName} 的文件：{file.SourcePath}。没有做任何改动，可以重新导入这个 mod。"));
+        if (source.Size != file.Size)
+            throw new DeploymentException(Trf($"mod 库里 {file.ModName} 的文件大小和导入时不一样，可能已损坏：{file.SourcePath}。没有做任何改动，可以重新导入这个 mod。"));
+        return source;
+    }
+
+    private ILookup<string, Slot>? _moveSources;
+
+    private void Emit(Slot slot)
+    {
+        var entry = slot.Entry;
+        var file = slot.Desired;
+        var target = slot.Target;
+        var backup = BackupPath(target);
+        var backupStat = entry is { HasBackup: true } || (file is not null && slot.Status != Status.Ours) ? _fs.Stat(backup) : null;
+        var hasBackup = backupStat is { IsDirectory: false };
+
+        if (IsPlayerCase(slot, backup, hasBackup))
+        {
+            EmitPlayerFile(slot, backup, hasBackup);
+            return;
+        }
+
+        switch (slot.Status)
+        {
+            case Status.Unsafe:
+                _plan.Entries.Add(entry!);
+                return;
+
+            case Status.Ours:
+                hasBackup &= entry!.HasBackup;
+                if (slot.In == Incoming.Keep)
+                {
+                    _plan.Entries.Add(entry with { ModId = file!.ModId, ModName = file.ModName, Kind = file.Kind, Linked = slot.ActuallyLinked ?? entry.Linked });
+                    return;
+                }
+                if (slot.In == Incoming.Adopt)
+                {
+                    _plan.Unrecorded++;
+                    _plan.Entries.Add(AdoptedEntry(slot, file!, entry.Sha256, entry.HasBackup, entry.Found));
+                    return;
+                }
+                if (file is not null && !slot.Claimed && !entry.Found && slot.In is Incoming.Convert or Incoming.Place)
+                {
+                    // Our file gives way to another of ours (new version, other mod, or link <-> copy): replaced in one step.
+                    var action = entry.ModId == file.ModId ? DeployAction.Update : DeployAction.Replace;
+                    _plan.Steps.Add(new DeployStep(action, target, file.ModName, file.Size, false) { ModId = file.ModId });
+                    EmitSwap(slot, file, entry.HasBackup);
+                    return;
+                }
+                if (file is null && entry.HasBackup && !hasBackup)
+                {
+                    // The original this file replaced cannot be put back. A game with the mod's file still works; a
+                    // game without the file may not start.
+                    _plan.Warnings.Add(Trf($"{slot.Path} 原来的游戏文件的备份找不到了（mod 库可能被移动或删除），所以 {entry.ModName} 的这个文件留在了原处，免得游戏缺文件。管理器不再管理它；在 Steam 里“验证游戏文件的完整性”可以把它换回原文件。"));
+                    _plan.LeftInPlace.Add(new DirRef(target.Root, target.RelativePath));
+                    return;
+                }
+                if (file is null && entry.Found && StaysWithoutUs(slot)) return;
+                PruneModFolders(slot.Path);
+                if (entry.Found)
+                {
+                    _foundLeaving.Add((slot, entry));
+                }
+                else if (slot.Claimed)
+                {
+                    _plan.Vacate.Add(OwnMoveOp(slot, StateFiles.Moving));
+                }
+                else
+                {
+                    _plan.Vacate.Add(OwnMoveOp(slot, StateFiles.Old));
+                    _plan.Cleanup.Add(slot.Path + StateFiles.Old);
+                }
+                if (file is null)
+                {
+                    if (hasBackup) PutBack(slot, backup, entry.ModName, entry.ModId);
+                    else _plan.Steps.Add(new DeployStep(DeployAction.Remove, target, entry.ModName, entry.Size, false) { ModId = entry.ModId });
+                    return;
+                }
+                _plan.Steps.Add(new DeployStep(entry.ModId == file.ModId ? DeployAction.Update : DeployAction.Replace, target, file.ModName, file.Size, false) { ModId = file.ModId });
+                // The flag stays even when the backup is lost, so that a later removal knows an original belongs here.
+                Arrive(slot, entry.HasBackup);
+                return;
+
+            case Status.Missing:
+                PruneModFolders(slot.Path);
+                if (file is not null)
+                {
+                    _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序删掉了，这次会重新装上。"));
+                    _plan.Steps.Add(new DeployStep(DeployAction.Add, target, file.ModName, file.Size, false) { ModId = file.ModId });
+                    Arrive(slot, hasBackup || entry!.HasBackup);
+                }
+                else if (hasBackup && entry!.HasBackup)
+                {
+                    _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序删掉了，已把备份的原文件放回去。"));
+                    PutBack(slot, backup, entry.ModName, entry.ModId);
+                }
+                else if (entry!.HasBackup)
+                {
+                    _plan.Warnings.Add(Trf($"{slot.Path} 已经不在了，它原来的游戏文件的备份也找不到了。在 Steam 里“验证游戏文件的完整性”可以把原文件补回来。"));
+                }
+                else
+                {
+                    _plan.Warnings.Add(Trf($"{slot.Path} 已经不在了，管理器不再记录它。"));
+                }
+                return;
+        }
+
+        // Status.Changed or no entry: whatever is at the target is not ours.
+        if (slot.In == Incoming.Damaged)
+        {
+            _plan.Entries.Add(entry!);
+            // Only importing the mod again helps, so applying is not offered for it.
+            var drift = _plan.Drift.FindIndex(d => d.Kind == DriftKind.Changed && d.Target.Equals(target));
+            if (drift >= 0) _plan.Drift[drift] = _plan.Drift[drift] with { FixedByApply = false };
+            _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序直接改写了。它和 mod 库里 {file!.ModName} 的文件是同一个文件（硬链接），所以库里那一份也跟着变了，已经不是导入时的内容。管理器没有改动它，也不会把它当作 {file.ModName} 重新安装；请重新导入 {file.ModName}。"));
+            return;
+        }
+        if (slot.Status == Status.Changed && !entry!.HasBackup && target.Root == TargetRoot.Game && slot.In != Incoming.Adopt)
+        {
+            // The player put a file over one of ours in a place where the game never had a file of its own (our
+            // pak folder, a voice folder). It is not an original, so it must not come back on restore, and it is
+            // not ours to delete: it is set aside, and our file is installed again if it is still wanted.
+            var parked = SupersededPath(target);
+            PruneModFolders(slot.Path);
+            EnsureLibraryDirs(parked);
+            AddSpace(slot.Path, parked, slot.Stat!.Size);
+            _plan.Vacate.Add(MoveOp(slot.Path, parked, foreign: true));
+            _plan.Warnings.Add(file is null && IsDamagedLink(slot, entry.SourcePath)
+                ? Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的程序直接改写过，mod 库里那一份也跟着变了。它没有删除，从游戏里移到了 {parked}；要再用 {entry.ModName}，请重新导入。")
+                : Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的文件直接覆盖了。覆盖进来的文件没有删除，另存到了 {parked}") +
+                  (file is null ? Tr("。") : Trf($"；{file.ModName} 的文件已从 mod 库重新装上。")) + Tr("以后要更新 mod，把新的压缩包拖进管理器就可以，不需要手动覆盖游戏里的文件。"));
+            if (file is null)
+            {
+                _plan.Steps.Add(new DeployStep(DeployAction.Remove, target, entry.ModName, slot.Stat.Size, false) { ModId = entry.ModId });
+                return;
+            }
+            _plan.Steps.Add(new DeployStep(DeployAction.Update, target, file.ModName, file.Size, false) { ModId = file.ModId });
+            Arrive(slot, false);
+            return;
+        }
+        var duplicateOfBackup = false;
+        // A changed file that already equals what we are about to install (updated by hand) keeps its backup as it is.
+        if (slot.Status == Status.Changed && slot.In != Incoming.Adopt)
+        {
+            if (hasBackup && entry!.HasBackup && Identical(slot.Path, backup))
+            {
+                duplicateOfBackup = true;
+            }
+            else if (hasBackup && entry!.HasBackup)
+            {
+                // The file on disk is newer than our backup (game update): putting the backup back would break the
+                // game, and it is not ours to delete either.
+                var parked = SupersededPath(target);
+                EnsureLibraryDirs(parked);
+                _plan.Vacate.Add(MoveOp(backup, parked, foreign: true));
+                Prune(backup);
+                hasBackup = false;
+                _plan.Warnings.Add(Trf($"{slot.Path} 在装上 mod 之后被换成了别的文件：可能是游戏更新或 Steam 验证了文件，也可能是手动复制进来的。管理器从现在起把现在这个文件当作原文件，原样保留；之前备份的旧原文件移到了 {parked}。如果现在这个其实不是游戏的原文件，用“还原成原版”可以换回真正的原文件。"));
+            }
+        }
+
+        if (file is null || slot.In == Incoming.Skip)
+        {
+            var self = new DirRef(target.Root, target.RelativePath);
+            if (slot.In == Incoming.Skip)
+                _plan.Skipped.Add(new SkippedFile(target, file!.ModId, slot.Status == Status.Changed || _manifest.HandedOver.Contains(self)
+                    ? Trf($"游戏已经更新了 {file.ModName} 的地图缓存 {Path.GetFileName(slot.Path)}，现在由游戏自己管理，管理器不再改动它。")
+                    : Trf($"游戏已经有自己的地图缓存 {Path.GetFileName(slot.Path)}，管理器不会覆盖存档文件夹里的文件，所以 {file.ModName} 的这个文件没有安装。")));
+            if (slot.In == Incoming.Skip && slot.Status == Status.Changed)
+            {
+                _plan.Warnings.Add(Trf($"游戏已经更新了 {file!.ModName} 的地图缓存（{slot.Path}），现在由游戏自己管理，管理器不再改动它。"));
+                _plan.HandedOver.Add(self);
+            }
+            else if (slot.In == Incoming.Skip && _manifest.HandedOver.Contains(self))
+            {
+                _plan.HandedOver.Add(self); // said once already
+            }
+            else if (slot.In == Incoming.Skip)
+            {
+                _plan.Warnings.Add(Trf($"存档文件夹里已经有 {slot.Path}，管理器不会覆盖存档文件夹里的任何文件，所以 {file!.ModName} 的这个文件没有安装。"));
+            }
+            if (duplicateOfBackup)
+            {
+                Discard(backup);
+                Prune(backup);
+                _plan.Warnings.Add(Trf($"{slot.Path} 已经被换回原文件（多半是 Steam 验证了文件），管理器不再管理它。"));
+            }
+            else if (slot.Status == Status.Changed && slot.In != Incoming.Skip && !entry!.HasBackup)
+            {
+                // Only the save folder gets here; changed files elsewhere are set aside or count as the new original.
+                _plan.Warnings.Add(Trf($"游戏已经更新了 {entry.ModName} 的地图缓存（{slot.Path}），现在由游戏自己管理，管理器不再改动它。"));
+            }
+            return;
+        }
+
+        if (slot.In == Incoming.Adopt)
+        {
+            // Already the right content (installed by hand, or by us before the manifest was lost). A bank or movie
+            // usually took the place of a file of the game; without a backup we cannot know, so the entry says "an
+            // original belongs here" and a later removal leaves the file instead of leaving a hole.
+            _plan.Unrecorded++;
+            _plan.Entries.Add(AdoptedEntry(slot, file, null, hasBackup || file.Kind.MayReplaceGameFile(), entry?.Found ?? !(RecordsLost || IsOurPlace(target))));
+            return;
+        }
+
+        if (slot.Stat is null)
+        {
+            _plan.Steps.Add(new DeployStep(DeployAction.Add, target, file.ModName, file.Size, false) { ModId = file.ModId });
+            Arrive(slot, hasBackup);
+            return;
+        }
+
+        if (duplicateOfBackup)
+        {
+            Discard(slot.Path);
+        }
+        else if (hasBackup && (Identical(slot.Path, backup) || IsLibraryFile(slot.Path)))
+        {
+            // A backup no entry claims (lost manifest). The file at the target is a copy of that backup or, by
+            // content, a mod file from the library: either way nothing is lost by removing it, and the backup stays.
+            Discard(slot.Path);
+        }
+        else
+        {
+            if (hasBackup)
+            {
+                // A backup no entry claims, and a file we cannot identify: the file in the game is the current
+                // original (the game may have been updated since), so the unclaimed backup must not win against it.
+                var parked = SupersededPath(target);
+                EnsureLibraryDirs(parked);
+                _plan.Vacate.Add(MoveOp(backup, parked, foreign: true));
+                _plan.Warnings.Add(Trf($"{backup} 是一份没有记录的旧备份，无法确认它还是不是 {slot.Path} 的原文件，所以没有采用它，把它另存到了 {parked}；这次备份的是游戏里现在的文件。"));
+            }
+            EnsureLibraryDirs(backup);
+            AddSpace(slot.Path, backup, slot.Stat.Size);
+            var move = MoveOp(slot.Path, backup, foreign: true);
+            move.AsideTo = SupersededPath(target) + ".interrupted";
+            _plan.Vacate.Add(move);
+        }
+        _plan.Steps.Add(new DeployStep(DeployAction.Replace, target, file.ModName, file.Size, true) { ModId = file.ModId });
+        Arrive(slot, true);
+    }
+
+    private ManifestEntry AdoptedEntry(Slot slot, DesiredFile file, string? sha, bool hasBackup, bool found)
+    {
+        var linked = _fs.SameFile(slot.Path, file.SourcePath);
+        if (!linked) sha ??= _hashes.GetValueOrDefault(slot.Path);
+        return new ManifestEntry(slot.Target.Root, slot.Target.RelativePath, file.ModId, file.ModName, file.SourcePath, file.Kind,
+            linked, slot.Stat!.Size, slot.Stat.MtimeTicks, SourceStat(file.SourcePath)!.MtimeTicks,
+            // Of a file the player may change, the original content must be known whatever happens to the library.
+            slot.Key is not null ? sha ?? Hash(slot.Path) : linked ? null : sha, hasBackup,
+            // That linking does not work here is still true.
+            linked || (slot is { Status: Status.Ours, Entry: { RequestedLink: true, Linked: false } } && WantLink(file)), found && !linked);
+    }
+
+    private static JournalOp MoveOp(string from, string to, bool foreign) => new() { Kind = OpKind.Move, From = from, To = to, Foreign = foreign };
+
+    /// <summary>One of our unchanged files gets a temporary name.</summary>
+    private JournalOp OwnMoveOp(Slot slot, string suffix)
+    {
+        FreeName(slot.Path, suffix);
+        var op = Expecting(MoveOp(slot.Path, slot.Path + suffix, foreign: false), slot);
+        if (suffix == StateFiles.Old) op.AsideTo = AsidePath(slot.Path, KeptSuffix);
+        return op;
+    }
+
+    private const string KeptSuffix = ".changed";
+
+    private static JournalOp Expecting(JournalOp op, Slot slot)
+    {
+        // For a file the player may edit, the content we installed: see StatusOf.
+        if (slot.Key is not null) op.ExpectedSha256 = slot.Entry?.Sha256;
+        return Expecting(op, slot.Stat!);
+    }
+
+    /// <summary>
+    /// The step deletes the file in the end (or lets it be deleted), so it runs only while the file is still the one
+    /// this plan looked at. Steam, the game or the player may replace it between planning and running.
+    /// </summary>
+    private static JournalOp Expecting(JournalOp op, FileStat seen)
+    {
+        (op.ExpectedMtimeTicks, op.ExpectedSize) = (seen.MtimeTicks, seen.Size);
+        return op;
+    }
+
+    /// <summary>A file that is known to exist a second time (or to be a mod file of the library) is parked and deleted after the commit.</summary>
+    private void Discard(string path)
+    {
+        FreeName(path, StateFiles.Old);
+        var op = Expecting(MoveOp(path, path + StateFiles.Old, foreign: false), _fs.Stat(path)!);
+        op.AsideTo = AsidePath(path, KeptSuffix);
+        _plan.Vacate.Add(op);
+        _plan.Cleanup.Add(path + StateFiles.Old);
+    }
+
+    private void PutBack(Slot slot, string backup, string? modName, Guid? modId)
+    {
+        var size = _fs.Stat(backup)!.Size;
+        EnsureTargetDirs(slot.Target.Root, slot.Path, track: false);
+        AddSpace(backup, slot.Path, size);
+        _plan.Arrive.Add(MoveOp(backup, slot.Path, foreign: true));
+        Prune(backup);
+        _plan.Steps.Add(new DeployStep(DeployAction.RestoreOriginal, slot.Target, modName, size, false) { ModId = modId });
+    }
+
+    private void Arrive(Slot slot, bool hasBackup)
+    {
+        var file = slot.Desired!;
+        EnsureTargetDirs(slot.Target.Root, slot.Path, track: true);
+        if (slot.In == Incoming.Carry)
+        {
+            Carry(slot, file, hasBackup);
+            return;
+        }
+        if (slot.In == Incoming.Relocate)
+        {
+            var from = slot.RelocateFrom!;
+            _plan.Arrive.Add(MoveOp(from.Path + StateFiles.Moving, slot.Path, foreign: false));
+            var moved = from.Entry!;
+            if (WantLink(file) != moved.Linked && !(moved.RequestedLink && !moved.Linked))
+            {
+                // Moved in the load order and switched between link and copy in the same run.
+                EmitSwap(slot, file, hasBackup);
+                return;
+            }
+            _plan.Entries.Add(from.Entry! with
+            {
+                Root = slot.Target.Root, RelativePath = slot.Target.RelativePath, ModId = file.ModId, ModName = file.ModName,
+                Kind = file.Kind, HasBackup = hasBackup,
+            });
+            return;
+        }
+        AddPlacement(OpKind.Place, slot, file, hasBackup);
+    }
+
+    private void EmitSwap(Slot slot, DesiredFile file, bool hasBackup)
+    {
+        FreeName(slot.Path, StateFiles.Old);
+        AddPlacement(OpKind.Swap, slot, file, hasBackup);
+        _plan.Cleanup.Add(slot.Path + StateFiles.Old);
+    }
+
+    private void AddPlacement(OpKind kind, Slot slot, DesiredFile file, bool hasBackup)
+    {
+        var source = SourceStat(file.SourcePath)!;
+        var root = RootDir(slot.Target.Root);
+        var link = WantLink(file);
+        if (!link)
+        {
+            _plan.SpaceNeeded[root] = _plan.SpaceNeeded.GetValueOrDefault(root) + source.Size;
+            if (file.SeparateCopy && !file.Kind.AlwaysCopy()) _plan.SeparateCopyBytes += source.Size;
+        }
+        var op = new JournalOp { Kind = kind, From = file.SourcePath, To = slot.Path, Link = link, Size = source.Size, MtimeTicks = source.MtimeTicks };
+        if (kind == OpKind.Swap && slot is { Status: Status.Ours, In: not Incoming.Relocate })
+        {
+            Expecting(op, slot);
+            op.AsideTo = AsidePath(slot.Path, KeptSuffix);
+        }
+        _plan.Arrive.Add(op);
+        _plan.Placed.Add((op, new ManifestEntry(slot.Target.Root, slot.Target.RelativePath, file.ModId, file.ModName, file.SourcePath, file.Kind,
+            false, source.Size, 0, source.MtimeTicks, null, hasBackup, link)));
+    }
+
+    private void AddSpace(string from, string to, long size)
+    {
+        if (_fs.SameVolume(from, to)) return;
+        var key = to.StartsWith(_originals, StringComparison.OrdinalIgnoreCase) ? _originals : to.StartsWith(_playerRoot, StringComparison.OrdinalIgnoreCase) ? _playerRoot
+            : to.StartsWith(_libraryRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? _libraryRoot : Path.GetDirectoryName(to)!;
+        _plan.SpaceNeeded[key] = _plan.SpaceNeeded.GetValueOrDefault(key) + size;
+    }
+
+    /// <summary>Folders are only ever planned together with a file that goes into them: an empty VO_MOD/&lt;character&gt; mutes that character.</summary>
+    private void EnsureTargetDirs(TargetRoot root, string filePath, bool track)
+    {
+        var rootDir = RootDir(root);
+        var missing = new List<string>();
+        for (var dir = Path.GetDirectoryName(filePath)!; !_knownDirs.Contains(dir) && !_plannedDirs.Contains(dir); dir = Path.GetDirectoryName(dir)!)
+        {
+            if (_fs.Stat(dir) is { IsDirectory: true })
+            {
+                _knownDirs.Add(dir);
+                break;
+            }
+            if (SamePath(dir, rootDir) && root == TargetRoot.Game)
+                throw new DeploymentException(Trf($"找不到游戏文件夹：{rootDir}。没有做任何改动，请在设置里重新选择游戏位置。"));
+            missing.Add(dir);
+            if (SamePath(dir, rootDir)) break;
+        }
+        for (var i = missing.Count - 1; i >= 0; i--)
+        {
+            _plannedDirs.Add(missing[i]);
+            _plan.MkDirs.Add(new JournalOp { Kind = OpKind.MkDir, To = missing[i] });
+            if (!track) continue;
+            var relative = SamePath(missing[i], rootDir) ? "" : Path.GetRelativePath(rootDir, missing[i]).Replace(Path.DirectorySeparatorChar, '/');
+            _plan.CreatedDirs.Add(new DirRef(root, relative));
+        }
+    }
+
+    private void EnsureLibraryDirs(string filePath)
+    {
+        var missing = new List<string>();
+        for (var dir = Path.GetDirectoryName(filePath); dir is not null && !_knownDirs.Contains(dir) && !_plannedDirs.Contains(dir); dir = Path.GetDirectoryName(dir))
+        {
+            if (_fs.Stat(dir) is { IsDirectory: true })
+            {
+                _knownDirs.Add(dir);
+                break;
+            }
+            missing.Add(dir);
+        }
+        for (var i = missing.Count - 1; i >= 0; i--)
+        {
+            _plannedDirs.Add(missing[i]);
+            _plan.Vacate.Add(new JournalOp { Kind = OpKind.MkDir, To = missing[i] });
+        }
+    }
+
+    /// <summary>Backup folders that a moved-out backup may leave empty, up to and including "originals".</summary>
+    private void Prune(string backupFile)
+    {
+        for (var dir = Path.GetDirectoryName(backupFile)!; dir.Length > _libraryRoot.Length; dir = Path.GetDirectoryName(dir)!)
+            if (!_plan.PruneDirs.Contains(dir, StringComparer.OrdinalIgnoreCase)) _plan.PruneDirs.Add(dir);
+    }
+
+    /// <summary>
+    /// Backups below originals that no manifest entry claims. Put back only where the target is empty; anything
+    /// else would overwrite a file we cannot identify.
+    /// </summary>
+    private void RestoreOrphans(Dictionary<string, Slot> byKey)
+    {
+        foreach (var root in new[] { TargetRoot.Game, TargetRoot.LocalAppData })
+        {
+            var folder = Path.Combine(_originals, root.ToString());
+            foreach (var backup in _fs.ListFiles(folder).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                _ct.ThrowIfCancellationRequested();
+                if (StateFiles.IsReserved(backup)) continue;
+                if (!SafePath.TryNormalize(Path.GetRelativePath(folder, backup), out var relative, out _)) continue;
+                var target = InstallTarget.Create(root, relative);
+                byKey.TryGetValue(target.Key, out var known);
+                if (known is { Entry.HasBackup: true }) continue;
+                var path = Resolve(target);
+                if (PathProblem(target, path) is { } problem)
+                {
+                    _plan.Warnings.Add(Trf($"原文件备份 {backup} 没有放回：{problem}。"));
+                    continue;
+                }
+                var slot = known ?? new Slot(target, path) { Stat = _fs.Stat(path) };
+                var emptyAfterwards = slot.Stat is null || slot.Status == Status.Ours;
+                if (emptyAfterwards)
+                {
+                    PutBack(slot, backup, null, null);
+                }
+                else if (Identical(path, backup))
+                {
+                    Discard(backup);
+                    Prune(backup);
+                }
+                else if (IsLibraryFile(path))
+                {
+                    // Our backup for exactly this place, and by content a mod file: we installed it before the manifest was lost.
+                    Discard(path);
+                    PutBack(slot, backup, null, null);
+                }
+                else
+                {
+                    var parked = SupersededPath(target);
+                    EnsureLibraryDirs(parked);
+                    _plan.Vacate.Add(MoveOp(backup, parked, foreign: true));
+                    Prune(backup);
+                    _plan.Warnings.Add(Trf($"发现一份没有记录的旧备份 {backup}。游戏里现在的 {path} 不是 mod 库里的文件，只能当作当前的原文件原样保留，所以没有把旧备份放回去，把它另存到了 {parked}。如果游戏里这个文件其实是 mod，可以在 Steam 里“验证游戏文件的完整性”。"));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Folders below ~mods, VO_MOD, LogicMods and UE4SS's Mods exist only for mods. When one of our files leaves, its folders are removed if
+    /// that leaves them empty, also when the records no longer say we created them: an empty voice folder mutes its
+    /// character, an empty numbered folder is clutter.
+    /// </summary>
+    private void PruneModFolders(string path)
+    {
+        _modFolders ??= [Resolve(InstallTarget.Create(TargetRoot.Game, GameFolders.ManagedPaks)), Resolve(InstallTarget.Create(TargetRoot.Game, GameFolders.VoiceMod)),
+            Resolve(InstallTarget.Create(TargetRoot.Game, GameFolders.LogicMods)), ModsRoot(Ue4ssLayout.New), ModsRoot(Ue4ssLayout.Old)];
+        var top = _modFolders.FirstOrDefault(f => path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        if (top is null) return;
+        for (var dir = Path.GetDirectoryName(path)!; dir.Length > top.Length; dir = Path.GetDirectoryName(dir)!)
+            if (_pruned.Add(dir)) _plan.PruneDirs.Add(dir);
+    }
+
+    private string[]? _modFolders;
+    private readonly HashSet<string> _pruned = new(StringComparer.OrdinalIgnoreCase);
+
+    // ---------- files that were there before us ----------
+
+    private readonly List<(Slot Slot, ManifestEntry Entry)> _foundLeaving = [];
+
+    /// <summary>Numbered folders below ~mods have names only we give. A file there was installed by us whatever the records say.</summary>
+    private static bool IsOurPlace(InstallTarget target)
+    {
+        if (!target.RelativePath.StartsWith(GameFolders.ManagedPaks + "/", StringComparison.OrdinalIgnoreCase)) return false;
+        var folder = target.RelativePath[(GameFolders.ManagedPaks.Length + 1)..].Split('/')[0];
+        return folder.Length > 5 && folder[4] == '-' && folder[..4].All(char.IsAsciiDigit);
+    }
+
+    /// <summary>
+    /// A file of the player that need not leave with our mod: a library in Mods/shared does nothing by itself, and
+    /// script mods put in by hand may use it. Without the mod library there is no place to set anything aside.
+    /// </summary>
+    private bool StaysWithoutUs(Slot slot)
+    {
+        if (Ue4ssPaths.IsShared(slot.Target)) return true;
+        if (_fs.Stat(_libraryRoot) is not null) return false;
+        _plan.Warnings.Add(Trf($"{slot.Path} 在用管理器安装 {slot.Entry!.ModName} 之前就已经在游戏里，不是管理器放的。现在读不到 mod 库，没有地方存放它，所以留在了原处。"));
+        return true;
+    }
+
+    /// <summary>All of them in one entry, moved like what the player sets aside. Runs last, so that the list is complete.</summary>
+    private void SetFoundAside()
+    {
+        if (_foundLeaving.Count == 0) return;
+        AddSetAside(_txId, DateTimeOffset.Now, _foundLeaving.Select(f => (f.Slot.Path, f.Slot.Target.RelativePath, f.Slot.Stat!.Size)).ToList(), []);
+        var names = string.Join(Tr("、"), _foundLeaving.Take(3).Select(f => f.Slot.Target.RelativePath)) + (_foundLeaving.Count > 3 ? Trf($" 等 {_foundLeaving.Count} 个文件") : "");
+        var mods = string.Join(Tr("、"), _foundLeaving.Select(f => f.Entry.ModName).Distinct());
+        _plan.Warnings.Add(Trf($"{names} 在用管理器安装 {mods} 之前就已经在游戏里，不是管理器放的，所以没有删除，移到了 {Path.Combine(_libraryRoot, "set-aside", _txId)}。需要时可以在设置的“从游戏里移出来的文件”里放回游戏。"));
+    }
+
+    // ---------- set aside / put back ----------
+
+    /// <summary>Moves files that are not ours out of the game folder into &lt;library&gt;/set-aside/&lt;id&gt;/files/, with a manifest next to them.</summary>
+    public Plan BuildSetAside(IReadOnlyList<InstallTarget> targets, string id, DateTimeOffset now)
+    {
+        if (targets.Count == 0) throw new DeploymentException(Tr("没有选择要移走的文件。没有做任何改动。"));
+        var root = RootDir(TargetRoot.Game);
+        var managed = _manifest.Entries.Select(e => InstallTarget.Create(e.Root, e.RelativePath).Key).ToHashSet();
+        var files = new List<(string Path, string Relative, long Size)>();
+        var dirs = new List<(string Path, string Relative)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Collect(string path)
+        {
+            _ct.ThrowIfCancellationRequested();
+            if (!seen.Add(path)) return;
+            var stat = _fs.Stat(path)!;
+            if (stat.IsLink) throw new DeploymentException(Trf($"不能移走 {path}：它是一个链接，指向别的地方。没有做任何改动。"));
+            if (!SafePath.TryNormalize(Path.GetRelativePath(root, path), out var relative, out var reason))
+                throw new DeploymentException(Trf($"不能移走 {path}：{reason}。没有做任何改动。"));
+            if (stat.IsDirectory)
+            {
+                dirs.Add((path, relative));
+                foreach (var child in _fs.ListChildren(path).Order(StringComparer.OrdinalIgnoreCase)) Collect(child);
+                return;
+            }
+            if (WhyNotSetAside(relative, managed) is { } refusal) throw new DeploymentException(Trf($"不能移走 {path}：{refusal}。没有做任何改动。"));
+            files.Add((path, relative, stat.Size));
+        }
+
+        foreach (var target in targets)
+        {
+            var path = Resolve(target);
+            if (target.Root != TargetRoot.Game) throw new DeploymentException(Trf($"不能移走 {path}：只能移走游戏文件夹里的文件，存档文件夹不动。没有做任何改动。"));
+            if (PathProblem(target, path, allowDirectory: true) is { } problem) throw new DeploymentException(Trf($"不能移走 {path}：{problem}。没有做任何改动。"));
+            if (_fs.Stat(path) is null) throw new DeploymentException(Trf($"找不到要移走的文件：{path}。没有做任何改动。"));
+            Collect(path);
+        }
+
+        _plan.SetAside = AddSetAside(id, now, files, dirs.Select(d => d.Relative).ToList());
+        foreach (var dir in dirs.OrderByDescending(d => d.Path.Length)) _plan.Arrive.Add(new JournalOp { Kind = OpKind.RmDir, To = dir.Path });
+
+        // What is left empty in the folders that exist only for mods goes too, the three folders themselves
+        // included: an empty VO_MOD/<character> mutes that character. Removed after the commit, and only if empty then.
+        string[] modOnly = [GameFolders.VoiceMod, GameFolders.ManagedPaks, GameFolders.LogicMods];
+        var tops = modOnly.Select(f => Resolve(InstallTarget.Create(TargetRoot.Game, f))).ToArray();
+        var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var moved in files.Select(f => f.Path).Concat(dirs.Select(d => d.Path)))
+        {
+            var top = tops.FirstOrDefault(t => moved.StartsWith(t + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            for (var dir = Path.GetDirectoryName(moved)!; top is not null && dir.Length >= top.Length; dir = Path.GetDirectoryName(dir)!) emptied.Add(dir);
+        }
+        _plan.PruneDirs.AddRange(emptied.OrderByDescending(d => d.Length));
+
+        KeepRecords();
+        return _plan;
+    }
+
+    private SetAsideManifest AddSetAside(string id, DateTimeOffset now, List<(string Path, string Relative, long Size)> files, List<string> dirs)
+    {
+        var folder = Path.Combine(_libraryRoot, "set-aside", id);
+        var manifest = new SetAsideManifest
+        {
+            Id = id, GameId = _gameId, CreatedAt = now, TotalSize = files.Sum(f => f.Size), Files = files.Select(f => f.Relative).ToList(), Dirs = dirs,
+        };
+        var manifestPath = Path.Combine(folder, "manifest.json");
+        EnsureLibraryDirs(manifestPath);
+        _plan.Vacate.Add(new JournalOp { Kind = OpKind.Write, To = manifestPath, Text = StateFiles.Serialize(manifest) });
+        string Destination(string relative) => Path.Combine(folder, "files", relative.Replace('/', Path.DirectorySeparatorChar));
+        foreach (var dir in dirs) EnsureLibraryDirs(Path.Combine(Destination(dir), "x"));
+        foreach (var file in files)
+        {
+            var to = Destination(file.Relative);
+            EnsureLibraryDirs(to);
+            AddSpace(file.Path, to, file.Size);
+            _plan.Vacate.Add(MoveOp(file.Path, to, foreign: true));
+        }
+        return manifest;
+    }
+
+    private static string? WhyNotSetAside(string relative, HashSet<string> managed)
+    {
+        var name = relative[(relative.LastIndexOf('/') + 1)..];
+        if (StateFiles.IsReserved(name)) return Tr("它是管理器正在使用的临时文件");
+        if (managed.Contains(InstallTarget.Create(TargetRoot.Game, relative).Key)) return Tr("它是管理器装的 mod 文件，请在管理器里停用对应的 mod");
+        // The same rule that decides what is listed as foreign; a name like the game's in a sub folder is somebody's mod.
+        var directlyInPaks = string.Equals(relative, $"{GameFolders.Paks}/{name}", StringComparison.OrdinalIgnoreCase);
+        if (directlyInPaks && StockNames.IsStockPak(name)) return Tr("它是游戏自带的文件");
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            (!relative.Contains('/') || name.StartsWith("ReadyOrNot", StringComparison.OrdinalIgnoreCase))) return Tr("它是游戏的程序文件");
+        return null;
+    }
+
+    /// <summary>Moves set-aside files back. A place that is taken is skipped; then the set-aside folder stays, with what is left.</summary>
+    public Plan BuildPutBack(SetAsideManifest manifest, string folder)
+    {
+        var filesRoot = Path.Combine(folder, "files");
+        var prune = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { folder, Path.Combine(_libraryRoot, "set-aside"), filesRoot };
+        void PruneUpFrom(string dir)
+        {
+            for (; dir.Length > filesRoot.Length; dir = Path.GetDirectoryName(dir)!) prune.Add(dir);
+        }
+
+        var skipped = 0;
+        var held = new HeldFolders(_manifest);
+        var heldBack = new HashSet<(string Place, string Mod, bool OfLoader)>();
+        foreach (var relative in manifest.Dirs)
+        {
+            var target = InstallTarget.Create(TargetRoot.Game, relative);
+            if (held.Find(InstallTarget.Create(TargetRoot.Game, relative + "/x")) is not null) continue;
+            var path = Resolve(target);
+            PruneUpFrom(Path.Combine(filesRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (PathProblem(target, path, allowDirectory: true) is null && _fs.Stat(path) is null) EnsureTargetDirs(TargetRoot.Game, Path.Combine(path, "x"), track: false);
+        }
+        foreach (var relative in manifest.Files)
+        {
+            _ct.ThrowIfCancellationRequested();
+            var from = Path.Combine(filesRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+            PruneUpFrom(Path.GetDirectoryName(from)!);
+            if (_fs.Stat(from) is not { IsDirectory: false } stat) continue;
+            var target = InstallTarget.Create(TargetRoot.Game, relative);
+            var path = Resolve(target);
+            if (held.Find(target) is { } holder)
+            {
+                skipped++;
+                heldBack.Add(holder);
+            }
+            else if (PathProblem(target, path) is { } problem)
+            {
+                skipped++;
+                _plan.Warnings.Add(Trf($"{path} 没有放回：{problem}。它仍保存在 {from}。"));
+            }
+            else if (_fs.Stat(path) is not null)
+            {
+                skipped++;
+                _plan.Warnings.Add(Trf($"{path} 这个位置现在已经有别的文件，所以没有放回，免得覆盖它。原来移走的那一份仍保存在 {from}。"));
+            }
+            else
+            {
+                EnsureTargetDirs(TargetRoot.Game, path, track: false);
+                AddSpace(from, path, stat.Size);
+                _plan.Arrive.Add(MoveOp(from, path, foreign: true));
+                _plan.Steps.Add(new DeployStep(DeployAction.RestoreOriginal, target, null, stat.Size, false));
+            }
+        }
+        foreach (var group in heldBack.GroupBy(h => (h.Mod, h.OfLoader)))
+            _plan.Warnings.Add(Trf($"{string.Join(Tr("、"), group.Select(h => h.Place))} 没有放回：管理器现在装着 {group.Key.Mod}，用的是同一个位置，两份混在一起就分不开了。你的那份保留在 {filesRoot}，没有动；先停用 {(group.Key.OfLoader ? Tr("需要 UE4SS 的 mod") : group.Key.Mod)} 并点“应用”，再来放回。"));
+        if (skipped == 0)
+        {
+            var manifestPath = Path.Combine(folder, "manifest.json");
+            _plan.Vacate.Add(MoveOp(manifestPath, manifestPath + StateFiles.Old, foreign: false));
+            _plan.Cleanup.Add(manifestPath + StateFiles.Old);
+            _plan.PruneDirs.AddRange(prune.OrderByDescending(d => d.Length));
+        }
+        KeepRecords();
+        return _plan;
+    }
+
+    /// <summary>
+    /// Places where files put back would mix with a mod that is installed: whole script folders, and what a UE4SS of ours
+    /// writes itself. From then on they would count as made by that mod, and leave the game with it.
+    /// </summary>
+    private sealed class HeldFolders
+    {
+        private readonly Dictionary<string, (string Place, string Mod, bool OfLoader)> _folders = [];
+        private readonly List<(string Path, string Mod)> _runtime = [];
+
+        public HeldFolders(Manifest manifest)
+        {
+            foreach (var entry in manifest.Entries)
+            {
+                var target = InstallTarget.Create(entry.Root, entry.RelativePath);
+                if (FolderOf(entry.Kind, target) is { } folder) _folders.TryAdd(folder.Id, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader));
+                if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName)));
+            }
+        }
+
+        public (string Place, string Mod, bool OfLoader)? Find(InstallTarget target)
+        {
+            if (Ue4ssPaths.ModFolder(target) is { } name && _folders.TryGetValue(new ModsFolder(name, PlayerStore.LayoutOf(target), false).Id, out var found)) return found;
+            foreach (var (path, mod) in _runtime)
+                if (path.EndsWith('/') ? target.RelativePath.StartsWith(path, StringComparison.OrdinalIgnoreCase) : PlayerStore.Same(target.RelativePath, path)) return (path.TrimEnd('/'), mod, true);
+            return null;
+        }
+    }
+
+    /// <summary>For runs that move files that are not ours: the manifest stays as it is.</summary>
+    private void KeepRecords()
+    {
+        _plan.Entries.AddRange(_manifest.Entries);
+        _plan.CreatedDirs.AddRange(_manifest.CreatedDirs);
+        _plan.HandedOver.AddRange(_manifest.HandedOver);
+        _plan.LeftInPlace.AddRange(_manifest.LeftInPlace);
+        _plan.FoundFiles.AddRange(_manifest.FoundFiles);
+        _plan.DamagedSources.AddRange(_manifest.DamagedSources);
+    }
+
+    /// <summary>
+    /// Files we installed that the records no longer list. Looked for only when the records are really lost, and only
+    /// where the place itself says "ours": a numbered folder below ~mods, named after a mod folder of the library that
+    /// holds a file of the same name and content. Content alone proves nothing (the player may have installed the same
+    /// mod by hand), so files directly in Paks or ~mods, in LogicMods, VO_MOD and the script folders always stay.
+    /// </summary>
+    private void RemoveUnrecorded(Dictionary<string, Slot> byKey, bool restoring)
+    {
+        if (!restoring && !RecordsLost) return;
+        var root = RootDir(TargetRoot.Game);
+        var found = new List<(string Path, InstallTarget Target, string Mod, long Size)>();
+        var paks = Resolve(InGame(GameFolders.ManagedPaks));
+        foreach (var child in _fs.ListChildren(paks).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileName(child);
+            if (name.Length <= 5 || name[4] != '-' || !name[..4].All(char.IsAsciiDigit) || _fs.Stat(child) is not { IsDirectory: true, IsLink: false }) continue;
+            foreach (var (path, stat) in PlayerStore.Walk(_fs, child))
+            {
+                _ct.ThrowIfCancellationRequested();
+                if (StateFiles.IsReserved(path) || !SafePath.TryNormalize(Path.GetRelativePath(root, path), out var relative, out _)) continue;
+                var target = InGame(relative);
+                if (byKey.ContainsKey(target.Key) || PathProblem(target, path) is not null || !IsLibraryFileOf(name[5..], path, stat.Size)) continue;
+                found.Add((path, target, name[5..], stat.Size));
+            }
+        }
+
+        if (!RecordsLost)
+        {
+            if (found.Count > 0)
+                _plan.Warnings.Add(Trf($"游戏里有 {found.Count} 个文件和 mod 库里的内容相同（例如 {found[0].Path}），但管理器的记录里没有它们，所以当作是你自己放进去的，没有移除。想交给管理器管理，可以启用对应的 mod 并应用一次。"));
+            return;
+        }
+        foreach (var (path, target, mod, size) in found)
+        {
+            Discard(path);
+            _plan.Steps.Add(new DeployStep(DeployAction.Remove, target, mod, size, false));
+            PruneModFolders(path);
+        }
+        if (!restoring) return;
+
+        string[] shared = [Resolve(InGame(GameFolders.VoiceMod)), Resolve(InGame(GameFolders.LogicMods)), ModsRoot(Ue4ssLayout.New), ModsRoot(Ue4ssLayout.Old)];
+        var unsure = 0;
+        foreach (var place in shared)
+        {
+            if (!SafePath.TryNormalize(Path.GetRelativePath(root, place), out var inGame, out _) || PathProblem(InGame(inGame), place, allowDirectory: true) is not null) continue;
+            foreach (var (path, _) in PlayerStore.Walk(_fs, place))
+            {
+                _ct.ThrowIfCancellationRequested();
+                if (StateFiles.IsReserved(path) || !SafePath.TryNormalize(Path.GetRelativePath(root, path), out var relative, out _)) continue;
+                if (!byKey.ContainsKey(InGame(relative).Key) && IsLibraryFile(path)) unsure++;
+            }
+        }
+        if (unsure > 0)
+            _plan.Warnings.Add(Trf($"管理器的部署记录丢失了。语音、LogicMods 和脚本文件夹里有 {unsure} 个文件和 mod 库里的内容相同，但无法确认它们是管理器装的还是你自己放的，所以都保留了。想移除它们，可以先启用对应的 mod 并应用一次（管理器会重新认领这些文件），再停用。"));
+    }
+
+    /// <summary>The library has a file of this name and content inside a folder called <paramref name="modFolder"/>.</summary>
+    private bool IsLibraryFileOf(string modFolder, string path, long size) =>
+        LibraryBySize[size].Any(candidate =>
+            string.Equals(Path.GetFileName(candidate), Path.GetFileName(path), StringComparison.OrdinalIgnoreCase) &&
+            Path.GetRelativePath(_libraryRoot, Path.GetDirectoryName(candidate)!).Split(Path.DirectorySeparatorChar).Contains(modFolder, StringComparer.OrdinalIgnoreCase) &&
+            Hash(candidate) == Hash(path));
+
+    private void PlanDirectoryRemoval()
+    {
+        // Every folder that still has one of our files somewhere below it.
+        var inUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in _plan.Entries.Concat(_plan.Placed.Select(p => p.Entry)))
+        {
+            inUse.Add($"{entry.Root}:");
+            for (var cut = entry.RelativePath.LastIndexOf('/'); cut > 0; cut = entry.RelativePath.LastIndexOf('/', cut - 1))
+                if (!inUse.Add($"{entry.Root}:{entry.RelativePath[..cut]}")) break;
+        }
+        var kept = new List<DirRef>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in _manifest.CreatedDirs.Concat(_plan.CreatedDirs))
+        {
+            if (!seen.Add($"{dir.Root}:{dir.RelativePath}")) continue;
+            if (inUse.Contains($"{dir.Root}:{dir.RelativePath}")) kept.Add(dir);
+            else
+            {
+                var path = dir.RelativePath.Length == 0 ? RootDir(dir.Root) : Resolve(InstallTarget.Create(dir.Root, dir.RelativePath));
+                // In the save path a folder that stays (the game's own saves are in it) is nothing to report.
+                // In a script folder the files a mod made itself are expected, and so are other script folders that were reported.
+                var list = dir.Root == TargetRoot.LocalAppData || IsQuietFolder(path) ? _plan.PruneDirs : _plan.RemoveDirs;
+                if (!list.Contains(path, StringComparer.OrdinalIgnoreCase)) list.Add(path);
+            }
+        }
+        _plan.RemoveDirs.Sort((a, b) => b.Length.CompareTo(a.Length));
+        _plan.PruneDirs.Sort((a, b) => b.Length.CompareTo(a.Length));
+        _plan.CreatedDirs.Clear();
+        _plan.CreatedDirs.AddRange(kept);
+    }
+}

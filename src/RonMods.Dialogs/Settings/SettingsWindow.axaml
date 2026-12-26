@@ -1,0 +1,168 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Settings"
+                x:Class="RonMods.Dialogs.Settings.SettingsWindow"
+                x:DataType="vm:SettingsViewModel"
+                Title="{l:Tr '设置'}"
+                Width="640" SizeToContent="Height" MinHeight="240" MaxHeight="600" CanResize="False">
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:InlineMessage">
+      <Grid ColumnDefinitions="Auto,*" Margin="0,4,0,0">
+        <s:ToneIcon Tone="{Binding Tone}" />
+        <SelectableTextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" LineHeight="21" />
+      </Grid>
+    </DataTemplate>
+  </Window.DataTemplates>
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20" Spacing="22">
+
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="{l:Tr '游戏文件夹'}" />
+          <TextBlock Name="GamePath" Classes="path" Text="{Binding GameText}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding GameText}" IsVisible="{Binding HasGame}" />
+          <TextBlock Text="{Binding GameText}" TextWrapping="Wrap" IsVisible="{Binding !HasGame}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="DetectButton" Content="{Binding DetectText}" Command="{Binding DetectGameCommand}" IsVisible="{Binding CanDetect}" />
+            <Button Name="ChangeGameButton" Content="{l:Tr '更改…'}" Command="{Binding ChangeGameCommand}" AutomationProperties.Name="{l:Tr '更改游戏文件夹'}" />
+            <Button Name="OpenGameButton" Content="{l:Tr '打开文件夹'}" Command="{Binding OpenGameCommand}" IsVisible="{Binding HasGame}" AutomationProperties.Name="{l:Tr '打开游戏文件夹'}" />
+          </StackPanel>
+          <ContentControl Content="{Binding GameMessage}" IsVisible="{Binding GameMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="{l:Tr 'mod 库'}" />
+          <TextBlock Name="LibraryPath" Classes="path" Text="{Binding LibraryFolder}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding LibraryFolder}" />
+          <TextBlock Classes="caption" Text="{l:Tr '导入的 mod 和游戏原文件的备份都放在这里，请不要手动改动。'}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="ChangeLibraryButton" Content="{l:Tr '更改…'}" Command="{Binding ChangeLibraryCommand}" AutomationProperties.Name="{l:Tr '更改 mod 库文件夹'}" />
+            <Button Name="OpenLibraryButton" Content="{l:Tr '打开文件夹'}" Command="{Binding OpenLibraryCommand}" AutomationProperties.Name="{l:Tr '打开 mod 库文件夹'}" />
+          </StackPanel>
+          <ContentControl Content="{Binding LibraryMessage}" IsVisible="{Binding LibraryMessage.HasText}" />
+          <StackPanel Spacing="4" Margin="0,8,0,0" IsEnabled="{Binding IsIdle}">
+            <TextBlock Classes="label" Text="{l:Tr '装进游戏的 mod 文件怎么放'}" />
+            <RadioButton Name="SeparateRadio" GroupName="copies" IsChecked="{Binding KeepSeparateCopies}" Content="{l:Tr '单独保留一份（推荐）'}" />
+            <TextBlock Classes="caption" Margin="28,-4,0,4" TextWrapping="Wrap" Text="{l:Tr '游戏里的文件被覆盖或弄坏时，可以从 mod 库换回来。要占双份空间。'}" />
+            <RadioButton Name="ShareRadio" GroupName="copies" IsChecked="{Binding ShareFiles}" Content="{l:Tr '省空间'}" />
+            <TextBlock Classes="caption" Margin="28,-4,0,0" TextWrapping="Wrap" Text="{l:Tr 'pak 和游戏共用同一份文件。直接改了游戏里的，mod 库里的也会跟着变，换不回来。'}" />
+            <TextBlock Classes="caption" Margin="0,4,0,0" TextWrapping="Wrap" Text="{l:Tr '改了以后，下次点“应用”才生效。'}" />
+          </StackPanel>
+          <ContentControl Content="{Binding CopiesMessage}" IsVisible="{Binding CopiesMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Spacing="4">
+          <TextBlock Classes="section" Text="{l:Tr '导入'}" />
+          <CheckBox Name="EnableAfterImportBox" Content="{l:Tr '导入后自动启用'}" IsChecked="{Binding EnableAfterImport}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
+          <TextBlock Classes="caption" Text="{l:Tr '启用后还要点“应用”，mod 才会放进游戏。'}" TextWrapping="Wrap" />
+          <ContentControl Content="{Binding ImportMessage}" IsVisible="{Binding ImportMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Name="UpdateSection" Spacing="4">
+          <TextBlock Classes="section" Text="{l:Tr '程序更新'}" />
+          <CheckBox Name="AutoUpdateBox" Content="{l:Tr '自动更新'}" IsChecked="{Binding AutoUpdate}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
+          <TextBlock Classes="caption" Text="{l:Tr '每天从 GitHub 检查一次。有新版时在后台下载，下次打开程序时换上。只换程序，不动 mod 和设置。'}" TextWrapping="Wrap" />
+          <ContentControl Content="{Binding UpdateMessage}" IsVisible="{Binding UpdateMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Name="LanguageSection" Spacing="8">
+          <TextBlock Classes="section" Text="{Binding LanguageTitle}" />
+          <ComboBox Name="LanguageBox" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" IsEnabled="{Binding IsIdle}" MinWidth="280" AutomationProperties.Name="{Binding LanguageTitle}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="vm:LanguageChoice"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <ContentControl Content="{Binding LanguageMessage}" IsVisible="{Binding LanguageMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Name="Ue4ssSection" Spacing="8">
+          <TextBlock Classes="section" Text="{l:Tr 'UE4SS（运行脚本 mod 的工具）'}" />
+          <Grid ColumnDefinitions="Auto,*">
+            <s:ToneIcon Tone="Warning" IsVisible="{Binding Ue4ssNeedsAttention}" />
+            <TextBlock Name="Ue4ssLine" Grid.Column="1" Text="{Binding Ue4ssText}" TextWrapping="Wrap" />
+          </Grid>
+          <TextBlock Classes="caption" Text="{Binding Ue4ssNote}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="DownloadUe4ssButton" Content="{Binding DownloadUe4ssText}" Command="{Binding DownloadUe4ssCommand}" IsVisible="{Binding CanDownloadUe4ss}" />
+            <Button Name="Ue4ssPageButton" Content="{l:Tr '打开下载页'}" Command="{Binding OpenUe4ssPageCommand}" IsVisible="{Binding ShowUe4ssPage}" AutomationProperties.Name="{l:Tr '打开 UE4SS 下载页'}" />
+            <Button Name="RemoveUe4ssButton" Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveUe4ssCommand}" IsVisible="{Binding HasOwnUe4ss}" AutomationProperties.Name="{l:Tr '移除 UE4SS'}" />
+          </StackPanel>
+          <ContentControl Content="{Binding Ue4ssMessage}" IsVisible="{Binding Ue4ssMessage.HasText}" />
+        </StackPanel>
+
+        <StackPanel Name="PlayerFilesSection" Spacing="8" IsVisible="{Binding HasPlayerFiles}">
+          <TextBlock Classes="section" Text="{l:Tr '你改过的脚本设置'}" />
+          <TextBlock Classes="caption" Text="{l:Tr '脚本 mod 停用、更新或移除时，你改过的文件和它生成的文件会保管在这里，再启用时放回游戏。更新换下来的旧版也留在这里；你改过的代码，装回原来那个版本时会放回。'}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding PlayerFiles}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:PlayerFilesRow">
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3" Background="Transparent" ToolTip.Tip="{Binding FilesTip}">
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="caption" Text="{Binding Detail}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="{l:Tr '打开文件夹'}" CommandParameter="{Binding}"
+                          Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).OpenPlayerFilesCommand}" />
+                  <Button Grid.Column="2" Classes="danger" Content="{l:Tr '清除…'}" Margin="8,0,0,0" CommandParameter="{Binding}"
+                          Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).DeletePlayerFilesCommand}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <ContentControl Name="PlayerFilesResult" Content="{Binding PlayerFilesMessage}" IsVisible="{Binding PlayerFilesMessage.HasText}" Margin="0,-12,0,0" />
+
+        <Border Classes="divider" />
+
+        <StackPanel Name="RestoreSection" Spacing="18">
+          <TextBlock Classes="section" Text="{l:Tr '还原游戏'}" />
+          <StackPanel Spacing="8" Margin="0,-8,0,0">
+            <TextBlock Classes="label" Text="{l:Tr '平时用：移除所有 mod'}" />
+            <TextBlock Text="{l:Tr '移除本工具装进游戏的 mod，并放回被替换的游戏原文件。mod 库和方案保留。'}" TextWrapping="Wrap" LineHeight="21" />
+            <Button Name="RestoreButton" Classes="danger" Content="{l:Tr '移除所有 mod'}" Command="{Binding RestoreCommand}" IsVisible="{Binding !IsRestoring}" />
+            <StackPanel Name="RestoreProgress" Spacing="8" IsVisible="{Binding IsRestoring}">
+              <TextBlock Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProgressText}" />
+              <ProgressBar Value="{Binding ProgressValue}" IsIndeterminate="{Binding IsProgressUnknown}" Minimum="0" Maximum="100"
+                           AutomationProperties.Name="{l:Tr '移除进度'}" />
+              <Button Content="{l:Tr '停止移除'}" Command="{Binding CancelRestoreCommand}" />
+            </StackPanel>
+            <ContentControl Name="RestoreMessage" Content="{Binding RestoreResult}" IsVisible="{Binding RestoreResult.HasText}" />
+          </StackPanel>
+          <StackPanel Spacing="8">
+            <TextBlock Classes="label" Text="{l:Tr '游戏文件被改乱了：还原成原版'}" />
+            <TextBlock Text="{l:Tr '直接覆盖过游戏文件，或者手动放进过 mod 时用。会把别的 mod 文件也移出来，再让 Steam 检查并重新下载被改过的文件。'}" TextWrapping="Wrap" LineHeight="21" />
+            <Button Name="FullResetButton" Classes="danger" Content="{l:Tr '还原成原版…'}" Command="{Binding FullResetCommand}" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Name="SetAsideSection" Spacing="8" IsVisible="{Binding HasSetAside}">
+          <TextBlock Classes="section" Text="{l:Tr '从游戏里移出来的文件'}" />
+          <TextBlock Classes="caption" Text="{l:Tr '还原成原版、接管 UE4SS，或把同名脚本移到一边时移出来的，不是本工具放进去的文件。没有删除，也不会再影响游戏。'}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding SetAside}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:SetAsideRow">
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3" Background="Transparent" ToolTip.Tip="{Binding FilesTip}">
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Date}" />
+                    <TextBlock Classes="caption" Text="{Binding Detail}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="{l:Tr '放回游戏'}" CommandParameter="{Binding}"
+                          Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).PutBackCommand}" />
+                  <Button Grid.Column="2" Content="{l:Tr '打开文件夹'}" Margin="8,0,0,0" CommandParameter="{Binding}"
+                          Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).OpenSetAsideCommand}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <ContentControl Name="SetAsideResult" Content="{Binding SetAsideMessage}" IsVisible="{Binding SetAsideMessage.HasText}" Margin="0,-12,0,0" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Classes="footer">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="caption" Text="{l:Tr '正在移除，结束后才能关闭这个窗口。'}" IsVisible="{Binding IsRestoring}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+        <Button Name="CloseButton" Grid.Column="1" Content="{l:Tr '关闭'}" Command="{Binding CloseCommand}" />
+      </Grid>
+    </Border>
+  </Grid>
+</s:DialogWindow>

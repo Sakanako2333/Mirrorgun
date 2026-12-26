@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <Version>0.6.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Company>Mirrorgun</Company>
+    <Product>Mirrorgun</Product>
+  </PropertyGroup>
+  <!-- Tr and Trf in the whole program, see src/RonMods.Contracts/Language.cs. -->
+  <ItemGroup Condition="$(MSBuildProjectDirectory.Replace('\\', '/').Contains('/src/'))">
+    <Using Include="RonMods.Contracts.Language" Static="true" />
+  </ItemGroup>
+</Project>

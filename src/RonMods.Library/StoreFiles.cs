@@ -1,0 +1,357 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using RonMods.Contracts;
+
+namespace RonMods.Library;
+
+// The on-disk format. These types are deliberately separate from the contract records and every property has an
+// explicit JSON name, so renaming something in Contracts can never change what is written to a player's disk.
+
+internal sealed class SettingsFile
+{
+    [JsonPropertyName("format")] public int Format { get; set; }
+    [JsonPropertyName("gameRoot")] public string? GameRoot { get; set; }
+    [JsonPropertyName("libraryRoot")] public string? LibraryRoot { get; set; }
+    [JsonPropertyName("activeProfileId")] public Guid? ActiveProfileId { get; set; }
+    [JsonPropertyName("lastDeployedBuildId")] public string? LastDeployedBuildId { get; set; }
+    [JsonPropertyName("enableAfterImport")] public bool EnableAfterImport { get; set; } = true;
+    /// <summary>Nullable so that a file written before this setting existed reads as the default, true.</summary>
+    [JsonPropertyName("keepSeparateCopies")] public bool? KeepSeparateCopies { get; set; }
+    [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Language { get; set; }
+    [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
+    [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
+    /// <summary>Id from the marker file of the library at <see cref="LibraryRoot"/> (or at the default place).</summary>
+    [JsonPropertyName("libraryId")] public Guid? LibraryId { get; set; }
+
+    /// <summary>Fields written by a newer minor version; kept so that saving here does not drop them.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+internal sealed class LibraryFile
+{
+    [JsonPropertyName("format")] public int Format { get; set; }
+    [JsonPropertyName("mods")] public List<ModDto?>? Mods { get; set; }
+    /// <summary>Our copy of UE4SS; left out when there is none.</summary>
+    [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ModDto? Loader { get; set; }
+}
+
+/// <summary>The file inside every mod folder. It repeats the library entry so the library can be rebuilt from the folders.</summary>
+internal sealed class ModMetaFile
+{
+    [JsonPropertyName("format")] public int Format { get; set; }
+    /// <summary><see cref="StoreFormat.LoaderRole"/> for our copy of UE4SS; left out for mods.</summary>
+    [JsonPropertyName("role"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Role { get; set; }
+    [JsonPropertyName("mod")] public ModDto? Mod { get; set; }
+}
+
+internal sealed class ModDto
+{
+    [JsonPropertyName("id")] public Guid Id { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("folder")] public string? Folder { get; set; }
+    [JsonPropertyName("version")] public string? Version { get; set; }
+    /// <summary>Changes whenever the files of the mod are replaced; tells an interrupted replace apart from a finished one.</summary>
+    [JsonPropertyName("revision")] public Guid Revision { get; set; }
+    [JsonPropertyName("importedAt")] public DateTimeOffset ImportedAt { get; set; }
+    [JsonPropertyName("notes")] public string? Notes { get; set; }
+    [JsonPropertyName("source")] public SourceDto? Source { get; set; }
+    // "parts" and "ue4ss" are there for people who open the file. They are worked out again on every save and never
+    // read; as JsonElement any value typed in by hand passes without making the whole file unreadable.
+    [JsonPropertyName("parts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Parts { get; set; }
+    [JsonPropertyName("ue4ss"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Ue4ss { get; set; }
+    [JsonPropertyName("files")] public List<FileDto?>? Files { get; set; }
+
+    /// <summary>Fields written by a newer minor version; kept so that saving here does not drop them.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>What ronmods-mod.json tells about the UE4SS part of a mod. Only ever written.</summary>
+internal sealed class Ue4ssDto
+{
+    [JsonPropertyName("folders")] public required IReadOnlyList<string> Folders { get; init; }
+    [JsonPropertyName("madeForLayout")] public required string MadeForLayout { get; init; }
+    [JsonPropertyName("version")] public string? Version { get; init; }
+    [JsonPropertyName("hasNativeDll")] public bool HasNativeDll { get; init; }
+    [JsonPropertyName("needsBpModLoader")] public bool NeedsBpModLoader { get; init; }
+    [JsonPropertyName("playerFiles")] public required IReadOnlyList<string> PlayerFiles { get; init; }
+    /// <summary>Relative to the app's data folder.</summary>
+    [JsonPropertyName("playerFilesKeptIn")] public required IReadOnlyList<string> PlayerFilesKeptIn { get; init; }
+}
+
+internal sealed class SourceDto
+{
+    [JsonPropertyName("originalFileName")] public string? OriginalFileName { get; set; }
+    [JsonPropertyName("sha256")] public string? Sha256 { get; set; }
+    [JsonPropertyName("nexusModId")] public int? NexusModId { get; set; }
+    [JsonPropertyName("nexusVersion")] public string? NexusVersion { get; set; }
+    [JsonPropertyName("nexusUploadedAt")] public DateTimeOffset? NexusUploadedAt { get; set; }
+    [JsonPropertyName("nexusFileId")] public long? NexusFileId { get; set; }
+    [JsonPropertyName("isPatch")] public bool? IsPatch { get; set; }
+}
+
+internal sealed class FileDto
+{
+    [JsonPropertyName("path")] public string? Path { get; set; }
+    [JsonPropertyName("kind")] public string? Kind { get; set; }
+    /// <summary>Null together with <see cref="Target"/> when the file is not installable.</summary>
+    [JsonPropertyName("targetRoot")] public string? TargetRoot { get; set; }
+    [JsonPropertyName("target")] public string? Target { get; set; }
+    [JsonPropertyName("size")] public long Size { get; set; }
+    [JsonPropertyName("selected")] public bool Selected { get; set; }
+    // Written only; see ModDto.Parts.
+    [JsonPropertyName("part"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Part { get; set; }
+    [JsonPropertyName("editable"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Editable { get; set; }
+    // Read, but a value that makes no sense counts as absent.
+    [JsonPropertyName("generated"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Generated { get; set; }
+    [JsonPropertyName("sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Sha256 { get; set; }
+    // Both or neither.
+    [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Language { get; set; }
+    [JsonPropertyName("languageGroup"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LanguageGroup { get; set; }
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+internal sealed class ProfilesFile
+{
+    [JsonPropertyName("format")] public int Format { get; set; }
+    [JsonPropertyName("profiles")] public List<ProfileDto?>? Profiles { get; set; }
+}
+
+internal sealed class ProfileDto
+{
+    [JsonPropertyName("id")] public Guid Id { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("order")] public List<Guid>? Order { get; set; }
+    [JsonPropertyName("enabled")] public List<Guid>? Enabled { get; set; }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never)]
+[JsonSerializable(typeof(SettingsFile))]
+[JsonSerializable(typeof(LibraryFile))]
+[JsonSerializable(typeof(ModMetaFile))]
+[JsonSerializable(typeof(LibraryMoveFile))]
+[JsonSerializable(typeof(ProfilesFile))]
+[JsonSerializable(typeof(LibraryMarkerFile))]
+[JsonSerializable(typeof(LibraryPointerFile))]
+[JsonSerializable(typeof(Ue4ssDto))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(bool))]
+internal sealed partial class StoreJsonContext : JsonSerializerContext
+{
+    /// <summary>
+    /// Indented, and Chinese text stays readable instead of being written as \uXXXX. Reading forgives comments and a
+    /// trailing comma, the usual traces of a file edited by hand.
+    /// </summary>
+    public static StoreJsonContext Readable { get; } = new(new JsonSerializerOptions
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    });
+}
+
+/// <summary>A library entry plus what only the store needs to know about it.</summary>
+internal sealed record StoredMod(ModPackage Package, Guid Revision)
+{
+    /// <summary>Fields of the entry this version does not know.</summary>
+    public Dictionary<string, JsonElement>? Extra { get; init; }
+
+    /// <summary>The same for its files, by library path. Dropped together with the files when a mod is replaced.</summary>
+    public IReadOnlyDictionary<string, Dictionary<string, JsonElement>>? FileExtra { get; init; }
+}
+
+internal static class StoreFormat
+{
+    /// <summary>
+    /// Major format number of all four files. Raised only for a change an older program would misread; new optional
+    /// fields do not raise it. A file with a higher number is never loaded and never overwritten.
+    /// </summary>
+    public const int Current = 1;
+
+    /// <summary>Lives in the root of every mod folder. A mod may not contain a file of this name itself.</summary>
+    public const string ModMetaFileName = "ronmods-mod.json";
+
+    /// <summary>"role" in the ronmods-mod.json of our copy of UE4SS.</summary>
+    public const string LoaderRole = "ue4ss";
+
+    /// <summary>The files whose hash is kept: those a player may edit in the game folder.</summary>
+    public static bool IsHashed(ModFile file) => file.Selected && file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore;
+
+    /// <summary>Reads the top-level "format" number without interpreting the rest. Null when missing or not valid JSON.</summary>
+    public static int? PeekFormat(ReadOnlySpan<byte> utf8)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return null;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var isFormat = reader.ValueTextEquals("format"u8);
+                if (!reader.Read()) return null;
+                if (isFormat) return reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var value) ? value : null;
+                reader.Skip();
+            }
+            return null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    public static ModDto ToDto(StoredMod stored)
+    {
+        var mod = stored.Package;
+        return new ModDto
+        {
+            Id = mod.Id,
+            Name = mod.Name,
+            Folder = mod.FolderName,
+            Version = mod.Version,
+            Revision = stored.Revision,
+            ImportedAt = mod.ImportedAt,
+            Notes = mod.Notes,
+            Source = new SourceDto
+            {
+                OriginalFileName = mod.Source.OriginalFileName,
+                Sha256 = mod.Source.Sha256,
+                NexusModId = mod.Source.NexusModId,
+                NexusVersion = mod.Source.NexusVersion,
+                NexusUploadedAt = mod.Source.NexusUploadedAt,
+                NexusFileId = mod.Source.NexusFileId,
+                IsPatch = mod.Source.IsPatch,
+            },
+            Files = mod.Files.Select(f => (FileDto?)new FileDto
+            {
+                Path = f.LibraryPath,
+                Kind = f.Kind.ToString(),
+                TargetRoot = f.Target?.Root.ToString(),
+                Target = f.Target?.RelativePath,
+                Size = f.Size,
+                Selected = f.Selected,
+                Part = Element(PartName(f.Part)),
+                Editable = f.Editable ? True : null,
+                Generated = f.Generated ? True : null,
+                Sha256 = f.Sha256 is null ? null : Element(f.Sha256),
+                Language = f.Language is null ? null : Element(f.Language.Language),
+                LanguageGroup = f.Language is null ? null : Element(f.Language.Group),
+                Extra = stored.FileExtra?.GetValueOrDefault(f.LibraryPath),
+            }).ToList(),
+            Parts = JsonSerializer.SerializeToElement(
+                mod.InstallFiles.Select(f => f.Part).Distinct().Order().Select(PartName).ToArray(), StoreJsonContext.Readable.IReadOnlyListString),
+            Ue4ss = mod.Ue4ss is { } ue4ss ? JsonSerializer.SerializeToElement(ToDto(ue4ss), StoreJsonContext.Readable.Ue4ssDto) : null,
+            Extra = stored.Extra,
+        };
+    }
+
+    private static readonly JsonElement True = JsonSerializer.SerializeToElement(true, StoreJsonContext.Readable.Boolean);
+
+    private static JsonElement Element(string text) => JsonSerializer.SerializeToElement(text, StoreJsonContext.Readable.String);
+
+    private static string PartName(ModPart part) => part switch
+    {
+        ModPart.Pak => "pak",
+        ModPart.LogicMod => "logicMod",
+        ModPart.Script => "script",
+        ModPart.Shared => "shared",
+        ModPart.Loader => "loader",
+        _ => "other",
+    };
+
+    private static Ue4ssDto ToDto(Ue4ssInfo info) => new()
+    {
+        Folders = info.Folders,
+        MadeForLayout = info.MadeForLayout switch { Ue4ssLayout.New => "new", Ue4ssLayout.Old => "old", _ => "unknown" },
+        Version = info.BundledVersion,
+        HasNativeDll = info.HasNativeDll,
+        NeedsBpModLoader = info.NeedsBpModLoader,
+        PlayerFiles = info.PlayerFiles,
+        PlayerFilesKeptIn = [.. info.Folders.Select(f => $"{Ue4ssPaths.PlayerFilesFolder}/{f}")],
+    };
+
+    /// <summary>
+    /// Turns a stored entry back into a mod. Nothing in the file is trusted: the folder name and every path are
+    /// validated again, because they end up in paths that are written to and deleted from.
+    /// Returns null when the entry as a whole is unusable; single bad files are dropped and counted.
+    /// </summary>
+    public static StoredMod? FromDto(ModDto? dto, out int droppedFiles)
+    {
+        droppedFiles = 0;
+        if (dto is null || dto.Id == Guid.Empty || !FolderNames.IsValid(dto.Folder)) return null;
+        var files = new List<ModFile>(dto.Files?.Count ?? 0);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var fileExtra = new Dictionary<string, Dictionary<string, JsonElement>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in dto.Files ?? [])
+        {
+            if (TryReadFile(f, out var file) && seen.Add(file.LibraryPath))
+            {
+                files.Add(file);
+                if (f!.Extra is { Count: > 0 } extra) fileExtra[file.LibraryPath] = extra;
+            }
+            else droppedFiles++;
+        }
+        var s = dto.Source;
+        var package = new ModPackage(
+            dto.Id,
+            string.IsNullOrWhiteSpace(dto.Name) ? dto.Folder! : dto.Name,
+            dto.Folder!,
+            dto.Version,
+            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch },
+            dto.ImportedAt,
+            CopyMarks.Repair(files),
+            dto.Notes);
+        return new StoredMod(package, dto.Revision) { Extra = dto.Extra, FileExtra = fileExtra.Count > 0 ? fileExtra : null };
+    }
+
+    /// <summary>A mod entry. Only our own copy of UE4SS may install UE4SS files, so in a mod they are never more than a name.</summary>
+    public static StoredMod? ModFromDto(ModDto? dto, out int droppedFiles)
+    {
+        if (FromDto(dto, out droppedFiles) is not { } stored || stored.Package.Id == IModStore.LoaderId) return null;
+        if (!stored.Package.Files.Any(IsInstalledCore)) return stored;
+        return stored with { Package = stored.Package with { Files = [.. stored.Package.Files.Select(f => IsInstalledCore(f) ? f with { Target = null, Selected = false, Sha256 = null } : f)] } };
+    }
+
+    /// <summary>The entry of our copy of UE4SS. Files that may not be part of it are dropped.</summary>
+    public static StoredMod? LoaderFromDto(ModDto? dto, out int droppedFiles)
+    {
+        if (FromDto(dto, out droppedFiles) is not { } stored || stored.Package.Id != IModStore.LoaderId) return null;
+        var files = stored.Package.Files.Where(IsLoaderFile).ToList();
+        droppedFiles += stored.Package.Files.Count - files.Count;
+        return files.Count == 0 ? null : stored with { Package = stored.Package with { FolderName = LoaderRole, Files = files } };
+    }
+
+    public static bool IsLoaderFile(ModFile file) =>
+        file is { Selected: true, Kind: FileKind.Ue4ssCore, Target: { } target } && Ue4ssPaths.Fits(FileKind.Ue4ssCore, target);
+
+    public static bool IsInstalledCore(ModFile file) => file.Kind == FileKind.Ue4ssCore && (file.Selected || file.Target is not null);
+
+    private static bool TryReadFile(FileDto? dto, out ModFile file)
+    {
+        file = null!;
+        if (dto is null || dto.Size < 0) return false;
+        if (!SafePath.TryNormalize(dto.Path, out var path, out _)) return false;
+        if (path.Equals(ModMetaFileName, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!TryParseName<FileKind>(dto.Kind, out var kind)) return false;
+        InstallTarget? target = null;
+        if (dto.Target is not null || dto.TargetRoot is not null)
+        {
+            if (!TryParseName<TargetRoot>(dto.TargetRoot, out var root)) return false;
+            if (!SafePath.TryNormalize(dto.Target, out var relative, out _)) return false;
+            target = InstallTarget.Create(root, relative);
+        }
+        file = new ModFile(path, kind, target, dto.Size, dto.Selected) { Generated = dto.Generated is { ValueKind: JsonValueKind.True } };
+        if (IsHashed(file) && dto.Sha256 is { ValueKind: JsonValueKind.String } text && text.GetString() is { Length: 64 } hash && hash.All(char.IsAsciiHexDigit))
+            file = file with { Sha256 = hash.ToLowerInvariant() };
+        if (dto.Language is { ValueKind: JsonValueKind.String } language && dto.LanguageGroup is { ValueKind: JsonValueKind.String } group)
+            file = file with { Language = new FileLanguage(group.GetString()!, language.GetString()!) };
+        return true;
+    }
+
+    /// <summary>Names only: Enum.TryParse alone would also accept "7" and produce a value that does not exist.</summary>
+    private static bool TryParseName<T>(string? text, out T value) where T : struct, Enum
+    {
+        value = default;
+        return !string.IsNullOrEmpty(text) && !char.IsAsciiDigit(text[0]) && text[0] != '-' && text[0] != '+'
+            && Enum.TryParse(text, ignoreCase: false, out value) && Enum.IsDefined(value);
+    }
+}

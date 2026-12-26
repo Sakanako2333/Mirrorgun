@@ -1,0 +1,42 @@
+using RonMods.Contracts;
+using RonMods.Ui;
+
+namespace RonMods.App.ViewModels;
+
+/// <summary>
+/// Everything the view model needs from a window: modal dialogs and the system pickers. The view model depends on
+/// this instead of <see cref="IDialogs"/> (whose methods take a Window) so that it runs in tests without one.
+/// </summary>
+public interface IShell
+{
+    Task<ImportDecision?> ShowImportAsync(IImportSession session);
+    Task<PackDecision?> ShowPackImportAsync(PackPreview pack, string groupName, bool enable, Func<string, string?> validateName);
+    Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable);
+    Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview);
+    Task ShowSettingsAsync();
+    /// <summary>Plan, progress and result in one dialog; returns when it is closed.</summary>
+    Task ShowFullResetAsync();
+    Task ShowEnvironmentAsync(EnvironmentReport report);
+    Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive);
+    /// <summary>True = <paramref name="first"/>, false = <paramref name="second"/>, null = cancelled.</summary>
+    Task<bool?> ChooseAsync(string title, string message, string first, string second);
+    Task<string?> PromptAsync(string title, string label, string initial, string confirmText, Func<string, string?> validate);
+    Task ShowErrorAsync(string title, string message);
+
+    /// <summary>Archives, folders are not offered here; empty when cancelled.</summary>
+    Task<IReadOnlyList<string>> PickImportFilesAsync();
+
+    /// <summary>Null when cancelled.</summary>
+    Task<string?> PickGameFolderAsync();
+
+    /// <summary>Where to save an exported group; null when cancelled.</summary>
+    Task<string?> PickPackDestinationAsync(string suggestedName);
+
+    Task<string?> GetClipboardTextAsync();
+
+    /// <summary>Opens a page in the browser; false when that did not work.</summary>
+    Task<bool> OpenPageAsync(Uri page);
+
+    /// <summary>Shows the folder with the log files in the file manager; false when that did not work.</summary>
+    Task<bool> OpenLogFolderAsync() => Task.FromResult(false);
+}

@@ -1,0 +1,264 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using RonMods.App.Demo;
+using RonMods.App.ViewModels;
+
+namespace RonMods.App.Tests;
+
+/// <summary>
+/// Renders the main window in its main states to PNG files.
+/// Run with: tools/dev.sh app run tests/RonMods.App.Tests --gallery &lt;folder&gt; [name filter]
+/// </summary>
+internal static class Gallery
+{
+    private static readonly Size Small = new(1000, 640);
+    private static readonly Size Large = new(1440, 900);
+    private static readonly ThemeVariant[] Both = [ThemeVariant.Dark, ThemeVariant.Light];
+    private static readonly ThemeVariant[] Dark = [ThemeVariant.Dark];
+    private static readonly ThemeVariant[] Light = [ThemeVariant.Light];
+
+    private sealed record Scene(string Name, Size Size, ThemeVariant[] Themes, DemoOptions Options, Func<MainWindow, Task>? Arrange = null, double Scaling = 1, bool WaitForStart = true, Func<Contracts.ManagerState, Contracts.ManagerState>? Adjust = null, bool Dialog = false);
+
+    private static IEnumerable<Scene> Scenes()
+    {
+        var instant = DemoOptions.Instant;
+        yield return new("list-1440", Large, Both, instant);
+        yield return new("list-1000", Small, Both, instant);
+        yield return new("conflict-order-1440", Large, Both, instant, w => Select(w, "LSPD SWAT"));
+        yield return new("conflict-order-1000", Small, Both, instant, w => Select(w, "LSPD SWAT"));
+        yield return new("conflict-filename-1000", Small, Light, instant, w => Select(w, "Gunfighter AI"));
+        yield return new("conflict-paths-1440", Large, Dark, instant, async w =>
+        {
+            await Select(w, "FBI HRT");
+            w.Model.Detail!.Conflicts[0].ShowItems = true;
+        });
+        yield return new("conflict-foreign-1440", Large, Light, instant, w => Select(w, "激光与"));
+        yield return new("detail-map-1440", Large, Light, instant, w => Select(w, "Forest House"));
+        yield return new("detail-voice-1440", Large, Light, instant, w => Select(w, "Judge 中文"));
+        yield return new("detail-long-name-1000", Small, Dark, instant, w => Select(w, "多地形"));
+        yield return new("multi-1000", Small, Both, instant, w => Select(w, "MK18", "HK416D", "MP5SD6", "Benelli"));
+        yield return new("focus-1000", Small, Both, instant, async w =>
+        {
+            await Select(w, "HK416D");
+            w.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+            await Headless.Settle();
+        });
+        yield return new("search-1000", Small, Dark, instant, w => { w.Model.SearchText = "ai"; return Task.CompletedTask; });
+        yield return new("search-none-1000", Small, Both, instant, w => { w.Model.SearchText = "suppressor"; return Task.CompletedTask; });
+        yield return new("filter-pending-1000", Small, Light, instant, w => { w.Model.Filter = ModFilter.NotApplied; return Task.CompletedTask; });
+        yield return new("notices-1000", Small, Both, instant, w => { w.Model.ExpandNoticesCommand.Execute(null); return Task.CompletedTask; });
+        yield return new("applied-1440", Large, Dark, instant, async w =>
+        {
+            w.Model.DismissAllNoticesCommand.Execute(null);
+            _ = w.Model.ApplyCommand.ExecuteAsync(null);
+            await Headless.WaitFor(() => !w.Model.HasPending, "applied");
+        });
+        yield return new("busy-1000", Small, Both, instant with { WorkDuration = TimeSpan.FromSeconds(4) }, async w =>
+        {
+            _ = w.Model.ApplyCommand.ExecuteAsync(null);
+            await Headless.WaitFor(() => w.Model is { IsBusy: true, BusyIndeterminate: false } && w.Model.BusyValue > 12, "progress");
+        });
+        yield return new("empty-1000", Small, Both, instant with { EmptyLibrary = true });
+        yield return new("nogame-1000", Small, Both, instant with { GameFound = false, EmptyLibrary = true });
+        yield return new("loading-1000", Small, Dark, instant with { StartDelay = TimeSpan.FromSeconds(1) }, WaitForStart: false);
+        yield return new("dropfiles-1000", Small, Both, instant, w => { w.Find<Border>("DropOverlay")!.IsVisible = true; return Task.CompletedTask; });
+        yield return new("dragrow-1000", Small, Dark, instant, async w =>
+        {
+            await Select(w, "HK416D", "Glock");
+            var from = RowPoint(w, 1);
+            w.MouseDown(from, MouseButton.Left);
+            w.MouseMove(from.WithY(from.Y + 40));
+            w.MouseMove(from.WithY(from.Y + 150));
+        });
+        yield return new("scale125-1000", Small, Light, instant, w => Select(w, "Tactical Gunfire"), 1.25);
+        yield return new("scale150-1000", Small, Dark, instant, w => Select(w, "Tactical Gunfire"), 1.5);
+        yield return new("groups-open-1000", Small, Both, instant, w => Open(w, "GroupsButton"));
+        yield return new("groups-open-1440", Large, Both, instant, w => Open(w, "GroupsButton"));
+        yield return new("groups-one-1000", Small, Light, instant with { Groups = 1 }, w => Open(w, "GroupsButton"));
+        yield return new("groups-30-1000", Small, Both, instant with { Groups = 30, FillerMods = 60 }, async w =>
+        {
+            w.Model.ToggleGroupFilter(w.Model.Groups[1]);
+            await Open(w, "GroupsButton");
+        });
+        yield return new("groups-none-1000", Small, Both, instant with { Groups = 0 });
+        yield return new("group-shown-1000", Small, Both, instant, async w =>
+        {
+            w.Model.ToggleGroupFilter(w.Model.Groups[1]);
+            await Select(w, "HK416D");
+        });
+        yield return new("group-menu-1000", Small, Both, instant, async w =>
+        {
+            await Select(w, "HK416D");
+            await RightClick(w, 1, openGroups: true);
+        });
+        yield return new("group-menu-30-1000", Small, Dark, instant with { Groups = 30 }, async w =>
+        {
+            await Select(w, "HK416D");
+            await RightClick(w, 1, openGroups: true);
+        });
+        yield return new("group-multi-1000", Small, Light, instant, async w =>
+        {
+            await Select(w, "MK18", "HK416D", "MP5SD6");
+            await Open(w, "MultiGroupButton");
+        });
+        yield return new("group-detail-menu-1000", Small, Dark, instant, async w =>
+        {
+            await Select(w, "HK416D");
+            await Open(w, "DetailGroupButton");
+        });
+        yield return new("update-1000", Small, Both, instant, w => Select(w, "MK18"));
+        yield return new("update-1440", Large, Both, instant, w => Select(w, "MK18"));
+        yield return new("update-and-conflict-1000", Small, Both, instant, w => Select(w, "Gunfighter AI"));
+        yield return new("update-maybe-1440", Large, Both, instant, w => Select(w, "真实枪声"));
+        yield return new("update-gone-1440", Large, Light, instant, w => Select(w, "Hotel"));
+        yield return new("update-unknown-file-1440", Large, Dark, instant, w => Select(w, "中文字体"));
+        yield return new("update-unlinked-1440", Large, Light, instant, w => Select(w, "简洁 HUD"));
+        yield return new("update-never-checked-1440", Large, Dark, instant with { Offline = true }, w => Select(w, "MK18"));
+        yield return new("update-filter-1000", Small, Both, instant, w => { w.Model.Filter = ModFilter.Updates; return Task.CompletedTask; });
+        yield return new("update-checked-1000", Small, Dark, instant, w => w.Model.CheckUpdatesCommand.ExecuteAsync(null));
+        yield return new("update-offline-1000", Small, Light, instant with { Offline = true }, w => w.Model.CheckUpdatesCommand.ExecuteAsync(null));
+        yield return new("import-menu-1000", Small, Both, instant, w => Open(w, "ImportMenuButton"));
+        yield return new("more-menu-1000", Small, Dark, instant, w => Open(w, "MoreButton"));
+        var changed = instant with { GameFilesChanged = true };
+        yield return new("gamefiles-1000", Small, Both, changed);
+        yield return new("gamefiles-1440", Large, Light, changed);
+        yield return new("gamefiles-open-1000", Small, Both, changed, w => { w.Model.Notices[0].Links[0].Command.Execute(null); return Task.CompletedTask; });
+        yield return new("gamefiles-only-1000", Small, Dark, changed, w =>
+        {
+            foreach (var other in w.Model.Notices.Skip(1).ToList()) other.DismissCommand.Execute(null);
+            w.Model.Notices[0].Links[0].Command.Execute(null);
+            return Task.CompletedTask;
+        });
+        yield return new("unreachable-1000", Small, Both, instant with { GameUnreachable = true }, w => Select(w, "HK416D"));
+        yield return new("unreachable-1440", Large, Dark, instant with { GameUnreachable = true }, w => { w.Model.DismissAllNoticesCommand.Execute(null); return Task.CompletedTask; });
+        yield return new("reset-menu-1000", Small, Dark, instant, w => Open(w, "MoreButton"));
+        DemoOptions Scripts(DemoUe4ss kind) => instant with { Ue4ss = kind };
+        yield return new("ue4ss-missing-1000", Small, Both, Scripts(DemoUe4ss.Missing), w => Select(w, "击杀提示"));
+        yield return new("ue4ss-missing-1440", Large, Both, Scripts(DemoUe4ss.Missing), w => Select(w, "RPG-7"));
+        yield return new("ue4ss-filter-1000", Small, Light, Scripts(DemoUe4ss.Missing), w => { w.Model.ShowBlockedCommand.Execute(null); return Task.CompletedTask; });
+        yield return new("ue4ss-arrived-1000", Small, Dark, Scripts(DemoUe4ss.Missing), async w => { await Drop(w, "UE4SS_v4.0.0.zip"); await Select(w, "击杀提示"); });
+        yield return new("ue4ss-ready-1440", Large, Both, Scripts(DemoUe4ss.Ready), w => Select(w, "弹道与"));
+        yield return new("ue4ss-stored-1440", Large, Both, Scripts(DemoUe4ss.Ready), w => Select(w, "安静开门"));
+        yield return new("ue4ss-stored-1000", Small, Dark, Scripts(DemoUe4ss.Ready), async w =>
+        {
+            await Select(w, "安静开门");
+            w.Find<Control>("StoredPanel")!.BringIntoView();
+            await Headless.Settle();
+        });
+        yield return new("ue4ss-folder-taken-1000", Small, Both, Scripts(DemoUe4ss.Ready), w => Select(w, "队友 CQB"));
+        yield return new("ue4ss-reimport-1440", Large, Both, Scripts(DemoUe4ss.Ready), async w =>
+        {
+            w.Model.Rows.First(r => IsCalled(r.Name, "自由视角")).IsEnabled = true;
+            await Select(w, "自由视角");
+        });
+        yield return new("ue4ss-by-hand-1440", Large, Both, Scripts(DemoUe4ss.ByHand), w => Select(w, "RPG-7"));
+        yield return new("ue4ss-broken-1000", Small, Both, Scripts(DemoUe4ss.Broken), w => Select(w, "击杀提示"));
+        yield return new("ue4ss-broken-alone-1000", Small, Light, Scripts(DemoUe4ss.BrokenAlone), w => Select(w, "击杀提示"));
+        yield return new("skipped-1000", Small, Both, instant, w => Select(w, "Forest House"), Adjust: ReviewTests.WithSkippedMap);
+        yield return new("ue4ss-same-folder-1440", Large, Both, Scripts(DemoUe4ss.Ready), async w => { await Drop(w, "Kill Feed 脚本.zip"); await Select(w, "击杀提示"); }, Adjust: Ue4ssTests.WithSameFolder);
+        yield return new("ue4ss-launch-1000", Small, Both, Scripts(DemoUe4ss.Missing), async w => { _ = w.Model.LaunchCommand.ExecuteAsync(null); await Headless.Settle(); }, Dialog: true);
+        yield return new("many-1440", Large, Dark, instant with { FillerMods = 800 }, w => { w.Find<ListBox>("ModList")!.ScrollIntoView(500); return Task.CompletedTask; });
+
+        // Pictures for the download page (filter "page-"): sharper, and without the warnings of the demo.
+        var page = new Size(1280, 800);
+        Scene Page(string name, ThemeVariant[] themes, DemoOptions options, Func<MainWindow, Task> arrange) =>
+            new("page-" + name, page, themes, options, w => { w.Model.DismissAllNoticesCommand.Execute(null); return arrange(w); }, 1.5);
+        yield return Page("conflict", Dark, instant, w => Select(w, "LSPD SWAT"));
+        yield return Page("update", Dark, instant, w => Select(w, "MK18"));
+        yield return Page("groups", Dark, instant, w => Open(w, "GroupsButton"));
+        yield return Page("script", Light, Scripts(DemoUe4ss.Ready), w => Select(w, "弹道与"));
+    }
+
+    /// <summary>Drops a file and answers the dialogs with their main button.</summary>
+    private static async Task Drop(MainWindow window, string file)
+    {
+        var import = window.Model.ImportPathsAsync([$"/{file}"]);
+        await Headless.WaitFor(() =>
+        {
+            foreach (var dialog in window.OwnedWindows.ToList()) dialog.Close(true);
+            return import.IsCompleted;
+        }, "import");
+    }
+
+    public static Point RowPoint(MainWindow window, int index)
+    {
+        var row = window.Find<ListBox>("ModList")!.ContainerFromIndex(index)!;
+        return row.TranslatePoint(new Point(16, row.Bounds.Height / 2), window)!.Value;
+    }
+
+    internal static async Task Open(MainWindow window, string button)
+    {
+        var target = window.Find<Button>(button)!;
+        if (target.Flyout is { } flyout) flyout.ShowAt(target);
+        else target.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Headless.Settle();
+    }
+
+    internal static async Task RightClick(MainWindow window, int row, bool openGroups)
+    {
+        var point = RowPoint(window, row).WithX(200);
+        window.MouseDown(point, MouseButton.Right);
+        window.MouseUp(point, MouseButton.Right);
+        await Headless.Settle();
+        if (openGroups) window.Find<MenuItem>("GroupMenu")!.IsSubMenuOpen = true;
+        await Headless.Settle();
+    }
+
+    private static readonly Lazy<Dictionary<string, string>> English = new(() =>
+        System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(typeof(Contracts.Language).Assembly.GetManifestResourceStream("en.App")!)!);
+
+    /// <summary>The scenes name the mods by a part of the Chinese name, also when the picture is English.</summary>
+    internal static bool IsCalled(string shown, string part) =>
+        shown.Contains(part) || Contracts.Language.IsEnglish && English.Value.Any(t => t.Value == shown && t.Key.Contains(part));
+
+    private static async Task Select(MainWindow window, params string[] names)
+    {
+        var model = window.Model;
+        using (model.Selection.BatchUpdate())
+        {
+            model.Selection.Clear();
+            foreach (var name in names) model.Selection.Select(model.Rows.IndexOf(model.Rows.First(r => IsCalled(r.Name, name))));
+        }
+        window.Find<ListBox>("ModList")!.ScrollIntoView(model.Selection.SelectedIndex);
+        await Headless.Settle();
+    }
+
+    public static int Run(string folder, string? filter)
+    {
+        Directory.CreateDirectory(folder);
+        using var session = HeadlessUnitTestSession.StartNew(typeof(Headless));
+        session.Dispatch(async () => { await RenderAll(folder, filter); return true; }, CancellationToken.None).GetAwaiter().GetResult();
+        return 0;
+    }
+
+    private static async Task RenderAll(string folder, string? filter)
+    {
+        foreach (var scene in Scenes())
+        {
+            if (filter is not null && !scene.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var theme in scene.Themes)
+            {
+                Application.Current!.RequestedThemeVariant = theme;
+                RonMods.Contracts.IModManager manager = scene.Adjust is { } adjust ? new HookedManager(scene.Options) { Adjust = adjust } : new DemoManager(scene.Options);
+                var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = scene.Size.Width, Height = scene.Size.Height };
+                window.Show();
+                window.SetRenderScaling(scene.Scaling);
+                if (scene.WaitForStart) await Headless.WaitFor(() => window.Model.State is not null, "start");
+                if (scene.Arrange is not null) await scene.Arrange(window);
+                await Headless.Settle();
+                var file = Path.Combine(folder, $"{scene.Name}.{(theme == ThemeVariant.Dark ? "dark" : "light")}.png");
+                using (var frame = (scene.Dialog ? (Window)window.OwnedWindows.Single() : window).CaptureRenderedFrame() ?? throw new InvalidOperationException("nothing was rendered"))
+                    frame.Save(file, PngBitmapEncoderOptions.Default);
+                Console.WriteLine($"{Path.GetFileName(file),-40} {window.ClientSize.Width:0}x{window.ClientSize.Height:0}");
+                if (theme == scene.Themes[0]) RonMods.Tests.Shared.EnglishCheck.Report(scene.Name, scene.Dialog ? window.OwnedWindows.Single() : window);
+                window.Model.Dispose();
+                foreach (var dialog in window.OwnedWindows.ToList()) dialog.Close();
+                window.Hide();
+            }
+        }
+    }
+}

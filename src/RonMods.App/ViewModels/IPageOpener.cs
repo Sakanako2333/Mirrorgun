@@ -1,0 +1,30 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace RonMods.App.ViewModels;
+
+/// <summary>Opens a page in the player's browser. Behind an interface so that tests and the demo never do.</summary>
+public interface IPageOpener
+{
+    /// <returns>False when the system could not open it.</returns>
+    Task<bool> OpenAsync(Uri page);
+}
+
+public static class NexusPages
+{
+    /// <summary>
+    /// Looks like something from the Nexus site. Which addresses are really usable is the manager's decision, whose
+    /// message is better than a guess here; this only tells an address from any other text.
+    /// </summary>
+    public static bool IsNexusAddress([NotNullWhen(true)] string? text)
+    {
+        text = text?.Trim();
+        return !string.IsNullOrEmpty(text) && text.Length <= 2048 && !text.Any(char.IsWhiteSpace)
+            && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
+            && uri.Host.ToLowerInvariant() is "www.nexusmods.com" or "nexusmods.com";
+    }
+
+    /// <summary>The only pages this program ever opens.</summary>
+    public static bool MayOpen(Uri page) =>
+        page is { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0 }
+        && (page.Host == "www.nexusmods.com" || page.AbsoluteUri == Contracts.Ue4ssPaths.DownloadPage);
+}

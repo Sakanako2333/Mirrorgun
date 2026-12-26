@@ -1,0 +1,6 @@
+{
+ "0.6.0": {
+  "zh": "程序现在会自动更新；mod 库默认放在程序旁边，旧的会自动搬过来；外面少一层文件夹的脚本 mod 也能直接导入。",
+  "en": "The program now updates by itself, the mod library is kept next to the program (an old one moves there), and script mods packed without their folder can be imported."
+ }
+}

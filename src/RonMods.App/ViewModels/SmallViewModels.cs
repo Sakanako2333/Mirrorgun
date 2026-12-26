@@ -1,0 +1,54 @@
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace RonMods.App.ViewModels;
+
+public enum ModFilter { All, Enabled, Conflicts, NotApplied, Updates }
+
+/// <summary>One choice of the filter above the list, with the number of mods it would show.</summary>
+public sealed partial class FilterOptionViewModel(ModFilter filter, string label) : ObservableObject
+{
+    [ObservableProperty] private int _count;
+
+    public ModFilter Filter { get; } = filter;
+    public string Label { get; } = label;
+}
+
+public sealed partial class ProfileItemViewModel(Guid id, string name) : ObservableObject
+{
+    [ObservableProperty] private string _name = name;
+
+    public Guid Id { get; } = id;
+}
+
+public enum NoticeAction { None, Environment, Preview, GameFiles, LostBackup, Ue4ssDownload, TakeOver, Blocked, OtherLibrary, Restart }
+
+/// <summary>Something the player can do about a notice.</summary>
+public sealed record NoticeLink(string Text, string Tip, ICommand Command);
+
+/// <summary>A quiet line above the list. <see cref="Key"/> identifies it so a dismissed notice stays dismissed.</summary>
+public sealed partial class NoticeViewModel : ObservableObject
+{
+    private const int MaxFiles = 100;
+
+    /// <summary>The files the notice is about, on demand.</summary>
+    [ObservableProperty] private bool _showFiles;
+
+    internal NoticeViewModel(string key, string text, bool serious, Action<NoticeViewModel> dismiss, IReadOnlyList<string>? files = null)
+    {
+        Key = key;
+        Text = text;
+        Serious = serious;
+        Files = files is { Count: > MaxFiles } ? [.. files.Take(MaxFiles), Trf($"……共 {Texts.Count(files.Count)} 个")] : files ?? [];
+        DismissCommand = new RelayCommand(() => dismiss(this));
+    }
+
+    public string Key { get; }
+    public string Text { get; }
+    /// <summary>Something is wrong, as opposed to something worth knowing.</summary>
+    public bool Serious { get; }
+    public IReadOnlyList<string> Files { get; }
+    public IReadOnlyList<NoticeLink> Links { get; internal set; } = [];
+    public IRelayCommand DismissCommand { get; }
+}

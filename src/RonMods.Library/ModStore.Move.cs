@@ -1,0 +1,242 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using RonMods.Contracts;
+
+namespace RonMods.Library;
+
+/// <summary>
+/// library-move.json in the data folder, from before the first change until the new place is in the settings. Which of
+/// the two folders is the library follows from the markers: the new one only gets its name when it is complete.
+/// </summary>
+internal sealed class LibraryMoveFile
+{
+    [JsonPropertyName("format")] public int Format { get; set; }
+    [JsonPropertyName("from")] public string? From { get; set; }
+    [JsonPropertyName("to")] public string? To { get; set; }
+    [JsonPropertyName("libraryId")] public Guid LibraryId { get; set; }
+    [JsonPropertyName("copied")] public bool Copied { get; set; }
+}
+
+public sealed partial class ModStore
+{
+    private const string MoveName = "library-move.json";
+    private const string ProgramName = "Mirrorgun.exe";
+    private LibraryMoveFile? _moveDone;
+
+    public LibraryMoved? LibraryMoved { get; set; }
+
+    /// <summary>Tests have one drive only.</summary>
+    internal bool AlwaysCopy { get; set; }
+
+    private string? BesideProgram => _paths.ProgramFolder is { } folder ? LibraryLocation.Full(Path.Combine(folder, LibraryLocation.SubFolderName)) : null;
+    private static string Unfinished(string to) => to + ".moving";
+    private static bool SameDrive(string a, string b) => string.Equals(Path.GetPathRoot(a), Path.GetPathRoot(b), StringComparison.OrdinalIgnoreCase);
+
+    public LibraryMoveOffer? MoveOffer
+    {
+        get
+        {
+            if (!_loaded || !_ready || BesideProgram is not { } to || SafeFolders.SamePath(to, _libraryRoot)) return null;
+            if (_paths.ProgramFolderProblem(_settings.GameRoot) is not null || LibraryLocation.IsInside(to, _libraryRoot) || LibraryLocation.IsInside(_libraryRoot, to)) return null;
+            if (LibraryLocation.ReadMarker(to).Exists || !LibraryLocation.IsMissingOrEmpty(to)) return null;
+            var same = !AlwaysCopy && SameDrive(_libraryRoot, to);
+            var parent = Path.GetDirectoryName(_libraryRoot);
+            var kind = SafeFolders.SamePath(_libraryRoot, LibraryLocation.Full(_paths.LegacyLibraryRoot(_settings.GameRoot))) ? (same ? LibraryMoveKind.Automatic : LibraryMoveKind.Ask)
+                // The new version was unpacked somewhere else, and the mods stayed with the old one.
+                : parent is not null && File.Exists(Path.Combine(parent, ProgramName)) ? LibraryMoveKind.Ask
+                : LibraryMoveKind.Possible;
+            if (_settings.LibraryStaysAt is { } stays && SafeFolders.SamePath(stays, _libraryRoot)) kind = LibraryMoveKind.Possible;
+            return new LibraryMoveOffer(kind, _libraryRoot, to, same, _mods.Sum(m => m.Package.TotalSize));
+        }
+    }
+
+    public void MoveLibrary(string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        using var storeLock = Begin(SettingsName, LibraryName, ProfilesName);
+        RequireLibrary();
+        var from = _libraryRoot;
+        var to = LibraryLocation.Full(destination);
+        if (SafeFolders.SamePath(from, to)) return;
+        if (_libraryId is not { } id) throw new InvalidOperationException(Tr("mod 库的标记文件读不出来，所以没有搬，文件没有动。请点“刷新”后再试。")).ForPlayer();
+        if (LibraryLocation.IsInside(to, from) || LibraryLocation.IsInside(from, to))
+            throw new InvalidOperationException(Trf($"新位置 {to} 和现在的 mod 库互相包含，所以没有搬，文件没有动。")).ForPlayer();
+        if (!SafeFolders.SamePath(LibraryLocation.Resolve(to, _settings.GameRoot, _paths.GameLocalAppData, out var marker), to) || marker.Exists)
+            throw new InvalidOperationException(Trf($"{to} 里已经有别的文件，所以没有搬，文件没有动。")).ForPlayer();
+
+        var copy = AlwaysCopy || !SameDrive(from, to);
+        if (copy) RequireSpace(from, to);
+        Dispose(); // the staging lock would keep the folder in its place
+        var note = new LibraryMoveFile { Format = StoreFormat.Current, From = from, To = to, LibraryId = id, Copied = copy };
+        AtomicFile.Write(DataFile(MoveName), JsonSerializer.SerializeToUtf8Bytes(note, StoreJsonContext.Readable.LibraryMoveFile), null, Retry);
+        try
+        {
+            Fault?.Invoke("move:noted");
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            // An empty folder of that name is in the way of a rename.
+            if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
+            if (copy)
+            {
+                CopyLibrary(from, Unfinished(to), progress, ct);
+                Fault?.Invoke("move:copied");
+                MoveFolder(Unfinished(to), to);
+            }
+            else MoveFolder(from, to);
+            Fault?.Invoke("move:moved");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException)
+        {
+            ForgetMove(note);
+            LoadLocked();
+            if (e is OperationCanceledException or InvalidOperationException) throw;
+            throw new IOException(Trf($"mod 库没有搬成，还在原来的位置 {from}：{e.Message} 可以关掉正在使用这些文件的程序后再试。"), e).ForPlayer();
+        }
+        LoadLocked();
+    }
+
+    private void RequireSpace(string from, string to)
+    {
+        long free;
+        try { free = new DriveInfo(Path.GetPathRoot(to)!).AvailableFreeSpace; }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return; }
+        var needed = Files(from).Sum(f => f.Length) + (1L << 30);
+        if (free < needed)
+            throw new InvalidOperationException(Trf($"{Path.GetPathRoot(to)} 的空间不够：需要大约 {needed >> 30} GB，现在剩 {free >> 30} GB。mod 库没有搬，文件没有动。")).ForPlayer();
+    }
+
+    /// <summary>What has to come along: everything but half-unpacked archives and what is being deleted.</summary>
+    private static IEnumerable<FileInfo> Files(string root) => new DirectoryInfo(root).EnumerateFileSystemInfos()
+        .Where(e => e.Name is not ("staging" or "trash"))
+        .SelectMany(e => e is DirectoryInfo folder
+            ? SafeFolders.IsLink(folder) ? throw new IOException(Trf($"{folder.FullName} 是一个链接，不是普通文件夹。")) : folder.EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
+            : [(FileInfo)e]);
+
+    private void CopyLibrary(string from, string to, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        if (Directory.Exists(to)) SafeFolders.DeleteChild(to, Path.GetDirectoryName(to)!);
+        var files = Files(from).ToList();
+        var total = files.Sum(f => f.Length);
+        long done = 0;
+        var buffer = new byte[1 << 20];
+        foreach (var folder in new DirectoryInfo(from).EnumerateDirectories("*", SearchOption.AllDirectories).Where(d => !IsTemporary(from, d.FullName)))
+            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, folder.FullName)));
+        Directory.CreateDirectory(to);
+        foreach (var file in files)
+        {
+            Fault?.Invoke("move:file");
+            var target = Path.Combine(to, Path.GetRelativePath(from, file.FullName));
+            byte[] expected;
+            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            using (var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan))
+            using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1))
+            {
+                for (int read; (read = input.Read(buffer)) > 0;)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    hash.AppendData(buffer, 0, read);
+                    output.Write(buffer, 0, read);
+                    progress?.Report(new OperationProgress(Tr("正在把 mod 库复制到程序旁边…"), done += read, total));
+                }
+                output.Flush(flushToDisk: true);
+                expected = hash.GetHashAndReset();
+            }
+            // Read back: the old one is deleted in the end.
+            using (var written = File.OpenRead(target))
+                if (!SHA256.HashData(written).AsSpan().SequenceEqual(expected)) throw new IOException(Trf($"{target} 复制后的内容和原来的不一样，目标硬盘可能有问题。"));
+            // Whether an installed file is up to date is told by the time of the file here.
+            File.SetLastWriteTimeUtc(target, file.LastWriteTimeUtc);
+        }
+    }
+
+    private static bool IsTemporary(string root, string path) => Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar)[0] is "staging" or "trash";
+
+    private LibraryMoveFile? ReadMove()
+    {
+        try
+        {
+            var file = File.Exists(DataFile(MoveName)) ? JsonSerializer.Deserialize(File.ReadAllBytes(DataFile(MoveName)), StoreJsonContext.Readable.LibraryMoveFile) : null;
+            return file is { From: { } from, To: { } to } && Path.IsPathFullyQualified(from) && Path.IsPathFullyQualified(to) && file.LibraryId != Guid.Empty ? file : null;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private void ForgetMove(LibraryMoveFile move)
+    {
+        try
+        {
+            if (Directory.Exists(Unfinished(move.To!))) SafeFolders.DeleteChild(Unfinished(move.To!), Path.GetDirectoryName(move.To!)!);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { /* wiped before the next copy */ }
+        File.Delete(DataFile(MoveName));
+    }
+
+    /// <summary>
+    /// Before the library is looked for: goes on with an interrupted move, and notices when the player moved the
+    /// program folder with the library in it.
+    /// </summary>
+    private void FollowMove(ref AppSettings settings, Guid? recordedId, List<string> warnings, ref bool settingsDirty)
+    {
+        _moveDone = null;
+        if (ReadMove() is { } move)
+        {
+            if (LibraryLocation.ReadMarker(move.To!).Id == move.LibraryId)
+            {
+                Follow(move.From!, move.To!, move.Copied, warnings);
+                settings = settings with { LibraryRoot = LibraryLocation.Full(move.To!), LibraryStaysAt = null };
+                settingsDirty = true;
+                _moveDone = move;
+                return;
+            }
+            ForgetMove(move);
+        }
+        if (BesideProgram is not { } beside) return;
+
+        var pointer = ReadPointer();
+        var known = settings.LibraryRoot ?? pointer?.Path;
+        var here = LibraryLocation.ReadMarker(beside);
+        var id = recordedId ?? pointer?.Id;
+        if (known is not null && !SafeFolders.SamePath(known, beside) && here.Id is { } found && found == id && !LibraryLocation.ReadMarker(known).Exists)
+        {
+            Follow(LibraryLocation.Full(known), beside, !SameDrive(known, beside), warnings);
+            settings = settings with { LibraryRoot = beside };
+            settingsDirty = true;
+            return;
+        }
+        // Nobody chose this place, so it is not in the settings of older versions.
+        if (settings.LibraryRoot is null && !here.Exists && LibraryLocation.Full(_paths.LegacyLibraryRoot(settings.GameRoot)) is var legacy
+            && (pointer is null || SafeFolders.SamePath(pointer.Value.Path, legacy)) && LibraryLocation.ReadMarker(legacy).Exists)
+        {
+            settings = settings with { LibraryRoot = legacy };
+            settingsDirty = true;
+        }
+    }
+
+    private void Follow(string from, string to, bool copied, List<string> warnings)
+    {
+        try { LibraryMoved?.Invoke(from, to, copied); }
+        // Installed files are then recognised by their content and only need another "apply".
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add(Trf($"mod 库换了位置，但安装记录没能一起更新（{e.Message}）。如果有 mod 显示“待更新”，点一次“应用”就好。")); }
+    }
+
+    /// <summary>The new place is in the settings now; the old folder is not needed any more.</summary>
+    private void FinishMove(List<string> warnings)
+    {
+        if (_moveDone is not { } move) return;
+        _moveDone = null;
+        Fault?.Invoke("move:saved");
+        try
+        {
+            if (LibraryLocation.ReadMarker(move.From!).Id == move.LibraryId && !SafeFolders.SamePath(move.From!, _libraryRoot))
+            {
+                // Without its marker nothing takes the remains for a library, should this be interrupted.
+                File.Delete(Path.Combine(move.From!, LibraryLocation.MarkerFileName));
+                SafeFolders.DeleteChild(move.From!, Path.GetDirectoryName(LibraryLocation.Full(move.From!))!);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            warnings.Add(Trf($"mod 库已经搬好，但旧文件夹没能全部删除：{move.From}。里面的东西已经用不到了，可以自己删掉。"));
+        }
+        File.Delete(DataFile(MoveName));
+    }
+}

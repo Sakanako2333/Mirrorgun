@@ -1,0 +1,21 @@
+{
+ "原版": "Vanilla",
+ "路径为空": "the path is empty",
+ "路径不是相对路径：{0}": "the path is not a relative path: {0}",
+ "路径试图跳出目标目录：{0}": "the path tries to leave the target folder: {0}",
+ "路径含有 Windows 不允许的字符：{0}": "the path contains characters Windows does not allow: {0}",
+ "路径的某一段以点或空格结尾：{0}": "part of the path ends with a dot or a space: {0}",
+ "路径使用了 Windows 保留名：{0}": "the path uses a name reserved by Windows: {0}",
+ "中文": "Chinese",
+ "繁体中文": "Traditional Chinese",
+ "日文": "Japanese",
+ "英文": "English",
+ "韩文": "Korean",
+ "俄文": "Russian",
+ "德文": "German",
+ "法文": "French",
+ "西班牙文": "Spanish",
+ "意大利文": "Italian",
+ "波兰文": "Polish",
+ "葡萄牙文": "Portuguese"
+}

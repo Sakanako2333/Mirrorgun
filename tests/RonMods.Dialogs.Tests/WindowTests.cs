@@ -1,0 +1,389 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using RonMods.Contracts;
+using RonMods.Dialogs.Apply;
+using RonMods.Dialogs.Import;
+using RonMods.Dialogs.Settings;
+using RonMods.Dialogs.Shell;
+using RonMods.Ui;
+using GroupRow = RonMods.Dialogs.Apply.GroupRow;
+
+namespace RonMods.Dialogs.Tests;
+
+/// <summary>Real windows on the headless platform, opened through the public interface and used with the keyboard.</summary>
+public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
+{
+    public sealed class UiThread : IAsyncDisposable
+    {
+        public HeadlessUnitTestSession Session { get; } = HeadlessUnitTestSession.StartNew(typeof(TestApp));
+
+        // The last test may finish on the UI thread itself; disposing there would wait for its own thread.
+        public ValueTask DisposeAsync() => new(Task.Run(Session.Dispose));
+    }
+
+    private sealed class Session(PackageAnalysis analysis, ModPackage? existing = null) : IImportSession
+    {
+        public IReadOnlyList<string> SourcePaths => [];
+        public PackageAnalysis Analysis => analysis;
+        public ModPackage? ExistingMod { get; set; } = existing;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private readonly UiThread _ui;
+    private readonly Dialogs _dialogs = new();
+
+    public WindowTests(UiThread ui) => _ui = ui;
+
+    /// <summary>Opens a dialog, runs the steps, and returns its result. Fails when the dialog is still open afterwards.</summary>
+    private Task<T> Use<T>(Func<Window, Task<T>> open, Func<DialogWindow, Task> steps) => _ui.Session.Dispatch(async () =>
+    {
+        var owner = new Window { Width = 1000, Height = 640 };
+        owner.Show();
+        var result = open(owner);
+        await Gallery.Settle();
+        var dialog = (DialogWindow)owner.OwnedWindows.Single();
+        try
+        {
+            await steps(dialog);
+            await Gallery.Settle();
+            Assert.True(result.IsCompleted, "the dialog is still open");
+            return await result;
+        }
+        finally
+        {
+            if (!result.IsCompleted) dialog.Close();
+            owner.Close();
+        }
+    }, TestContext.Current.CancellationToken);
+
+    private static async Task Press(Window window, PhysicalKey key)
+    {
+        window.KeyPressQwerty(key, RawInputModifiers.None);
+        // The key press may have closed the window.
+        if (window.IsVisible) window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        await Gallery.Settle();
+    }
+
+    private static T Named<T>(Window window, string name) where T : Control =>
+        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    [Fact]
+    public async Task Import_enter_imports_and_escape_cancels()
+    {
+        var open = (Window owner) => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple()));
+
+        Assert.Equal("Gunfighter Sounds", (await Use(open, w => Press(w, PhysicalKey.Enter)))!.Choices.Name);
+        Assert.Null(await Use(open, w => Press(w, PhysicalKey.Escape)));
+    }
+
+    [Theory, InlineData("UpdateRadio"), InlineData("AddRadio"), InlineData("PatchRadio")]
+    public async Task Import_a_match_found_late_waits_for_an_answer(string answer)
+    {
+        var exact = Samples.Mod("Optional file");
+        var session = new Session(Samples.Simple(), Samples.Mod("Main file"));
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, session), async w =>
+        {
+            session.ExistingMod = exact;
+            await Press(w, PhysicalKey.Enter);
+            await Press(w, PhysicalKey.Enter);
+            Assert.True(w.IsVisible);
+            Assert.False(Named<RadioButton>(w, "UpdateRadio").IsChecked);
+            Assert.False(Named<RadioButton>(w, "AddRadio").IsChecked);
+            Assert.False(Named<RadioButton>(w, "PatchRadio").IsChecked);
+            Named<RadioButton>(w, answer).Focus();
+            await Press(w, PhysicalKey.Space);
+            Assert.True(Named<RadioButton>(w, answer).IsChecked);
+            await Press(w, PhysicalKey.Enter);
+        });
+        Assert.Equal(answer == "UpdateRadio" ? exact.Id : null, decision!.ReplaceModId);
+    }
+
+    [Fact]
+    public async Task Import_typing_changes_the_name()
+    {
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple())), async w =>
+        {
+            w.KeyTextInput(" X");
+            await Press(w, PhysicalKey.Enter);
+        });
+        Assert.Equal("Gunfighter Sounds X", decision!.Choices.Name);
+    }
+
+    [Fact]
+    public async Task Import_enter_does_nothing_until_a_version_is_chosen_with_the_keyboard()
+    {
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.TwoVersions())), async w =>
+        {
+            await Press(w, PhysicalKey.Enter);
+            Assert.True(w.IsVisible);
+            await Press(w, PhysicalKey.Tab);
+            await Press(w, PhysicalKey.ArrowDown);
+            if (((ImportViewModel)w.DataContext!).Groups[0].SelectedIds.FirstOrDefault() != "without") await Press(w, PhysicalKey.ArrowDown);
+            await Press(w, PhysicalKey.Enter);
+        });
+        Assert.Equal(["without"], decision!.Choices.SelectedOptions["version"]);
+    }
+
+    [Fact]
+    public async Task Import_space_toggles_a_part_of_a_collection()
+    {
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Collection())), async w =>
+        {
+            w.GetVisualDescendants().OfType<ChoiceListBox>().Single().ContainerFromIndex(0)!.Focus(NavigationMethod.Tab);
+            await Press(w, PhysicalKey.Space);
+            await Press(w, PhysicalKey.Enter);
+        });
+        Assert.Equal(37, decision!.Choices.SelectedOptions["skins"].Count);
+        Assert.DoesNotContain("gun0", decision.Choices.SelectedOptions["skins"]);
+    }
+
+    [Fact]
+    public async Task Clicking_a_row_toggles_it_once()
+    {
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Collection())), async w =>
+        {
+            await Click(w, w.GetVisualDescendants().OfType<ChoiceListBox>().Single().ContainerFromIndex(2)!);
+            await Press(w, PhysicalKey.Enter);
+        });
+        Assert.DoesNotContain("gun2", decision!.Choices.SelectedOptions["skins"]);
+
+        await Use(owner => _dialogs.ShowApplyPreviewAsync(owner, Samples.Preview()), async w =>
+        {
+            var model = (ApplyPreviewViewModel)w.DataContext!;
+            var list = w.GetVisualDescendants().OfType<PreviewListBox>().Single();
+            var group = model.Rows.OfType<GroupRow>().First();
+            await Click(w, list.ContainerFromItem(group)!);
+            Assert.False(group.IsExpanded);
+            var notice = model.Rows.OfType<NoticeRow>().Single().Notice;
+            await Click(w, list.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("link")));
+            Assert.True(notice.IsExpanded);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+
+    private static async Task Click(Window window, Control target)
+    {
+        var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await Gallery.Settle();
+    }
+
+    [Fact]
+    public async Task Import_nothing_installable_closes_with_enter_as_cancelled() =>
+        Assert.Null(await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.OnlyUe4ss())), async w =>
+        {
+            Assert.False(Named<Button>(w, "ImportButton").IsEffectivelyVisible);
+            await Press(w, PhysicalKey.Enter);
+        }));
+
+    [Fact]
+    public async Task Import_with_3000_files_stays_virtualised()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Stress())), async w =>
+        {
+            Assert.InRange(w.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 40);
+            Assert.Empty(Gallery.Check(w, new Size(1000, 640)));
+            Named<Button>(w, "FilesButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Gallery.Settle();
+            var files = w.OwnedWindows.Single();
+            Assert.InRange(files.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 40);
+            await Press(files, PhysicalKey.Escape);
+            await Press(w, PhysicalKey.Escape);
+        });
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task Apply_preview_enter_applies_and_escape_does_not()
+    {
+        var open = (Window owner) => _dialogs.ShowApplyPreviewAsync(owner, Samples.Preview());
+        Assert.True(await Use(open, w => Press(w, PhysicalKey.Enter)));
+        Assert.False(await Use(open, w => Press(w, PhysicalKey.Escape)));
+        Assert.False(await Use(owner => _dialogs.ShowApplyPreviewAsync(owner, new DeploymentPreview([], [])), w => Press(w, PhysicalKey.Enter)));
+    }
+
+    [Fact]
+    public async Task Apply_preview_opens_3000_files_with_the_keyboard_and_stays_virtualised() =>
+        Assert.True(await Use(owner => _dialogs.ShowApplyPreviewAsync(owner, Samples.BigPreview()), async w =>
+        {
+            var model = (ApplyPreviewViewModel)w.DataContext!;
+            var list = w.GetVisualDescendants().OfType<PreviewListBox>().Single();
+            var index = model.Rows.IndexOf(model.Rows.OfType<GroupRow>().Last());
+            list.ScrollIntoView(index);
+            await Gallery.Settle();
+            list.ContainerFromIndex(index)!.Focus(NavigationMethod.Tab);
+            await Press(w, PhysicalKey.Space);
+            Assert.True(model.Rows.Count > 3000);
+            Assert.InRange(list.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 60);
+            await Press(w, PhysicalKey.Enter);
+        }));
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Confirm_enter_takes_the_safe_button(bool destructive, bool expected)
+    {
+        var open = (Window owner) => _dialogs.ConfirmAsync(owner, "标题", "内容", "删除", destructive);
+        Assert.Equal(expected, await Use(open, w => Press(w, PhysicalKey.Enter)));
+        Assert.False(await Use(open, w => Press(w, PhysicalKey.Escape)));
+    }
+
+    [Fact]
+    public async Task Prompt_replaces_the_selected_text_and_keeps_an_invalid_one_open()
+    {
+        var open = (Window owner) => _dialogs.PromptAsync(owner, "重命名", "名称", "旧", "重命名", Samples.ProfileNameRule);
+        Assert.Equal("新", await Use(open, async w =>
+        {
+            w.KeyTextInput("默认");
+            await Press(w, PhysicalKey.Enter);
+            Assert.True(w.IsVisible);
+            Named<TextBox>(w, "Input").SelectAll();
+            w.KeyTextInput("新");
+            await Press(w, PhysicalKey.Enter);
+        }));
+        Assert.Null(await Use(open, w => Press(w, PhysicalKey.Escape)));
+    }
+
+    [Fact]
+    public async Task Information_dialogs_close_with_enter_and_escape()
+    {
+        foreach (var key in new[] { PhysicalKey.Enter, PhysicalKey.Escape })
+        {
+            await Use(async owner => { await _dialogs.ShowErrorAsync(owner, "标题", "内容"); return true; }, w => Press(w, key));
+            await Use(async owner => { await _dialogs.ShowEnvironmentAsync(owner, Samples.Environment()); return true; }, w => Press(w, key));
+        }
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, new FakeManager()); return true; }, w => Press(w, PhysicalKey.Escape));
+    }
+
+    [Fact]
+    public async Task Pack_import_returns_the_trimmed_name_and_the_choice()
+    {
+        var open = (Window owner) => _dialogs.ShowPackImportAsync(owner, Samples.Pack(), "默认", true, Samples.ProfileNameRule);
+        var decision = await Use(open, async w =>
+        {
+            await Press(w, PhysicalKey.Enter);
+            Assert.True(w.IsVisible);
+            w.KeyTextInput("联机 ");
+            Named<CheckBox>(w, "EnableBox").IsChecked = false;
+            await Press(w, PhysicalKey.Enter);
+        });
+        Assert.Equal(new PackDecision("默认联机", false), decision);
+        Assert.Null(await Use(open, w => Press(w, PhysicalKey.Escape)));
+    }
+
+    [Fact]
+    public async Task Pack_import_with_200_mods_keeps_its_buttons_and_stays_virtualised() =>
+        await Use(owner => _dialogs.ShowPackImportAsync(owner, Samples.BigPack(), "全部武器", true, Samples.ProfileNameRule), async w =>
+        {
+            Assert.InRange(w.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 30);
+            Assert.Empty(Gallery.Check(w, new Size(1000, 640)));
+            await Press(w, PhysicalKey.Escape);
+        });
+
+    [Fact]
+    public async Task Nexus_mod_opens_the_page_with_enter_and_links_a_chosen_mod()
+    {
+        var mods = new[] { Samples.Mod("Other"), Samples.Mod("bomb-vest suspects") };
+        var open = (Window owner) => _dialogs.ShowNexusModAsync(owner, Samples.Lookup(), mods);
+        Assert.Equal(new NexusDecision(NexusAction.OpenPage, null), await Use(open, w => Press(w, PhysicalKey.Enter)));
+        Assert.Equal(new NexusDecision(NexusAction.Link, mods[1].Id), await Use(open, w => Click(w, Named<Button>(w, "LinkButton"))));
+        Assert.Null(await Use(open, w => Press(w, PhysicalKey.Escape)));
+    }
+
+    [Fact]
+    public async Task Hidden_nexus_page_can_only_be_closed() =>
+        Assert.Null(await Use(owner => _dialogs.ShowNexusModAsync(owner, Samples.Lookup(available: false), [Samples.Mod("Other")]), async w =>
+        {
+            Assert.False(Named<Button>(w, "OpenButton").IsEffectivelyVisible);
+            Assert.False(Named<Button>(w, "LinkButton").IsEffectivelyVisible);
+            await Press(w, PhysicalKey.Enter);
+        }));
+
+    [Fact]
+    public async Task Text_from_nexus_is_shown_as_it_is_written()
+    {
+        const string text = "<b>[url=https://example.com]click[/url]</b> {Binding Name}";
+        await Use(owner => _dialogs.ShowNexusModAsync(owner, Samples.Lookup(summary: text), []), async w =>
+        {
+            Assert.Equal(text, Named<TextBlock>(w, "SummaryText").Text);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+
+    [Fact]
+    public async Task Full_reset_never_starts_by_enter_and_stays_open_while_it_works()
+    {
+        var gate = new TaskCompletionSource<FullResetResult>();
+        var manager = new FakeManager { Plan = Samples.ResetPlan(), Reset = (_, _, _) => gate.Task };
+        var open = async (Window owner) => { await _dialogs.ShowFullResetAsync(owner, manager); return true; };
+        await Use(open, w => Press(w, PhysicalKey.Enter));
+        Assert.Equal(["plan"], manager.Calls);
+
+        await Use(open, async w =>
+        {
+            await Click(w, w.GetVisualDescendants().OfType<ChoiceListBox>().Single().ContainerFromIndex(1)!);
+            await Click(w, Named<Button>(w, "ResetButton"));
+            Assert.Equal("reset ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak|ReadyOrNot/Binaries/Win64/dxgi.dll|ReadyOrNot/Binaries/Win64/ue4ss/", manager.Calls[^1]);
+            await Press(w, PhysicalKey.Escape);
+            w.Close();
+            Assert.True(w.IsVisible);
+            gate.SetResult(new FullResetResult(null, true, []));
+            await Gallery.Settle();
+            Assert.Contains("Steam 开始验证", Named<TextBlock>(w, "ResultTitle").Text);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+
+    [Fact]
+    public async Task Settings_open_the_full_reset_and_put_files_back_with_the_mouse()
+    {
+        var manager = new FakeManager { Plan = Samples.ResetPlan() };
+        manager.State = manager.State! with { SetAside = Samples.SetAside() };
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, manager); return true; }, async w =>
+        {
+            var reset = Named<Button>(w, "FullResetButton");
+            reset.BringIntoView();
+            await Gallery.Settle();
+            await Click(w, reset);
+            await Press(w.OwnedWindows.Cast<Window>().Single(), PhysicalKey.Escape);
+
+            var back = w.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "放回游戏");
+            back.BringIntoView();
+            await Gallery.Settle();
+            await Click(w, back);
+            Assert.Equal("putback b", manager.Calls[^1]);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+
+    [Fact]
+    public async Task Settings_cannot_be_closed_while_restoring()
+    {
+        var gate = new TaskCompletionSource();
+        var manager = new FakeManager { Restore = (_, _) => gate.Task };
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, manager); return true; }, async w =>
+        {
+            var model = (SettingsViewModel)w.DataContext!;
+            model.RestoreCommand.Execute(null);
+            await Gallery.Settle();
+            var confirm = w.OwnedWindows.Single();
+            Named<Button>(confirm, "ConfirmButton").Command!.Execute(null);
+            await Gallery.Settle();
+            Assert.Equal(["restore"], manager.Calls);
+
+            await Press(w, PhysicalKey.Escape);
+            w.Close();
+            Assert.True(w.IsVisible);
+
+            gate.SetResult();
+            await Gallery.Settle();
+            Assert.Equal(Tone.Success, model.RestoreResult.Tone);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+}

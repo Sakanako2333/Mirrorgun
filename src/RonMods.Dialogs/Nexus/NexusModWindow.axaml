@@ -1,0 +1,56 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Nexus"
+                x:Class="RonMods.Dialogs.Nexus.NexusModWindow"
+                x:DataType="vm:NexusModViewModel"
+                Title="{l:Tr 'Nexus 上的 mod'}"
+                Width="560" SizeToContent="Height" MinHeight="180" MaxHeight="580" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Name="Body" Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20,24,20" Spacing="18">
+        <StackPanel Spacing="6">
+          <TextBlock Name="ModName" Classes="section" Text="{Binding Name}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+          <TextBlock Classes="caption" Text="{Binding Facts}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+          <TextBlock Name="SummaryText" Text="{Binding Summary}" IsVisible="{Binding HasSummary}" TextWrapping="Wrap" LineHeight="21" MaxLines="7" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <StackPanel Spacing="6" IsVisible="{Binding IsAvailable}">
+          <TextBlock Text="{Binding LibraryText}" IsVisible="{Binding HasLibraryText}" TextWrapping="Wrap" LineHeight="22" />
+          <TextBlock Name="DownloadText" Text="{Binding DownloadText}" TextWrapping="Wrap" LineHeight="22" />
+        </StackPanel>
+
+        <Border Classes="notice" IsVisible="{Binding !IsAvailable}">
+          <Grid ColumnDefinitions="Auto,*">
+            <s:ToneIcon Tone="Warning" />
+            <TextBlock Grid.Column="1" TextWrapping="Wrap" LineHeight="21" Text="{l:Tr '这个页面已经被隐藏或删除，现在下载不了。'}" />
+          </Grid>
+        </Border>
+
+        <StackPanel Spacing="6" IsVisible="{Binding CanOfferLink}">
+          <Border Classes="divider" Margin="0,0,0,10" />
+          <TextBlock Name="LinkLabel" Classes="label" Text="{Binding LinkTitle}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <ComboBox Name="CandidateBox" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" PlaceholderText="{l:Tr '选择 mod 库里的 mod'}"
+                      HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.LabeledBy="{Binding #LinkLabel}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="vm:LinkCandidate">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Name="LinkButton" Grid.Column="1" Content="{l:Tr '关联'}" Command="{Binding LinkCommand}" Margin="8,0,0,0" />
+          </Grid>
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '关联后，可以检查它有没有更新。mod 的文件不会变。'}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Name="OpenButton" Classes="primary" Content="{l:Tr '打开下载页'}" Command="{Binding OpenPageCommand}" IsVisible="{Binding IsAvailable}"
+                ToolTip.Tip="{l:Tr '在浏览器里打开 Nexus 上的下载页'}" />
+        <Button Name="CancelButton" Content="{l:Tr '关闭'}" Command="{Binding CancelCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

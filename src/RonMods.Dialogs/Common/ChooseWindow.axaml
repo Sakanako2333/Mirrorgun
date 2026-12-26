@@ -1,0 +1,21 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Common"
+                x:Class="RonMods.Dialogs.Common.ChooseWindow"
+                x:DataType="vm:ChooseViewModel"
+                Title="{Binding Title}"
+                Width="460" SizeToContent="Height" MinHeight="132" MaxHeight="520" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <TextBlock Margin="24,22,28,22" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="22" />
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Name="FirstButton" Classes="primary" Content="{Binding First}" Command="{Binding ChooseCommand}" CommandParameter="{x:True}" />
+        <Button Name="SecondButton" Content="{Binding Second}" Command="{Binding ChooseCommand}" CommandParameter="{x:False}" />
+        <Button Name="CancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</s:DialogWindow>

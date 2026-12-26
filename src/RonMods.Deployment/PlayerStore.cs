@@ -1,0 +1,126 @@
+using System.Text.Json;
+using RonMods.Contracts;
+
+namespace RonMods.Deployment;
+
+/// <summary>
+/// Identity of a file in a script folder or of UE4SS, the same in both layouts. Folder is also its folder below
+/// player-files.
+/// </summary>
+internal sealed record PlayerKey(string Folder, string Path)
+{
+    public string Id => $"{Folder}/{Path}".ToUpperInvariant();
+}
+
+/// <summary>&lt;state&gt;/player-files/&lt;folder&gt;/index.json. Only a memory aid: files it does not mention are still the player's.</summary>
+internal sealed class StoreIndex
+{
+    public int Version { get; set; } = 1;
+    public List<StoreIndexFile> Files { get; set; } = [];
+}
+
+/// <param name="Path">For an outdated file the place inside the store folder, beginning with <see cref="PlayerStore.OutdatedFolder"/>.</param>
+/// <param name="Original">Hash of the file as the mod brought it, before the player changed it. Null: not from the mod's archive.</param>
+/// <param name="Loader">For UE4SS-settings.ini: hash of the UE4SS.dll it was used with.</param>
+internal sealed record StoreIndexFile(string Path, string? Original, string? Loader);
+
+internal static class PlayerStore
+{
+    /// <summary>Folder name for the files of UE4SS itself.</summary>
+    public const string LoaderFolder = "UE4SS";
+    public const string SharedFolder = "shared";
+    public const string IndexFile = "index.json";
+    /// <summary>Changed files that do not fit the installed version, by date.</summary>
+    public const string OutdatedFolder = "_旧版"; // zh only
+    public const string LogFolder = "_日志"; // zh only
+    /// <summary>For a file of a mod whose own name is one of the names used here.</summary>
+    private const string EscapeFolder = "_原名"; // zh only
+    /// <summary>Inside <see cref="LoaderFolder"/>: files of a script mod that happens to be called UE4SS.</summary>
+    public const string SameNamePrefix = "_mod/";
+    public const string SettingsFile = "UE4SS-settings.ini";
+    public const string LoaderDll = "UE4SS.dll";
+
+    private static readonly string[] Taken = [IndexFile, IndexFile + ".tmp", OutdatedFolder, LogFolder, EscapeFolder];
+
+    public static bool Keeps(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore;
+
+    public static Ue4ssLayout LayoutOf(InstallTarget target) =>
+        target.RelativePath.StartsWith(Ue4ssPaths.Root(Ue4ssLayout.New) + "/", StringComparison.OrdinalIgnoreCase) ? Ue4ssLayout.New : Ue4ssLayout.Old;
+
+    public static PlayerKey KeyOf(FileKind kind, InstallTarget target)
+    {
+        var modsRoot = Ue4ssPaths.ModsRoot(Ue4ssLayout.New) + "/";
+        var inNew = Ue4ssPaths.ToLayout(target, Ue4ssLayout.New).RelativePath;
+        var belowMods = inNew.StartsWith(modsRoot, StringComparison.OrdinalIgnoreCase) ? inNew[modsRoot.Length..] : null;
+        if (kind == FileKind.Ue4ssMod)
+        {
+            if (Ue4ssPaths.ModFolder(target) is not { } folder) return new PlayerKey(SharedFolder, belowMods![(SharedFolder.Length + 1)..]);
+            var path = Ue4ssPaths.PathInModFolder(target)!;
+            return Same(folder, LoaderFolder) ? new PlayerKey(LoaderFolder, SameNamePrefix + path) : new PlayerKey(folder, path);
+        }
+        if (belowMods is not null) return new PlayerKey(LoaderFolder, "Mods/" + belowMods);
+        if (Same(target.RelativePath, Ue4ssPaths.Proxy)) return new PlayerKey(LoaderFolder, "dwmapi.dll");
+        var inRoot = target.RelativePath[(Ue4ssPaths.Root(LayoutOf(target)).Length + 1)..];
+        return new PlayerKey(LoaderFolder, Same(inRoot, "dwmapi.dll") ? "ue4ss/" + inRoot : inRoot);
+    }
+
+    /// <summary>What the keys of all files in one folder below Mods begin with. The store folder comes first.</summary>
+    public static (string Folder, string Prefix) KeysOf(string modFolder, bool ofLoader) =>
+        ofLoader ? (LoaderFolder, $"Mods/{modFolder}/") : Same(modFolder, LoaderFolder) ? (LoaderFolder, SameNamePrefix) : (modFolder, "");
+
+    /// <summary>Where a file lies inside its store folder.</summary>
+    public static string ToStored(string path) => Taken.Contains(path.Split('/')[0], StringComparer.OrdinalIgnoreCase) ? $"{EscapeFolder}/{path}" : path;
+
+    /// <summary>Null for the names used here (index, outdated files, logs).</summary>
+    public static string? FromStored(string stored)
+    {
+        if (stored.StartsWith(EscapeFolder + "/", StringComparison.OrdinalIgnoreCase)) return stored[(EscapeFolder.Length + 1)..];
+        return Taken.Contains(stored.Split('/')[0], StringComparer.OrdinalIgnoreCase) ? null : stored;
+    }
+
+    public static bool IsLoaderDll(FileKind kind, InstallTarget target) =>
+        kind == FileKind.Ue4ssCore && KeyOf(kind, target) is { } key && Same(key.Path, LoaderDll);
+
+    public static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// All files below a folder. Does not enter links: what they point to is somewhere else on the disk.
+    /// Folders are added parents first.
+    /// </summary>
+    public static List<(string Path, FileStat Stat)> Walk(IFileSystem fs, string folder, List<string>? folders = null, List<string>? links = null)
+    {
+        var files = new List<(string, FileStat)>();
+        void Enter(string directory)
+        {
+            foreach (var child in fs.ListChildren(directory).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                if (fs.Stat(child) is not { } stat) continue;
+                if (stat.IsLink) links?.Add(child);
+                else if (stat.IsDirectory)
+                {
+                    folders?.Add(child);
+                    Enter(child);
+                }
+                else files.Add((child, stat));
+            }
+        }
+        if (fs.Stat(folder) is { IsDirectory: true, IsLink: false }) Enter(folder);
+        return files;
+    }
+
+    /// <summary>A missing or unreadable index is an empty one: then no changed code is taken for current.</summary>
+    public static StoreIndex LoadIndex(IFileSystem fs, string path)
+    {
+        if (fs.ReadAll(path) is not { } data) return new StoreIndex();
+        try
+        {
+            var index = JsonSerializer.Deserialize(data, StateJson.Default.StoreIndex);
+            if (index?.Files is null || index.Files.Any(f => f?.Path is null)) return new StoreIndex();
+            return index;
+        }
+        catch (JsonException)
+        {
+            return new StoreIndex();
+        }
+    }
+}

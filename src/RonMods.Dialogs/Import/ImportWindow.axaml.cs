@@ -1,0 +1,52 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using RonMods.Dialogs.Shell;
+
+namespace RonMods.Dialogs.Import;
+
+public sealed partial class ImportWindow : DialogWindow
+{
+    private readonly ImportViewModel? _model;
+
+    public ImportWindow() => InitializeComponent();
+
+    public ImportWindow(ImportViewModel model) : this()
+    {
+        _model = model;
+        DataContext = model;
+        if (model.IsLoader) Title = Tr("导入 UE4SS");
+        model.CloseRequested += decision => Close(decision);
+    }
+
+    protected override Control? InitialFocus => _model switch
+    {
+        null => null,
+        { IsLoader: true } => ImportButton,
+        { IsNormal: false } => CancelButton,
+        { HasImportKinds: true } model => model.AddAsPatch ? PatchRadio : model.AddAsNew ? AddRadio : UpdateRadio,
+        _ => NameBox,
+    };
+
+    // The name is usually accepted as it is; the caret at the end makes small corrections easy.
+    protected override void OnInitialFocus()
+    {
+        if (NameBox.IsFocused) NameBox.CaretIndex = NameBox.Text?.Length ?? 0;
+    }
+
+    protected override void OnEnter()
+    {
+        if (_model is null) return;
+        if (_model.IsNothingInstallable) Close(null);
+        else if (_model.ImportCommand.CanExecute(null)) _model.ImportCommand.Execute(null);
+    }
+
+    protected override void OnEscape() => Close(null);
+
+    private async void OnShowFiles(object? sender, RoutedEventArgs e)
+    {
+        if (_model is null) return;
+        var window = new FileListWindow(_model.CreateFileList());
+        window.PrepareFor(this);
+        await window.ShowDialog(this);
+    }
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault></PropertyGroup>
+  <ItemGroup>
+    <!-- Referenced directly because source generators do not flow through the project reference. -->
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <ProjectReference Include="../RonMods.Ui/RonMods.Ui.csproj" />
+    <InternalsVisibleTo Include="RonMods.Dialogs.Tests" />
+  </ItemGroup>
+</Project>

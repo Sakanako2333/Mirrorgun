@@ -17,6 +17,8 @@ mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前�
 
 程序没有数字签名，Windows 可能弹出安全提示。它只为三件事联网：在 Nexus Mods 上查 mod 有没有新版；从 GitHub 查找和下载程序自己的新版；你点按钮时下载 UE4SS。不登录，不收集使用数据。
 
+源码在这个仓库里，结构、编译和测试方法见 [SOURCE.md](SOURCE.md)（英文）。还没有选定开源许可，可以看，暂不授权修改后再发布。
+
 大部分代码和文字由生成式 AI（Claude）编写，功能由作者决定并测试。这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。
 
 ---
@@ -38,5 +40,7 @@ A mod manager for the Steam version of Ready or Not, for Windows. Beta. The inte
 Mods are kept in the `Library` folder next to the program. Do not delete it. Mods you installed by hand should be moved out of the game before you import them; the guide in the archive explains how.
 
 The program is not digitally signed, so Windows may show a warning. It goes online for three things only: to look for newer versions of your mods on Nexus Mods, to look for and download new versions of itself on GitHub, and to download UE4SS when you press the button. There is no login and no usage data is collected.
+
+The source code is in this repository, see [SOURCE.md](SOURCE.md). No open-source licence has been chosen yet: you may read it, but there is no permission to publish modified versions.
 
 Most of the code and texts were written with generative AI (Claude), directed and tested by the author. This is an unofficial tool, not connected with VOID Interactive or Nexus Mods.

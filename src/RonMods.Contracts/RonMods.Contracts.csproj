@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup><InternalsVisibleTo Include="RonMods.Library.Tests" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Texts/en/*.json" LogicalName="en.%(Filename)" /></ItemGroup>
+</Project>

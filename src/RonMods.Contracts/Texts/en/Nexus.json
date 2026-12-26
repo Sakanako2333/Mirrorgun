@@ -1,0 +1,16 @@
+{
+ "连不上 Nexus。请检查网络或代理，然后重试。": "Cannot connect to Nexus. Check your network or proxy and try again.",
+ "Nexus 太久没有回应。请检查网络或代理，稍后重试。": "Nexus took too long to respond. Check your network or proxy and try again later.",
+ "Nexus 拒绝了这次查询。请稍后重试；如果一直这样，请直接在网页上查看。": "Nexus refused this request. Try again later. If it keeps happening, look at the web page directly.",
+ "Nexus 上找不到这个 mod，可能已被隐藏或删除。": "This mod was not found on Nexus. It may have been hidden or deleted.",
+ "Nexus 的服务器出了问题。请稍后重试。": "The Nexus server has a problem. Try again later.",
+ "Nexus 的查询接口有变动，暂时查不到信息。请直接在网页上查看，或更新本程序。": "The Nexus query interface has changed, so no information is available for now. Look at the web page directly, or update Mirrorgun.",
+ "看不懂 Nexus 返回的内容，可能是网络被拦截或 Nexus 有改动。请稍后重试。": "The answer from Nexus could not be understood. The connection may be intercepted, or Nexus has changed something. Try again later.",
+ "对 Nexus 的查询太频繁，已被暂时限制。请过 {0} 分钟再试。": "Too many requests to Nexus, so access is limited for now. Try again in {0} {0|minute|minutes}.",
+ "GitHub 太久没有回应": "GitHub took too long to respond",
+ "GitHub 没有给出这个文件（{0}）": "GitHub did not provide this file ({0})",
+ "现在连不上 GitHub": "Cannot connect to GitHub now",
+ "下载到一半断开了": "The connection was lost during the download",
+ "下载到的文件和官方公布的不一致，已经丢掉": "The downloaded file does not match the official one and was discarded",
+ "{0}，UE4SS 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {1}，不用解压，直接拖进来。": "{0}. UE4SS was not downloaded and nothing was changed. You can try again, or download {1} yourself and drag it in without extracting it."
+}

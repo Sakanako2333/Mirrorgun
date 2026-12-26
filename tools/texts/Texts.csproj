@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Uses the compiler of the installed SDK to read the source, so nothing has to be downloaded. -->
+  <PropertyGroup><OutputType>Exe</OutputType><RoslynFolder>$(NetCoreRoot)/sdk/$(NETCoreSdkVersion)/Roslyn/bincore</RoslynFolder></PropertyGroup>
+  <PropertyGroup Condition="'$(NetCoreRoot)' == ''"><RoslynFolder>$(MSBuildToolsPath)/Roslyn/bincore</RoslynFolder></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(RoslynFolder)/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="$(RoslynFolder)/Microsoft.CodeAnalysis.CSharp.dll" />
+  </ItemGroup>
+</Project>

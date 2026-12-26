@@ -1,0 +1,143 @@
+# Mirrorgun guide
+
+Manages mods for the Steam version of Ready or Not. A mirrorgun is the tool the game gives you for looking under doors. This is an unofficial tool and is not connected with VOID Interactive or Nexus Mods.
+
+## Getting started
+
+1. Extract the archive to a permanent folder such as `D:\Mirrorgun` and double-click `Mirrorgun.exe` there. There is nothing to install. Your mods are kept in the `Library` folder next to it, so choose a drive with enough space; on the drive of the game you can also use “Save space”.
+   The program is not digitally signed, so Windows may show a warning.
+2. It finds the game in your Steam libraries. If it does not, choose the `Ready Or Not` folder in the settings.
+3. Drag downloaded archives (zip, 7z, rar) or pak files into the window, several at once if you like.
+   Every archive and every folder is one mod. When you drop several paks together, the program asks whether to import each on its own or all as one mod with one switch.
+4. Press “Apply”, or press “Launch game”. Only then are the mods put into the game. Before that, nothing in the game changes.
+
+Unpack archives with a password first, for example with 7-Zip, and drag in the folder.
+
+The interface is in Chinese on a Chinese Windows and in English on every other. You can change it in the settings under “Language / 语言”.
+
+## What can be installed
+
+| Installed | Only reported, not installed |
+|---|---|
+| Paks (weapons, looks, maps, gameplay) | ini tweaks, ReShade and similar tools |
+| Audio (.bank), video (.mp4) | Save games in an archive |
+| Voice lines (.ogg) and subtitles | Separate programs (.exe, .bat) |
+| Map caches (WorldGen) | |
+| UE4SS scripts and LogicMods | |
+
+If the game already has a map cache with the same name, it is not overwritten. The mod is shown as “Not installed”; select it to see the reason on the right.
+
+Lines that a voice pack does not contain are silent in the game; the original voice is not used instead. That is how the game works.
+
+## Mods that need UE4SS
+
+Mods with scripts or LogicMods only run with UE4SS. It is not included. When it is missing, a “Download UE4SS” button appears, and only when you press it the official version 4.0.0 (about 9 MB) is downloaded from GitHub, checked, and kept in the mod library. You need to do this once.
+If you cannot reach GitHub, get `UE4SS_v4.0.0.zip` yourself and drag it into the window without unpacking it. Or put it beside `Mirrorgun.exe` and press the button; then nothing is downloaded.
+Some mods come with their own copy of UE4SS. It is not used unless you tick it during the import.
+UE4SS is put into the game together with the mods when an enabled mod needs it, and taken out again when none does. If the game already has a working UE4SS that you installed yourself, that one is used and not replaced.
+There is one exception: LogicMods are loaded by the BPModLoaderMod of UE4SS. If it is off, the program switches it on with an empty `enabled.txt` in its folder, and removes that file when it is no longer needed.
+
+The pak and the script of a mod belong together and have one switch. If a part is missing, the whole mod stays out of the game, and its line says why and what to do. Other mods are not affected.
+Some archives contain the `Scripts` folder directly, without a folder for the mod around it. The program adds one with the name of the archive, without its numbers, version and date.
+If two mods contain a script folder with the same name, only the script of the lower one in the list is used. The other files of the other mod, such as paks, are installed as usual.
+Script settings you changed are kept: they are moved to a separate folder when you disable the mod and put back when you enable it again.
+
+Scripts are code that runs on your computer. Only use sources you trust. When you import somebody's `.ronpack` and it would enable script mods, the program asks whether you trust them. If you do not tick the box, they are not enabled. That includes script mods that are already in your library but switched off.
+
+## Updates and patches
+
+When an archive has something to do with a mod in your library, the import window asks what it is and starts with the most likely answer:
+
+- Update the existing mod: a new version of it. The old files are replaced.
+- This is a patch: the author published only some of the files, to be used together with the original mod. The window says which mods the patch is for. The original stays as it is and has to stay enabled. The patch gets its own line.
+  While the patch is enabled, only its version of files with the same name is in the game, just as if you had unpacked it over the old files. Disable it to get the old files back.
+  Mods that look for duplicate files, such as FaceDirector, therefore start normally. It does not matter where the patch is in the list.
+- Add as another mod: the two are not related, for example another file from the same Nexus page.
+
+If an archive contains several languages (such as VoiceCN and VoiceJP), only one is installed. The one you already use is selected.
+Patches are different: every language is kept in the mod library, and the game gets the one that matches the voice pack you have enabled. Switch from the Chinese to the Japanese voice pack and the patch follows, without importing it again. To fix one language, pick it during the import.
+A pak whose name ends in “_P (1).pak”, because the browser downloaded it twice, goes into the game without the number. With it, the pak would lose every conflict.
+Patches imported with 0.5.0 contain only the language chosen then. Drop the patch in again and choose “Update”; from then on it switches by itself.
+When you later update to a new full version, disable the old patch. Otherwise it would cover the new version with old files. The program reminds you during the import.
+
+## Order and conflicts
+
+When two mods change the same file, the lower one in the list wins. Select a mod to see on the right what it conflicts with and which one wins.
+Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
+
+## Groups
+
+Select some mods, right-click, and add them to a group. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
+Others can drag this file into their Mirrorgun. Get the permission of the mod authors before you pass on their mods. Your notes are exported too.
+
+## Profiles
+
+A profile is a whole set-up: which mods are enabled, and in which order. For example one for co-op and one for single player.
+
+## Checking for updates
+
+No Nexus login is needed. The program checks when it starts, normally once a day, and when you press “Check for updates”. It recognises archives downloaded from Nexus by their file name.
+If it does not, select the mod and paste its Nexus address on the right. When there is an update, press “Open download page”, download the file, drag the archive into the window, and choose “Update the existing mod”.
+
+## Do not overwrite files in the game to update a mod
+
+Drag the new archive into Mirrorgun instead. If you have already overwritten something, choose “Refresh” under “More” and then press “Apply”. The version from the mod library is put back, and the files you put in are kept in a separate place. Two cases are different:
+
+- Files of script mods: what you changed stays and is not put back.
+- With “Save space” selected in the settings, paks cannot be put back. Import them again.
+
+## Restoring the game
+
+- **Remove all mods**: takes out the files this tool installed and puts back the original game files it backed up.
+- **Restore the original game**: for when game files were overwritten or mods were put in by hand. Mods you put in by hand are moved to a separate folder and can be put back later. Then Steam verifies the game files and downloads changed ones again. Files such as `version.dll` and `winmm.dll`, where it is not clear which program put them there, are left alone and listed in the window.
+
+Afterwards a profile without enabled mods, called “Vanilla”, is active. If you already have a profile with that name that contains enabled mods, it is left as it is and “Vanilla 2” is made.
+Your earlier profile does not change. Switch back to it to use its mods again.
+
+If the program says that backups of original files are missing, removing the mods cannot put those files back. Let Steam verify the game files once.
+
+If Steam does not start verifying: Steam library → right-click Ready or Not → Properties → Installed Files → Verify integrity of game files.
+
+## Co-op
+
+When the host uses mods, friends without them have to switch on “Join Modded Servers” in the game to join. Some mods are only needed by the host, others by everybody; see the page of the mod.
+
+## Where files are kept
+
+- Settings and records: `%LocalAppData%\Mirrorgun`
+- Mod library and backups of original files: `Library` next to the program. You can change this in the settings. Do not delete it. To keep the program somewhere else, close it and move the whole folder. If you choose a folder that has something in it, a folder `Library` is made inside. Do not change the files in it by hand.
+- Script settings you changed, while they are not in the game: in `%LocalAppData%\Mirrorgun`
+- Mods you had put into the game by hand and that were moved out: in the mod library. If you had put in a mod by hand and also imported an identical copy, your own files are moved there too when you disable, update or delete it. They are not deleted.
+
+## Reporting a problem
+
+Choose “More → Open log folder” and send the txt file of that day, with the time and what you were doing.
+The log records what the program did, the results and errors, with mod names and file locations. Your user name in paths is replaced by `%USERPROFILE%`, and the clipboard is not recorded. The log is written in Chinese. It stays on your computer, is never sent, and at most 10 files are kept.
+If the program closes unexpectedly, the error is also written to `%LocalAppData%\Mirrorgun\crash.txt`.
+
+## When you stop using it
+
+The two folders above may contain files of your own, which are gone once you delete them. Please keep to this order:
+
+1. Choose “Remove all mods” and wait until it has finished.
+2. Open the settings and look at “Files moved out of the game”. Put back what you still need, or open the folder and copy it elsewhere.
+3. Look at “Script settings you changed”. Open the folder and copy what you want to keep.
+4. If the settings show neither, no files of yours are stored. If the mod library is on a removable drive, connect it first.
+5. When everything you want is safe, delete the exe, `%LocalAppData%\Mirrorgun`, and the mod library folder.
+
+If step 1 says that original files could not be put back, let Steam verify the game files before you delete anything.
+
+## Updates of the program
+
+Once a day the program looks for a new version of itself on GitHub, downloads it in the background and installs it the next time you open it, or at once when you press “Restart now”. Only `Mirrorgun.exe` is replaced. Your mods and settings stay as they are. If a new version does not open, the previous one is put back.
+You can turn this off in the settings (“Update by itself”) and check at any time with “More → Check for program updates”.
+If you cannot reach GitHub, drag an archive of the new version into the window. Updates carry the author's signature, and anything that does not match is refused.
+
+When you come from 0.5 and the mod library is still in the old default place, it moves next to the program by itself if both are on the same drive. Otherwise you are asked first. A place you chose yourself stays; to move it, use “More → Move the mod library next to the program”. Mods that are installed in the game are not affected.
+
+## Internet access
+
+To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. Otherwise it does not go online. Nexus is contacted:
+
+- when the program starts, if at least one mod is linked to a Nexus page and was not checked for a day. Without linked mods it is not contacted.
+- when you check for updates, look up a Nexus address, or link a mod to its page.

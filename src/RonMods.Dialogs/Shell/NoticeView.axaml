@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:RonMods.Dialogs.Shell"
+             x:Class="RonMods.Dialogs.Shell.NoticeView"
+             x:DataType="s:NoticeViewModel">
+  <Border Classes="notice" Classes.danger="{Binding IsDanger}" Classes.plain="{Binding IsInfo}">
+    <Grid ColumnDefinitions="Auto,*">
+      <s:ToneIcon Tone="{Binding Tone}" />
+      <StackPanel Grid.Column="1" Spacing="2">
+        <TextBlock TextWrapping="Wrap" LineHeight="21">
+          <Run FontWeight="SemiBold" Text="{Binding Label}" /><Run Text="{Binding Message}" />
+        </TextBlock>
+        <Button Classes="link" IsVisible="{Binding HasPaths}" Command="{Binding ToggleCommand}" HorizontalAlignment="Left" Margin="-4,0,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Path Classes="glyph chevron" Classes.open="{Binding IsExpanded}" />
+            <TextBlock Text="{Binding PathsLabel}" />
+          </StackPanel>
+        </Button>
+        <StackPanel IsVisible="{Binding IsExpanded}" Spacing="2" Margin="0,2,0,2">
+          <ItemsControl ItemsSource="{Binding PreviewPaths}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Classes="path" Text="{Binding}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding}" Margin="0,1" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="caption" Text="{Binding MoreText}" IsVisible="{Binding HasMoreText}" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

@@ -1,0 +1,142 @@
+using RonMods.App.Demo;
+using RonMods.App.ViewModels;
+using RonMods.Contracts;
+using RonMods.Ui;
+
+namespace RonMods.App.Tests;
+
+/// <summary>The demo manager without delays, plus a hook that can hold up or fail any call.</summary>
+internal sealed class HookedManager : IModManager
+{
+    private readonly DemoManager _inner;
+
+    public HookedManager(DemoOptions? options = null)
+    {
+        _inner = new DemoManager(options ?? DemoOptions.Instant);
+        _inner.StateChanged += (_, state) => StateChanged?.Invoke(this, Adjust(state));
+    }
+
+    /// <summary>Runs before a call; the argument is the method name without "Async".</summary>
+    public Func<string, CancellationToken, Task>? Before { get; set; }
+    public List<string> Calls { get; } = [];
+
+    /// <summary>Changes what the window gets to see, for situations the demo cannot produce.</summary>
+    public Func<ManagerState, ManagerState> Adjust { get; set; } = s => s;
+
+    public ManagerState? State => _inner.State is { } state ? Adjust(state) : null;
+    public event EventHandler<ManagerState>? StateChanged;
+
+    private async Task Enter(string call, CancellationToken ct = default)
+    {
+        Calls.Add(call);
+        if (Before is not null) await Before(call, ct);
+    }
+
+    public async Task<ManagerState> StartAsync(CancellationToken ct) { await Enter("Start", ct); return Adjust(await _inner.StartAsync(ct)); }
+    public async Task<ManagerState> RefreshAsync(CancellationToken ct) { await Enter("Refresh", ct); return Adjust(await _inner.RefreshAsync(ct)); }
+    public async Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) { await Enter("BeginImport", ct); return await _inner.BeginImportAsync(paths, ct); }
+    public async Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter("CommitImport by flag", ct); return await _inner.CommitImportAsync(session, choices, replaceExisting, progress, ct); }
+    public Guid? Replaced { get; private set; }
+    public async Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, Guid? replaceModId, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { Replaced = replaceModId; await Enter("CommitImport", ct); return await ((IModManager)_inner).CommitImportAsync(session, choices, replaceModId, progress, ct); }
+    public async Task SetEnabledAsync(IReadOnlyCollection<Guid> modIds, bool enabled) { await Enter("SetEnabled"); await _inner.SetEnabledAsync(modIds, enabled); }
+    public async Task SetOrderAsync(IReadOnlyList<Guid> order) { await Enter("SetOrder"); await _inner.SetOrderAsync(order); }
+    public async Task RenameModAsync(Guid modId, string name) { await Enter("RenameMod"); await _inner.RenameModAsync(modId, name); }
+    public async Task SetNotesAsync(Guid modId, string? notes) { await Enter("SetNotes"); await _inner.SetNotesAsync(modId, notes); }
+    public async Task RemoveModAsync(Guid modId, CancellationToken ct) { await Enter("RemoveMod", ct); await _inner.RemoveModAsync(modId, ct); }
+    public async Task ApplyAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("Apply", ct); await _inner.ApplyAsync(progress, ct); }
+    /// <summary>The state handed over with every apply or launch.</summary>
+    public List<ManagerState> Seen { get; } = [];
+    public Task ApplyAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) { Seen.Add(seen); return ApplyAsync(progress, ct); }
+    public Task ApplyAndLaunchAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) { Seen.Add(seen); return ApplyAndLaunchAsync(progress, ct); }
+    public async Task RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("RestoreAll", ct); await _inner.RestoreAllAsync(progress, ct); }
+    public async Task ApplyAndLaunchAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("ApplyAndLaunch", ct); await _inner.ApplyAndLaunchAsync(progress, ct); }
+    public async Task SwitchProfileAsync(Guid profileId) { await Enter("SwitchProfile"); await _inner.SwitchProfileAsync(profileId); }
+    public async Task<Profile> CreateProfileAsync(string name, bool copyCurrent) { await Enter("CreateProfile"); return await _inner.CreateProfileAsync(name, copyCurrent); }
+    public async Task RenameProfileAsync(Guid profileId, string name) { await Enter("RenameProfile"); await _inner.RenameProfileAsync(profileId, name); }
+    public async Task DeleteProfileAsync(Guid profileId) { await Enter("DeleteProfile"); await _inner.DeleteProfileAsync(profileId); }
+    public async Task SetGameFolderAsync(string folder) { await Enter("SetGameFolder"); await _inner.SetGameFolderAsync(folder); }
+    public async Task UpdateSettingsAsync(AppSettings settings) { await Enter("UpdateSettings"); await _inner.UpdateSettingsAsync(settings); }
+    public async Task<FullResetPlan> PlanFullResetAsync(CancellationToken ct) { await Enter("PlanFullReset", ct); return await _inner.PlanFullResetAsync(ct); }
+    public async Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter("FullReset", ct); return await _inner.FullResetAsync(setAside, progress, ct); }
+    public async Task PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("PutBack", ct); await _inner.PutBackAsync(setAsideId, progress, ct); }
+    public Task MoveLibraryAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Enter("MoveLibrary", ct);
+    public async Task AcceptGameFilesAsync() { await Enter("AcceptGameFiles"); await _inner.AcceptGameFilesAsync(); }
+    public async Task<ModGroup> CreateGroupAsync(string name, IReadOnlyList<Guid> modIds) { await Enter("CreateGroup"); return await _inner.CreateGroupAsync(name, modIds); }
+    public async Task RenameGroupAsync(Guid groupId, string name) { await Enter("RenameGroup"); await _inner.RenameGroupAsync(groupId, name); }
+    public async Task DeleteGroupAsync(Guid groupId) { await Enter("DeleteGroup"); await _inner.DeleteGroupAsync(groupId); }
+    public async Task AddToGroupAsync(Guid groupId, IReadOnlyCollection<Guid> modIds) { await Enter("AddToGroup"); await _inner.AddToGroupAsync(groupId, modIds); }
+    public async Task RemoveFromGroupAsync(IReadOnlyCollection<Guid> modIds) { await Enter("RemoveFromGroup"); await _inner.RemoveFromGroupAsync(modIds); }
+    public async Task SetGroupEnabledAsync(Guid groupId, bool enabled) { await Enter("SetGroupEnabled"); await _inner.SetGroupEnabledAsync(groupId, enabled); }
+    public async Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter("ExportGroup " + destination, ct); await _inner.ExportGroupAsync(groupId, destination, progress, ct); }
+    /// <summary>Runs first when a file is checked for being a pack.</summary>
+    public Action<string>? PackCheck { get; set; }
+    public bool IsPack(string path) { PackCheck?.Invoke(path); return _inner.IsPack(path); }
+    public async Task<PackPreview> ReadPackAsync(string path, CancellationToken ct) { await Enter("ReadPack", ct); return await _inner.ReadPackAsync(path, ct); }
+    public bool? TrustedCode { get; private set; }
+    public async Task<PackImportResult> ImportPackAsync(PackPreview pack, string groupName, bool enable, bool trustCode, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { TrustedCode = trustCode; await Enter("ImportPack", ct); return await _inner.ImportPackAsync(pack, groupName, enable, trustCode, progress, ct); }
+    public async Task TakeOverUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("TakeOver", ct); await _inner.TakeOverUe4ssAsync(progress, ct); }
+    public async Task SetScriptFoldersAsideAsync(Guid modId, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter("SetScriptFoldersAside", ct); await _inner.SetScriptFoldersAsideAsync(modId, progress, ct); }
+    public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadUe4ss", ct); return await _inner.DownloadUe4ssAsync(progress, ct); }
+    public async Task RemoveUe4ssAsync() { await Enter("RemoveUe4ss"); await _inner.RemoveUe4ssAsync(); }
+    public async Task DeletePlayerFilesAsync(string folder, CancellationToken ct) { await Enter("DeletePlayerFiles " + folder, ct); await _inner.DeletePlayerFilesAsync(folder, ct); }
+    public async Task<NexusLookup> LookupNexusAsync(string address, CancellationToken ct) { await Enter("LookupNexus", ct); return await _inner.LookupNexusAsync(address, ct); }
+    public async Task LinkNexusAsync(Guid modId, string? address, CancellationToken ct) { await Enter("LinkNexus", ct); await _inner.LinkNexusAsync(modId, address, ct); }
+    public async Task CheckUpdatesAsync(CancellationToken ct) { await Enter("CheckUpdates", ct); await _inner.CheckUpdatesAsync(ct); }
+    public Uri? Page { get; set; }
+    public Uri? GetNexusPage(Guid modId) => Page ?? _inner.GetNexusPage(modId);
+}
+
+/// <summary>Answers every dialog at once and remembers what was asked.</summary>
+internal sealed class FakeShell : IShell
+{
+    public List<(string Title, string Message)> Errors { get; } = [];
+    public List<string> Confirms { get; } = [];
+    public bool Confirm { get; set; } = true;
+    public bool ApprovePreview { get; set; } = true;
+    public int Previews { get; private set; }
+    public string? PromptAnswer { get; set; }
+    public string? PromptInitial { get; private set; }
+    public Func<string, string?>? PromptRule { get; private set; }
+    public Func<IImportSession, ImportDecision?> Import { get; set; } = s => new ImportDecision(ImportChoices.Defaults(s.Analysis), null);
+    public string? GameFolder { get; set; }
+    public Exception? SettingsFailure { get; set; }
+
+    public Task<ImportDecision?> ShowImportAsync(IImportSession session) { ImportWindows++; return Task.FromResult(Import(session)); }
+    public Func<PackPreview, string, PackDecision?> Pack { get; set; } = (_, name) => new PackDecision(name, true);
+    public Func<NexusLookup, NexusDecision?> Nexus { get; set; } = _ => null;
+    public IReadOnlyList<ModPackage> Linkable { get; private set; } = [];
+    public string? PackDestination { get; set; }
+    public string? SuggestedPackName { get; private set; }
+    public string? Clipboard { get; set; }
+    public List<Uri> Opened { get; } = [];
+    public bool BrowserWorks { get; set; } = true;
+    public IReadOnlyList<string> Picked { get; set; } = [];
+
+    public Task<PackDecision?> ShowPackImportAsync(PackPreview pack, string groupName, bool enable, Func<string, string?> validateName) => Task.FromResult(Pack(pack, groupName));
+    public Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable) { Linkable = linkable; return Task.FromResult(Nexus(lookup)); }
+    public Task<string?> PickPackDestinationAsync(string suggestedName) { SuggestedPackName = suggestedName; return Task.FromResult(PackDestination); }
+    public Task<string?> GetClipboardTextAsync() => Task.FromResult(Clipboard);
+    public Task<bool> OpenPageAsync(Uri page) { Opened.Add(page); return Task.FromResult(BrowserWorks); }
+    public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) { Previews++; return Task.FromResult(ApprovePreview); }
+    public Task ShowSettingsAsync() => SettingsFailure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
+    public Func<Task> FullReset { get; set; } = () => Task.CompletedTask;
+    public Task ShowFullResetAsync() => FullReset();
+    public Task ShowEnvironmentAsync(EnvironmentReport report) => Task.CompletedTask;
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive) { Confirms.Add(message); return Task.FromResult(Confirm); }
+    /// <summary>Answer to a choice between two ways; null = cancelled.</summary>
+    public bool? Choice { get; set; } = false;
+    public List<string> Choices { get; } = [];
+    public Task<bool?> ChooseAsync(string title, string message, string first, string second) { Choices.Add(message); return Task.FromResult(Choice); }
+    public int ImportWindows { get; private set; }
+    public Task<string?> PromptAsync(string title, string label, string initial, string confirmText, Func<string, string?> validate)
+    { PromptInitial = initial; PromptRule = validate; return Task.FromResult(PromptAnswer); }
+    public Task ShowErrorAsync(string title, string message) { Errors.Add((title, message)); return Task.CompletedTask; }
+    public Task<IReadOnlyList<string>> PickImportFilesAsync() => Task.FromResult(Picked);
+    public Task<string?> PickGameFolderAsync() => Task.FromResult(GameFolder);
+}

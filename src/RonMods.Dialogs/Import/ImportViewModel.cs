@@ -1,0 +1,564 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using RonMods.Contracts;
+using RonMods.Dialogs.Shell;
+using RonMods.Ui;
+
+namespace RonMods.Dialogs.Import;
+
+public enum ImportMode
+{
+    /// <summary>Can be imported, possibly after answering the open questions.</summary>
+    Normal,
+    /// <summary>A blocking issue: the questions are pointless and the button stays disabled.</summary>
+    Blocked,
+    /// <summary>Nothing in the archive can be installed: an explanation and 关闭 only.</summary>
+    NothingInstallable,
+    /// <summary>The archive is UE4SS itself: a short question whether to keep or replace it, nothing about mods.</summary>
+    Loader,
+}
+
+/// <summary>State and rules of the import dialog. Has no reference to any window.</summary>
+public sealed partial class ImportViewModel : ObservableObject
+{
+    private static string NothingInstallableDefault =>
+        Tr("里面的文件都不是本工具能安装的类型（pak、脚本、音频、语音、视频、地图缓存）。");
+
+    private readonly PackageAnalysis _analysis;
+    private readonly Func<ModPackage?> _findExisting;
+    private ModPackage? _existing;
+    private ExistingRelation _relation;
+    private readonly bool _looksLikePatch;
+    private readonly IReadOnlyDictionary<string, PatchedMod> _patchFor;
+    private bool _asPatch;
+    /// <summary>The name as it was before "(patch)" was put behind it.</summary>
+    private string? _nameWithoutPatch;
+    /// <summary>The mod named here changed while the player was reading: neither answer is taken over.</summary>
+    private bool _mustChooseAgain;
+    /// <summary>For every listed file one entry per group that lists it, with the options of that group that contain it.</summary>
+    private readonly Dictionary<string, List<List<VariantOptionViewModel>>> _optionsByPath = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _gameFiles;
+    private readonly Dictionary<string, VoiceQuestionViewModel> _questionByPath = new(StringComparer.Ordinal);
+    private bool _nameEdited;
+
+    public ImportViewModel(IImportSession session)
+        : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor)
+    {
+    }
+
+    /// <param name="findExisting">Asked again on confirming: the exact match for a big archive may be found late.</param>
+    public ImportViewModel(PackageAnalysis analysis, ModPackage? existingMod = null, IReadOnlyList<string>? sourcePaths = null,
+        ModPackage? currentLoader = null, bool canUseBundledLoader = false, Func<ModPackage?>? findExisting = null,
+        ExistingRelation relation = ExistingRelation.SameMod, IReadOnlyDictionary<string, PatchedMod>? patchFor = null)
+    {
+        _analysis = analysis;
+        if (analysis.IsLoaderOnly) existingMod = null;
+        _existing = existingMod;
+        _findExisting = analysis.IsLoaderOnly || findExisting is null ? () => _existing : findExisting;
+        _name = analysis.SuggestedName ?? string.Empty;
+        _relation = relation;
+        _replaceExisting = existingMod is not null && relation == ExistingRelation.SameMod;
+        _patchFor = patchFor ?? new Dictionary<string, PatchedMod>();
+        _looksLikePatch = _patchFor.Count > 0 || (existingMod is not null && relation == ExistingRelation.PatchedByThis);
+        _asPatch = _looksLikePatch && !_replaceExisting;
+
+        var files = new Dictionary<string, PlannedFile>(StringComparer.Ordinal);
+        foreach (var file in analysis.Files) files.TryAdd(file.SourcePath, file);
+
+        var inQuestion = analysis.VoiceQuestions.SelectMany(q => q.SourcePaths).ToHashSet(StringComparer.Ordinal);
+
+        string Describe(VariantOption option)
+        {
+            // "None of these": the title says it all.
+            if (option.SourcePaths.Count == 0) return string.Empty;
+            var installable = option.SourcePaths
+                .Select(path => files.GetValueOrDefault(path))
+                .Where(file => file is not null && IsModFile(file) && (file.Target is not null || inQuestion.Contains(file.SourcePath)))
+                .Select(file => file!)
+                .ToList();
+            return installable.Count == 0
+                ? Tr("没有可安装的文件")
+                : $"{Format.Kinds(installable)} · {Format.Size(installable.Sum(f => f.Size))}";
+        }
+
+        _gameFiles = analysis.Issues.Where(i => i.Code == IssueCode.ContainsGameFiles).SelectMany(i => i.Paths).ToHashSet(StringComparer.Ordinal);
+
+        Groups = analysis.Variants
+            .Select(group => group.Mode == SelectionMode.ExactlyOne
+                ? (VariantGroupViewModel)new SingleChoiceGroupViewModel(group, Describe)
+                : new MultiChoiceGroupViewModel(group, Describe))
+            .ToList();
+        foreach (var group in Groups)
+        {
+            group.Changed += Recompute;
+            var owners = group.Options
+                .SelectMany(option => option.SourcePaths.Distinct(StringComparer.Ordinal), (option, path) => (option, path))
+                .GroupBy(x => x.path, x => x.option, StringComparer.Ordinal);
+            foreach (var listed in owners)
+            {
+                if (!_optionsByPath.TryGetValue(listed.Key, out var perGroup)) _optionsByPath[listed.Key] = perGroup = [];
+                perGroup.Add([.. listed]);
+            }
+        }
+
+        VoiceQuestions = analysis.VoiceQuestions.Select(question => new VoiceQuestionViewModel(question)).ToList();
+        foreach (var question in VoiceQuestions)
+        {
+            question.Changed += Recompute;
+            foreach (var path in question.SourcePaths) _questionByPath.TryAdd(path, question);
+        }
+
+        var nothing = analysis.Issues.FirstOrDefault(i => i.Code == IssueCode.NothingInstallable);
+        var wrongPackage = analysis.Issues.FirstOrDefault(i => i.Code == IssueCode.WrongUe4ssPackage);
+        if (analysis.IsLoaderOnly && analysis.Issues.All(i => i.Severity != IssueSeverity.Blocking)) Mode = ImportMode.Loader;
+        else if (nothing is not null || !analysis.Files.Any(IsModFile)) Mode = ImportMode.NothingInstallable;
+        else if (analysis.Issues.Any(i => i.Severity == IssueSeverity.Blocking)) Mode = ImportMode.Blocked;
+        else Mode = ImportMode.Normal;
+
+        // The message about a wrong UE4SS download already says which one is right.
+        nothing ??= IsNothingInstallable ? wrongPackage : null;
+        NothingInstallableTitle = wrongPackage is null ? Tr("这个压缩包里没有可以安装的内容") : Tr("下载的不是要用的那个 UE4SS");
+        NothingInstallableAdvice = wrongPackage is not null && IsNothingInstallable
+            ? Tr("没有文件被导入，游戏也没有被改动。")
+            : Tr("没有文件被导入，游戏也没有被改动。可以关闭这个窗口，按 mod 页面上的说明手动安装。");
+        NothingInstallableText = string.IsNullOrWhiteSpace(nothing?.Message) ? NothingInstallableDefault : nothing!.Message;
+
+        // This warning is about a choice, so it stands beside that choice instead of among the general remarks.
+        var besideChoices = new List<AnalysisIssue>();
+        if (IsNormal)
+        {
+            foreach (var issue in analysis.Issues.Where(i => i.Code == IssueCode.PossiblyExclusive))
+            {
+                var paths = issue.Paths.ToHashSet(StringComparer.Ordinal);
+                var group = Groups.FirstOrDefault(g => g.Options.Any(o => o.SourcePaths.Any(paths.Contains)))
+                    ?? Groups.FirstOrDefault(g => g is MultiChoiceGroupViewModel) ?? Groups.FirstOrDefault();
+                if (group is null) continue;
+                group.Notices.Add(new IssueViewModel(issue with { Paths = [] }));
+                besideChoices.Add(issue);
+            }
+        }
+        CanUseBundledLoader = IsNormal && canUseBundledLoader && analysis.Loader is { Complete: true };
+        // Off: the official one is preferred, and the player can download it with one click afterwards.
+        BundledLoaderText = !CanUseBundledLoader ? string.Empty
+            : analysis.Loader!.Version is { } bundled ? Trf($"版本 {bundled}。你现在还没有 UE4SS，脚本要靠它运行。建议不勾，导入后点“下载 UE4SS”用官方的；连不上网时再用这份。")
+            : Trf($"版本不明。你现在还没有 UE4SS，脚本要靠它运行。建议不勾，导入后点“下载 UE4SS”用官方的 {Ue4ssPaths.KnownReleases[0].Version}；连不上网时再用这份。");
+        (LoaderTitle, LoaderText) = IsLoader ? DescribeLoader(analysis.Loader?.Version, currentLoader) : (string.Empty, string.Empty);
+        _replacesLoader = currentLoader is not null;
+
+        Issues = BuildIssues(analysis with { Issues = analysis.Issues.Except(besideChoices).ToList() }, nothing);
+
+        SourceLine = BuildSourceLine(analysis, sourcePaths);
+        FileListLabel = Trf($"查看文件清单（{Format.Files(analysis.Files.Count)}）");
+        Recompute();
+    }
+
+    public ImportMode Mode { get; }
+    public bool IsNormal => Mode == ImportMode.Normal;
+    public bool IsBlocked => Mode == ImportMode.Blocked;
+    public bool IsNothingInstallable => Mode == ImportMode.NothingInstallable;
+
+    /// <summary>The form (name, questions) is only shown when importing is possible at all.</summary>
+    public bool ShowForm => IsNormal;
+
+    public string NothingInstallableText { get; }
+    public string NothingInstallableTitle { get; }
+    public string NothingInstallableAdvice { get; }
+
+    // ---- UE4SS ----
+
+    private readonly bool _replacesLoader;
+    public bool IsLoader => Mode == ImportMode.Loader;
+    public string LoaderTitle { get; }
+    public string LoaderText { get; }
+
+    /// <summary>The mod brings a UE4SS that could be kept for all mods, because there is none yet.</summary>
+    public bool CanUseBundledLoader { get; }
+    public string BundledLoaderText { get; }
+
+    [ObservableProperty]
+    private bool _useBundledLoader;
+
+    /// <summary>What ends up in the game as part of the mod. UE4SS's own files never do.</summary>
+    private static bool IsModFile(PlannedFile file) => file.Kind.CanDeploy() && file.Kind != FileKind.Ue4ssCore;
+
+    private static (string Title, string Text) DescribeLoader(string? version, ModPackage? current)
+    {
+        var what = Tr("UE4SS 是运行脚本 mod 的工具，本身不是 mod，不会出现在列表里。有启用的 mod 需要它时，应用后会一起装进游戏。");
+        var unknown = string.IsNullOrWhiteSpace(version) ? Tr("\n认不出这是哪个版本，建议用官方的 4.0.0。") : string.Empty;
+        var name = string.IsNullOrWhiteSpace(version) ? Tr("UE4SS（版本不明）") : $"UE4SS {version}";
+        if (current is null) return (Trf($"保存 {name}"), what + unknown);
+        if (!string.IsNullOrWhiteSpace(version) && version == current.Version)
+            return (Trf($"重新保存 {name}"), Tr("现在用的就是这个版本。它的文件坏了或不见了时，可以重新保存一份。"));
+        return (Trf($"把 UE4SS 从 {Format.Ue4ssVersion(current.Version)} 换成{(unknown.Length > 0 ? Tr("另一个版本（版本不明）") : " " + version)}"),
+            Trf($"同一时间只能用一个版本，换好后所有脚本 mod 都用新的。旧脚本不一定适合新版本，有问题时可以再换回来。\n你改过的 UE4SS-settings.ini 不会沿用，旧的会单独保管。{unknown}"));
+    }
+
+    public string SourceLine { get; }
+    public bool HasSourceLine => SourceLine.Length > 0;
+
+    // ---- name ----
+
+    [ObservableProperty]
+    private string _name;
+
+    public string? NameError => _nameEdited && IsNameEditable && string.IsNullOrWhiteSpace(Name) ? Tr("名称不能为空。") : null;
+    public bool HasNameError => NameError is not null;
+
+    /// <summary>An update keeps the name the mod already has in the library.</summary>
+    public bool IsNameEditable => !UpdatesExisting;
+
+    // ---- existing mod ----
+
+    public bool HasExisting => _existing is not null;
+    /// <summary>What the files are: an update, a patch, or a mod of their own. Asked only when there is something in the library to compare with.</summary>
+    public bool HasImportKinds => HasExisting || (_looksLikePatch && IsNormal);
+    public string ExistingName => _existing?.Name ?? string.Empty;
+    public string ExistingText => _existing is null ? string.Empty : _relation switch
+    {
+        ExistingRelation.PatchedByThis => Trf($"mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次的文件像是它的补丁。"),
+        ExistingRelation.OtherFileOfPage => Trf($"mod 库里的“{_existing.Name}”{ExistingVersion}和它来源相同，但文件对不上，看起来不是同一个 mod。"),
+        _ => Trf($"mod 库里已经有“{_existing.Name}”{ExistingVersion}，这个压缩包看起来是同一个 mod。")
+            + (_existingChanged ? Tr("这是刚刚才认出来的，和前面显示的不一样，请重新选一次。") : string.Empty),
+    };
+    private string ExistingVersion => string.IsNullOrWhiteSpace(_existing?.Version) ? string.Empty : Trf($"（版本 {_existing.Version}）");
+
+    /// <summary>Says which mods the patch is for, so that a wrong guess can be seen. Follows the answers: with the Japanese voices it is not for the Chinese ones.</summary>
+    public string PatchHint
+    {
+        get
+        {
+            static string Join(IEnumerable<string> names) => string.Join(Tr("、"), names.Select(n => Trf($"“{n}”")));
+            var mods = _patchFor.Where(p => IsIncluded(p.Key) && (p.Value.Enabled || !FollowsLanguage(p.Key))).Select(p => p.Value).DistinctBy(m => m.Mod.Id).OrderBy(m => m.Mod.Name, StringComparer.CurrentCulture).ToList();
+            var text = mods.Count > 0 ? Trf($"给{Join(mods.Select(m => m.Mod.Name))}的补丁。启用后游戏里同名的文件只留补丁的，停用补丁就换回原来的。")
+                : _existing is not null ? Trf($"给{Join([_existing.Name])}的补丁。启用后游戏里同名的文件只留补丁的，停用补丁就换回原来的。")
+                : Tr("现在选中的内容和 mod 库里的 mod 没有同名的文件。");
+            var off = mods.Where(m => !m.Enabled).ToList();
+            return off.Count == 0 ? text : Append(text, Trf($"要和原来的 mod 一起启用才有用，现在{Join(off.Select(m => m.Mod.Name))}没有启用。"));
+        }
+    }
+
+    /// <summary>What an update does, beside its button. Says what is lost where it would be the wrong answer.</summary>
+    public string UpdateHint => _relation switch
+    {
+        ExistingRelation.PatchedByThis => Tr("不建议。它会被换成这几个文件，补丁里没有的内容就没有了。"),
+        ExistingRelation.OtherFileOfPage => Tr("它会被这次的文件换掉。只有这是它的新版本时才选。"),
+        _ => Tr("用这次的文件替换它，启用状态和加载顺序保持不变。"),
+    };
+
+    private bool _existingChanged;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AddAsNew), nameof(AddAsPatch), nameof(UpdatesExisting), nameof(IsNameEditable), nameof(ImportText), nameof(NameError), nameof(HasNameError))]
+    private bool _replaceExisting;
+
+    /// <summary>A mod of its own that has nothing to do with the one in the library.</summary>
+    public bool AddAsNew
+    {
+        get => !ReplaceExisting && !_mustChooseAgain && !_asPatch;
+        set => Choose(value, AddAsNew, patch: false);
+    }
+
+    /// <summary>Also a mod of its own, but one that belongs behind the others and says so in its name.</summary>
+    public bool AddAsPatch
+    {
+        get => !ReplaceExisting && !_mustChooseAgain && _asPatch;
+        set => Choose(value, AddAsPatch, patch: true);
+    }
+
+    /// <summary>Radio buttons also report being switched off; the one that is switched on says all there is to know.</summary>
+    private void Choose(bool value, bool now, bool patch)
+    {
+        if (!value || now) return;
+        _mustChooseAgain = false;
+        _asPatch = patch;
+        NameAsPatch(patch);
+        if (ReplaceExisting) ReplaceExisting = false;
+        ShowChoice();
+    }
+
+    /// <summary>Two entries of one name could not be told apart in the list. A name the player typed is left alone.</summary>
+    private void NameAsPatch(bool patch)
+    {
+        if (!patch && _nameWithoutPatch is { } before && Name == Trf($"{before}（补丁）")) Name = before;
+        if (patch && _existing is not null && string.Equals(Name.Trim(), _existing.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            _nameWithoutPatch = Name.Trim();
+            Name = Trf($"{_nameWithoutPatch}（补丁）");
+        }
+    }
+
+    public bool UpdatesExisting => _existing is not null && ReplaceExisting;
+
+    // ---- content ----
+
+    public IReadOnlyList<NoticeViewModel> Issues { get; }
+    public bool HasIssues => Issues.Count > 0;
+    public IReadOnlyList<VariantGroupViewModel> Groups { get; }
+    public bool HasGroups => ShowForm && Groups.Count > 0;
+    public IReadOnlyList<VoiceQuestionViewModel> VoiceQuestions { get; }
+    public bool HasVoiceQuestions => ShowForm && VoiceQuestions.Count > 0;
+
+    /// <summary>What will be imported, in plain words.</summary>
+    public string Summary { get; private set; } = string.Empty;
+
+    /// <summary>Number of files that end up in the game with the current answers.</summary>
+    public int InstallCount { get; private set; }
+
+    public string FileListLabel { get; }
+    public bool HasFiles => _analysis.Files.Count > 0;
+
+    // ---- buttons ----
+
+    /// <summary>Why the import button is disabled; null when everything is answered.</summary>
+    public string? BlockReason { get; private set; }
+
+    public bool HasBlockReason => BlockReason is not null && !IsNothingInstallable;
+    public Tone BlockTone => IsBlocked ? Tone.Danger : Tone.Warning;
+    public bool CanImport => BlockReason is null;
+    public string ImportText => IsLoader ? _replacesLoader ? Tr("替换") : Tr("保存") : UpdatesExisting ? Tr("更新") : Tr("导入");
+    public string CancelText => IsNothingInstallable ? Tr("关闭") : Tr("取消");
+
+    /// <summary>Null = cancelled.</summary>
+    public event Action<ImportDecision?>? CloseRequested;
+
+    [RelayCommand(CanExecute = nameof(CanImport))]
+    private void Import()
+    {
+        if (CheckExisting()) CloseRequested?.Invoke(BuildDecision());
+    }
+
+    /// <summary>False when the archive belongs to another mod than the one shown; that one is shown now, and nothing is imported yet.</summary>
+    private bool CheckExisting()
+    {
+        var found = _findExisting();
+        if (found?.Id == _existing?.Id) return true;
+        _existing = found;
+        // Only the hash can find another one this late, and that means the very same archive.
+        _relation = ExistingRelation.SameMod;
+        _existingChanged = found is not null;
+        // No preselected answer: a double click on the button must not confirm what nobody has read.
+        _mustChooseAgain = found is not null;
+        ReplaceExisting = false;
+        OnPropertyChanged(nameof(HasExisting));
+        OnPropertyChanged(nameof(ExistingName));
+        OnPropertyChanged(nameof(ExistingText));
+        OnPropertyChanged(nameof(UpdateHint));
+        OnPropertyChanged(nameof(PatchHint));
+        ShowChoice();
+        return false;
+    }
+
+    private void ShowChoice()
+    {
+        OnPropertyChanged(nameof(AddAsNew));
+        OnPropertyChanged(nameof(AddAsPatch));
+        OnPropertyChanged(nameof(HasImportKinds));
+        OnPropertyChanged(nameof(UpdatesExisting));
+        OnPropertyChanged(nameof(IsNameEditable));
+        OnPropertyChanged(nameof(ImportText));
+        Recompute();
+    }
+
+    [RelayCommand]
+    private void Cancel() => CloseRequested?.Invoke(null);
+
+    /// <summary>The answers as the manager needs them. Only meaningful while <see cref="CanImport"/> is true.</summary>
+    public ImportDecision BuildDecision()
+    {
+        // For UE4SS itself there is nothing to choose.
+        if (IsLoader) return new ImportDecision(ImportChoices.Defaults(_analysis) with { UseBundledLoader = true }, null);
+        var selected = Groups.ToDictionary(g => g.Id, g => (IReadOnlySet<string>)g.SelectedIds.ToHashSet());
+        var folders = VoiceQuestions.Where(q => q.Error is null).ToDictionary(q => q.Id, q => q.NormalizedFolder);
+        var name = UpdatesExisting ? _existing!.Name : Name.Trim();
+        return new ImportDecision(new ImportChoices(name, selected, folders) { UseBundledLoader = CanUseBundledLoader && UseBundledLoader, AsPatch = _looksLikePatch && !UpdatesExisting ? AddAsPatch : null }, UpdatesExisting ? _existing!.Id : null);
+    }
+
+    /// <summary>Source and destination of every file with the answers given so far.</summary>
+    public FileListViewModel CreateFileList()
+    {
+        var installed = new List<FileListRow>();
+        var skipped = new List<FileListRow>();
+        var hasPak = false;
+        var loaderTargets = IsLoader ? _analysis.Loader?.Files.Where(f => f.Target is not null).DistinctBy(f => f.SourcePath).ToDictionary(f => f.SourcePath, f => f.Target!, StringComparer.Ordinal) : null;
+        foreach (var file in _analysis.Files)
+        {
+            var source = Format.ArchivePath(file.SourcePath);
+            var size = Format.Size(file.Size);
+            if (loaderTargets is not null && loaderTargets.TryGetValue(file.SourcePath, out var loaderTarget))
+            {
+                installed.Add(new FileListRow(source, Format.TargetPath(loaderTarget), true, size));
+            }
+            else if (!IsModFile(file))
+            {
+                skipped.Add(new FileListRow(source, WhyNot(file, source), false, size));
+            }
+            else if (!IsIncluded(file.SourcePath))
+            {
+                skipped.Add(new FileListRow(source, Tr("不安装：没有选中"), false, size));
+            }
+            else if (_questionByPath.TryGetValue(file.SourcePath, out var question))
+            {
+                if (question.Error is null)
+                    installed.Add(new FileListRow(source, VoiceTarget(file, question), true, size));
+                else
+                    skipped.Add(new FileListRow(source, Tr("位置未定：还没有填好角色文件夹"), false, size));
+            }
+            else if (file.Target is null)
+            {
+                skipped.Add(new FileListRow(source, WhyNot(file, source), false, size));
+            }
+            else
+            {
+                hasPak |= file.Kind == FileKind.Pak;
+                installed.Add(new FileListRow(source, DisplayTarget(file), true, size));
+            }
+        }
+
+        installed.Sort((a, b) => string.Compare(a.Outcome, b.Outcome, StringComparison.OrdinalIgnoreCase));
+        skipped.Sort((a, b) => string.Compare(a.Source, b.Source, StringComparison.OrdinalIgnoreCase));
+        var summary = IsLoader ? Trf($"共 {Format.Files(installed.Count + skipped.Count)}。有启用的 mod 需要 UE4SS 时，{Format.Count(installed.Count)} 个会放进游戏。")
+            : skipped.Count == 0
+            ? Trf($"共 {Format.Files(installed.Count)}，启用并应用后都会放进游戏。")
+            : Trf($"共 {Format.Files(installed.Count + skipped.Count)}：{Format.Count(installed.Count)} 个在启用并应用后放进游戏，{Format.Count(skipped.Count)} 个不会。");
+        var note = hasPak ? Tr("路径里的“…”是按加载顺序自动编号的文件夹，启用后才确定。") : null;
+        return new FileListViewModel(summary, note, [.. installed, .. skipped]);
+    }
+
+    partial void OnNameChanged(string value)
+    {
+        _nameEdited = true;
+        OnPropertyChanged(nameof(NameError));
+        OnPropertyChanged(nameof(HasNameError));
+        Recompute();
+    }
+
+    partial void OnReplaceExistingChanged(bool value)
+    {
+        if (value) _mustChooseAgain = false;
+        Recompute();
+    }
+
+    /// <summary>The same rule the analyzer applies: every group that lists the file must have an option with it selected.</summary>
+    private bool IsIncluded(string path) => !_optionsByPath.TryGetValue(path, out var groups) || groups.All(options => options.Any(o => o.IsSelected));
+
+    /// <summary>Kept for a voice pack that may be off now, which is as it should be.</summary>
+    private bool FollowsLanguage(string path) => _optionsByPath.TryGetValue(path, out var groups) && groups.Any(options => options.Any(o => o is { IsSelected: true, FollowsLanguage: true }));
+
+    private string WhyNot(PlannedFile file, string source) =>
+        Tr("不安装：") + (_gameFiles.Contains(file.SourcePath) ? Tr("游戏自带文件的副本") : Format.NotInstalledReason(source, file.Kind));
+
+    private bool WillInstall(PlannedFile file) =>
+        IsModFile(file) && IsIncluded(file.SourcePath) && (file.Target is not null || _questionByPath.ContainsKey(file.SourcePath));
+
+    private void Recompute()
+    {
+        foreach (var question in VoiceQuestions) question.IsApplicable = question.SourcePaths.Any(IsIncluded);
+
+        var installed = _analysis.Files.Where(WillInstall).ToList();
+        InstallCount = installed.Count;
+        Summary = installed.Count == 0
+            ? Tr("现在没有选中任何可以安装的内容。")
+            : Trf($"{(UpdatesExisting ? Tr("更新后包含") : Tr("将导入"))} {Format.Kinds(installed)}，共 {Format.Size(installed.Sum(f => f.Size))}。");
+        BlockReason = FindBlockReason();
+
+        OnPropertyChanged(nameof(InstallCount));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(BlockReason));
+        OnPropertyChanged(nameof(HasBlockReason));
+        OnPropertyChanged(nameof(CanImport));
+        OnPropertyChanged(nameof(PatchHint));
+        ImportCommand.NotifyCanExecuteChanged();
+    }
+
+    private string? FindBlockReason()
+    {
+        if (IsLoader) return null;
+        if (IsNothingInstallable) return Tr("这个压缩包里没有可以安装的内容。");
+        if (IsBlocked) return Tr("有问题需要先解决，原因见上面标着“无法导入”的说明。");
+        if (_mustChooseAgain) return Trf($"请选择更新“{ExistingName}”，还是作为补丁包或另一个 mod 添加。");
+        if (IsNameEditable && string.IsNullOrWhiteSpace(Name)) return Tr("请填写名称。");
+        foreach (var group in Groups)
+            if (group.IsMissing) return Trf($"请先在“{group.Title}”里选一项。");
+        foreach (var question in VoiceQuestions)
+        {
+            if (!question.IsApplicable || question.Error is null) continue;
+            return question.IsEmpty ? Tr("请填写语音所属的角色文件夹。") : Tr("角色文件夹的名称不能用，请修改。");
+        }
+        if (InstallCount == 0) return Tr("请至少选中一项要安装的内容。");
+        return null;
+    }
+
+    /// <summary>
+    /// Most important first. Inside one severity the voice warning leads, because it changes what the player hears and
+    /// nothing in the game explains it; otherwise the order the analysis gave is kept (OrderBy is stable).
+    /// </summary>
+    private List<NoticeViewModel> BuildIssues(PackageAnalysis analysis, AnalysisIssue? nothing)
+    {
+        // The check box says more than the remark that UE4SS is included. About code there is one sentence, once.
+        var code = analysis.Issues.FirstOrDefault(i => i.Code == IssueCode.ContainsCode);
+        var issues = analysis.Issues.Where(issue => !ReferenceEquals(issue, nothing)
+            && !(CanUseBundledLoader && issue.Code == IssueCode.BundledUe4ss)
+            && (issue.Code != IssueCode.ContainsCode || ReferenceEquals(issue, code))).ToList();
+        if (IsNormal && code is null && analysis.Files.Any(f => f.Kind == FileKind.Ue4ssMod && f.Target is not null))
+            issues.Add(new AnalysisIssue(IssueSeverity.Info, IssueCode.ContainsCode, Tr("这个 mod 含有会在你电脑上运行的代码，请只使用你信任的来源。"), []));
+        if (IsNormal && issues.All(i => i.Code != IssueCode.VoiceReplacesCharacter)
+            && analysis.Files.Any(f => f.Kind == FileKind.VoiceOver && (f.Target is not null || _questionByPath.ContainsKey(f.SourcePath))))
+        {
+            issues.Add(new AnalysisIssue(IssueSeverity.Warning, IssueCode.VoiceReplacesCharacter,
+                Tr("这个语音包里没有的台词，在游戏里不会有声音，不会用原版语音代替。"), []));
+        }
+
+        var result = issues
+            .OrderByDescending(issue => issue.Severity)
+            .ThenByDescending(issue => issue.Code == IssueCode.VoiceReplacesCharacter)
+            .Select(issue => (NoticeViewModel)new IssueViewModel(issue))
+            .ToList();
+        if (IsNormal && analysis.Files.Any(f => f.Kind == FileKind.WorldGenSave && f.Target is not null))
+            result.Add(new NoticeViewModel(Tone.Info, Tr("说明："), Tr("里面有地图缓存，不是你的游戏进度；它要和地图版本一致，否则地图可能出问题。"), []));
+        return result;
+    }
+
+    private static string VoiceTarget(PlannedFile file, VoiceQuestionViewModel question)
+    {
+        var source = Format.ArchivePath(file.SourcePath);
+        var prefix = question.SourceFolder.Length == 0 ? string.Empty : question.SourceFolder + "/";
+        // Sub folders below the question's folder are kept; a file from elsewhere keeps only its name.
+        var relative = prefix.Length > 0 && source.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? source[prefix.Length..]
+            : prefix.Length == 0 ? source : source[(source.LastIndexOf('/') + 1)..];
+        return Format.TargetPath(TargetRoot.Game, $"{GameFolders.VoiceMod}/{question.NormalizedFolder}/{relative}");
+    }
+
+    private static string DisplayTarget(PlannedFile file)
+    {
+        var target = file.Target!;
+        var path = target.RelativePath;
+        const string managed = GameFolders.ManagedPaks + "/";
+        // The ordered folder (0001-Name) does not exist before the mod is enabled.
+        if (file.Kind == FileKind.Pak && target.Root == TargetRoot.Game && path.StartsWith(managed, StringComparison.OrdinalIgnoreCase))
+            path = managed + "…/" + path[managed.Length..];
+        return Format.TargetPath(target.Root, path);
+    }
+
+    private static string BuildSourceLine(PackageAnalysis analysis, IReadOnlyList<string>? sourcePaths)
+    {
+        var file = analysis.Source.OriginalFileName;
+        if (string.IsNullOrWhiteSpace(file) && sourcePaths is { Count: > 0 })
+        {
+            var first = FileName(sourcePaths[0]);
+            file = sourcePaths.Count == 1 ? first : Trf($"{first} 等 {Format.Count(sourcePaths.Count)} 项");
+        }
+        var version = string.IsNullOrWhiteSpace(analysis.SuggestedVersion) ? analysis.Source.NexusVersion : analysis.SuggestedVersion;
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(file)) parts.Add(Tr("来自 ") + file);
+        if (!string.IsNullOrWhiteSpace(version)) parts.Add(Tr("版本 ") + version);
+        return string.Join(" · ", parts);
+    }
+
+    // Path.GetFileName only knows the separators of the machine it runs on; these paths come from Windows.
+    private static string FileName(string path)
+    {
+        var trimmed = path.TrimEnd('/', '\\');
+        return trimmed[(trimmed.LastIndexOfAny(['/', '\\']) + 1)..];
+    }
+}

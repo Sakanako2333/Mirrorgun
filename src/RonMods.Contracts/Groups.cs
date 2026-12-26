@@ -1,0 +1,81 @@
+namespace RonMods.Contracts;
+
+/// <summary>
+/// Mods that are switched on and off together. A mod is in at most one group. A group stores no state of its own:
+/// whether it is on, off or partly on follows from its members in the active profile, so members can still be
+/// switched one by one. Groups are shared by all profiles.
+/// </summary>
+public sealed record ModGroup(Guid Id, string Name, IReadOnlyList<Guid> ModIds);
+
+public enum GroupSwitch { Empty, Off, Partial, On }
+
+/// <summary>Persists groups in &lt;DataRoot&gt;/groups.json: atomic writes, previous version kept, damaged files set aside.</summary>
+public interface IGroupStore
+{
+    IReadOnlyList<ModGroup> Groups { get; }
+    IReadOnlyList<string> LoadWarnings { get; }
+
+    /// <param name="knownMods">Ids not in this set are left out of <see cref="Groups"/>, but only removed from disk by the next save.</param>
+    void Load(IReadOnlySet<Guid> knownMods);
+    ModGroup Create(string name, IReadOnlyList<Guid> modIds);
+    void Rename(Guid groupId, string name);
+    /// <summary>Moves the mods out of any other group.</summary>
+    void AddMods(Guid groupId, IReadOnlyCollection<Guid> modIds);
+    void RemoveMods(IReadOnlyCollection<Guid> modIds);
+    /// <summary>Removes the group only; its mods stay.</summary>
+    void Delete(Guid groupId);
+}
+
+/// <summary>One mod inside a pack file.</summary>
+public sealed record PackMod(string Name, string? Version, ModSource Source, string? Notes, IReadOnlyList<ModFile> Files)
+{
+    /// <summary>Same meaning as <see cref="ModPackage.HasCode"/>.</summary>
+    public bool HasCode => Files.Any(f => f.Selected && f.Kind == FileKind.Ue4ssMod);
+}
+
+/// <param name="Mods">In load order, lowest priority first.</param>
+/// <param name="GameBuildId">Build id of the exporting player; only informative.</param>
+public sealed record PackContents(string GroupName, IReadOnlyList<PackMod> Mods, string? GameBuildId, DateTimeOffset CreatedAt, long TotalSize);
+
+/// <summary>
+/// Reads and writes *.ronpack: a zip with a manifest and the mod files, only for this manager. A pack comes from
+/// another player and is untrusted: every path and target is validated again, kinds that are not installable are
+/// never given a target, and sizes and hashes in the manifest are checked against the extracted files.
+/// UE4SS itself is never written to or accepted from a pack; script mods and LogicMods must pass <see cref="Ue4ssPaths.Fits"/>.
+/// </summary>
+public interface IModPackService
+{
+    /// <param name="sourcePath">Absolute path of a library file.</param>
+    Task ExportAsync(string groupName, IReadOnlyList<ModPackage> modsInOrder, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
+        string destination, IProgress<OperationProgress>? progress, CancellationToken ct);
+
+    bool IsPack(string path);
+    /// <exception cref="ArchiveException">Not a pack, damaged, or made by a newer version.</exception>
+    Task<PackContents> ReadAsync(string packPath, CancellationToken ct);
+    /// <summary>Extracts one mod below an empty folder, so that it can be handed to <see cref="IModStore.AddMod"/>.</summary>
+    Task ExtractModAsync(string packPath, int modIndex, string destination, IProgress<OperationProgress>? progress, CancellationToken ct);
+}
+
+/// <param name="EnabledCount">Members that are enabled in the active profile.</param>
+public sealed record GroupRow(ModGroup Group, GroupSwitch Switch, int EnabledCount);
+
+public enum PackModStatus
+{
+    New,
+    /// <summary>The library has a mod with exactly the same files; it will be used instead of a second copy.</summary>
+    AlreadyInLibrary,
+    /// <summary>The library has another version (same Nexus id or name). The pack's version is added beside it.</summary>
+    OtherVersionInLibrary,
+}
+
+/// <param name="Existing">Name of the matching mod in the library.</param>
+public sealed record PackModPreview(PackMod Mod, PackModStatus Status, string? Existing)
+{
+    /// <summary>It has code, and importing with "enable" would switch it on: new to the library, or in it but switched off.</summary>
+    public bool NeedsTrust { get; init; }
+}
+
+public sealed record PackPreview(string FilePath, PackContents Contents, IReadOnlyList<PackModPreview> Mods);
+
+/// <param name="Warnings">Chinese, e.g. a reused mod stayed in the group it was already in.</param>
+public sealed record PackImportResult(ModGroup Group, int Added, int Reused, IReadOnlyList<string> Warnings);

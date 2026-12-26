@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../RonMods.Contracts/RonMods.Contracts.csproj" />
+    <PackageReference Include="SharpCompress" />
+    <InternalsVisibleTo Include="RonMods.Archives.Tests" />
+  </ItemGroup>
+</Project>

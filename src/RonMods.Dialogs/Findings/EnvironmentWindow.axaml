@@ -1,0 +1,31 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Findings"
+                x:Class="RonMods.Dialogs.Findings.EnvironmentWindow"
+                x:DataType="vm:EnvironmentViewModel"
+                Title="{l:Tr '游戏文件夹检查'}"
+                Width="640" SizeToContent="Height" MinHeight="130" MaxHeight="560" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20" Spacing="14">
+        <TextBlock Name="SummaryText" Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="22" />
+        <ItemsControl Name="FindingList" ItemsSource="{Binding Findings}" IsVisible="{Binding HasFindings}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="s:NoticeViewModel">
+              <s:NoticeView />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <Button Name="CloseButton" Content="{l:Tr '关闭'}" HorizontalAlignment="Right" Command="{Binding CloseCommand}" />
+    </Border>
+  </Grid>
+</s:DialogWindow>

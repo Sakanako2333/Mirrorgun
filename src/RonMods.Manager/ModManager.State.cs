@@ -1,0 +1,272 @@
+using System.Text.RegularExpressions;
+using RonMods.Contracts;
+
+namespace RonMods.Manager;
+
+public sealed partial class ModManager
+{
+    private static readonly DeploymentPreview EmptyPreview = new([], []);
+    private static readonly EnvironmentReport EmptyEnvironment = new([], []);
+    private static readonly ConflictReport EmptyConflicts = new([], []);
+    private const string ManagedPakPrefix = GameFolders.ManagedPaks + "/";
+
+    private readonly Dictionary<string, (long Size, DateTime Stamp, PakInfo Info)> _pakCache = new(StringComparer.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"^\d+-(.+)$")]
+    private static partial Regex OrderedFolder();
+
+    /// <summary>For "~mods/0003-Foo/sub/x.pak" returns "Foo"; null for anything else.</summary>
+    private static string? ManagedPakFolder(InstallTarget target)
+    {
+        if (target.Root != TargetRoot.Game || !target.RelativePath.StartsWith(ManagedPakPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var below = target.RelativePath[ManagedPakPrefix.Length..];
+        var slash = below.IndexOf('/');
+        if (slash <= 0) return null;
+        var match = OrderedFolder().Match(below[..slash]);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static Profile Normalize(Profile profile, IReadOnlyList<ModPackage> mods)
+    {
+        var known = mods.Select(m => m.Id).ToHashSet();
+        var order = profile.Order.Where(known.Contains).Distinct().ToList();
+        var listed = order.ToHashSet();
+        order.AddRange(mods.Select(m => m.Id).Where(id => !listed.Contains(id)));
+        var enabled = profile.Enabled.Where(known.Contains).ToHashSet();
+        return order.SequenceEqual(profile.Order) && enabled.SetEquals(profile.Enabled) ? profile : profile with { Order = order, Enabled = enabled };
+    }
+
+    private static T? Guard<T>(List<string> notices, string what, Func<T?> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            notices.Add(Trf($"{what}时出了问题，下面显示的内容可能不完整，游戏目录没有被改动：{ex.Message}"));
+            return null;
+        }
+    }
+
+    private PakInfo ReadPak(string path, HashSet<string> used, CancellationToken ct)
+    {
+        used.Add(path);
+        try
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists) return new PakInfo(path, PakReadStatus.Damaged, 0, string.Empty, [], Tr("找不到这个文件"));
+            if (_pakCache.TryGetValue(path, out var hit) && hit.Size == file.Length && hit.Stamp == file.LastWriteTimeUtc) return hit.Info;
+            var info = pakReader.Read(path, ct);
+            _pakCache[path] = (file.Length, file.LastWriteTimeUtc, info);
+            return info;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            // Ends up in ConflictReport.Unreadable, which is how the user learns about it.
+            return new PakInfo(path, PakReadStatus.Damaged, 0, string.Empty, [], ex.Message);
+        }
+    }
+
+    /// <summary>Never throws except for cancellation: a stage that fails becomes a notice and an empty part.</summary>
+    private ManagerState BuildState(IReadOnlyList<string> operationNotices, CancellationToken ct)
+    {
+        var notices = new List<string>(operationNotices);
+        var settings = store.Settings;
+        var libraryRoot = store.LibraryRoot;
+        var mods = store.Mods.ToArray();
+        var byId = mods.ToDictionary(m => m.Id);
+        var active = Normalize(store.ActiveProfile, mods);
+        var profiles = store.Profiles.Select(p => p.Id == active.Id ? active : Normalize(p, mods)).ToArray();
+        var enabled = active.Order.Where(active.Enabled.Contains).Select(id => byId[id]).ToArray();
+        var game = _game;
+        var engine = _engine;
+
+        if (_unreachableGame is not null) notices.Add(UnreachableMessage(_unreachableGame));
+        if (game is not null && engine is not null && _needsRecovery) notices.Add(RecoveryMessage);
+        var usable = game is not null && engine is not null && !_needsRecovery;
+
+        // Without their source files all mods would look broken, so nothing is compared at all.
+        var libraryProblem = store.LibraryProblem;
+        var libraryMissing = libraryProblem is not null;
+        if (libraryProblem is not null) notices.Add(libraryProblem);
+
+        IReadOnlyList<SetAsideEntry> setAside = [];
+        IReadOnlySet<InstallTarget>? managed = null;
+        IReadOnlyDictionary<InstallTarget, Guid>? owners = null;
+        DeploymentPreview? preview = null;
+        EnvironmentReport? environment = null;
+        Ue4ssState? ue4ss = null;
+        if (usable)
+        {
+            managed = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedTargets);
+            if (managed is not null) owners = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedOwners);
+            if (managed is not null) environment = Guard(notices, Tr("检查游戏目录"), () => inspector.Inspect(game!, libraryRoot, settings, managed));
+            ue4ss = environment?.Ue4ss;
+            if (managed is not null && ModifiedGameFiles(game!, managed, notices) is { Count: > 0 } modified)
+            {
+                environment ??= EmptyEnvironment;
+                environment = environment with { Findings = environment.Findings.Append(ModifiedFinding(game!, modified)).OrderByDescending(f => f.Severity).ToArray() };
+            }
+            setAside = Guard(notices, Tr("读取移出游戏的文件"), () => engine!.SetAside) ?? [];
+        }
+
+        Wanted? wanted;
+        try
+        {
+            wanted = Want(enabled, ue4ss, managed, usable ? engine : null);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or DeploymentException)
+        {
+            // No plan at all, e.g. more mods than there are numbers, with a message for the user. The list must stay
+            // usable so that mods can be switched off or removed.
+            notices.Add(ex.Message);
+            wanted = null;
+        }
+        var plan = wanted?.Plan;
+        var needUe4ss = enabled.Count(m => m.Ue4ss is not null);
+        // Where to put script files follows from the game folder. Not knowing it, nothing true can be said about the steps.
+        if (wanted is not null && owners is not null && !libraryMissing && (ue4ss is not null || needUe4ss == 0))
+            preview = Guard(notices, Tr("比较游戏目录和当前配置"), () => engine!.Preview(wanted.Files));
+        if (wanted is not null && preview is not null) wanted = WithSkipped(wanted, preview, owners!);
+        if (wanted is not null && ue4ss is not null) AddLoaderNotices(notices, wanted, ue4ss, preview);
+        var stored = engine is null ? [] : Guard(notices, Tr("读取保管的文件"), () => WithoutLogs(engine.StoredPlayerFiles)) ?? [];
+
+        var conflicts = EmptyConflicts;
+        if (plan is not null && !libraryMissing)
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var paks = new List<MountedPak>();
+            // What a patch replaced is not in the game, so it cannot be in anybody's way.
+            var replaced = plan.ReplacedPaks.Select(r => r.Old.Target).ToHashSet();
+            foreach (var file in plan.All.Where(f => f.Kind is FileKind.Pak or FileKind.LogicModPak && f.Target.Root == TargetRoot.Game && !replaced.Contains(f.Target)))
+            {
+                ct.ThrowIfCancellationRequested();
+                // The content comes from the library copy, the path is where the game will see it.
+                paks.Add(new MountedPak(file.ModId, file.ModName, file.Target.RelativePath, ReadPak(file.SourcePath, used, ct)));
+            }
+            foreach (var foreign in environment?.ForeignPaks ?? [])
+            {
+                ct.ThrowIfCancellationRequested();
+                var relative = foreign.Replace('\\', '/');
+                var full = Path.Combine(game!.RootPath, relative.Replace('/', Path.DirectorySeparatorChar));
+                paks.Add(new MountedPak(null, Path.GetFileName(relative), relative, ReadPak(full, used, ct)));
+            }
+            if (_pakCache.Count > used.Count * 2 + 512)
+                foreach (var stale in _pakCache.Keys.Where(k => !used.Contains(k)).ToArray()) _pakCache.Remove(stale);
+
+            conflicts = Guard(notices, Tr("检查 mod 之间的冲突"), () =>
+                conflictDetector.Detect(plan.All, pakPriority.Sort(paks))) ?? EmptyConflicts;
+            if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks)] };
+        }
+
+        if (game is not null && settings.LastDeployedBuildId is { } lastBuild && game.BuildId is { } build && lastBuild != build
+            && environment?.Findings.Any(f => f.Kind == EnvironmentFindingKind.GameUpdated) != true)
+            notices.Add(Tr("游戏在上次应用 mod 之后更新过，部分 mod 可能已经失效或让游戏出错。可以先看看这些 mod 有没有新版本，确认后点“应用”。"));
+
+        static bool LostFiles(ModPackage m) => m.Files.Count > 0 && m.Files.All(f => f.Kind == FileKind.Unknown && f.Target is null);
+        var lost = mods.Where(LostFiles).ToArray();
+        if (lost.Length > 0)
+        {
+            static string Names(IEnumerable<ModPackage> list) => string.Join(Tr("、"), list.Select(m => $"“{m.Name}”"));
+            notices.Add(Trf($"这些 mod 的文件记录在数据损坏后丢失了，现在不能安装，需要重新导入：{Names(lost)}。"));
+            var folders = managed?.Select(ManagedPakFolder).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var installed = owners?.Values.ToHashSet();
+            // A mod rebuilt from its folder alone has a new id, so only the folder name still connects it to its files.
+            var stillInGame = lost.Where(m => installed?.Contains(m.Id) == true || folders?.Contains(m.FolderName) == true).ToArray();
+            if (stillInGame.Length > 0)
+                notices.Add(Trf($"{Names(stillInGame)}的文件现在还在游戏里，但记录已经丢失。下一次点“应用”会把这些文件移出游戏；想继续使用，请先重新导入。"));
+        }
+
+        var rows = BuildRows(mods, active, wanted, usable ? preview : null, owners, libraryMissing, conflicts);
+        return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
+            environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
+        {
+            Groups = BuildGroups(byId, active),
+            Updates = CurrentUpdates(mods),
+            SetAside = setAside,
+            Ue4ss = new Ue4ssStatus(ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss),
+            StoredPlayerFiles = stored,
+            UnreachableGameFolder = _unreachableGame,
+            RestoreWarning = libraryMissing ? RestoreWithoutLibrary : null,
+            LibraryMove = store.MoveOffer,
+            OtherLibraryFound = libraryMissing && store.IsOtherLibrary,
+        };
+    }
+
+    private static List<ModRow> BuildRows(ModPackage[] mods, Profile active, Wanted? wanted, DeploymentPreview? preview,
+        IReadOnlyDictionary<InstallTarget, Guid>? owners, bool libraryMissing, ConflictReport conflicts)
+    {
+        var byId = mods.ToDictionary(m => m.Id);
+        var position = active.Order.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+
+        // ---- what the pending steps mean for each mod ----
+        var winning = new Dictionary<Guid, HashSet<InstallTarget>>();
+        foreach (var file in wanted?.Plan.Files ?? [])
+        {
+            if (!winning.TryGetValue(file.ModId, out var set)) winning[file.ModId] = set = [];
+            set.Add(file.Target);
+        }
+        // A step belongs to the mod it names, and also to the mod whose installed file it takes away.
+        var touched = new HashSet<Guid>();
+        foreach (var step in preview?.Steps ?? [])
+        {
+            if (step.ModId is { } mod) touched.Add(mod);
+            if (owners!.TryGetValue(step.Target, out var owner)) touched.Add(owner);
+        }
+        // What applying cannot repair (a lost backup) is a warning; the mod itself is in the game.
+        var drifted = preview?.Drifted.Where(d => d.FixedByApply || d.Kind == DriftKind.Changed).Select(d => d.Target).ToHashSet() ?? [];
+
+        var installed = libraryMissing ? owners?.Values.ToHashSet() : null;
+
+        bool IsApplied(ModPackage mod, bool enabled)
+        {
+            if (installed is not null) return installed.Contains(mod.Id) == (enabled && mod.InstallFiles.Any());
+            if (preview is null) return !enabled || !mod.InstallFiles.Any();
+            return !touched.Contains(mod.Id) && !(winning.TryGetValue(mod.Id, out var mine) && mine.Overlaps(drifted));
+        }
+
+        // ---- conflicts ----
+        var overriddenBy = new Dictionary<Guid, List<ConflictParticipant>>();
+        var overrides = new Dictionary<Guid, List<ConflictParticipant>>();
+        var patchedBy = new Dictionary<Guid, List<ConflictParticipant>>();
+        var patches = new Dictionary<Guid, List<ConflictParticipant>>();
+        foreach (var conflict in conflicts.Conflicts)
+        {
+            if (conflict.Participants.Count < 2) continue;
+            var winner = conflict.Participants[^1];
+            foreach (var loser in conflict.Participants.Take(conflict.Participants.Count - 1))
+            {
+                if (loser.ModId is not null && loser.ModId == winner.ModId) continue;
+                var isPatch = conflict.Kind == ConflictKind.Patch;
+                if (loser.ModId is { } loserId) Add(isPatch ? patchedBy : overriddenBy, loserId, winner);
+                if (winner.ModId is { } winnerId) Add(isPatch ? patches : overrides, winnerId, loser);
+            }
+        }
+        static void Add(Dictionary<Guid, List<ConflictParticipant>> map, Guid key, ConflictParticipant other)
+        {
+            if (!map.TryGetValue(key, out var list)) map[key] = list = [];
+            list.Add(other);
+        }
+        // Load order, foreign paks last; names once.
+        IReadOnlyList<string> Names(Dictionary<Guid, List<ConflictParticipant>> map, Guid id) =>
+            !map.TryGetValue(id, out var list) ? [] : list
+                .Select(p => (Name: p.ModId is { } other && byId.TryGetValue(other, out var mod) ? mod.Name : p.DisplayName,
+                              Rank: p.ModId is { } known && position.TryGetValue(known, out var index) ? index : int.MaxValue))
+                .OrderBy(x => x.Rank).ThenBy(x => x.Name, StringComparer.CurrentCulture)
+                .Select(x => x.Name).Distinct().ToArray();
+
+        return active.Order.Select((id, index) =>
+        {
+            var mod = byId[id];
+            var enabled = active.Enabled.Contains(id);
+            var block = wanted?.Blocks.GetValueOrDefault(id);
+            return new ModRow(mod, enabled, index + 1, block is null && IsApplied(mod, enabled), Names(overriddenBy, id), Names(overrides, id)) 
+            {
+                Blocked = block, PatchedBy = Names(patchedBy, id), Patches = Names(patches, id), Languages = wanted?.Plan.Languages.GetValueOrDefault(id),
+            };
+        }).ToList();
+    }
+}

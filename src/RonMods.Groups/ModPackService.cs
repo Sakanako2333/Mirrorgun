@@ -1,0 +1,252 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RonMods.Contracts;
+
+namespace RonMods.Groups;
+
+/// <summary>Reads and writes *.ronpack. The layout is described in PackFormat.cs.</summary>
+public sealed class ModPackService : IModPackService
+{
+    private const int BufferSize = 1 << 20;
+    private const long SpareSpace = 16L << 20;
+
+    /// <summary>Written instead of the real time of a file, which is nobody's business.</summary>
+    private static readonly DateTimeOffset EntryTime = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private readonly Func<string, long?> _freeSpace;
+
+    public ModPackService() : this(FreeSpace) { }
+
+    internal ModPackService(Func<string, long?> freeSpace) => _freeSpace = freeSpace;
+
+    public bool IsPack(string path) => File.Exists(path)
+        // By name alone as well, so that a damaged pack is reported as such and not as an unknown archive.
+        && (string.Equals(Path.GetExtension(path), ".ronpack", StringComparison.OrdinalIgnoreCase) || PackReader.HasPackManifest(path));
+
+    // Task.Run: opening, hashing and the zip directory are synchronous work that must not run on the window's thread.
+    public Task ExportAsync(string groupName, IReadOnlyList<ModPackage> modsInOrder, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
+        string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        Task.Run(() => ExportCoreAsync(groupName, modsInOrder, sourcePath, gameBuildId, Path.GetFullPath(destination), progress, ct), ct);
+
+    public Task<PackContents> ReadAsync(string packPath, CancellationToken ct) => Task.Run(async () =>
+    {
+        using var pack = await PackReader.OpenAsync(packPath, ct).ConfigureAwait(false);
+        return pack.Contents;
+    }, ct);
+
+    public Task ExtractModAsync(string packPath, int modIndex, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        Task.Run(() => ExtractCoreAsync(packPath, modIndex, Path.GetFullPath(destination), progress, ct), ct);
+
+    private async Task ExportCoreAsync(string groupName, IReadOnlyList<ModPackage> mods, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
+        string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        if (mods.Count == 0) throw new ArchiveException(Tr("这个分组里没有 mod，没有导出任何内容。请先把 mod 加入分组。"));
+        var files = mods.Select(m => m.InstallFiles.Where(f => PackFormat.IsPackable(f.Kind)).Concat(m.Files.Where(f => PackFormat.IsPackableDocument(f) && IsIntact(f, sourcePath(m, f)))).ToArray()).ToArray();
+        for (var i = 0; i < mods.Count; i++)
+        {
+            if (mods[i].Ue4ss is { NeedsReimport: true })
+                throw new ArchiveException(Trf($"“{mods[i].Name}”是用旧版管理器导入的，它的脚本部分不在 mod 库里，导出后别人用不了，所以没有导出任何内容。请先重新导入这个 mod，或把它移出分组。"));
+            if (!files[i].Any(f => PackFormat.IsPackable(f.Kind)))
+                throw new ArchiveException(Trf($"“{mods[i].Name}”里没有可以导出的文件，没有导出任何内容。请先把它移出分组。"));
+        }
+
+        var manifest = new ManifestDto(PackFormat.FormatName, PackFormat.VersionFor(files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
+            [.. mods.Select((m, i) => (ModDto?)new ModDto(m.Name, m.Version, m.Notes, PackFormat.ToDto(m.Source),
+                [.. files[i].Select(f => (FileDto?)new FileDto(f.LibraryPath, f.Kind.ToString(), f.Target?.Root.ToString(), f.Target?.RelativePath, f.Size, f.Language?.Language, f.Language?.Group))]))]);
+        PackContents contents;
+        try { contents = PackFormat.Validate(manifest); }
+        catch (PackRuleException e) { throw new ArchiveException(Trf($"这个分组不能导出，没有生成文件。原因：{e.Message}。请先把有问题的 mod 移出分组。"), e); }
+        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, PackFormat.Json);
+        if (manifestBytes.Length > PackFormat.MaxManifestSize) throw new ArchiveException(Tr("这个分组的文件太多，不能导出，没有生成文件。请分成几个小一些的分组。"));
+
+        var temporary = $"{destination}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            EnsureSpace(Path.GetDirectoryName(destination)!, contents.TotalSize + manifestBytes.Length, Tr("没有生成文件"));
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.Asynchronous))
+            {
+                await using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    await WriteSmallAsync(zip, PackFormat.ManifestEntry, manifestBytes, ct).ConfigureAwait(false);
+                    var meter = new Meter(progress, contents.TotalSize);
+                    var hashes = new List<List<string?>?>();
+                    for (var i = 0; i < mods.Count; i++)
+                    {
+                        meter.Message = Trf($"正在导出“{contents.Mods[i].Name}”");
+                        var modHashes = new List<string?>();
+                        foreach (var file in files[i])
+                            modHashes.Add(await AddFileAsync(zip, mods[i], i, file, sourcePath(mods[i], file), meter, ct).ConfigureAwait(false));
+                        hashes.Add(modHashes);
+                    }
+                    await WriteSmallAsync(zip, PackFormat.HashesEntry, JsonSerializer.SerializeToUtf8Bytes(new HashesDto(hashes), PackFormat.Json), ct).ConfigureAwait(false);
+                }
+                output.Flush(flushToDisk: true);
+            }
+            ct.ThrowIfCancellationRequested();
+            File.Move(temporary, destination, overwrite: true);
+        }
+        catch (Exception e)
+        {
+            TryDeleteFile(temporary);
+            if (e is IOException or UnauthorizedAccessException)
+                throw new ArchiveException(Trf($"导出没有完成，没有生成文件，mod 库没有改动。请检查目标位置能否写入、磁盘空间是否足够。（{e.Message}）"), e);
+            throw;
+        }
+    }
+
+    /// <summary>A lost or edited readme is left out; it is no reason to refuse the export.</summary>
+    private static bool IsIntact(ModFile file, string source) => new FileInfo(source) is { Exists: true } info && info.Length == file.Size;
+
+    private static async Task<string> AddFileAsync(ZipArchive zip, ModPackage mod, int index, ModFile file, string source, Meter meter, CancellationToken ct)
+    {
+        if (!File.Exists(source)) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 在 mod 库里找不到，导出已取消，没有生成文件。请重新导入这个 mod。"));
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using var output = NewEntry(zip, PackFormat.EntryName(index, file.LibraryPath)).Open();
+        var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
+        // The library copy is not what was imported, so it must not be handed on.
+        if (size != file.Size) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 大小与导入时不一致，可能已损坏。导出已取消，没有生成文件。请重新导入这个 mod。"));
+        return hash;
+    }
+
+    private async Task ExtractCoreAsync(string packPath, int modIndex, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        using var pack = await PackReader.OpenAsync(packPath, ct).ConfigureAwait(false);
+        if (modIndex < 0 || modIndex >= pack.Contents.Mods.Count) throw new ArgumentOutOfRangeException(nameof(modIndex));
+        var mod = pack.Contents.Mods[modIndex];
+
+        var existed = Directory.Exists(destination);
+        if (File.Exists(destination) || (existed && Directory.EnumerateFileSystemEntries(destination).Any()))
+            throw new ArchiveException(Tr("用来解压的文件夹不是空的，为避免覆盖已有文件，没有解压任何内容。"));
+
+        try
+        {
+            var total = mod.Files.Sum(f => f.Size);
+            EnsureSpace(destination, total, Tr("没有解压任何内容"));
+            Directory.CreateDirectory(destination);
+            var meter = new Meter(progress, total) { Message = Trf($"正在解压“{mod.Name}”") };
+            for (var i = 0; i < mod.Files.Count; i++)
+            {
+                var file = mod.Files[i];
+                var path = Path.Combine(destination, file.LibraryPath.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await using var input = pack.Entry(modIndex, i).Open();
+                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0, FileOptions.Asynchronous);
+                var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
+                if (size != file.Size || !string.Equals(hash, pack.Hash(modIndex, i), StringComparison.OrdinalIgnoreCase))
+                    throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 已损坏，没有导入这个 mod，解压出的文件已清理。请重新获取分组文件。"));
+            }
+            ct.ThrowIfCancellationRequested();
+        }
+        catch (Exception e)
+        {
+            CleanUp(destination, keepFolder: existed);
+            throw e switch
+            {
+                InvalidDataException => new ArchiveException(Trf($"“{mod.Name}”的内容已损坏，没有导入这个 mod，解压出的文件已清理。请重新获取分组文件。"), e),
+                IOException or UnauthorizedAccessException => new ArchiveException(Trf($"解压“{mod.Name}”时读写文件失败，没有导入这个 mod，解压出的文件已清理。请检查磁盘空间是否足够。（{e.Message}）"), e),
+                OperationCanceledException => new OperationCanceledException(e.Message, e, ct),
+                ArchiveException known => new ArchiveException(known.Message, known),
+                _ => new ArchiveException(Trf($"解压“{mod.Name}”时出错，没有导入这个 mod。（{e.Message}）"), e),
+            };
+        }
+    }
+
+    /// <summary>Stops as soon as there is more data than expected; the returned size then differs from it.</summary>
+    private static async Task<(string Hash, long Size)> CopyAsync(Stream input, Stream output, long expected, Meter meter, CancellationToken ct)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[(int)Math.Clamp(expected + 1, 1, BufferSize)];
+        long size = 0;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var read = await input.ReadAsync(buffer, ct).ConfigureAwait(false);
+            if (read == 0) break;
+            size += read;
+            if (size > expected) return ("", size);
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            meter.Add(read);
+        }
+        meter.Report();
+        return (Convert.ToHexStringLower(hash.GetHashAndReset()), size);
+    }
+
+    private static ZipArchiveEntry NewEntry(ZipArchive zip, string name)
+    {
+        var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
+        entry.LastWriteTime = EntryTime;
+        return entry;
+    }
+
+    private static async Task WriteSmallAsync(ZipArchive zip, string name, byte[] content, CancellationToken ct)
+    {
+        await using var stream = NewEntry(zip, name).Open();
+        await stream.WriteAsync(content, ct).ConfigureAwait(false);
+    }
+
+    private void EnsureSpace(string folder, long needed, string outcome)
+    {
+        if (_freeSpace(folder) is { } free && free - SpareSpace < needed)
+            throw new ArchiveException(Trf($"磁盘空间不足，{outcome}。需要约 {Megabytes(needed + SpareSpace)} MB，现在只剩 {Megabytes(free)} MB。请清理空间或换一个位置。"));
+    }
+
+    private static long Megabytes(long bytes) => (bytes + (1 << 20) - 1) >> 20;
+
+    /// <summary>Null when the system does not tell, for example for a network folder.</summary>
+    private static long? FreeSpace(string folder)
+    {
+        try
+        {
+            var existing = folder;
+            while (!Directory.Exists(existing))
+                if (Path.GetDirectoryName(existing) is { } parent) existing = parent;
+                else return null;
+            return new DriveInfo(existing).AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static void CleanUp(string folder, bool keepFolder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return;
+            Directory.Delete(folder, recursive: true);
+            if (keepFolder) Directory.CreateDirectory(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Reports at most every 8 MB: a report per block would flood the window.</summary>
+    private sealed class Meter(IProgress<OperationProgress>? progress, long total)
+    {
+        private const long Step = 8L << 20;
+        private long _done, _reported;
+
+        public string Message { get; set; } = "";
+
+        public void Add(int bytes)
+        {
+            _done += bytes;
+            if (_done - _reported >= Step) Report();
+        }
+
+        public void Report()
+        {
+            if (_done == _reported && _done != 0) return;
+            _reported = _done;
+            progress?.Report(new OperationProgress(Message, _done, total));
+        }
+    }
+}

@@ -1,0 +1,33 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Import"
+                x:Class="RonMods.Dialogs.Import.FileListWindow"
+                x:DataType="vm:FileListViewModel"
+                Title="{l:Tr '文件清单'}"
+                Width="760" Height="520" MinWidth="460" MinHeight="300" CanResize="True">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <StackPanel Grid.Row="0" Margin="24,18,24,10" Spacing="4">
+      <TextBlock Name="SummaryText" Text="{Binding Summary}" TextWrapping="Wrap" />
+      <TextBlock Classes="caption" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
+    </StackPanel>
+    <ListBox Name="Rows" Grid.Row="1" Classes="rows" ItemsSource="{Binding Rows}" Margin="16,0,6,8" AutomationProperties.Name="{l:Tr '文件清单'}">
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="vm:FileListRow">
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,3">
+            <TextBlock Classes="path" Text="{Binding Source}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Source}" />
+            <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Size}" Margin="16,0,0,0" />
+            <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" Margin="0,2,0,0">
+              <Path Classes="glyph arrow" IsVisible="{Binding Installed}" Margin="0,0,6,0" />
+              <TextBlock Grid.Column="1" Classes="path muted" Text="{Binding Outcome}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Outcome}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <Border Grid.Row="2" Classes="footer">
+      <Button Name="CloseButton" Content="{l:Tr '关闭'}" HorizontalAlignment="Right" Click="OnClose" />
+    </Border>
+  </Grid>
+</s:DialogWindow>

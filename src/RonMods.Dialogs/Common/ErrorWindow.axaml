@@ -1,0 +1,26 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Common"
+                x:Class="RonMods.Dialogs.Common.ErrorWindow"
+                x:DataType="vm:ErrorViewModel"
+                Title="{Binding Title}"
+                Width="520" SizeToContent="Height" MinHeight="150" MaxHeight="520" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <Grid ColumnDefinitions="Auto,*" Margin="24,22,28,22">
+        <s:ToneIcon Tone="Danger" Margin="0,3,10,0" />
+        <SelectableTextBlock Name="MessageText" Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="22" />
+      </Grid>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Name="CopyNote" Classes="caption" Text="{Binding CopyNote}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button Name="CopyButton" Content="{l:Tr '复制'}" Command="{Binding CopyCommand}" />
+          <Button Name="CloseButton" Classes="primary" Content="{l:Tr '关闭'}" Command="{Binding CloseCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</s:DialogWindow>

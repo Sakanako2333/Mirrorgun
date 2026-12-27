@@ -82,6 +82,13 @@ Drag the lines between the column headers to change the widths. Double-click a l
 Select some mods, right-click, and add them to a group. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
 Others can drag this file into their Mirrorgun. Get the permission of the mod authors before you pass on their mods. Your notes are exported too.
 
+## Tags
+
+Tags are words of your own for finding mods, for example “guns” or “co-op”. A mod can have several.
+Select one or more mods, right-click and choose “Tags”. The “Tags” button above the list filters by them. With several chosen, only mods that have all of them are shown. You can rename and delete tags there as well. The search box finds tags too.
+Tags and groups are different things: a group switches and exports its mods together, and a mod can only be in one. Tags are only for finding. You can filter by a tag, select everything with Ctrl+A, right-click to make a group of it, and export that.
+Tags are for you alone and are never exported.
+
 ## Exporting one mod as a zip
 
 Right-click a mod and choose “Export as zip…”. The files are laid out like the game folder, with a short text on how to install them: the other person can unpack it into the `Ready Or Not` folder, or drag it into Mirrorgun.
@@ -92,6 +99,7 @@ Please get the author's permission before you pass on somebody else's mod.
 ## Profiles
 
 A profile is a whole set-up: which mods are enabled, and in which order. For example one for co-op and one for single player.
+To send the whole set-up to a friend, press “…” next to the profile and choose “Export enabled mods…”. The mods that are enabled in this profile are saved in their order as one `.ronpack`; those that are off are not included. A friend who drags it into Mirrorgun gets a group with the same name.
 
 ## Checking for updates
 
@@ -132,6 +140,8 @@ When the host uses mods, friends without them have to switch on “Join Modded S
 
 When the game crashes or a mod has no effect, use “More → Health check…”. It looks at the game files, the mods that are installed, UE4SS and ronbank, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
 When the logs contain a clue, the mods that may cause trouble are listed at the top, with what is wrong and what to try. “Likely” means that the log names a file of that mod; “possible” is only a guess because the time fits. When there is no clue, it says so.
+In co-op, it also tells you when the host has a different version of a mod than you, if the mod says so in the log.
+The game overwrites the UE4SS log every time it starts. So the program keeps a copy of the last one when you open it and before it starts the game: at most 5, in the `game` folder inside the log folder, and only on your computer. That way a crash can still be looked into after you started the game again. These copies are not changed in any way and may contain your user name; to send something to others, use “Copy report”.
 If nothing was found, that does not mean that all mods work together.
 “Copy report” lets you paste the result to a friend or an AI. It contains the names and versions of your mods and the place of the game, but not your user name or your notes.
 

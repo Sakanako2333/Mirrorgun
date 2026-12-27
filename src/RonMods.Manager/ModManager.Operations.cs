@@ -21,6 +21,7 @@ public sealed partial class ModManager
         LoadKnownUpdates();
         _steamMayBeRepairing = false;
         ResolveGame(op);
+        _ = KeepLogs();
         // Recovery comes before the first Preview/Inspect, so nothing reads a half-finished game folder.
         await Recover(op, ct).ConfigureAwait(false);
         _started = true;
@@ -116,6 +117,8 @@ public sealed partial class ModManager
 
     private Task ApplyAndLaunch(ManagerState? seen, IProgress<OperationProgress>? progress, CancellationToken ct) => Enqueue(Tr("启动游戏"), ct, async op =>
     {
+        // Before applying: that may take UE4SS out of the game, and its log with it.
+        await Task.WhenAny(KeepLogs(), Task.Delay(KeepWait, ct)).ConfigureAwait(false);
         await ApplyCore(op, Tr("启动游戏"), seen, progress, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         try

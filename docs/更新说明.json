@@ -1,4 +1,8 @@
 {
+ "0.7.2": {
+  "zh": "可以给 mod 加标签，按标签筛选；方案里启用的 mod 可以一起导出；游戏体检能认出更多日志里的问题，比如错误出现的次数、联机时和房主的 mod 版本不同；启动游戏前会存一份上次的日志，闪退后不会丢。",
+  "en": "Mods can have tags, and the list can be filtered by them. The enabled mods of a profile can be exported together. The health check finds more in the logs, such as how often an error occurs or a mod version that differs from the host's. The log of the last run is kept before the game starts again, so it is still there after a crash."
+ },
  "0.7.1": {
   "zh": "程序有自己的图标了。",
   "en": "The program has an icon of its own."

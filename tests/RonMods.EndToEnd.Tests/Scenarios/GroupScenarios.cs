@@ -78,6 +78,35 @@ public sealed partial class GroupScenarios
         mine.AssertNothingElseWasTouched();
     }
 
+    [Fact(DisplayName = "坏了的话：导出方案时带上了没启用的 mod，或朋友装出来的顺序和我的不一样")]
+    public async Task An_exported_profile_is_what_was_switched_on_in_its_order()
+    {
+        await using var mine = await World.CreateAsync(scenario: "profile-mine");
+        await using var friends = await World.CreateAsync(scenario: "profile-friend");
+        var (_, members) = await SetUpGroup(mine);
+        var off = await mine.ImportAsync("intro");
+        await mine.DisableAsync(off, members[1]);
+        // Two mods want the same file: the order decides which one the friend hears.
+        await mine.OrderLastAsync(members.Single(m => m.Source.NexusModId == 4477), members.Single(m => m.Source.NexusModId == 4101));
+        await mine.ApplyAsync();
+        var pack = Path.Combine(friends.Sandbox.Root, "方案.ronpack");
+        Assert.Empty(await mine.Manager.ExportProfileAsync(mine.State.ActiveProfile.Id, pack, null, World.Ct));
+
+        var preview = await friends.Manager.ReadPackAsync(pack, World.Ct);
+        Assert.Equal(mine.State.Mods.Where(r => r.Enabled).Select(r => r.Mod.Name), preview.Contents.Mods.Select(m => m.Name));
+        Assert.Equal(mine.State.ActiveProfile.Name, preview.Contents.GroupName);
+        await friends.Manager.ImportPackAsync(preview, preview.Contents.GroupName, enable: true, trustCode: false, null, World.Ct);
+        await friends.ApplyAsync();
+        var here = Installed(mine);
+        var there = Installed(friends);
+        Assert.Equal(here.Keys.Order(StringComparer.Ordinal), there.Keys.Order(StringComparer.Ordinal));
+        foreach (var (key, bytes) in here) Assert.True(bytes.AsSpan().SequenceEqual(there[key]), $"{key} differs between the two players.");
+
+        await mine.DisableAsync(members);
+        await Assert.ThrowsAsync<ManagerException>(() => mine.Manager.ExportProfileAsync(mine.State.ActiveProfile.Id, pack, null, World.Ct));
+        await friends.RestoreAsync();
+    }
+
     [Theory(DisplayName = "坏了的话：别人做过手脚的分组文件改了玩家的存档、库或游戏")]
     [InlineData("changed-byte")]
     [InlineData("save-target")]

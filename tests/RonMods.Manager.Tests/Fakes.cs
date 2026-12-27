@@ -9,6 +9,8 @@ public sealed class Probe
     private readonly List<string> _calls = [];
     private int _inside;
     public volatile string? FailAt;
+    /// <summary>Runs with every call; may throw.</summary>
+    public Action<string>? OnHit;
     public Func<Exception> MakeFailure = () => new InvalidOperationException("boom");
     public volatile bool Overlapped;
 
@@ -24,6 +26,7 @@ public sealed class Probe
         ThreadIds[Environment.CurrentManagedThreadId] = true;
         lock (_calls) _calls.Add(name);
         if (FailAt == name) throw MakeFailure();
+        OnHit?.Invoke(name);
     }
 
     /// <summary>Wrap a mutating call: two at the same time means the manager did not serialise.</summary>
@@ -694,6 +697,9 @@ public sealed class FakeLogs : IGameLogs
     public GameLogs Value = GameLogs.None;
     /// <summary>Runs while the logs are read.</summary>
     public Action<CancellationToken>? WhileReading;
+    /// <summary>Runs when logs are to be kept, on whatever thread that is.</summary>
+    public Action<GameInstall>? OnKeep;
+    public void Keep(GameInstall game) => OnKeep?.Invoke(game);
     public GameLogs Read(GameInstall game, CancellationToken ct) { WhileReading?.Invoke(ct); return Value; }
 }
 

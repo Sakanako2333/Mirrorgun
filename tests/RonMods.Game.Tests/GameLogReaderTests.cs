@@ -28,6 +28,14 @@ public sealed class GameLogReaderTests : IDisposable
         "[Lua] Error: none",
         "[Lua] [FaceDirector] main.lua:12: 34 faces found",
         "Still searching for KismetStringLibrary:Conv_NameToString after 40 attempts",
+        "Could not find 'GameEngine', falling back to '/Script/Engine.Default__GameEngine'",
+        "FWorldContext::PendingMapChangeFailureDescription = 0x1C8",
+        "UDataTable::bIgnoreMissingFields = 0x80",
+        "[FCallbackGarbageCollector] Freed invalid callbacks!",
+        "[UnknownMod.ProcessConsoleExec.PostHook] Added posthook with Id '0X8000200000000001'!",
+        "[Lua] [Syringe] saying hello to the host, attempt 1",
+        "[Lua] [FaceDirector] errors: 0, no errors",
+        "[Lua] [FaceDirector] ERROR count: 0",
     ];
 
     private readonly TempFolder _temp = new();
@@ -59,6 +67,8 @@ public sealed class GameLogReaderTests : IDisposable
         Assert.Equal("4.0.0", log.Version);
         Assert.Equal(["Keybinds", "FaceDirector", "Force Arrest Mod 9898 V6", "Syringe"], log.StartedMods);
         Assert.Empty(log.Errors);
+        Assert.Empty(log.Remarks);
+        Assert.Empty(log.Clashes);
     }
 
     [Theory]
@@ -70,14 +80,16 @@ public sealed class GameLogReaderTests : IDisposable
     [InlineData(@"Failed to load dll <" + Mods + @"Syringe\dlls\main.dll> for mod Syringe, because: The specified procedure could not be found.", "Syringe")]
     [InlineData("Failed to load dll for mod Syringe, error code: 126", "Syringe")]
     [InlineData("Failed to load mod 'Syringe'", "Syringe")]
-    [InlineData("[Lua] [FaceDirector] Error: no config file", "FaceDirector")]
+    [InlineData(@"[Lua] [FaceDirector] Error: " + Mods + @"FaceDirector\Scripts\main.lua:3: attempt to index a nil value", "FaceDirector")]
+    [InlineData(@"Error: " + Mods + @"Foo\Scripts\main.lua:3: [RegisterHook] Tried to register a hook but no UFunction with the specified name was found.", "Foo")]
     [InlineData("Fatal Error: PS scan timed out", null)]
     [InlineData("Error: ...or\\Scripts\\main.lua:3: attempt to call a nil value", null)]
     [InlineData(@"Error: " + Mods + @"shared\UEHelpers\UEHelpers.lua:3: attempt to call a nil value", null)]
     public void A_failure_is_recognised_with_the_mod_it_names(string line, string? folder)
     {
         var error = Assert.Single(Parse(line).Errors);
-        Assert.Equal((folder, line), (error.ModFolder, error.Line));
+        Assert.Equal((folder, line, 1), (error.ModFolder, error.Line, error.Count));
+        Assert.Empty(Parse(line).Remarks);
     }
 
     [Theory]
@@ -87,7 +99,39 @@ public sealed class GameLogReaderTests : IDisposable
     [InlineData("[PS] Error: could not find GNatives")]
     [InlineData(@"[Lua] " + Mods + @"Foo\Scripts\main.lua:12: ready")]
     [InlineData("Registered native property ErrorMessage")]
-    public void A_line_that_only_contains_the_word_is_none(string line) => Assert.Empty(Parse(line).Errors);
+    public void A_line_that_only_contains_the_word_is_none(string line)
+    {
+        Assert.Empty(Parse(line).Errors);
+        Assert.Empty(Parse(line).Remarks);
+    }
+
+    [Theory]
+    [InlineData("[Lua::Registry::get_function_ref] Ref was not function", null)]
+    [InlineData("[RegisterHook] Tried to register a hook with Lua function 'RegisterHook' but no UFunction with the specified name was found.", null)]
+    [InlineData("Warning: something is odd", null)]
+    [InlineData("[FaceDirector] Warning: something is odd", "FaceDirector")]
+    [InlineData("Exception: vector too long", null)]
+    [InlineData("[Lua] [FaceDirector] Error: no config file", "FaceDirector")]
+    [InlineData("[Lua] [FaceDirector] ERROR could not find the bone", "FaceDirector")]
+    [InlineData("[Lua] [FaceDirector] failed to load config.json", "FaceDirector")]
+    [InlineData("[Lua] [Stranger] cannot open state.txt", null)]
+    public void What_proves_nothing_is_a_remark(string line, string? folder)
+    {
+        var log = Parse(line);
+        Assert.Empty(log.Errors);
+        var remark = Assert.Single(log.Remarks);
+        Assert.Equal((folder, line), (remark.ModFolder, remark.Line));
+    }
+
+    [Theory]
+    [InlineData("Warning: none")]
+    [InlineData("[FaceDirector] Warning: 0")]
+    [InlineData("[Lua] [FaceDirector] could not find the bone, falling back to the head")]
+    [InlineData("[Lua] [FaceDirector] ERROR handler ready")]
+    [InlineData("[Lua] [FaceDirector] no warnings, exceptions are caught")]
+    [InlineData("[PS] Warning: could not find GNatives")]
+    [InlineData("Could not find 'GameModeBase', falling back to '/Script/Engine.Default__GameModeBase'")]
+    public void What_is_normal_is_no_remark(string line) => Assert.Empty(Parse(line).Remarks);
 
     [Fact]
     public void The_place_may_be_in_the_lines_below()
@@ -103,9 +147,58 @@ public sealed class GameLogReaderTests : IDisposable
     public void The_same_line_counts_once_and_there_is_a_limit()
     {
         var same = Enumerable.Repeat("Error: the same", 1000);
-        Assert.Single(Parse([.. same]).Errors);
-        Assert.Equal(50, Parse([.. Enumerable.Range(1, 200).Select(n => "Error: number " + n)]).Errors.Count);
+        Assert.Equal(1000, Assert.Single(Parse([.. same]).Errors).Count);
+        // Still counted when the list is full.
+        var many = Parse([.. Enumerable.Range(1, 200).Select(n => "Error: " + new string((char)('a' + n % 26), 1 + n / 26)), "Error: b"]).Errors;
+        Assert.Equal((50, 2), (many.Count, many.Single(e => e.Line == "Error: b").Count));
         Assert.InRange(Assert.Single(Parse("Error: " + new string('x', 5000)).Errors).Line.Length, 400, 510);
+    }
+
+    [Fact]
+    public void Lines_that_differ_in_numbers_are_the_same_error()
+    {
+        var log = Parse(
+            Mods + @"Foo\Scripts\main.lua:12: attempt to index a number value (at 0x1f2, 3.5 s)", Mods + @"Foo\Scripts\main.lua:12: attempt to index a number value (at 0x77ab, 128 s)",
+            Mods + @"Foo\Scripts\main.lua:13: attempt to index a number value (at 0x1f2, 3.5 s)", Mods + @"Bar\Scripts\main.lua:12: attempt to index a number value (at 0x1f2, 3.5 s)",
+            "Error: BP_Player_C_2147482555 is gone", "Error: BP_Player_C_2147481111 is gone", "Error: table: 000001F3A0B1C2D0", "Error: table: 000001F3FFFFFF10");
+        Assert.Equal([2, 1, 1, 2, 2], log.Errors.Select(e => e.Count));
+        Assert.EndsWith("(at 0x1f2, 3.5 s)", log.Errors[0].Line);
+    }
+
+    // ---- another version than the host ----
+
+    [Theory]
+    [InlineData("[Lua] [Syringe] Host runs Syringe v1_4_2, you run v1.5.0. Treatment requests are disabled.", "1.4.2", "1.5.0")]
+    [InlineData("[Lua] [Syringe] host: Host runs Syringe v1_4_2, you run v1.5.0. Treatment requests are disabled.", "1.4.2", "1.5.0")]
+    [InlineData("[Syringe] Version mismatch: server 1.4, client 1.5", "1.4", "1.5")]
+    [InlineData("[Lua] [Syringe] your version is 2.0.1 but the host has version 2.1.0-beta", "2.1.0-beta", "2.0.1")]
+    [InlineData("[Lua] [Syringe] host version: v3 (yours: v4)", "3", "4")]
+    [InlineData("[Lua] [Syringe] Host's Mod2 is v1.4.2, you're running v1.5.0", "1.4.2", "1.5.0")]
+    public void Another_version_than_the_host_is_recognised(string line, string host, string own)
+    {
+        var log = Parse(line);
+        Assert.Equal(new VersionClash("Syringe", host, own, line), Assert.Single(log.Clashes));
+        Assert.Empty(log.Errors);
+        Assert.Empty(log.Remarks);
+    }
+
+    [Theory]
+    [InlineData("[Lua] [Syringe] Host runs Syringe v1_5_0, you run v1.5.0.")]
+    [InlineData("[Lua] [Syringe] Host runs Syringe v1.5, you run v1.5.0.")]
+    [InlineData("[Lua] [Syringe] You are the host and run v1.5.0, Bob on the client runs v1.4.2")]
+    [InlineData("[Lua] [Syringe] host (you) runs v1.5.0, client Bob v1.4.2")]
+    [InlineData("[Lua] [Syringe] host 203.0.113.5 answered, your address is 203.0.113.7")]
+    [InlineData("[Lua] [Syringe] host found after 3 tries, you run v1.5.0")]
+    [InlineData("[Lua] [Syringe] Syringe v1.5.0 needs UE4SS v4.0.0")]
+    [InlineData("[Lua] [Syringe] host has 12 players, you have 15 kills")]
+    public void No_other_version_is_seen_where_there_is_none(string line) => Assert.Empty(Parse(line).Clashes);
+
+    [Fact]
+    public void The_same_clash_counts_once()
+    {
+        string[] one = ["[Lua] [Syringe] host: Host runs Syringe v1_4_2, you run v1.5.0. Off.", "[Lua] [Syringe] Host runs Syringe v1_4_2, you run v1.5.0. Off."];
+        Assert.Single(Parse([.. one, .. one, .. one]).Clashes);
+        Assert.Equal(["1.4.2", "1.3"], Parse([.. one, "[Lua] [Syringe] Host runs Syringe v1.3, you run v1.5.0. Off."]).Clashes.Select(c => c.HostVersion));
     }
 
     [Fact]
@@ -141,6 +234,96 @@ public sealed class GameLogReaderTests : IDisposable
             Assert.Contains("FaceDirector", log.StartedMods);
             Assert.Equal("Error: at the end 音", Assert.Single(log.Errors).Line);
         }
+    }
+
+    // ---- logs of earlier runs ----
+
+    private string LogPath => Path.Combine(_temp.Root, "Game", Ue4ssPaths.Root(Ue4ssLayout.New).Replace('/', Path.DirectorySeparatorChar), "UE4SS.log");
+    private string KeepFolder => Path.Combine(_temp.Root, "data", "logs", "game");
+    private string[] Kept => Directory.Exists(KeepFolder) ? [.. Directory.GetFiles(KeepFolder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)] : [];
+
+    private void Run(int hour, params string[] lines) =>
+        Put(Path.GetRelativePath(_temp.Root, LogPath), Encoding.UTF8.GetBytes(Stamped([.. Normal, .. lines])), At.UtcDateTime.AddHours(hour));
+
+    [Fact]
+    public void The_logs_of_the_last_five_runs_are_kept_once_each()
+    {
+        var reader = new GameLogReader(KeepFolder);
+        for (var hour = 1; hour <= 7; hour++)
+        {
+            Run(hour, "Error: run " + (char)('A' + hour));
+            reader.Keep(Game);
+            reader.Keep(Game);
+        }
+        Assert.Equal(5, Kept.Length);
+        Assert.All(Kept, name => Assert.Matches("^UE4SS-20261227-[01][0-9]0000-[0-9a-f]{8}[.]log$", name));
+
+        var logs = Read(reader);
+        Assert.Equal("Error: run H", Assert.Single(logs.Ue4ss!.Errors).Line);
+        Assert.Equal(["Error: run G", "Error: run F", "Error: run E", "Error: run D"], logs.Earlier.Select(l => Assert.Single(l.Errors).Line));
+        Assert.Equal(At.AddHours(6), logs.Earlier[0].At);
+
+        // UE4SS left the game, and its log with it.
+        File.Delete(LogPath);
+        Assert.Equal(At.AddHours(7), Read(reader).Earlier[0].At);
+        // The scripts of another installation are not these.
+        Assert.Empty(reader.Read(Game with { RootPath = _temp.Folder("Other game") }, TestContext.Current.CancellationToken).Earlier);
+    }
+
+    [Fact]
+    public void Of_a_huge_log_only_the_start_and_the_end_are_kept()
+    {
+        var reader = new GameLogReader(4001, 8001, KeepFolder);
+        Run(1, [.. Enumerable.Repeat("quiet", 100), .. Enumerable.Range(0, 3000).Select(n => "Error: in the middle"), .. Enumerable.Repeat("quiet", 300), "Error: at the end"]);
+        reader.Keep(Game);
+        File.Delete(LogPath);
+        Assert.InRange(new FileInfo(Path.Combine(KeepFolder, Assert.Single(Kept))).Length, 8_000, 12_002);
+        var log = Assert.Single(Read(reader).Earlier);
+        Assert.Contains("FaceDirector", log.StartedMods);
+        Assert.Equal("Error: at the end", Assert.Single(log.Errors).Line);
+    }
+
+    [Fact]
+    public void Nothing_is_kept_while_the_log_is_written_or_without_a_folder()
+    {
+        Run(1);
+        new GameLogReader().Keep(Game);
+        var reader = new GameLogReader(KeepFolder);
+        // Only Windows tells a reader that somebody writes to a file he shares.
+        using (new FileStream(LogPath, FileMode.Open, FileAccess.Write, OperatingSystem.IsWindows() ? FileShare.ReadWrite : FileShare.None)) reader.Keep(Game);
+        Assert.Empty(Kept);
+        reader.Keep(Game);
+        Assert.Single(Kept);
+    }
+
+    [Fact]
+    public void Keeping_never_fails()
+    {
+        new GameLogReader(KeepFolder).Keep(Game);
+        Assert.Empty(Kept);
+        new GameLogReader(KeepFolder).Keep(new GameInstall("\0", "\0", null, null));
+
+        // A file in the place of the folder.
+        Run(1);
+        var blocked = Put("blocked", [1]);
+        new GameLogReader(blocked).Keep(Game);
+        Assert.Empty(Read(new GameLogReader(blocked)).Earlier);
+        Assert.Equal([1], File.ReadAllBytes(blocked));
+    }
+
+    [Fact]
+    public void Only_our_own_copies_are_cleaned_up_and_read()
+    {
+        Put("data/logs/2026-12-23.txt", [1]);
+        for (var n = 0; n < 7; n++) Put($"data/logs/game/UE4SS-note{n}.log", Encoding.UTF8.GetBytes("Error: x"));
+        Put("data/logs/game/UE4SS-20261220-000000-00000000.log.1.tmp", [1], DateTime.UtcNow.AddDays(-3));
+        Run(1);
+        var reader = new GameLogReader(KeepFolder);
+        reader.Keep(Game);
+        Assert.Equal(8, Kept.Length);
+        Assert.DoesNotContain(Kept, name => name.EndsWith(".tmp"));
+        Assert.True(File.Exists(Path.Combine(_temp.Root, "data/logs/2026-12-23.txt")));
+        Assert.Empty(Read(reader).Earlier);
     }
 
     // ---- ronbank ----

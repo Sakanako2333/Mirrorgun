@@ -70,8 +70,15 @@ internal sealed class HookedManager : IModManager
     public async Task AddToGroupAsync(Guid groupId, IReadOnlyCollection<Guid> modIds) { await Enter("AddToGroup"); await _inner.AddToGroupAsync(groupId, modIds); }
     public async Task RemoveFromGroupAsync(IReadOnlyCollection<Guid> modIds) { await Enter("RemoveFromGroup"); await _inner.RemoveFromGroupAsync(modIds); }
     public async Task SetGroupEnabledAsync(Guid groupId, bool enabled) { await Enter("SetGroupEnabled"); await _inner.SetGroupEnabledAsync(groupId, enabled); }
+    public async Task AddTagAsync(IReadOnlyCollection<Guid> modIds, string tag) { await Enter("AddTag"); await _inner.AddTagAsync(modIds, tag); }
+    public async Task RemoveTagAsync(IReadOnlyCollection<Guid> modIds, string tag) { await Enter("RemoveTag"); await _inner.RemoveTagAsync(modIds, tag); }
+    public async Task RenameTagAsync(string tag, string name) { await Enter("RenameTag"); await _inner.RenameTagAsync(tag, name); }
+    public async Task DeleteTagAsync(string tag) { await Enter("DeleteTag"); await _inner.DeleteTagAsync(tag); }
     public async Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
     { await Enter("ExportGroup " + destination, ct); await _inner.ExportGroupAsync(groupId, destination, progress, ct); }
+    public IReadOnlyList<string> LeftOut { get; set; } = [];
+    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter("ExportProfile " + destination, ct); await _inner.ExportProfileAsync(profileId, destination, progress, ct); return LeftOut; }
     /// <summary>Runs first when a file is checked for being a pack.</summary>
     public Action<string>? PackCheck { get; set; }
     public bool IsPack(string path) { PackCheck?.Invoke(path); return _inner.IsPack(path); }

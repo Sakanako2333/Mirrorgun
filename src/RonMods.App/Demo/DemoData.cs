@@ -29,7 +29,7 @@ internal static class DemoData
         {
             var source = new ModSource(archive ?? $"{folder}-{nexus ?? 0}-{(version ?? "1-0").Replace('.', '-')}-1797480690.zip", null, nexus, version, nexus is null ? null : Imported.AddDays(-30 - day));
             var id = new Guid(0x524F4E00 + entries.Count, 0x4D4F, 0x4453, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7);
-            entries.Add(new Entry(new ModPackage(id, name, folder, version, source, Imported.AddDays(day++ % 17).AddMinutes(7 * entries.Count), files, notes), enabled, deployed, assets ?? [], fileNameRank));
+            entries.Add(new Entry(new ModPackage(id, name, folder, version, source, Imported.AddDays(day++ % 17).AddMinutes(7 * entries.Count), files, notes) { Tags = TagsOf(folder) }, enabled, deployed, assets ?? [], fileNameRank));
         }
 
         Add(Tr("MK18 CQBR 重制"), "MK18_CQBR", "1.4.2", 3467, true, true, [Pak("pakchunk99-Mods_MK18_CQBR_P.pak", 412)], Tr("替换 MK18，带三种涂装。"));
@@ -89,6 +89,16 @@ internal static class DemoData
 
         return entries;
     }
+
+    private static IReadOnlyList<string> TagsOf(string folder) => folder switch
+    {
+        "MK18_CQBR" or "HK416D" or "SCARH_Tactical" => [Tr("枪械"), Tr("常用")],
+        "Glock19Gen5" or "MP5SD6" or "BenelliM4" => [Tr("枪械")],
+        "LaserFlashlight" or "NVG_WhitePhosphor" => [Tr("夜战")],
+        "FBI_HRT" => [Tr("常用"), Tr("夜战"), Tr("开黑时大家都要装的")],
+        "Forest_House" or "Hotel_Rooftop" => [Tr("地图")],
+        _ => [],
+    };
 
     /// <summary>Script mods of every shape: lua only, with a pak, with a dll, with LogicMods, and one that is switched off.</summary>
     public static IEnumerable<Entry> Scripts()

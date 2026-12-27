@@ -287,6 +287,117 @@ public class HealthTests : HealthTestBase
     }
 
     [Fact]
+    public async Task How_often_an_error_came_is_told()
+    {
+        HasUe4ss();
+        Script("Foo");
+        Logs(Ue4ss(["Foo"], Lua("Foo", "attempt to index a nil value") with { Count = 3 }));
+        var report = await Check();
+        var item = One(report, "“Foo”的脚本报了 1 种错误");
+        Assert.DoesNotContain("拖慢", item.Message);
+        Assert.StartsWith("（出现了 3 次）[Lua] Error:", Assert.Single(item.Details));
+        Assert.StartsWith("（出现了 3 次）", Assert.Single(Assert.Single(report.Suspects).Lines));
+        Assert.Contains("（出现了 3 次）[Lua] Error:", report.ForSharing);
+
+        Logs(Ue4ss(["Foo"], Lua("Foo", "attempt to index a nil value") with { Count = 9000 }));
+        Assert.Contains("出现了 9000 次，可能每一帧都在报，会拖慢游戏", One(await M.CheckHealthAsync(Ct), "“Foo”的脚本报了").Message);
+    }
+
+    [Fact]
+    public async Task Another_version_than_the_host_is_no_fault_of_the_mod()
+    {
+        HasUe4ss();
+        var foo = Script("Syringe");
+        Script("Updated", daysAgo: 0);
+        const string line = "[Lua] [Syringe] Host runs Syringe v1_4_2, you run v1.5.0.";
+        Logs(Ue4ss(["Syringe"]) with { Clashes = [new("Syringe", "1.4.2", "1.5.0", line), new(null, "2.0", "3.0", "x"), new("Updated", "7.0", "8.0", "y")] });
+        var report = await Check();
+        var item = One(report, "你和房主的“Syringe”版本不同（房主 1.4.2，你 1.5.0）");
+        Assert.Equal((HealthArea.LastRun, HealthLevel.Warning, (Guid?)foo.Id), (item.Area, item.Level, item.ModId));
+        Assert.Equal([line], item.Details);
+        Assert.Null(One(report, "有一个 mod 的版本不同（房主 2.0，你 3.0）").ModId);
+        None(report, "房主 7.0");
+        Assert.Empty(report.Suspects);
+        Assert.Contains("房主 1.4.2，你 1.5.0", report.ForSharing);
+    }
+
+    [Fact]
+    public async Task Remarks_are_one_note_and_blame_nobody()
+    {
+        HasUe4ss();
+        Script("Foo");
+        Script("Updated", daysAgo: 0);
+        Logs(Ue4ss(["Foo"]) with { Remarks = [new("Foo", "[Lua] [Foo] ERROR could not find the bone") { Count = 4 }, new(null, "[Lua::Registry::get_function_ref] Ref was not function"), new("Updated", "[Lua] [Updated] failed to load x")] });
+        var report = await Check();
+        var item = One(report, "有 2 种提示或警告");
+        Assert.Equal((HealthLevel.Info, (Guid?)null), (item.Level, item.ModId));
+        Assert.Equal(["“Foo”自己写的：（出现了 4 次）[Lua] [Foo] ERROR could not find the bone", "[Lua::Registry::get_function_ref] Ref was not function"], item.Details);
+        Assert.DoesNotContain("改了名", item.Message);
+        Assert.Empty(report.Suspects);
+        Assert.Contains("Ref was not function", report.ForSharing);
+
+        Logs(Ue4ss(["Foo"]) with { Remarks = [new(null, "[RegisterHook] Tried to register a hook but no UFunction with the specified name was found.")] });
+        Assert.Contains("多半是游戏更新后改了名", One(await M.CheckHealthAsync(Ct), "有 1 种提示或警告").Message);
+    }
+
+    // ---- keeping logs ----
+
+    [Fact]
+    public async Task The_log_is_kept_at_the_start_and_before_the_game_starts()
+    {
+        Pak("A");
+        var kept = new SemaphoreSlim(0);
+        var before = new List<int>();
+        W.Logs.OnKeep = game => { Assert.Equal(W.Game.RootPath, game.RootPath); before.Add(W.Locator.Launched + W.Engine.Applies); kept.Release(); };
+        await Start();
+        Assert.True(await kept.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        await M.ApplyAndLaunchAsync(null, Ct);
+        Assert.Equal([0, 0], before);
+        Assert.Equal((1, 1), (W.Locator.Launched, W.Engine.Applies));
+
+        // A check only looks.
+        await M.CheckHealthAsync(Ct);
+        await M.RefreshAsync(Ct);
+        Assert.Equal(2, before.Count);
+    }
+
+    [Fact]
+    public async Task While_the_game_runs_nothing_is_kept()
+    {
+        var kept = false;
+        W.Logs.OnKeep = _ => kept = true;
+        W.Locator.Running = true;
+        await Start();
+        await Assert.ThrowsAsync<ManagerException>(() => M.ApplyAndLaunchAsync(null, Ct));
+        Assert.False(kept);
+    }
+
+    [Fact]
+    public async Task A_copy_that_hangs_or_fails_holds_nothing_up()
+    {
+        using var never = new ManualResetEventSlim();
+        W.Logs.OnKeep = _ => never.Wait(TimeSpan.FromSeconds(30));
+        await Start().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        await M.ApplyAndLaunchAsync(null, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Equal(1, W.Locator.Launched);
+        never.Set();
+
+        W.Logs.OnKeep = _ => throw new IOException("full");
+        await M.ApplyAndLaunchAsync(null, Ct);
+        Assert.Equal(2, W.Locator.Launched);
+    }
+
+    [Fact]
+    public async Task Kept_logs_are_mentioned_with_where_they_are()
+    {
+        Pak("A");
+        W.Logs.Value = new GameLogs(null, null, []) { Earlier = [new Ue4ssLog(LastRun, "4.0.0", [], [])] };
+        var report = await Check();
+        Assert.Contains("只留在这台电脑上", One(report, "另外存有之前 1 次运行").Message);
+        One(report, "游戏上次运行到");
+    }
+
+    [Fact]
     public async Task Sounds_that_were_not_loaded_are_named()
     {
         var sound = Mod("Sound", 2, ("ModBanks/New.bank", "x"));

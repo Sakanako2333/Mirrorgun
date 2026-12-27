@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using RonMods.Contracts;
 
 namespace RonMods.Manager;
@@ -24,6 +25,9 @@ internal sealed record HealthFacts(ManagerState State, DateTimeOffset Now)
     public IReadOnlyList<LibraryFile> Library { get; init; } = [];
     /// <summary>Null when nobody can read logs.</summary>
     public GameLogs? Logs { get; init; }
+
+    /// <summary>The logs of a run can be written this much later than the record of its crash.</summary>
+    internal static readonly TimeSpan AfterCrash = TimeSpan.FromMinutes(2);
 
     private readonly Dictionary<Guid, DateTimeOffset> _changed = [];
 
@@ -61,16 +65,18 @@ internal sealed record HealthFacts(ManagerState State, DateTimeOffset Now)
 
     /// <summary>The last time something shows that the game ran.</summary>
     public DateTimeOffset? LastRun => Logs is null ? null
-        : new[] { Logs.Ue4ss?.At, Logs.Ronbank?.At, Logs.Crashes.FirstOrDefault()?.At }.Max();
+        : new[] { Logs.Ue4ss?.At, Logs.Ronbank?.At, Logs.Crashes.FirstOrDefault()?.At, Logs.Earlier.FirstOrDefault()?.At }.Max();
 
     /// <summary>The game was started again after this crash and left a log.</summary>
-    public bool RanAgain(GameCrash crash) => LastRun > crash.At + TimeSpan.FromMinutes(2);
+    public bool RanAgain(GameCrash crash) => LastRun > crash.At + AfterCrash;
 }
 
 /// <summary>Puts into words what was found. Reads only. Areas and levels: docs/0.7.0任务.md, second part.</summary>
-internal static class HealthCheck
+internal static partial class HealthCheck
 {
     private const int MaxDetails = 200;
+    /// <summary>More often than a player does anything: something that runs all the time.</summary>
+    private const int ManyTimes = 500;
 
     public static HealthReport Run(HealthFacts facts, CancellationToken ct)
     {
@@ -89,6 +95,8 @@ internal static class HealthCheck
     }
 
     internal static string When(DateTimeOffset time) => time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    /// <summary>With the number in front, because long lines are cut at their end.</summary>
+    internal static string Counted(Ue4ssError error) => error.Count > 1 ? Trf($"（出现了 {error.Count} 次）{error.Line}") : error.Line;
     internal static string NameOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
     internal static bool IsBelow(InstallTarget target, string folder) => target.Root == TargetRoot.Game && target.RelativePath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
 
@@ -326,6 +334,8 @@ internal static class HealthCheck
 
         AddScripts(facts, logs.Ue4ss, Add);
         AddSounds(facts, logs.Ronbank, Add);
+        if (logs.Earlier.Count > 0)
+            Add(HealthLevel.Info, Trf($"另外存有之前 {logs.Earlier.Count} 次运行的 UE4SS 日志，用来查找闪退的原因。这些副本只留在这台电脑上，最多留 5 份。"), logs.Earlier.Select(l => When(l.At)));
         AddCrashes(facts, logs.Crashes, suspects, Add);
     }
 
@@ -355,18 +365,62 @@ internal static class HealthCheck
             else if (expected.Length > 0 && missing.Length == 0) running++;
         }
         if (started.Count == 0 && scripts.Length > outdated.Length)
-            add(HealthLevel.Warning, Tr("UE4SS 的日志里没有任何脚本启动的记录，它可能没有正常启动，脚本类 mod 可能都没有生效。"), log.Errors.Take(5).Select(e => e.Line), null);
+            add(HealthLevel.Warning, Tr("UE4SS 的日志里没有任何脚本启动的记录，它可能没有正常启动，脚本类 mod 可能都没有生效。"), log.Errors.Take(5).Select(Counted), null);
         if (running > 0) add(HealthLevel.Good, Trf($"上次运行时，{running} 个脚本类 mod 都启动了。"), null, null);
 
         var unclear = new List<string>();
         foreach (var group in log.Errors.GroupBy(e => HealthSuspects.OwnerOf(facts, e.ModFolder)))
         {
-            if (group.Key is not { } mod) unclear.AddRange(group.Select(e => e.Line));
-            else if (facts.Changed(mod) <= log.At) add(HealthLevel.Warning, Trf($"上次运行时，“{mod.Name}”的脚本报了 {group.Count()} 种错误，它的一部分功能可能没有生效。"), group.Select(e => e.Line), mod.Id);
+            if (group.Key is not { } mod) unclear.AddRange(group.Select(Counted));
+            else if (facts.Changed(mod) <= log.At)
+                add(HealthLevel.Warning, Language.Append(Trf($"上次运行时，“{mod.Name}”的脚本报了 {group.Count()} 种错误，它的一部分功能可能没有生效。"), Slowing(group)), group.Select(Counted), mod.Id);
         }
         if (unclear.Count > 0)
             add(HealthLevel.Info, Trf($"UE4SS 的日志里还有 {unclear.Count} 种报错，对不上列表里启用的 mod。不一定影响游戏。"), unclear, null);
         if (log.Errors.Count == 0) add(HealthLevel.Good, Tr("UE4SS 的日志里没有认出报错。没有报错不等于脚本一定正常。"), null, null);
+        AddClashes(facts, log, add);
+        AddRemarks(facts, log, add);
+    }
+
+    /// <summary>An error in every frame costs time each time.</summary>
+    private static string Slowing(IEnumerable<Ue4ssError> errors) => errors.Max(e => e.Count) is var most and >= ManyTimes
+        ? Trf($"同一种错误出现了 {most} 次，可能每一帧都在报，会拖慢游戏。") : string.Empty;
+
+    /// <summary>Nothing is broken then: two players only have to agree on a version.</summary>
+    private static void AddClashes(HealthFacts facts, Ue4ssLog log, Action<HealthLevel, string, IEnumerable<string>?, Guid?> add)
+    {
+        foreach (var clash in log.Clashes)
+        {
+            var mod = HealthSuspects.OwnerOf(facts, clash.ModFolder);
+            // Another version is there by now.
+            if (mod is not null && facts.Changed(mod) > log.At) continue;
+            var name = mod?.Name ?? clash.ModFolder;
+            add(HealthLevel.Warning, name is null
+                ? Trf($"上次联机时，你和房主有一个 mod 的版本不同（房主 {clash.HostVersion}，你 {clash.OwnVersion}），它的联机功能可能停用了。mod 没有坏，请两个人装同一个版本。")
+                : Trf($"上次联机时，你和房主的“{name}”版本不同（房主 {clash.HostVersion}，你 {clash.OwnVersion}），它的联机功能可能停用了。mod 没有坏，请两个人装同一个版本。"),
+                [clash.Line], mod?.Id);
+        }
+    }
+
+    [GeneratedRegex(@"\bno UFunction with the specified name\b|\bTried to register a hook\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MissingFunction();
+
+    private static void AddRemarks(HealthFacts facts, Ue4ssLog log, Action<HealthLevel, string, IEnumerable<string>?, Guid?> add)
+    {
+        var lines = new List<string>();
+        var missing = false;
+        foreach (var remark in log.Remarks)
+        {
+            var mod = HealthSuspects.OwnerOf(facts, remark.ModFolder);
+            if (mod is not null && facts.Changed(mod) > log.At) continue;
+            missing |= MissingFunction().IsMatch(remark.Line);
+            var name = mod?.Name ?? remark.ModFolder;
+            var line = Counted(remark);
+            lines.Add(name is null ? line : remark.Line.StartsWith("[Lua] ", StringComparison.Ordinal) ? Trf($"“{name}”自己写的：{line}") : $"“{name}”: {line}");
+        }
+        if (lines.Count == 0) return;
+        var message = Trf($"UE4SS 的日志里有 {lines.Count} 种提示或警告，只供参考，不代表哪个 mod 坏了。有些是 mod 自己写的。");
+        add(HealthLevel.Info, missing ? Language.Append(message, Tr("其中有 mod 要用的游戏功能没有找到，多半是游戏更新后改了名，要等 mod 更新。")) : message, lines, null);
     }
 
     private static void AddSounds(HealthFacts facts, RonbankLog? log, Action<HealthLevel, string, IEnumerable<string>?, Guid?> add)

@@ -64,6 +64,12 @@ public sealed partial class DemoManager
     public Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         WorkAsync(Tr("正在写入分组文件"), progress, ct, () => IndexOfGroup(groupId));
 
+    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        await WorkAsync(Tr("正在写入分组文件"), progress, ct, () => { });
+        return [];
+    }
+
     public bool IsPack(string path) => path.EndsWith(".ronpack", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whatever the file is called: one mod that is there already, one in another version, two new ones.</summary>

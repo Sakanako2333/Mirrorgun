@@ -213,6 +213,24 @@ public interface IModManager
     Task SetGroupEnabledAsync(Guid groupId, bool enabled) => throw new NotSupportedException();
     Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>
+    /// The enabled mods of a profile, in its order, as the same kind of file that <see cref="ExportGroupAsync"/> writes: whoever imports
+    /// it gets a group with the name of the profile. Mods whose files are not complete in the library are left out.
+    /// </summary>
+    /// <returns>Names of those that were left out.</returns>
+    /// <exception cref="ManagerException">Nothing is enabled, or none of it can be exported.</exception>
+    Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
+    // ---- tags ----
+    /// <summary>Adds the tag to these mods. A tag that exists in another case is used as it is written there.</summary>
+    /// <exception cref="ManagerException">Empty, longer than <see cref="ModTags.MaxLength"/>, or a mod has <see cref="ModTags.MaxPerMod"/> already.</exception>
+    Task AddTagAsync(IReadOnlyCollection<Guid> modIds, string tag) => throw new NotSupportedException();
+    Task RemoveTagAsync(IReadOnlyCollection<Guid> modIds, string tag) => throw new NotSupportedException();
+    /// <summary>For every mod that has it. A name that another tag has already joins the two.</summary>
+    Task RenameTagAsync(string tag, string name) => throw new NotSupportedException();
+    /// <summary>Takes it off every mod. The mods stay.</summary>
+    Task DeleteTagAsync(string tag) => throw new NotSupportedException();
+
     bool IsPack(string path) => false;
     Task<PackPreview> ReadPackAsync(string path, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>

@@ -113,7 +113,7 @@ public sealed partial class MainViewModel
         var ids = _selectedRows.Select(r => r.Id).ToList();
         if (ids.Count == 0) return;
         var moved = CountMoved(ids, null);
-        var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 mod 编成一组，分组名称"), FreeGroupName(Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
+        var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
         if (name is null) return;
         if (await GuardAsync(Tr("没有建成分组"), () => _manager.CreateGroupAsync(name.Trim(), ids)))
             ResultText = Trf($"已建好分组“{name.Trim()}”，在列表上方的“分组”里可以一起启用或停用。{moved}");

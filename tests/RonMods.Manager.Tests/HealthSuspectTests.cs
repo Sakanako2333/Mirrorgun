@@ -21,6 +21,7 @@ public class HealthSuspectTests : HealthTestBase
     [Theory]
     [InlineData("attempt to index a nil value (global 'x')", "多半是游戏更新后它没有跟上")]
     [InlineData("attempt to call a nil value (field 'Get')", "多半是游戏更新后它没有跟上")]
+    [InlineData("[RegisterHook] Tried to register a hook but no UFunction with the specified name was found.", "游戏功能没有找到")]
     [InlineData("module 'socket.core' not found:", "找不到要用的文件“socket.core”")]
     [InlineData("'end' expected near <eof>", "读不懂")]
     [InlineData("unexpected symbol near '}'", "读不懂")]
@@ -260,6 +261,57 @@ public class HealthSuspectTests : HealthTestBase
     {
         Pak("A", daysAgo: 0.1);
         Logs(crashes: [Crash(1, stack: Stack("EOSSDK-Win64-Shipping", "EOSSDK-Win64-Shipping"))]);
+        await Nobody();
+    }
+
+    // ---- crashes: the log of that run ----
+
+    /// <summary>The game crashed 30 hours ago and was played again since then.</summary>
+    private void CrashedBefore(double logHoursAgo, GameCrash crash, params Ue4ssError[] errors) => W.Logs.Value = new GameLogs(Ue4ss(["Foo"]), null, [crash])
+    {
+        Earlier = [new Ue4ssLog(Now.AddHours(-2), "4.0.0", ["Foo"], []), new Ue4ssLog(Now.AddHours(-logHoursAgo), "4.0.0", ["Foo"], errors), new Ue4ssLog(Now.AddHours(-60), "4.0.0", ["Foo"], [Lua("Foo", "stack overflow")])],
+    };
+
+    [Fact]
+    public async Task The_kept_log_of_the_run_that_crashed_gives_a_guess()
+    {
+        HasUe4ss();
+        var foo = Script("Foo");
+        CrashedBefore(30.03, Crash(30), Lua("Foo", "attempt to index a nil value"));
+        var suspect = await Only();
+        Assert.Equal(((Guid?)foo.Id, SuspectConfidence.Possible), (suspect.ModId, suspect.Confidence));
+        Assert.Contains("只是猜测", suspect.Problem);
+        Assert.Contains($"游戏在 {HealthCheck.When(Now.AddHours(-30))} 闪退过", suspect.Evidence);
+        Assert.Contains("attempt to index", Assert.Single(suspect.Lines));
+    }
+
+    public static TheoryData<string, double, GameCrash> NotOfThatCrash => new()
+    {
+        { "another run", 31, Crash(30) },
+        { "the run after it", 29.9, Crash(30) },
+        { "the graphics card", 30.03, Crash(30, "GPU crash") },
+        { "no memory", 30.03, Crash(30) with { OutOfMemory = true } },
+        { "another part", 30.03, Crash(30, stack: Stack("EOSSDK-Win64-Shipping")) },
+        { "too long ago", 24 * 20 + 0.03, Crash(24 * 20) },
+    };
+
+    [Theory]
+    [MemberData(nameof(NotOfThatCrash), DisableDiscoveryEnumeration = true)]
+    public async Task A_kept_log_that_does_not_belong_to_the_crash_says_nothing(string why, double logHoursAgo, GameCrash crash)
+    {
+        Assert.NotEmpty(why);
+        HasUe4ss();
+        Script("Foo", daysAgo: 100);
+        CrashedBefore(logHoursAgo, crash, Lua("Foo", "attempt to index a nil value"));
+        await Nobody();
+    }
+
+    [Fact]
+    public async Task A_mod_that_was_changed_after_the_crash_is_not_blamed_for_it()
+    {
+        HasUe4ss();
+        Script("Foo", daysAgo: 1);
+        CrashedBefore(30.03, Crash(30), Lua("Foo", "attempt to index a nil value"));
         await Nobody();
     }
 

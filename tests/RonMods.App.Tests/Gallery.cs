@@ -30,6 +30,28 @@ internal static class Gallery
         yield return new("list-1000", Small, Both, instant);
         yield return new("conflict-order-1440", Large, Both, instant, w => Select(w, "LSPD SWAT"));
         yield return new("conflict-order-1000", Small, Both, instant, w => Select(w, "LSPD SWAT"));
+        // Tags
+        void Tagged(MainWindow w, params string[] names) { foreach (var name in names) w.Model.ToggleTagFilter(w.Model.Tags.First(t => IsCalled(t.Name, name))); }
+        async Task TagMenu(MainWindow w, params string[] names)
+        {
+            await Select(w, names);
+            await RightClick(w, 1, openGroups: false);
+            w.Find<MenuItem>("TagMenu")!.IsSubMenuOpen = true;
+            await Headless.Settle();
+        }
+        yield return new("tag-list-1000", Small, Both, instant, w => Open(w, "TagsButton"));
+        yield return new("tag-list-1440", Large, Both, instant, w => { Tagged(w, "枪械", "常用"); return Open(w, "TagsButton"); });
+        yield return new("tag-filter-1000", Small, Both, instant, w => { Tagged(w, "枪械", "常用"); return Select(w, "HK416D"); });
+        yield return new("tag-filter-long-1000", Small, Light, instant, w => { w.Model.ToggleGroupFilter(w.Model.Groups[0]); Tagged(w, "夜战", "开黑"); return Task.CompletedTask; });
+        yield return new("tag-nothing-1000", Small, Dark, instant, w => { Tagged(w, "地图", "夜战"); return Task.CompletedTask; });
+        yield return new("tag-none-1000", Small, Both, instant, w => Open(w, "TagsButton"), Adjust: s => s with { Mods = [.. s.Mods.Select(m => m with { Mod = m.Mod with { Tags = [] } })] });
+        yield return new("tag-menu-1000", Small, Both, instant, w => TagMenu(w, "HK416D"));
+        yield return new("tag-menu-several-1000", Small, Light, instant, w => TagMenu(w, "HK416D", "Glock", "MP5SD6"));
+        yield return new("tag-detail-1000", Small, Both, instant, w => Select(w, "FBI HRT"));
+        yield return new("tag-detail-1440", Large, Both, instant, w => Select(w, "FBI HRT"));
+        yield return new("tag-multi-1000", Small, Dark, instant, w => Select(w, "HK416D", "Glock"));
+        yield return new("tag-delete-1000", Small, Light, instant, async w => { _ = w.Model.DeleteTagCommand.ExecuteAsync(w.Model.Tags[0]); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
+
         // Direction and column widths of the list
         Task Turned(MainWindow w, string name) { _ = w.Model.ShowHighestFirstCommand.ExecuteAsync(null); return Select(w, name); }
         void Widen(MainWindow w, ListColumn column, double by)

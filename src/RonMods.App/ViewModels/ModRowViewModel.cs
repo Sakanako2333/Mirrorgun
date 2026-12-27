@@ -34,6 +34,8 @@ public sealed partial class ModRowViewModel : ObservableObject
     private string _skipped = string.Empty;
 
     [ObservableProperty] private string _name = string.Empty;
+    /// <summary>The whole name, and the tags, for which the list has no room.</summary>
+    [ObservableProperty] private string _nameTip = string.Empty;
     [ObservableProperty] private string _kindsText = string.Empty;
     [ObservableProperty] private string _sizeText = string.Empty;
     [ObservableProperty] private RowStatus _status;
@@ -102,9 +104,10 @@ public sealed partial class ModRowViewModel : ObservableObject
         _skipped = skipped;
         var mod = row.Mod;
         Name = mod.Name;
+        NameTip = mod.Tags.Count > 0 ? Trf($"{mod.Name}\n标签：{string.Join(Tr("、"), mod.Tags)}") : mod.Name;
         KindsText = Texts.Kinds(mod);
         SizeText = Texts.Size(mod.TotalSize);
-        SearchText = string.Join('\n', mod.Name, mod.Source.OriginalFileName, mod.Notes, KindsText, groupName);
+        SearchText = string.Join('\n', mod.Name, string.Join('\n', mod.Tags), mod.Source.OriginalFileName, mod.Notes, KindsText, groupName);
         GroupName = groupName;
         HasUpdate = mark == UpdateMark.Available;
         MayHaveUpdate = mark == UpdateMark.Maybe;

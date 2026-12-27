@@ -18,6 +18,23 @@ public sealed partial class ModManager
         }).ConfigureAwait(false);
     }
 
+    /// <summary>How long the start of the game waits for the copy. Normally it takes a few milliseconds.</summary>
+    private static readonly TimeSpan KeepWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The game overwrites its log with the next start, and with it what happened before a crash. Beside the queue: a slow drive
+    /// must not hold anything up.
+    /// </summary>
+    private Task KeepLogs()
+    {
+        if (logs is null || _game is not { } game || locator.IsGameRunning()) return Task.CompletedTask;
+        return Task.Run(() =>
+        {
+            try { logs.Keep(game); }
+            catch (Exception) { /* Promised not to happen; and if it does, nobody misses a copy. */ }
+        }, CancellationToken.None);
+    }
+
     private HealthFacts TakeFacts(CancellationToken ct)
     {
         // The game may have been updated since the start. Only this look needs to know; the state stays as it is.

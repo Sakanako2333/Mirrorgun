@@ -225,7 +225,7 @@ public class MainWindowTests
         window.Model.ToggleGroupFilter(window.Model.Groups[0]);
         window.Model.ShowAllCommand.Execute(null);
         await Headless.Settle();
-        var boxes = new Control[] { window.Find<ListBox>("FilterList")!, window.Find<Button>("GroupsButton")!, window.Find<Button>("OrderButton")! }
+        var boxes = new Control[] { window.Find<ListBox>("FilterList")!, window.Find<Button>("GroupsButton")!, window.Find<Button>("TagsButton")! }
             .Select(c => (Left: c.TranslatePoint(default, window)!.Value.X, c.Bounds.Width)).ToList();
         Assert.True(boxes[0].Left + boxes[0].Width <= boxes[1].Left);
         Assert.True(boxes[1].Left + boxes[1].Width <= boxes[2].Left);

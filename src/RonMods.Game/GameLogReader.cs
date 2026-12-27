@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using RonMods.Contracts;
@@ -12,6 +13,8 @@ namespace RonMods.Game;
 /// </summary>
 public sealed partial class GameLogReader : IGameLogs
 {
+    internal const int MaxKept = 5;
+    internal const int MaxClashes = 10;
     internal const int MaxCrashes = 10;
     internal const int MaxErrors = 50;
     private const int MaxCrashFolders = 60;
@@ -22,28 +25,37 @@ public sealed partial class GameLogReader : IGameLogs
     private readonly int _headBytes;
     private readonly int _tailBytes;
 
-    public GameLogReader()
-        : this(1 << 20, 7 << 20)
+    private readonly string? _keepFolder;
+
+    /// <param name="keepFolder">For copies of the logs of earlier runs; null keeps none.</param>
+    public GameLogReader(string? keepFolder = null)
+        : this(1 << 20, 7 << 20, keepFolder)
     {
     }
 
     /// <param name="headBytes">Of a longer log, read from the start: the mods are started there.</param>
     /// <param name="tailBytes">Read from the end.</param>
-    internal GameLogReader(int headBytes, int tailBytes) => (_headBytes, _tailBytes) = (headBytes, tailBytes);
+    internal GameLogReader(int headBytes, int tailBytes, string? keepFolder = null) => (_headBytes, _tailBytes, _keepFolder) = (headBytes, tailBytes, keepFolder);
 
     public GameLogs Read(GameInstall game, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(game);
-        var ue4ss = Enum.GetValues<Ue4ssLayout>().Select(layout => ReadText(Below(game.RootPath, Ue4ssPaths.Root(layout) + "/UE4SS.log")))
-            .OfType<LogText>().OrderByDescending(log => log.At).FirstOrDefault();
+        var ue4ss = NewestLog(game) is { } path ? ReadText(path) : null;
         ct.ThrowIfCancellationRequested();
         var ronbank = ReadText(Below(game.RootPath, RonbankPaths.Log));
         ct.ThrowIfCancellationRequested();
         return new GameLogs(
             ue4ss is null ? null : ParseUe4ss(ue4ss.At, ue4ss.Lines, ct),
             ronbank is null ? null : ParseRonbank(ronbank.At, ronbank.Lines),
-            ReadCrashes(Below(game.LocalAppDataPath, "Saved/Crashes"), ct));
+            ReadCrashes(Below(game.LocalAppDataPath, "Saved/Crashes"), ct))
+        {
+            Earlier = ReadKept(game, ue4ss?.At, ct),
+        };
     }
+
+    /// <summary>Of the places of both layouts.</summary>
+    private static string? NewestLog(GameInstall game) => Enum.GetValues<Ue4ssLayout>().Select(layout => Below(game.RootPath, Ue4ssPaths.Root(layout) + "/UE4SS.log"))
+        .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
 
     private static string Below(string root, string relative) => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
 
@@ -58,21 +70,39 @@ public sealed partial class GameLogReader : IGameLogs
             if (!File.Exists(path)) return null;
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var at = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-            var length = stream.Length;
-            if (length <= (long)_headBytes + _tailBytes) return new LogText(at, Lines(Decode(ReadPart(stream, 0, (int)length))));
-            var head = ReadPart(stream, 0, _headBytes);
-            var wide = IsWide(head);
-            // The part has to start on a whole character.
-            var start = length - _tailBytes;
-            if (wide && start % 2 != 0) start++;
-            string[] first = Lines(Decode(head)), last = Lines(Decode(ReadPart(stream, start, (int)(length - start)), wide));
-            // Both parts are cut in the middle of a line.
-            return new LogText(at, [.. first.SkipLast(1), .. last.Skip(1)]);
+            return new LogText(at, Lines(Decode(ReadLimited(stream))));
         }
         catch (Exception e) when (PathText.IsExpectedError(e))
         {
             return null;
         }
+    }
+
+    /// <summary>All of a file, or its start and its end when it is too long. Both parts then hold whole lines only.</summary>
+    private byte[] ReadLimited(FileStream stream)
+    {
+        var length = stream.Length;
+        if (length <= (long)_headBytes + _tailBytes) return ReadPart(stream, 0, (int)length);
+        var head = ReadPart(stream, 0, _headBytes);
+        var wide = IsWide(head);
+        // The part has to start on a whole character.
+        var start = length - _tailBytes;
+        if (wide && start % 2 != 0) start++;
+        var tail = ReadPart(stream, start, (int)(length - start));
+        return [.. head[..AfterLineBreak(head, wide, last: true)], .. tail[AfterLineBreak(tail, wide, last: false)..]];
+    }
+
+    /// <summary>The position after the first or last line break; the start when there is none.</summary>
+    private static int AfterLineBreak(byte[] bytes, bool wide, bool last)
+    {
+        var step = wide ? 2 : 1;
+        var count = bytes.Length / step;
+        for (var n = 0; n < count; n++)
+        {
+            var at = (last ? count - 1 - n : n) * step;
+            if (bytes[at] == (byte)'\n' && (!wide || bytes[at + 1] == 0)) return at + step;
+        }
+        return 0;
     }
 
     private static byte[] ReadPart(FileStream stream, long start, int count)
@@ -86,9 +116,97 @@ public sealed partial class GameLogReader : IGameLogs
     /// <summary>UTF-16 with the low byte first: some builds of UE4SS write their log that way.</summary>
     private static bool IsWide(byte[] bytes) => bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] != 0 && bytes[1] == 0));
 
-    private static string Decode(byte[] bytes, bool? wide = null) => (wide ?? IsWide(bytes) ? Encoding.Unicode : Encoding.UTF8).GetString(bytes).TrimStart('\uFEFF');
+    private static string Decode(byte[] bytes) => (IsWide(bytes) ? Encoding.Unicode : Encoding.UTF8).GetString(bytes).TrimStart('\uFEFF');
 
     private static string[] Lines(string text) => text.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+
+    // ---- logs of earlier runs ----
+
+    /// <summary>With the end of the run in UTC, and a mark of the game folder: the scripts of another installation are not these.</summary>
+    [GeneratedRegex(@"^UE4SS-(?<at>\d{8}-\d{6})-(?<game>[0-9a-f]{8})\.log$")]
+    private static partial Regex KeptName();
+
+    private const string KeptTime = "yyyyMMdd-HHmmss";
+
+    private static string MarkOf(GameInstall game) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(game.RootPath).ToUpperInvariant())))[..8];
+
+    public void Keep(GameInstall game)
+    {
+        if (_keepFolder is null) return;
+        try
+        {
+            if (NewestLog(game) is not { } path) return;
+            var at = File.GetLastWriteTimeUtc(path);
+            var kept = Path.Combine(_keepFolder, $"UE4SS-{at.ToString(KeptTime, CultureInfo.InvariantCulture)}-{MarkOf(game)}.log");
+            if (File.Exists(kept) || !IsFree(path)) return;
+            byte[] content;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) content = ReadLimited(stream);
+            // The game was started in this moment.
+            if (content.Length == 0 || File.GetLastWriteTimeUtc(path) != at) return;
+
+            Directory.CreateDirectory(_keepFolder);
+            var temporary = $"{kept}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllBytes(temporary, content);
+                File.Move(temporary, kept, overwrite: false);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+            // The names begin with the time.
+            foreach (var old in new DirectoryInfo(_keepFolder).GetFiles("UE4SS-*.log").Where(f => KeptName().IsMatch(f.Name)).OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(MaxKept)) old.Delete();
+            // Of a program that was ended while it wrote.
+            foreach (var left in new DirectoryInfo(_keepFolder).GetFiles("UE4SS-*.tmp").Where(f => DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromDays(1))) left.Delete();
+        }
+        catch (Exception)
+        {
+            // Only a help for a later look at a crash. Nothing else may suffer from it, whatever went wrong.
+        }
+    }
+
+    /// <summary>
+    /// Nobody has the file open for writing. Closed again at once: while it is open this way, a game that starts now
+    /// could not write its log.
+    /// </summary>
+    private static bool IsFree(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            return true;
+        }
+        catch (Exception e) when (PathText.IsExpectedError(e))
+        {
+            return false;
+        }
+    }
+
+    /// <param name="current">The end of the run whose log is still in the game folder.</param>
+    private List<Ue4ssLog> ReadKept(GameInstall game, DateTimeOffset? current, CancellationToken ct)
+    {
+        var logs = new List<Ue4ssLog>();
+        try
+        {
+            if (_keepFolder is null || !Directory.Exists(_keepFolder)) return logs;
+            var mark = MarkOf(game);
+            foreach (var file in new DirectoryInfo(_keepFolder).GetFiles("UE4SS-*.log").OrderByDescending(f => f.Name, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (KeptName().Match(file.Name) is not { Success: true } name || name.Groups["game"].Value != mark
+                    || name.Groups["at"].Value == current?.UtcDateTime.ToString(KeptTime, CultureInfo.InvariantCulture)
+                    || !DateTime.TryParseExact(name.Groups["at"].Value, KeptTime, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)) continue;
+                if (ReadText(file.FullName) is { } text) logs.Add(ParseUe4ss(new DateTimeOffset(at, TimeSpan.Zero), text.Lines, ct));
+            }
+        }
+        catch (Exception e) when (PathText.IsExpectedError(e))
+        {
+            // What was read so far is still true.
+        }
+        return logs;
+    }
 
     // ---- UE4SS ----
 
@@ -122,8 +240,48 @@ public sealed partial class GameLogReader : IGameLogs
     /// <summary>
     /// Lua's own messages. A place alone is not enough: mods print texts with a place in them as well.
     /// </summary>
-    [GeneratedRegex(@"attempt to \w+|module '[^']*' not found|bad argument #|'[^']+' expected|<\w+> expected|expected near|\w+ expected, got |unexpected symbol|unfinished (?:string|long)|malformed number|stack overflow|not enough memory")]
+    [GeneratedRegex(@"attempt to \w+|module '[^']*' not found|bad argument #|'[^']+' expected|<\w+> expected|expected near|\w+ expected, got |unexpected symbol|unfinished (?:string|long)|malformed number|stack overflow|not enough memory|no UFunction with the specified name")]
     private static partial Regex LuaMessage();
+
+    /// <summary>"[Lua] [Foo] ...": what a mod prints.</summary>
+    [GeneratedRegex(@"^\[Lua\]\s*\[[^\]]+\]")]
+    private static partial Regex OwnWords();
+
+    [GeneratedRegex(@"^(?:\[[^\]]*\]\s*)*(?:Warning|Warn|(?:\w+ )?Exception)\s*:\s*(?<rest>.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Warned();
+
+    /// <summary>Failures inside UE4SS: a callback that is gone, and a function of the game that a mod wants to hook but that is not there.</summary>
+    [GeneratedRegex(@"\bRef was not \w+|\bTried to register a hook\b|\bno UFunction with the specified name\b|^\[Lua::[\w:]+\].*\b(?:not|failed|invalid|error)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Inside();
+
+    /// <summary>Only in what mods print: UE4SS itself says "Could not find" in every run and goes on.</summary>
+    [GeneratedRegex(@"^\[Lua\]\s*(?:\[[^\]]*\]\s*)*(?:(?-i:ERROR|FAILED|FAILURE)\b(?!\s*(?:handl|log|count|[:=]\s*(?:0|none|no)\b))|.*?\b(?:failed to|could not|couldn't|cannot|can't|unable to) \w+)", RegexOptions.IgnoreCase)]
+    private static partial Regex OwnTrouble();
+
+    [GeneratedRegex(@"\bfalling back\b", RegexOptions.IgnoreCase)]
+    private static partial Regex HelpedItself();
+
+    /// <summary>The number of the line in a script stays: another line is another error.</summary>
+    [GeneratedRegex(@"(?<place>\.lua""?\]?:\d+:)|0x[0-9a-f]+|\b(?=[0-9a-f]*\d)[0-9a-f]{8,}\b|(?<![A-Za-z])\d+(?:[.,:]\d+)*", RegexOptions.IgnoreCase)]
+    private static partial Regex Changing();
+
+    // "v1_4_2", "1.5.0", "v3", "1.5.0-beta". A number without a dot and without a v is no version.
+    private const string Version = @"(?<![\w.])(?:v\s?\d+(?:[._]\d+)*|\d+(?:[._]\d+)+)(?:[-+]?[A-Za-z]\w*)?";
+    private const string HostWord = @"\b(?:host|server)(?:'s)?\b", OwnWord = @"\b(?:you|your|yours|client|local|mine|our)(?:'s|'re)?\b";
+
+    [GeneratedRegex($@"{HostWord}.{{0,60}}?(?<host>{Version}).{{0,40}}?{OwnWord}.{{0,40}}?(?<own>{Version})", RegexOptions.IgnoreCase)]
+    private static partial Regex HostFirst();
+
+    [GeneratedRegex($@"{OwnWord}.{{0,60}}?(?<own>{Version}).{{0,40}}?{HostWord}.{{0,40}}?(?<host>{Version})", RegexOptions.IgnoreCase)]
+    private static partial Regex OwnFirst();
+
+    /// <summary>Two addresses of computers look like two versions.</summary>
+    [GeneratedRegex(@"\bversions?\b|\bmismatch|\bruns?\b|\brunning\b|\bv\s?\d", RegexOptions.IgnoreCase)]
+    private static partial Regex AboutVersions();
+
+    /// <summary>Then the others have to change something, and "host" and "you" are the same.</summary>
+    [GeneratedRegex(@"\bhost\s*\(you\)|\byou\s*\((?:the )?host\)|\byou(?:'re| are) (?:the |now )*(?:host|server)|\b(?:i am|we are) (?:the )?host|\bhosting\b", RegexOptions.IgnoreCase)]
+    private static partial Regex OwnGame();
 
     [GeneratedRegex(@"^\s*(?:stack traceback:|\[C\]: in |.*\.lua:\d+: in )")]
     private static partial Regex Traceback();
@@ -154,21 +312,61 @@ public sealed partial class GameLogReader : IGameLogs
             if (StartedMod().Match(lines[i].Text) is { Success: true } mod && !started.Contains(mod.Groups["name"].Value, StringComparer.OrdinalIgnoreCase)) started.Add(mod.Groups["name"].Value);
         }
 
-        var errors = new List<Ue4ssError>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = begin; i < lines.Length && errors.Count < MaxErrors; i++)
+        var errors = new Findings();
+        var remarks = new Findings();
+        var clashes = new List<VersionClash>();
+        for (var i = begin; i < lines.Length; i++)
         {
             if (i % 4096 == 0) ct.ThrowIfCancellationRequested();
             var text = lines[i].Text.Trim();
-            if (!IsFailure(text)) continue;
+            if (text.Length == 0 || text.StartsWith("[PS]", StringComparison.Ordinal) || Traceback().IsMatch(text)) continue;
+            if (ClashIn(text, started) is { } clash)
+            {
+                // The same one is told in several ways, and again on every map.
+                if (clashes.Count < MaxClashes && !clashes.Any(c => c with { Line = clash.Line } == clash)) clashes.Add(clash);
+                continue;
+            }
+            var found = IsFailure(text) ? errors : IsRemark(text) ? remarks : null;
+            if (found is null) continue;
             var folder = FolderOf(text, started);
             // The first line may say only what went wrong, and the lines below it where.
             for (var next = i + 1; folder is null && !LuaPlace().IsMatch(text) && next < lines.Length && next <= i + 20 && !lines[next].Stamped && Traceback().IsMatch(lines[next].Text); next++)
-                if (FolderOf(lines[next].Text, started) is { } found) (folder, text) = (found, text + " | " + lines[next].Text.Trim());
-            text = Shorten(text);
-            if (seen.Add(text)) errors.Add(new Ue4ssError(folder, text));
+                if (FolderOf(lines[next].Text, started) is { } below) (folder, text) = (below, text + " | " + lines[next].Text.Trim());
+            found.Add(folder, Shorten(text));
         }
-        return new Ue4ssLog(at, version, started, errors);
+        return new Ue4ssLog(at, version, started, errors.All) { Remarks = remarks.All, Clashes = clashes };
+    }
+
+    /// <summary>Counts lines that differ only in numbers as one.</summary>
+    private sealed class Findings
+    {
+        private readonly Dictionary<string, int> _places = new(StringComparer.Ordinal);
+        public List<Ue4ssError> All { get; } = [];
+
+        public void Add(string? folder, string text)
+        {
+            var key = folder + "|" + Changing().Replace(text, m => m.Groups["place"].Success ? m.Value : "#");
+            if (_places.TryGetValue(key, out var place)) All[place] = All[place] with { Count = All[place].Count + 1 };
+            else if (All.Count < MaxErrors)
+            {
+                _places[key] = All.Count;
+                All.Add(new Ue4ssError(folder, text));
+            }
+        }
+    }
+
+    private static VersionClash? ClashIn(string text, List<string> started)
+    {
+        var match = HostFirst().Match(text);
+        if (!match.Success) match = OwnFirst().Match(text);
+        if (!match.Success || !AboutVersions().IsMatch(text) || OwnGame().IsMatch(text)) return null;
+        string host = Clean(match.Groups["host"].Value), own = Clean(match.Groups["own"].Value);
+        return Same(host, own) ? null : new VersionClash(FolderOf(text, started), host, own, Shorten(text));
+
+        static string Clean(string version) => version.TrimStart('v', 'V').Trim().Replace('_', '.');
+        static bool Same(string a, string b) => Short(a).Equals(Short(b), StringComparison.OrdinalIgnoreCase);
+        // 1.5 is 1.5.0.
+        static string Short(string version) => version.EndsWith(".0", StringComparison.Ordinal) ? Short(version[..^2]) : version;
     }
 
     /// <summary>
@@ -177,9 +375,18 @@ public sealed partial class GameLogReader : IGameLogs
     /// </summary>
     private static bool IsFailure(string text)
     {
-        if (text.Length == 0 || text.StartsWith("[PS]", StringComparison.Ordinal) || Traceback().IsMatch(text)) return false;
+        // A mod may call anything an error; only when it repeats what Lua said, with the place, is it one.
+        if (OwnWords().IsMatch(text) && !LuaPlace().IsMatch(text)) return false;
         if (Announced().Match(text) is { Success: true } announced) return !Nothing().IsMatch(announced.Groups["rest"].Value);
         return LoadFailed().IsMatch(text) || LuaResult().IsMatch(text) || (LuaPlace().IsMatch(text) && LuaMessage().IsMatch(text));
+    }
+
+    /// <summary>Worth reading when something is wrong, but no proof of anything.</summary>
+    private static bool IsRemark(string text)
+    {
+        if (Announced().Match(text) is { Success: true } announced) return !Nothing().IsMatch(announced.Groups["rest"].Value);
+        if (Warned().Match(text) is { Success: true } warned) return !Nothing().IsMatch(warned.Groups["rest"].Value);
+        return Inside().IsMatch(text) || (OwnTrouble().IsMatch(text) && !HelpedItself().IsMatch(text));
     }
 
     private static string? FolderOf(string text, List<string> started)

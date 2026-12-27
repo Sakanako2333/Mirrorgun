@@ -194,7 +194,7 @@ public sealed partial class ModStore
         if (mod.FolderName != old.Package.FolderName) throw new ArgumentException(Tr("mod 在库里的文件夹名导入后不能更改。没有保存。"), nameof(mod)).ForPlayer();
         if (string.IsNullOrWhiteSpace(mod.Name)) throw new ArgumentException(Tr("mod 需要一个名字。没有保存。"), nameof(mod)).ForPlayer();
 
-        var stored = new StoredMod(mod with { Name = mod.Name.Trim(), Files = CheckFileList(CheckNoLoaderFiles(mod.Files)) }, old.Revision)
+        var stored = new StoredMod(mod with { Name = mod.Name.Trim(), Tags = StoreFormat.CleanTags(mod.Tags), Files = CheckFileList(CheckNoLoaderFiles(mod.Files)) }, old.Revision)
         {
             Extra = old.Extra,
             FileExtra = old.FileExtra,
@@ -226,7 +226,8 @@ public sealed partial class ModStore
         var stored = _mods.FirstOrDefault(m => m.Package.Id == added.Id);
         var current = stored?.Package;
         if (stored is null || stored.Revision != mine.Revision || _libraryId != mine.LibraryId
-            || (current!.Name, current.Notes, current.Version, current.ImportedAt, current.FolderName) != (added.Name, added.Notes, added.Version, added.ImportedAt, added.FolderName))
+            || (current!.Name, current.Notes, current.Version, current.ImportedAt, current.FolderName) != (added.Name, added.Notes, added.Version, added.ImportedAt, added.FolderName)
+            || !current.Tags.SequenceEqual(added.Tags))
             return false;
         RequireLibrary();
         var folder = ModFolder(current.FolderName);

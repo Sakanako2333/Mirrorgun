@@ -85,6 +85,7 @@ public sealed partial class MainViewModel
     private void ShowAll()
     {
         SetSelectedGroup(null);
+        DropTagFilter();
         SearchText = string.Empty;
         Filter = ModFilter.All;
         RefreshVisibleRows();
@@ -234,7 +235,7 @@ public sealed partial class MainViewModel
     {
         var search = SearchText.Trim();
         var filter = Filter;
-        var target = Turned(_allRows.Where(r => InSelectedGroup(r) && Matches(r, filter, search)));
+        var target = Turned(_allRows.Where(r => InScope(r) && Matches(r, filter, search)));
 
         var selected = SelectedIds();
         var anchor = Selection.AnchorIndex >= 0 && Selection.AnchorIndex < Rows.Count ? Rows[Selection.AnchorIndex].Id : (Guid?)null;
@@ -249,19 +250,24 @@ public sealed partial class MainViewModel
             _syncingRows = false;
         }
 
-        foreach (var option in Filters) option.Count = _allRows.Count(r => InSelectedGroup(r) && Matches(r, option.Filter, string.Empty));
+        foreach (var option in Filters) option.Count = _allRows.Count(r => InScope(r) && Matches(r, option.Filter, string.Empty));
         // Inside a group every row would carry the same name.
         foreach (var row in _allRows) row.ShowGroup = SelectedGroup is null && row.GroupName.Length > 0;
         CountGroups();
-        IsFiltered = search.Length > 0 || filter != ModFilter.All || SelectedGroup is not null;
+        IsFiltered = search.Length > 0 || filter != ModFilter.All || SelectedGroup is not null || HasTagFilter;
         UpdateOrderHint();
         UpdateContentFlags();
         UpdateStatus();
         UpdateSelectionState();
     }
 
+    /// <summary>What the group and the tags leave of the list; the filters count within it.</summary>
+    private bool InScope(ModRowViewModel row) => InSelectedGroup(row) && HasChosenTags(row);
+
     private void UpdateOrderHint() => OrderHint = ShowUnreachable ? Tr("现在读不到游戏文件夹，只能查看，不能启用、停用或调整顺序。")
         : !IsFiltered ? OrderExplanation
+        : HasTagFilter ? _tagFilter.Count == 1
+            ? Trf($"只显示带标签{ChosenTagNames()}的 mod，这时不能调整顺序。") : Trf($"只显示同时带标签{ChosenTagNames()}的 mod，这时不能调整顺序。")
         : SelectedGroup is { } group ? Trf($"只显示分组“{group.Name}”里的 mod，这时不能调整顺序。") : OrderBlocked;
 
     // ---- selection ------------------------------------------------------------------------------------------

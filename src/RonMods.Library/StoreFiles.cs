@@ -60,6 +60,11 @@ internal sealed class ModDto
     [JsonPropertyName("revision")] public Guid Revision { get; set; }
     [JsonPropertyName("importedAt")] public DateTimeOffset ImportedAt { get; set; }
     [JsonPropertyName("notes")] public string? Notes { get; set; }
+    /// <summary>
+    /// Since 0.7.2; left out without tags. Any value passes, see <see cref="StoreFormat.ReadTags"/>: a tag must never be the
+    /// reason that a mod cannot be read. Older versions keep it as an unknown field.
+    /// </summary>
+    [JsonPropertyName("tags"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Tags { get; set; }
     [JsonPropertyName("source")] public SourceDto? Source { get; set; }
     // "parts" and "ue4ss" are there for people who open the file. They are worked out again on every save and never
     // read; as JsonElement any value typed in by hand passes without making the whole file unreadable.
@@ -246,6 +251,7 @@ internal static class StoreFormat
             Revision = stored.Revision,
             ImportedAt = mod.ImportedAt,
             Notes = mod.Notes,
+            Tags = CleanTags(mod.Tags) is { Count: > 0 } tags ? JsonSerializer.SerializeToElement(tags, StoreJsonContext.Readable.IReadOnlyListString) : null,
             Source = new SourceDto
             {
                 OriginalFileName = mod.Source.OriginalFileName,
@@ -337,8 +343,55 @@ internal static class StoreFormat
             new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch },
             dto.ImportedAt,
             CopyMarks.Repair(files),
-            dto.Notes);
+            dto.Notes) { Tags = ReadTags(dto.Tags) };
         return new StoredMod(package, dto.Revision) { Extra = dto.Extra, FileExtra = fileExtra.Count > 0 ? fileExtra : null };
+    }
+
+    /// <summary>What can be used of whatever stands there; the rest is left out without a word.</summary>
+    private static IReadOnlyList<string> ReadTags(JsonElement? json)
+    {
+        if (json is not { ValueKind: JsonValueKind.Array } list) return [];
+        return CleanTags(list.EnumerateArray().Select(TextOf));
+
+        static string? TextOf(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.String) return null;
+            // An escaped half of a character ("\ud83d") is valid JSON, but no text.
+            try { return value.GetString(); }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
+    /// <summary>The rules of <see cref="ModTags"/>: cleaned, each once, not too many.</summary>
+    public static IReadOnlyList<string> CleanTags(IEnumerable<string?>? tags)
+    {
+        var clean = (tags ?? []).Select(ModTags.Clean).OfType<string>().Where(IsWholeText).Distinct(ModTags.Comparer).Take(ModTags.MaxPerMod).ToArray();
+        // The one empty list there is, so that two mods without tags stay equal.
+        return clean.Length == 0 ? [] : clean;
+    }
+
+    /// <summary>False for half a character, which older versions could read but not write again.</summary>
+    private static bool IsWholeText(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i])) continue;
+            if (i + 1 >= text.Length || !char.IsSurrogatePair(text[i], text[i + 1])) return false;
+            i++;
+        }
+        return true;
+    }
+
+    /// <summary>A tag looks the same on every mod; the first mod that has it decides.</summary>
+    public static void AlignTags(List<StoredMod> mods)
+    {
+        var written = new Dictionary<string, string>(ModTags.Comparer);
+        for (var i = 0; i < mods.Count; i++)
+        {
+            var tags = mods[i].Package.Tags;
+            var aligned = tags.Select(t => written.TryGetValue(t, out var known) ? known : written[t] = t).ToList();
+            if (!aligned.SequenceEqual(tags, StringComparer.Ordinal)) mods[i] = mods[i] with { Package = mods[i].Package with { Tags = aligned } };
+        }
     }
 
     /// <summary>A mod entry. Only our own copies of UE4SS and ronbank may install their files, so in a mod they are never more than a name.</summary>

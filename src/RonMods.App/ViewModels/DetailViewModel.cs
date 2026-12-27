@@ -129,6 +129,7 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private string _notes = string.Empty;
     [ObservableProperty] private string _groupLine = string.Empty;
     [ObservableProperty] private bool _hasGroupLine;
+    [ObservableProperty] private IReadOnlyList<string> _tags = [];
     [ObservableProperty] private NexusInfo? _nexus;
     [ObservableProperty] private BlockInfo? _block;
     [ObservableProperty] private bool _hasBlock;
@@ -204,6 +205,7 @@ public sealed partial class DetailViewModel : ObservableObject
 
         HasGroupLine = group is not null;
         GroupLine = group is null ? string.Empty : Trf($"分组：{group}");
+        if (!Tags.SequenceEqual(mod.Tags)) Tags = mod.Tags;
         Nexus = NexusInfo.Of(mod, state.Updates.GetValueOrDefault(mod.Id));
 
         Block = status == RowStatus.Blocked && row.Blocked is { } blocked ? BlockInfo.Of(blocked, state.Ue4ss) : null;

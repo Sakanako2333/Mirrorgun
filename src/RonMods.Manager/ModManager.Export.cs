@@ -77,6 +77,28 @@ public sealed partial class ModManager
         await RunExport(Tr("导出分组"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct)).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// One damaged mod must not keep a friend from getting the other thirty, so it is left out here and named. A group is
+    /// refused instead: there the player picked every mod for the file.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var (name, buildId, leftOut, job) = await Enqueue(Tr("导出方案"), ct, _ =>
+        {
+            RequireDestination(destination);
+            RequireLibrary();
+            var profile = Normalize(store.Profiles.FirstOrDefault(p => p.Id == profileId) ?? throw new ManagerException(Tr("找不到这个方案，它可能已经被删除。没有生成文件。")), store.Mods);
+            var byId = store.Mods.ToDictionary(m => m.Id);
+            var enabled = profile.Order.Where(profile.Enabled.Contains).Select(id => byId[id]).ToArray();
+            if (enabled.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里没有启用的 mod，没有生成文件。"));
+            var mods = enabled.Where(m => !IsHollow(m)).ToArray();
+            if (mods.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 mod 文件都不完整，不能导出，没有生成文件。请重新导入它们之后再试。"));
+            return Task.FromResult((profile.Name, _game?.BuildId, enabled.Where(IsHollow).Select(m => m.Name).ToArray(), TakeForExport(mods)));
+        }, publish: false).ConfigureAwait(false);
+        await RunExport(Tr("导出方案"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct)).ConfigureAwait(false);
+        return leftOut;
+    }
+
     // ---- one mod as an ordinary zip ----
 
     public ModExportPlan PlanModExport(Guid modId)

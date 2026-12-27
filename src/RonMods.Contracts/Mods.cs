@@ -147,6 +147,12 @@ public sealed record ModPackage(
     IReadOnlyList<ModFile> Files,
     string? Notes)
 {
+    /// <summary>
+    /// The player's own words for finding mods, any number per mod, in the order they were added. Written the same way for every
+    /// mod that has them; see <see cref="ModTags"/>. Unlike groups they switch and export nothing.
+    /// </summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
     public long TotalSize => Files.Where(f => f.Selected).Sum(f => f.Size);
     /// <summary>What has to be in the game while the mod is on. All of it or nothing.</summary>
     public IEnumerable<ModFile> InstallFiles => Files.Where(f => f.Selected && f.Target is not null && f.Kind.CanDeploy());

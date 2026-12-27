@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         InitializeRowDrag();
         InitializeDirection();
         InitializeGroups();
+        InitializeTags();
     }
 
     internal MainViewModel Model => _model;

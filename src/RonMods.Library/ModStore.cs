@@ -210,6 +210,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         var profiles = ReadProfiles(profilesFile, mods, warnings, ref profilesDirty);
         if (profiles.All(p => p.Id != settings.ActiveProfileId)) settings = settings with { ActiveProfileId = profiles[0].Id };
 
+        StoreFormat.AlignTags(mods);
         _settings = settings;
         SetMods(mods);
         _loaders = loaders;

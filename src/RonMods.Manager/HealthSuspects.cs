@@ -15,6 +15,8 @@ internal static partial class HealthSuspects
     private static readonly TimeSpan CrashSoonAfter = TimeSpan.FromDays(1);
     /// <summary>What one apply puts into the game counts as one change.</summary>
     private static readonly TimeSpan OneChange = TimeSpan.FromMinutes(30);
+    /// <summary>A quiet log ends some time before the crash.</summary>
+    private static readonly TimeSpan BeforeCrash = TimeSpan.FromMinutes(5);
     private const int MaxPossible = 3;
     private const int MaxLines = 8;
     private const int InnermostFrames = 3;
@@ -82,6 +84,8 @@ internal static partial class HealthSuspects
         new(new(@"failed to load (?:the )?(?:dll|c\+\+ mod|library)\b", RegexOptions.IgnoreCase),
             _ => Tr("它的 dll 没有加载成功，可能和现在的 UE4SS 版本不合，也可能被杀毒软件拦下了。"),
             (facts, mod) => Language.Append(Tr("先看看杀毒软件有没有隔离它的文件。"), Update(facts, mod))),
+        new(new(@"no UFunction with the specified name", RegexOptions.IgnoreCase),
+            _ => Tr("它的脚本要用的游戏功能没有找到，多半是游戏更新后改了名，它没有跟上。"), Update),
         new(new(@"attempt to (?:index|call|compare|concatenate|get length of|perform arithmetic on) .*\bnil\b"),
             _ => Tr("它的脚本要用的东西现在不存在。多半是游戏更新后它没有跟上，也可能缺了它需要的另一个 mod。"), Update),
         new(new(@"not enough memory|stack overflow"), _ => Tr("它的脚本把内存用完了，多半是脚本自己的错误。"), Update),
@@ -94,14 +98,20 @@ internal static partial class HealthSuspects
 
     private static void AddScripts(HealthFacts facts, Ue4ssLog log, List<HealthSuspect> found)
     {
+        foreach (var (mod, problem, advice, lines, kinds) in ScriptErrors(facts, log))
+            found.Add(new HealthSuspect(mod.Id, mod.Name, SuspectConfidence.Likely, problem, Trf($"上次运行（{HealthCheck.When(log.At)}）的 UE4SS 日志里，有 {kinds} 种报错写着它的文件。"), advice, lines));
+    }
+
+    /// <summary>What each mod reported in a run, for mods that are still the same as then.</summary>
+    private static IEnumerable<(ModPackage Mod, string Problem, string Advice, string[] Lines, int Kinds)> ScriptErrors(HealthFacts facts, Ue4ssLog log)
+    {
         // A text that a mod printed itself may well start with "Error:" and mean something harmless.
         foreach (var group in log.Errors.Where(e => NamesFile().IsMatch(e.Line)).GroupBy(e => OwnerOf(facts, e.ModFolder)))
         {
             if (group.Key is not { } mod || facts.Changed(mod) > log.At) continue;
             var lines = group.Select(e => e.Line).ToArray();
             var (rule, match) = ScriptRules.Select(r => (Rule: r, Match: lines.Select(l => r.Pattern.Match(l)).FirstOrDefault(m => m.Success))).First(r => r.Match is not null);
-            found.Add(new HealthSuspect(mod.Id, mod.Name, SuspectConfidence.Likely, rule.Problem(match!),
-                Trf($"上次运行（{HealthCheck.When(log.At)}）的 UE4SS 日志里，有 {lines.Length} 种报错写着它的文件。"), rule.Advice(facts, mod), lines.Take(MaxLines).ToArray()));
+            yield return (mod, rule.Problem(match!), rule.Advice(facts, mod), group.Take(MaxLines).Select(HealthCheck.Counted).ToArray(), lines.Length);
         }
     }
 
@@ -206,7 +216,8 @@ internal static partial class HealthSuspects
         }
 
         // ---- whose code was running ----
-        if (AddDll(facts, crashes, frames, inner, found) || ranAgain) return;
+        if (AddDll(facts, crashes, frames, inner, found)) return;
+        if (AddKeptLog(facts, crash, inner, found) || ranAgain) return;
         if (inner.Length > 0 && GraphicsDriver().IsMatch(inner[0]))
         {
             AddOther(Tr("显卡驱动"), SuspectConfidence.Possible, Tr("闪退发生在显卡驱动里，可能是驱动的问题。不一定和 mod 有关。"), Tr("先更新显卡驱动；刚更新过的话，换回上一个版本试试。"));
@@ -245,6 +256,25 @@ internal static partial class HealthSuspects
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// The log of the run that crashed was overwritten by the next start, unless we kept it. An error in it does not have to be
+    /// the reason, so it stays a guess, and it is none when the crash was somewhere scripts have nothing to do with.
+    /// </summary>
+    private static bool AddKeptLog(HealthFacts facts, GameCrash crash, string[] inner, List<HealthSuspect> found)
+    {
+        if (inner.Length == 0 || !(IsGame(inner[0]) || inner[0].Equals("UE4SS", StringComparison.OrdinalIgnoreCase))
+            || crash.OutOfMemory || Graphics().IsMatch(crash.Message) || Memory().IsMatch(crash.Message) || BadFile().IsMatch(crash.Message)) return false;
+        bool IsOfCrash(Ue4ssLog log) => log.At >= crash.At - BeforeCrash && log.At <= crash.At + HealthFacts.AfterCrash;
+        // The one that is still in the game folder was looked at already.
+        if (facts.Logs!.Ue4ss is { } current && IsOfCrash(current)) return false;
+        if (facts.Logs.Earlier.Where(IsOfCrash).MinBy(l => (l.At - crash.At).Duration()) is not { } log) return false;
+        var before = found.Count;
+        foreach (var (mod, problem, advice, lines, kinds) in ScriptErrors(facts, log))
+            found.Add(new HealthSuspect(mod.Id, mod.Name, SuspectConfidence.Possible, Language.Append(problem, Tr("可能和那次闪退有关，这只是猜测。")),
+                Trf($"游戏在 {HealthCheck.When(crash.At)} 闪退过，那次运行（到 {HealthCheck.When(log.At)} 为止）的 UE4SS 日志里，有 {kinds} 种报错写着它的文件。"), advice, lines));
+        return found.Count > before;
     }
 
     private static bool InFolderOfOthers(HealthFacts facts, string file)

@@ -72,7 +72,7 @@
           </ComboBox.ItemTemplate>
         </ComboBox>
         <Button Name="ProfileMenuButton" Classes="icon" IsEnabled="{Binding CanEdit}"
-                AutomationProperties.Name="{l:Tr '管理方案'}" ToolTip.Tip="{l:Tr '新建、复制、重命名或删除方案'}">
+                AutomationProperties.Name="{l:Tr '管理方案'}" ToolTip.Tip="{l:Tr '新建、复制、重命名、导出或删除方案'}">
           <Path Classes="icon strong" Data="{StaticResource IconMore}" Width="16" Height="16" />
           <Button.Flyout>
             <MenuFlyout Placement="BottomEdgeAlignedLeft">
@@ -80,6 +80,7 @@
               <MenuItem Header="{l:Tr '复制当前方案…'}" Command="{Binding CopyProfileCommand}" />
               <Separator />
               <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameProfileCommand}" />
+              <MenuItem Name="ExportProfileMenu" Header="{l:Tr '导出启用的 mod…'}" Command="{Binding ExportProfileCommand}" />
               <MenuItem Header="{l:Tr '删除…'}" Command="{Binding DeleteProfileCommand}" />
             </MenuFlyout>
           </Button.Flyout>
@@ -89,7 +90,7 @@
       <TextBox Grid.Column="1" Name="SearchBox"
                Text="{Binding SearchText}"
                IsEnabled="{Binding CanBrowse}"
-               PlaceholderText="{l:Tr '搜索名称、来源文件或备注'}"
+               PlaceholderText="{l:Tr '搜索名称、标签、来源文件或备注'}"
                VerticalAlignment="Center" Margin="20,0,0,0"
                AutomationProperties.Name="{l:Tr '搜索 mod'}"
                ToolTip.Tip="{l:Tr '搜索（Ctrl+F），按 Esc 清空'}">
@@ -297,8 +298,8 @@
         </Grid.ColumnDefinitions>
 
         <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*">
-          <!-- Filter and order commands -->
-          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+          <!-- What narrows the list down -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
             <ListBox Grid.Column="0" Name="FilterList"
                      ItemsSource="{Binding Filters}"
                      SelectedItem="{Binding SelectedFilter}"
@@ -322,8 +323,9 @@
             </ListBox>
 
             <!-- Groups: a menu, not a tree, so that the list below stays the load order -->
-            <Button Grid.Column="1" Name="GroupsButton" Classes="small groups" Classes.active="{Binding SelectedGroup, Converter={x:Static ObjectConverters.IsNotNull}}"
-                    IsVisible="{Binding HasGroups}" HorizontalAlignment="Left" Margin="8,0" ToolTip.Tip="{Binding GroupButtonTip}">
+            <a:FittingRow Grid.Column="1" Margin="8,0,0,0">
+            <Button Name="GroupsButton" Classes="small groups" Classes.active="{Binding SelectedGroup, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    IsVisible="{Binding HasGroups}" ToolTip.Tip="{Binding GroupButtonTip}">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="{Binding GroupButtonText}" TextTrimming="CharacterEllipsis" MaxWidth="200" />
                 <Path Grid.Column="1" Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" Margin="6,0,0,0" />
@@ -368,7 +370,63 @@
               </Button.Flyout>
             </Button>
 
-            <Button Grid.Column="2" Name="OrderButton" Classes="small" Content="{l:Tr '调整顺序'}" IsEnabled="{Binding CanReorder}"
+            <!-- Tags: always there, because the list behind it says how to begin -->
+            <Button Name="TagsButton" Classes="small groups" Classes.active="{Binding HasTagFilter}" ToolTip.Tip="{Binding TagButtonTip}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding TagButtonText}" TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                <Path Grid.Column="1" Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" Margin="6,0,0,0" />
+              </Grid>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="grouplist">
+                  <StackPanel Width="320">
+                    <ScrollViewer MaxHeight="330" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasTags}">
+                      <ItemsControl Name="TagItems" ItemsSource="{Binding Tags}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TagViewModel">
+                            <Border Classes="grouprow" Classes.selected="{Binding IsSelected}">
+                              <Grid ColumnDefinitions="36,*,Auto">
+                                <CheckBox Grid.Column="0" Theme="{StaticResource RowCheckBox}" IsChecked="{Binding IsSelected, Mode=OneWay}" Command="{Binding ShowCommand}"
+                                          AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{l:Tr '只看带这个标签的 mod'}" />
+                                <Button Grid.Column="1" Classes="groupname" Command="{Binding ShowCommand}" Focusable="False" ToolTip.Tip="{l:Tr '只看带这个标签的 mod'}">
+                                  <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CountText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                  </Grid>
+                                </Button>
+                                <Button Grid.Column="2" Classes="icon" AutomationProperties.Name="{l:Tr '管理标签'}" ToolTip.Tip="{l:Tr '重命名或删除'}" Margin="0,0,12,0">
+                                  <Path Classes="icon strong" Data="{StaticResource IconMore}" Width="16" Height="16" />
+                                  <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                      <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameCommand}" CommandParameter="{Binding}" />
+                                      <MenuItem Header="{l:Tr '删除…'}" Command="{Binding DeleteCommand}" CommandParameter="{Binding}" />
+                                    </MenuFlyout>
+                                  </Button.Flyout>
+                                </Button>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Margin="12,8,12,8" IsVisible="{Binding HasTags}" Text="{l:Tr '勾选几个时，只显示同时带有这些标签的 mod。要加标签，先选中 mod 再按右键。'}" />
+                    <TextBlock Name="NoTagsText" TextWrapping="Wrap" Margin="12,8,12,8" IsVisible="{Binding !HasTags}" Text="{l:Tr '还没有标签。标签是你自己写的词，比如“枪械”“夜战”，一个 mod 可以有几个，以后能按它找。先在列表里选中 mod，再点下面的按钮，也可以按右键。'}" />
+                    <Button Name="FirstTagButton" Classes="small" Content="{l:Tr '给选中的 mod 新建标签…'}" Command="{Binding NewTagCommand}" IsVisible="{Binding !HasTags}" Margin="12,0,12,12" />
+                    <Button Name="ClearTagsButton" Classes="small" Content="{l:Tr '清除标签筛选'}" Command="{Binding ClearTagFilterCommand}" IsVisible="{Binding HasTagFilter}" Margin="12,0,12,12" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            </a:FittingRow>
+
+          </Grid>
+
+          <!-- What the order means, or why it cannot be changed right now -->
+          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="2,6,0,6" MinHeight="28">
+            <Path Grid.Column="0" Classes="icon" Data="{StaticResource IconInfo}" Margin="0,0,8,0" />
+            <TextBlock Grid.Column="1" Name="OrderHintText" Classes="caption" Text="{Binding OrderHint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding OrderHint}" />
+            <Button Grid.Column="2" Classes="link small" Content="{l:Tr '显示全部'}" Command="{Binding ShowAllCommand}" IsVisible="{Binding ShowResetFilter}" />
+            <Button Grid.Column="3" Name="OrderButton" Classes="small" Margin="8,0,0,0" Content="{l:Tr '调整顺序'}" IsEnabled="{Binding CanReorder}"
                     ToolTip.Tip="{l:Tr '移动选中的 mod。也可以拖动每行左边的把手'}" ToolTip.ShowOnDisabled="True">
               <Button.Flyout>
                 <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -379,16 +437,8 @@
                 </MenuFlyout>
               </Button.Flyout>
             </Button>
-          </Grid>
-
-          <!-- What the order means, or why it cannot be changed right now -->
-          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="2,6,0,6" MinHeight="28">
-            <Path Grid.Column="0" Classes="icon" Data="{StaticResource IconInfo}" Margin="0,0,8,0" />
-            <TextBlock Grid.Column="1" Name="OrderHintText" Classes="caption" Text="{Binding OrderHint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                       ToolTip.Tip="{Binding OrderHint}" />
-            <Button Grid.Column="2" Classes="link small" Content="{l:Tr '显示全部'}" Command="{Binding ShowAllCommand}" IsVisible="{Binding ShowResetFilter}" />
             <!-- Names the direction the list has now; the menu has both, so it is never unclear what a click does -->
-            <Button Grid.Column="3" Name="DirectionButton" Classes="small" Margin="8,0,0,0" ToolTip.Tip="{l:Tr '列表从哪头开始排。只改显示，不改变谁生效'}">
+            <Button Grid.Column="4" Name="DirectionButton" Classes="small" Margin="8,0,0,0" ToolTip.Tip="{l:Tr '列表从哪头开始排。只改显示，不改变谁生效'}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Text="{Binding DirectionText}" />
                 <Path Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" />
@@ -443,6 +493,7 @@
                     <Separator />
                     <MenuItem Name="GroupMenu" Header="{l:Tr '加入分组'}" />
                     <MenuItem Header="{l:Tr '移出分组'}" Command="{Binding RemoveFromGroupCommand}" />
+                    <MenuItem Name="TagMenu" Header="{l:Tr '标签'}" />
                     <Separator />
                     <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameSelectedCommand}" InputGesture="F2" />
                     <MenuItem Name="ExportMenu" Header="{l:Tr '导出为 zip…'}" Command="{Binding ExportSelectedCommand}" IsVisible="{Binding !ShowDetailMulti}" />
@@ -461,7 +512,7 @@
                                 IsChecked="{Binding IsEnabled}" IsEnabled="{Binding CanEdit}" Focusable="False"
                                 AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{l:Tr '启用或停用'}" />
                       <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
-                        <TextBlock Classes="name" Classes.off="{Binding !IsEnabled}" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                        <TextBlock Classes="name" Classes.off="{Binding !IsEnabled}" Text="{Binding Name}" ToolTip.Tip="{Binding NameTip}" />
                         <Border Grid.Column="1" Classes="grouptag" IsVisible="{Binding ShowGroup}" ToolTip.Tip="{Binding GroupName, StringFormat={l:Tr '分组：{0}'}}">
                           <TextBlock Text="{Binding GroupName}" />
                         </Border>
@@ -530,12 +581,13 @@
             <StackPanel IsVisible="{Binding ShowDetailMulti}" Margin="16" Spacing="12">
               <TextBlock Classes="section" Text="{Binding MultiTitle}" />
               <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MultiInfo}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="{l:Tr '启用'}" Command="{Binding EnableSelectedCommand}" />
-                <Button Content="{l:Tr '停用'}" Command="{Binding DisableSelectedCommand}" />
-                <Button Name="MultiGroupButton" Content="{l:Tr '分组'}" IsEnabled="{Binding CanEdit}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
-                <Button Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
-              </StackPanel>
+              <WrapPanel ItemSpacing="6" LineSpacing="8">
+                <Button Classes="small" Content="{l:Tr '启用'}" Command="{Binding EnableSelectedCommand}" />
+                <Button Classes="small" Content="{l:Tr '停用'}" Command="{Binding DisableSelectedCommand}" />
+                <Button Classes="small" Name="MultiGroupButton" Content="{l:Tr '分组'}" IsEnabled="{Binding CanEdit}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
+                <Button Classes="small" Name="MultiTagButton" Content="{l:Tr '标签'}" IsEnabled="{Binding CanEdit}" Click="OnTagMenuClick" ToolTip.Tip="{l:Tr '加上或去掉标签'}" />
+                <Button Classes="small danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
+              </WrapPanel>
               <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '空格键：一起启用或停用。Delete 键：移除。'}" />
             </StackPanel>
 
@@ -548,6 +600,28 @@
                     <TextBlock Classes="caption" Text="{Binding Summary}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding StateLine}" TextWrapping="Wrap" />
                     <TextBlock Classes="muted" Text="{Binding GroupLine}" IsVisible="{Binding HasGroupLine}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="13" />
+                    <!-- The tags, with the button for more at the end of the line -->
+                    <WrapPanel ItemSpacing="6" LineSpacing="6">
+                      <ItemsControl Name="TagChips" ItemsSource="{Binding Tags}" IsVisible="{Binding Tags.Count}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String">
+                            <Border Classes="tagchip">
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" MaxWidth="200" ToolTip.Tip="{Binding}" />
+                                <Button Grid.Column="1" Classes="icon" Padding="5" CommandParameter="{Binding}"
+                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveTagCommand}"
+                                        AutomationProperties.Name="{Binding ., StringFormat={l:Tr '去掉标签 {0}'}}" ToolTip.Tip="{l:Tr '从这个 mod 去掉'}">
+                                  <Path Classes="icon" Data="{StaticResource IconClose}" Width="9" Height="9" />
+                                </Button>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Button Name="DetailTagButton" Classes="link small" Content="{l:Tr '加标签'}" Margin="-6,0,0,0" VerticalAlignment="Bottom" Click="OnTagMenuClick"
+                              IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}" />
+                    </WrapPanel>
                   </StackPanel>
 
                   <!-- What keeps the mod out of the game, and the way out of it -->

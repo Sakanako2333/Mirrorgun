@@ -9,6 +9,7 @@
 - 提示哪些 mod 改了同一个文件，可以调整顺序
 - 游戏闪退或 mod 没效果时，体检会分析日志，指出可能有问题的 mod
 - 认得补丁包，中文、日文语音自动对应
+- 用标签整理和筛选 mod
 - 分组可以导出成一个文件，分享给朋友；单个 mod 可以导出成 zip
 - 支持需要 UE4SS 的脚本 mod，和需要 ronbank 的声音 mod
 - 有新版时会提醒，点一下就能更新，只换程序本身，不动 mod 和设置
@@ -35,6 +36,7 @@ A mod manager for the Steam version of Ready or Not, for Windows. Beta. The inte
 - See which mods change the same file, and change the order
 - A health check reads the logs and points at mods that may cause trouble
 - Recognises patches, and follows the voice language you use
+- Sort and filter your mods with tags
 - Export a group of mods as one file for a friend, or one mod as a zip
 - Supports script mods that need UE4SS and sound mods that need ronbank
 - Tells you about new versions and updates with one click. Only the program is replaced, not your mods or settings

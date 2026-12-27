@@ -56,21 +56,48 @@ public sealed record HealthSuspect(Guid? ModId, string Name, SuspectConfidence C
 public interface IGameLogs
 {
     GameLogs Read(GameInstall game, CancellationToken ct);
+
+    /// <summary>
+    /// Copies the logs of the last run into our own folder, because the game overwrites them with its next start, and the log of a
+    /// run that crashed is gone then. Does nothing when this run is kept already or the game is writing. Never throws.
+    /// </summary>
+    void Keep(GameInstall game) { }
 }
 
 /// <param name="Crashes">Newest first, at most 10.</param>
 public sealed record GameLogs(Ue4ssLog? Ue4ss, RonbankLog? Ronbank, IReadOnlyList<GameCrash> Crashes)
 {
     public static readonly GameLogs None = new(null, null, []);
+
+    /// <summary>Logs of runs before the last one that were kept, newest first; without the one in <see cref="Ue4ss"/>.</summary>
+    public IReadOnlyList<Ue4ssLog> Earlier { get; init; } = [];
 }
 
 /// <param name="At">When the log was last written: the end of that run.</param>
 /// <param name="StartedMods">Folder names of the script mods that were started.</param>
 /// <param name="Errors">Lines that report a real failure, without the time stamp, equal ones once, at most 50. Many normal lines contain the word "error".</param>
-public sealed record Ue4ssLog(DateTimeOffset At, string? Version, IReadOnlyList<string> StartedMods, IReadOnlyList<Ue4ssError> Errors);
+public sealed record Ue4ssLog(DateTimeOffset At, string? Version, IReadOnlyList<string> StartedMods, IReadOnlyList<Ue4ssError> Errors)
+{
+    /// <summary>
+    /// Lines that may explain something but prove nothing: warnings, failures inside UE4SS that name no file, and what mods print
+    /// themselves. Equal ones once, at most 50. For reading, never a reason to blame a mod.
+    /// </summary>
+    public IReadOnlyList<Ue4ssError> Remarks { get; init; } = [];
+
+    /// <summary>Mods that say that the host of the game has another version of them.</summary>
+    public IReadOnlyList<VersionClash> Clashes { get; init; } = [];
+}
 
 /// <param name="ModFolder">The script folder the line is about, when it names one.</param>
-public sealed record Ue4ssError(string? ModFolder, string Line);
+public sealed record Ue4ssError(string? ModFolder, string Line)
+{
+    /// <summary>How often it is in the log; numbers that change from line to line do not make it a different one.</summary>
+    public int Count { get; init; } = 1;
+}
+
+/// <summary>From a line such as "[Lua] [Syringe] Host runs Syringe v1_4_2, you run v1.5.0. Treatment requests are disabled."</summary>
+/// <param name="HostVersion">With dots, without the v.</param>
+public sealed record VersionClash(string? ModFolder, string HostVersion, string OwnVersion, string Line);
 
 /// <param name="Loaded">Banks that play, as ronbank names them ("ModBanks\Gun.bank").</param>
 /// <param name="Failed">Banks that do not, with the line that says so.</param>

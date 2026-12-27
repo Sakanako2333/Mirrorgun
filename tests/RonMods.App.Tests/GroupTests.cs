@@ -192,6 +192,21 @@ public class GroupTests
     });
 
     [Fact]
+    public Task The_profile_is_exported_with_what_is_switched_on() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        var profile = model.State!.ActiveProfile;
+        _shell.PackDestination = "/out/all.ronpack";
+        manager.LeftOut = ["坏掉的 mod"];
+        await model.ExportProfileCommand.ExecuteAsync(null);
+        Assert.Contains($"启用的 {model.State.Mods.Count(r => r.Enabled)} 个", _shell.Confirms[0]);
+        Assert.Equal(MainViewModel.PackFileName(profile.Name), _shell.SuggestedPackName);
+        Assert.Contains("ExportProfile /out/all.ronpack", manager.Calls);
+        Assert.Contains("坏掉的 mod", Assert.Single(_shell.Errors).Message);
+        Assert.Contains("/out/all.ronpack", model.ResultText);
+    });
+
+    [Fact]
     public Task Export_can_be_cancelled() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();

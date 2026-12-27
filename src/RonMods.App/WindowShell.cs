@@ -58,7 +58,7 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
 
     public Task<bool> ShowAboutAsync(AboutInfo info) => Dialogs.Dialogs.ShowAboutAsync(owner, info, OpenPageAsync);
 
-    public Task<string?> PickPackDestinationAsync(string suggestedName) => PickDestinationAsync(Tr("导出分组"), Tr("分组文件"), MainViewModel.PackExtension, suggestedName);
+    public Task<string?> PickPackDestinationAsync(string suggestedName) => PickDestinationAsync(Tr("保存分组文件"), Tr("分组文件"), MainViewModel.PackExtension, suggestedName);
 
     public Task<string?> PickZipDestinationAsync(string suggestedName) => PickDestinationAsync(Tr("导出为 zip"), Tr("zip 压缩包"), MainViewModel.ZipExtension, suggestedName);
 

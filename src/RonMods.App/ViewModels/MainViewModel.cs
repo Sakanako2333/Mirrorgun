@@ -161,6 +161,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncProfiles(state);
         UpdatePending(state);
         SyncGroups(state);
+        SyncTags(state);
         SyncRows(state);
     }
 
@@ -205,6 +206,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string DescribeNoMatches()
     {
         var search = SearchText.Trim();
+        if (HasTagFilter)
+        {
+            return search.Length == 0 && Filter == ModFilter.All && SelectedGroup is null
+                ? Trf($"没有同时带标签{ChosenTagNames()}的 mod。")
+                : Trf($"带标签{ChosenTagNames()}的 mod 里，没有同时符合其他条件的。");
+        }
         if (SelectedGroup is { } group)
         {
             return search.Length > 0 ? Trf($"分组“{group.Name}”里没有找到带“{search}”的 mod。")
@@ -276,6 +283,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CopyProfileCommand.NotifyCanExecuteChanged();
         RenameProfileCommand.NotifyCanExecuteChanged();
         DeleteProfileCommand.NotifyCanExecuteChanged();
+        ExportProfileCommand.NotifyCanExecuteChanged();
         NewGroupCommand.NotifyCanExecuteChanged();
         AddToGroupCommand.NotifyCanExecuteChanged();
         RemoveFromGroupCommand.NotifyCanExecuteChanged();
@@ -292,6 +300,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         LinkSelectedCommand.NotifyCanExecuteChanged();
         UnlinkSelectedCommand.NotifyCanExecuteChanged();
         ResolveBlockCommand.NotifyCanExecuteChanged();
+        NotifyTagCommands();
         TakeOverUe4ssCommand.NotifyCanExecuteChanged();
         ClearPlayerFilesCommand.NotifyCanExecuteChanged();
     }

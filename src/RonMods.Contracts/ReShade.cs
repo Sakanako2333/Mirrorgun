@@ -268,7 +268,13 @@ public sealed record ReShadeStatus(ReShadeFound Game, ModPackage? Core, int Need
     /// Our copy came from the installer alone, or GitHub could not be reached: without all of <see cref="ReShadePaths.StandardFiles"/>
     /// some effects do not work. Downloading ReShade puts it right.
     /// </summary>
-    public bool LacksStandard => Core is not null && Game is ReShadeFound.None or ReShadeFound.Managed && Core!.InstallFiles.Count(f => f.Kind == FileKind.ReShadeShader) < ReShadePaths.StandardFiles.Count;
+    public bool LacksStandard => Core is not null && Game is ReShadeFound.None or ReShadeFound.Managed && Core!.InstallFiles.Count(f => f.Kind == FileKind.ReShadeShader && ReShadePaths.FitsStandard(f.Target!)) < ReShadePaths.StandardFiles.Count;
+
+    /// <summary>
+    /// Shader packages that enabled presets need and that are neither in the library nor in the game. One click fetches them, together
+    /// with ReShade when that is missing as well.
+    /// </summary>
+    public IReadOnlyList<ReShadePackage> Fetchable { get; init; } = [];
 
     /// <summary>The effects do nothing until the player gets ReShade: the moment for the download button. Also when part of it is missing.</summary>
     public bool IsMissing => NeededBy > 0 && ((Game == ReShadeFound.None && Core is null) || LacksStandard);
@@ -296,6 +302,11 @@ public interface IReShadeSetup
     /// <returns>A folder with exactly these files, each checked.</returns>
     /// <exception cref="ManagerException">As for <see cref="FetchAsync"/>.</exception>
     Task<string> FetchStandardAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Downloads one shader package from its author's repository.</summary>
+    /// <returns>A folder with exactly the files of the list, at <see cref="ReShadePackageFile.Path"/>, each checked.</returns>
+    /// <exception cref="ManagerException">As for <see cref="FetchAsync"/>.</exception>
+    Task<string> FetchPackageAsync(ReShadePackage package, string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>The same for an installer the player dropped in, of any version: the manager checks the dll.</summary>
     /// <returns>Null when the file is no installer of ReShade.</returns>

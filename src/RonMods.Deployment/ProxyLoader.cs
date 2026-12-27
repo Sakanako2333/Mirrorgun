@@ -36,8 +36,8 @@ internal sealed class ProxyLoader
 
     public static ProxyLoader? Of(FileKind kind) => kind == FileKind.BankLoader ? Ronbank : kind == FileKind.ReShadeCore ? ReShade : null;
 
-    /// <summary>One of the shaders that came with our ReShade.</summary>
-    public static bool IsStandardShader(ManifestEntry entry) => entry.Kind == FileKind.ReShadeShader && entry.ModId == IModStore.ReShadeId;
+    /// <summary>One of the shaders that came with our ReShade. Not the packages that presets need: those stay ours beside any ReShade.</summary>
+    public static bool IsStandardShader(ManifestEntry entry) => entry.Kind == FileKind.ReShadeShader && entry.ModId == IModStore.ReShadeId && ReShadePaths.FitsStandard(InstallTarget.Create(entry.Root, entry.RelativePath));
 
     public static bool IsDll(FileKind kind, InstallTarget target) => Of(kind) is { } loader && PlayerStore.Same(target.RelativePath, loader.Dll);
 

@@ -393,7 +393,7 @@ public sealed partial class DemoManager : IModManager
 
         var rows = profile.Order.Where(_mods.ContainsKey).Select((id, index) => new ModRow(
             _mods[id], profile.Enabled.Contains(id), index, !touched.Contains(id) && Block(id) is null,
-            overriddenBy.GetValueOrDefault(id) ?? [], overrides.GetValueOrDefault(id) ?? []) { Blocked = Block(id), MissingShaders = MissingShadersOf(_mods[id], profile) }).ToList();
+            overriddenBy.GetValueOrDefault(id) ?? [], overrides.GetValueOrDefault(id) ?? []) { Blocked = Block(id), MissingShaders = MissingShadersOf(_mods[id], profile), FetchableShaders = FetchableOf(MissingShadersOf(_mods[id], profile)) }).ToList();
 
         ModBlock? Block(Guid id) => _game is not null && profile.Enabled.Contains(id) ? BlockOf(_mods[id]) : null;
 

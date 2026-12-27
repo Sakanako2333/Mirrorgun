@@ -442,6 +442,186 @@ public class ReShadeTests : TestBase
         Assert.Empty(W.Row(look).MissingShaders);
     }
 
+    // ---- shader packages ----
+
+    private static string[] PlacesOf(string id) => [.. ReShadePackages.ById(id)!.Files.Select(f => $"{ReShadePaths.ShaderRoot}/{f.Path}").Order(StringComparer.Ordinal)];
+    private string[] Packaged() => [.. Ours().Where(p => p.StartsWith(ReShadePaths.ShaderRoot + "/", StringComparison.Ordinal) && !Standard.Contains(p))];
+
+    [Fact]
+    public async Task One_click_brings_the_packages_a_preset_needs_and_they_are_in_the_game_only_with_it()
+    {
+        var look = Look("Look", true, "DownsampleSSAA.fx", "advancedAUTOhdr.fx", "Nobody.fx");
+        W.Store.Seed("Pack", true, ("Shaders/Tint.fx", "t"));
+        await Start();
+        Assert.Equal(["advancedautohdr", "ptho-fx"], W.State.ReShade.Fetchable.Select(p => p.Id));
+        Assert.Equal(["advancedAUTOhdr.fx", "DownsampleSSAA.fx"], W.Row(look).FetchableShaders);
+        // ReShade is missing as well: its button does it all.
+        await M.DownloadReShadeAsync(null, Ct);
+        Assert.False(Directory.Exists(W.DownloadFolder));
+        Assert.Empty(W.State.ReShade.Fetchable);
+        Assert.Equal(["Nobody.fx"], W.Row(look).MissingShaders);
+        await Apply();
+        Assert.Equal([.. PlacesOf("ptho-fx").Concat(PlacesOf("advancedautohdr")).Order(StringComparer.Ordinal)], Packaged());
+
+        await M.SetEnabledAsync([look.Id], false);
+        await Apply();
+        Assert.Empty(Packaged());
+        Assert.Contains(ReShadePaths.Dll, Ours());
+        W.FetchedPackages.Clear();
+        await M.SetEnabledAsync([look.Id], true);
+        await Apply();
+        Assert.Equal(4, Packaged().Length);
+        await M.DownloadShadersAsync(null, Ct);
+        Assert.Empty(W.FetchedPackages);
+
+        // A new dll keeps them.
+        await ImportSetup();
+        Assert.Equal(["advancedautohdr", "ptho-fx"], ReShadePackages.In(W.Store.ReShade).Order());
+        Assert.False(W.State.Preview.NeedsApply);
+        NothingLeft();
+    }
+
+    [Fact]
+    public async Task What_cannot_be_downloaded_does_not_keep_the_others_away()
+    {
+        var look = Look("Look", true, "DownsampleSSAA.fx", "AdvancedAutoHDR.fx");
+        await Start();
+        await ImportSetup();
+        W.StandardFailure = null;
+        await M.DownloadReShadeAsync(null, Ct);
+        await M.RemoveReShadeAsync();
+        await ImportSetup();
+        W.UnreachablePackages.Add("ptho-fx");
+        var problem = await Assert.ThrowsAsync<ManagerException>(() => M.DownloadShadersAsync(null, Ct));
+        Assert.Contains("有 1 个着色器包没有下载成功：Ptho-FX", problem.Message);
+        Assert.Contains("只会下载还缺的", problem.Message);
+        Assert.Equal(["DownsampleSSAA.fx"], W.Row(look).MissingShaders);
+        W.UnreachablePackages.Clear();
+        W.FetchedPackages.Clear();
+        await M.DownloadShadersAsync(null, Ct);
+        Assert.Equal(["ptho-fx"], W.FetchedPackages);
+        Assert.Empty(W.Row(look).MissingShaders);
+        Assert.False(W.State.ReShade.LacksStandard);
+        NothingLeft();
+    }
+
+    [Fact]
+    public async Task What_a_mod_brings_stays_and_what_it_lacks_comes_from_the_package()
+    {
+        // The mod has the effect, but not what the effect includes.
+        var look = W.Store.Seed("Look", true, ("Presets/look.ini", Preset("qUINT_mxao.fx")), ("Shaders/own/qUINT_mxao.fx", "#include \"qUINT_common.fxh\""));
+        await Start();
+        await M.DownloadReShadeAsync(null, Ct);
+        Assert.Equal(["quint"], W.FetchedPackages);
+        Assert.Empty(W.Row(look).MissingShaders);
+        await Apply();
+        Assert.Equal(PlacesOf("quint").Where(p => !p.EndsWith("/qUINT_mxao.fx")), Packaged());
+        Assert.False(W.State.Preview.NeedsApply);
+    }
+
+    [Fact]
+    public async Task A_package_brings_the_ones_its_effect_leans_on()
+    {
+        Look("Look", true, "uniqfx_FakeBumpMap.fx");
+        await Start();
+        await M.DownloadReShadeAsync(null, Ct);
+        Assert.Equal(["uniqfx", "immerse"], W.FetchedPackages);
+        await Apply();
+        Assert.Equal([.. PlacesOf("uniqfx").Concat(PlacesOf("immerse")).Order(StringComparer.Ordinal)], Packaged());
+    }
+
+    [Fact]
+    public async Task When_the_other_package_cannot_be_had_it_is_offered_again()
+    {
+        var look = Look("Look", true, "UniqFX_FakeBumpMap.fx", "UniqFX_Demake.fx");
+        await Start();
+        await ImportSetup();
+        W.UnreachablePackages.Add("immerse");
+        await Assert.ThrowsAsync<ManagerException>(() => M.DownloadShadersAsync(null, Ct));
+        Assert.Equal(["immerse"], W.State.ReShade.Fetchable.Select(p => p.Id));
+        Assert.Equal(["UniqFX_FakeBumpMap.fx"], W.Row(look).FetchableShaders);
+        W.UnreachablePackages.Clear();
+        await M.DownloadShadersAsync(null, Ct);
+        Assert.Empty(W.State.ReShade.Fetchable);
+        Assert.Empty(W.Row(look).MissingShaders);
+    }
+
+    [Fact]
+    public async Task A_damaged_package_does_not_take_ReShade_and_the_others_with_it()
+    {
+        Look("Look", true, "DownsampleSSAA.fx", "AdvancedAutoHDR.fx");
+        await Start();
+        await M.DownloadReShadeAsync(null, Ct);
+        await Apply();
+        var core = W.Store.ReShade!;
+        File.Delete(W.Store.GetSourcePath(core, core.Files.First(f => ReShadePackages.IdOf(f) == "ptho-fx")));
+        await M.RefreshAsync(Ct);
+        Assert.NotNull(W.State.ReShade.Core);
+        Assert.False(W.State.ReShade.IsMissing);
+        Assert.Equal(["ptho-fx"], W.State.ReShade.Fetchable.Select(p => p.Id));
+        await Apply();
+        Assert.Equal(PlacesOf("advancedautohdr"), Packaged());
+        await M.DownloadShadersAsync(null, Ct);
+        await Apply();
+        Assert.Equal(4, Packaged().Length);
+    }
+
+    [Fact]
+    public async Task What_the_player_has_beside_a_ReShade_of_their_own_is_not_covered()
+    {
+        Look("Look", true, "AdvancedAutoHDR.fx");
+        W.Inspector.ReShadeByOthers = ReShadeFound.ByHand;
+        InGame(ReShadePaths.Shaders + "/Pumbo/Color.fxh", "mine");
+        await Start();
+        await M.DownloadShadersAsync(null, Ct);
+        await Apply();
+        Assert.Equal(PlacesOf("advancedautohdr").Where(p => !p.EndsWith("/Color.fxh")), Ours());
+    }
+
+    [Fact]
+    public async Task With_a_ReShade_put_in_by_hand_only_the_packages_are_added()
+    {
+        var look = Look("Look", true, "DownsampleSSAA.fx", "Has.fx");
+        W.Inspector.ReShadeByOthers = ReShadeFound.ByHand;
+        W.Inspector.ForeignShaders.Add("has.fx");
+        await Start();
+        Assert.False(W.State.ReShade.IsMissing);
+        Assert.Equal(["ptho-fx"], W.State.ReShade.Fetchable.Select(p => p.Id));
+        await M.DownloadShadersAsync(null, Ct);
+        await Apply();
+        Assert.Equal(PlacesOf("ptho-fx"), Ours());
+        Assert.Empty(W.Row(look).MissingShaders);
+        Assert.Contains(W.State.Notices, n => n.Contains("按 Home 键"));
+    }
+
+    [Fact]
+    public async Task The_import_says_that_missing_shaders_can_be_fetched()
+    {
+        await Start();
+        await using var session = await M.BeginImportAsync([W.Archive("Look.zip", ("look.ini", Preset("DownsampleSSAA.fx", "Nobody.fx")))], Ct);
+        var issues = session.Analysis.Issues.Where(i => i.Code == IssueCode.MissingShaders).ToArray();
+        Assert.Equal([IssueSeverity.Info, IssueSeverity.Warning], issues.Select(i => i.Severity));
+        Assert.Contains("1 个没有带的着色器", issues[0].Message);
+        Assert.Contains("有 1 个找不到", issues[1].Message);
+        Assert.Contains("Nobody.fx。", issues[1].Message);
+    }
+
+    [Fact]
+    public void The_list_of_packages_makes_sense()
+    {
+        Assert.Equal(45, ReShadePackages.All.Count);
+        var files = ReShadePackages.All.SelectMany(p => p.Files).ToArray();
+        Assert.Equal(files.Length, files.Select(f => f.Path.ToLowerInvariant()).Concat(ReShadePaths.StandardFiles.Select(f => f.Path.ToLowerInvariant())).Distinct().Count() - ReShadePaths.StandardFiles.Count);
+        Assert.All(files, f => Assert.True(ReShadePaths.FitsMod(FileKind.ReShadeShader, InstallTarget.Create(TargetRoot.Game, $"{ReShadePaths.ShaderRoot}/{f.Path}")) && f.Sha256.Length == 64 && f.Size >= 0, f.Path));
+        Assert.All(ReShadePackages.All, p => Assert.True(p.Commit.Length == 40 && p.Needs.Values.SelectMany(n => n).All(n => ReShadePackages.ById(n) is not null) && p.Needs.Keys.All(p.Effects.Contains), p.Id));
+        var effects = ReShadePackages.All.SelectMany(p => p.Effects).ToArray();
+        // Never drawn twice, see AddPackages.
+        Assert.InRange(effects.Length - effects.Distinct(StringComparer.OrdinalIgnoreCase).Count(), 0, 1);
+        Assert.Equal(["uniqfx", "immerse"], ReShadePackages.For(["uniqfx_fakebumpmap.fx"]).Select(p => p.Id));
+        Assert.Null(ReShadePackages.Of("Nobody.fx"));
+        Assert.Equal(("cshade", "gshade-shaders"), (ReShadePackages.Of("cEnsor.fx")!.Id, ReShadePackages.Of("Censor.fx")!.Id));
+    }
+
     // ---- missing shaders ----
 
     [Fact]

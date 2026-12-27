@@ -116,16 +116,7 @@ public sealed partial class ModManager
     private ModPackage? Usable(ModPackage? loader, bool libraryThere) => loader is not null && (!libraryThere || IsUnchanged(loader)) ? loader : null;
 
     /// <summary>It runs in the game, so what goes there has to be the very file the player agreed to. Small enough to be read every time.</summary>
-    private bool IsUnchanged(ModPackage loader) => FilesThere(loader) && loader.InstallFiles.All(file =>
-    {
-        if (file.Sha256 is not { } known) return true;
-        try
-        {
-            using var stream = new FileStream(store.GetSourcePath(loader, file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return stream.Length == file.Size && string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), known, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    });
+    private bool IsUnchanged(ModPackage loader) => FilesThere(loader) && loader.InstallFiles.All(file => IsUnchanged(loader, file));
 
     private RonbankStatus RonbankNow(RonbankFound found, int neededBy, bool libraryThere) => new(found, Usable(store.BankLoader, libraryThere), neededBy);
 

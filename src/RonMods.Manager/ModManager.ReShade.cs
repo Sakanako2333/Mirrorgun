@@ -92,7 +92,7 @@ public sealed partial class ModManager
             return store.SetReShade(staging, check.Version, source,
             [
                 dll, new ModFile(settings, FileKind.ReShadeCore, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Settings), Encoding.UTF8.GetByteCount(text), true) { Generated = true },
-                .. AddStandard(staging, import.StandardShaders),
+                .. AddStandard(staging, import.StandardShaders), .. AddFetched(staging, import.Packages), .. CarryPackages(staging, import.Packages),
             ]);
         }, progress, ct);
     }
@@ -103,7 +103,7 @@ public sealed partial class ModManager
     /// </summary>
     private List<ModFile> AddStandard(string staging, string? downloaded)
     {
-        var known = store.ReShade is { } old ? old.InstallFiles.Where(f => f.Kind == FileKind.ReShadeShader).ToDictionary(f => f.Target!, f => store.GetSourcePath(old, f)) : [];
+        var known = store.ReShade is { } old ? old.InstallFiles.Where(f => f.Kind == FileKind.ReShadeShader && ReShadePackages.IdOf(f) is null).ToDictionary(f => f.Target!, f => store.GetSourcePath(old, f)) : [];
         var result = new List<ModFile>();
         foreach (var file in ReShadePaths.StandardFiles)
         {
@@ -134,21 +134,27 @@ public sealed partial class ModManager
     public async Task<ModPackage> DownloadReShadeAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         (string? Folder, ManagerException? Problem) standard = default;
+        // Whoever asks for ReShade wants to see the effects.
+        var wanted = RequireState().ReShade.Fetchable;
+        var packages = (Fetched: new List<FetchedPackage>(), Failed: new List<(string, string)>());
         var kept = await Download(Tr("下载 ReShade"), ReShadePaths.DownloadName, reShadeSetup is null ? null : async (folder, report, stop) =>
         {
             // From another site. ReShade is of use without them too, so both are not lost together.
             try { standard.Folder = await reShadeSetup.FetchStandardAsync(folder, report, stop).ConfigureAwait(false); }
             catch (ManagerException e) { standard.Problem = e; }
-            return await reShadeSetup.FetchAsync(folder, report, stop).ConfigureAwait(false);
+            var setup = await reShadeSetup.FetchAsync(folder, report, stop).ConfigureAwait(false);
+            packages = await FetchPackages(reShadeSetup, wanted, folder, report, stop).ConfigureAwait(false);
+            return setup;
         }, session =>
         {
             // The file was checked, so it is ReShade. Only taking it out of the zip can have failed.
             if (!session.Analysis.IsReShadeOnly)
                 throw new ManagerException(Tr("ReShade 已经下载，但取出来的 dll 读不到，可能被杀毒软件拦下了，mod 库没有改动。请在杀毒软件里允许它，再下载一次。"));
-            session.StandardShaders = standard.Folder;
+            (session.StandardShaders, session.Packages) = (standard.Folder, packages.Fetched);
         }, progress, ct).ConfigureAwait(false);
-        if (standard.Problem is { } problem && kept.InstallFiles.Count(f => f.Kind == FileKind.ReShadeShader) < ReShadePaths.StandardFiles.Count)
+        if (standard.Problem is { } problem && kept.InstallFiles.Count(f => f.Kind == FileKind.ReShadeShader && ReShadePackages.IdOf(f) is null) < ReShadePaths.StandardFiles.Count)
             throw new ManagerException(Language.Append(problem.Message, Tr("ReShade 本身已经存进 mod 库，大部分效果能用，但公共着色器没有下全，有些效果不会出现。请再点一次“下载 ReShade”。")), problem);
+        if (packages.Failed.Count > 0) throw NotAll(packages.Failed, someKept: true);
         return kept;
     }
 
@@ -163,19 +169,25 @@ public sealed partial class ModManager
     // ---- what goes into the game ----
 
     /// <summary>As ronbank: only when the place is free, and no reason to hold back a mod.</summary>
-    private void AddReShade(List<DesiredFile> files, ModPackage[] free, ReShadeFound? found, bool libraryThere)
+    private void AddReShade(List<DesiredFile> files, ModPackage[] free, EnvironmentReport? found, bool libraryThere, IReadOnlySet<InstallTarget> managed)
     {
-        if (found is not (ReShadeFound.None or ReShadeFound.Managed) || !free.Any(m => m.NeedsReShade)) return;
-        var core = Usable(store.ReShade, libraryThere);
+        if (found is null or { ReShade: ReShadeFound.OtherTool } || !free.Any(m => m.NeedsReShade) || UsableReShade(libraryThere) is not { } core) return;
+        // A ReShade put in by hand has its own dll and settings, and usually the standard shaders, but the player may not have ticked the right packages.
+        if (found.ReShade == ReShadeFound.ByHand)
+        {
+            AddPackages(files, core, found.ForeignShaders, target => !managed.Contains(target) && File.Exists(_game!.Resolve(target)));
+            return;
+        }
         // A mod's own file wins, as if the player had unpacked the mod over ReShade. An effect is known by its file name only, see OneOfEachEffect.
         var places = files.Select(f => f.Target).ToHashSet();
         var effects = files.Where(IsEffect).Select(f => HealthCheck.NameOf(f.Target.RelativePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        files.AddRange(FilesOf(core, ReShadeName, FileKind.ReShadeShader).Where(f => !places.Contains(f.Target) && !(IsEffect(f) && effects.Contains(HealthCheck.NameOf(f.Target.RelativePath)))).ToArray());
+        files.AddRange(FilesOf(core, ReShadeName, FileKind.ReShadeShader).Where(f => ReShadePaths.FitsStandard(f.Target) && !places.Contains(f.Target) && !(IsEffect(f) && effects.Contains(HealthCheck.NameOf(f.Target.RelativePath)))).ToArray());
         files.AddRange(FilesOf(core, ReShadeName, FileKind.ReShadeCore));
+        AddPackages(files, core, found.ForeignShaders, _ => false);
     }
 
     private ReShadeStatus ReShadeNow(ReShadeFound found, int neededBy, Wanted? wanted, bool libraryThere) =>
-        new(found, Usable(store.ReShade, libraryThere), neededBy, wanted is null ? null : PresetOf(wanted));
+        new(found, UsableReShade(libraryThere), neededBy, wanted is null ? null : PresetOf(wanted));
 
     /// <summary>File name of the first preset of the mod with the highest priority that has one.</summary>
     private static string? PresetOf(Wanted wanted)
@@ -187,14 +199,14 @@ public sealed partial class ModManager
 
     /// <summary>Whether ours is there and set up; another preset would be chosen by applying then, even when there is nothing to copy.</summary>
     private static DeploymentPreview WithNextPreset(DeploymentPreview preview, IDeploymentEngine engine, Wanted wanted) =>
-        wanted.ReShade == ReShadeFound.Managed && wanted.Files.Any(f => f.ModId == IModStore.ReShadeId) && PresetOf(wanted) is { } preset && engine.WouldChooseReShadePreset(preset)
+        wanted.ReShade == ReShadeFound.Managed && wanted.Files.Any(f => f.Kind == FileKind.ReShadeCore) && PresetOf(wanted) is { } preset && engine.WouldChooseReShadePreset(preset)
             ? preview with { NextPreset = preset } : preview;
 
     /// <summary>The mods are in the game by now, so whatever goes wrong here is only a notice.</summary>
     private static void ChoosePreset(Op op, IDeploymentEngine engine, Wanted wanted, bool newPresets)
     {
         if (PresetOf(wanted) is not { } preset) return;
-        if (wanted.Files.Any(f => f.ModId == IModStore.ReShadeId))
+        if (wanted.Files.Any(f => f.Kind == FileKind.ReShadeCore))
         {
             if (engine.ChooseReShadePreset(preset) is { } warning) op.Notices.Add(warning);
         }

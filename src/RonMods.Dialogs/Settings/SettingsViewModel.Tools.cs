@@ -71,7 +71,8 @@ public sealed partial class SettingsViewModel
             (ReShadeFound.ByHand, _) => (Tr("游戏里有手动装的 ReShade"),
                 Append(Trf($"{(needed ? Trf($"{mods}在用它。") : Tr("现在没有启用的 mod 需要它。"))}本工具直接用它，不会改动它。"), needed ? Tr("进游戏按 Home 键选预设。") : string.Empty), false),
             (_, { } core) => (Trf($"ReShade {Format.Ue4ssVersion(core.Version)}，已就绪，由本工具管理"),
-                needed ? Append(Trf($"{mods}需要它，应用时会一起装进游戏。"), Tr("进游戏按 Home 键，可以换预设和调整效果。")) : Tr("现在没有启用的 mod 需要它，所以不会装进游戏。"), false),
+                (needed ? Append(Trf($"{mods}需要它，应用时会一起装进游戏。"), Tr("进游戏按 Home 键，可以换预设和调整效果。")) : Tr("现在没有启用的 mod 需要它，所以不会装进游戏。"))
+                    + (ReShadePackages.In(core) is { Count: > 0 } packages ? Trf($"\n库里还有 {Format.Count(packages.Count)} 个补齐用的着色器包，预设需要时才装。") : string.Empty), false),
             (ReShadeFound.Managed, _) => (Tr("ReShade 已经移除"), Tr("下次点“应用”时从游戏里取出。需要它的 mod 还在，只是画面效果不会出现。"), needed),
             _ => (Tr("还没有 ReShade"),
                 Append(needed ? Trf($"{mods}需要它，现在看不到它们的画面效果。") : Tr("只有画面预设和着色器需要它，没有这类 mod 就不用管。"),

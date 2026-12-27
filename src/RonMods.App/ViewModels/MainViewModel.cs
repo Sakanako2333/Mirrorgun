@@ -293,6 +293,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DownloadUe4ssCommand.NotifyCanExecuteChanged();
         DownloadRonbankCommand.NotifyCanExecuteChanged();
         DownloadReShadeCommand.NotifyCanExecuteChanged();
+        DownloadShadersCommand.NotifyCanExecuteChanged();
         ExportSelectedCommand.NotifyCanExecuteChanged();
         CheckUpdatesCommand.NotifyCanExecuteChanged();
         UpdateProgramCommand.NotifyCanExecuteChanged();

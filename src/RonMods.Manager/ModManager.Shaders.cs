@@ -49,21 +49,30 @@ public sealed partial class ModManager
     /// <summary>They come with ReShade. While they are not there yet the window asks for them, so they are not missing from a mod.</summary>
     private static readonly string[] StandardNames = [.. ReShadePaths.StandardFiles.Select(f => HealthCheck.NameOf(f.Path))];
 
+    /// <summary>What the library has besides, for whoever needs it.</summary>
+    private IEnumerable<string> PackagedShaders() => store.ReShade?.InstallFiles.Where(f => ReShadePackages.IdOf(f) is not null).Select(f => HealthCheck.NameOf(f.Target!.RelativePath)) ?? [];
+
     private static IEnumerable<string> ShadersOf(IEnumerable<ModPackage> mods) =>
         mods.SelectMany(m => m.InstallFiles).Where(f => f.Kind == FileKind.ReShadeShader).Select(f => HealthCheck.NameOf(f.Target!.RelativePath));
 
-    /// <summary>Null when the effects of all presets are there. What the game folder has is known from the last look at it.</summary>
-    private AnalysisIssue? MissingInPackage(ImportMatch match, IReadOnlyDictionary<string, ReShadePreset> presets, IReadOnlyList<ModPackage> library)
+    /// <summary>Empty when the effects of all presets are there. What the game folder has is known from the last look at it.</summary>
+    private AnalysisIssue[] MissingInPackage(ImportMatch match, IReadOnlyDictionary<string, ReShadePreset> presets, IReadOnlyList<ModPackage> library)
     {
         var used = match.Analysis.Files.Where(f => f.Kind == FileKind.ReShadePreset && presets.ContainsKey(f.SourcePath)).ToArray();
-        if (used.Length == 0) return null;
+        if (used.Length == 0) return [];
         // Its files make room for the new ones.
         var others = library.Where(m => match.Relation != ExistingRelation.SameMod || m.Id != match.Existing?.Id).ToArray();
         var enabled = store.ActiveProfile.Enabled;
         var there = ShadersOf(others.Where(m => enabled.Contains(m.Id))).Concat(_state?.Environment.ForeignShaders ?? Enumerable.Empty<string>())
-            .Concat(match.Analysis.Files.Where(f => f.Kind == FileKind.ReShadeShader).Select(f => HealthCheck.NameOf((f.Target?.RelativePath ?? f.SourcePath)))).Concat(StandardNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missing = used.SelectMany(f => presets[f.SourcePath].Effects).Where(e => !there.Contains(e)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (missing.Length == 0) return null;
+            .Concat(match.Analysis.Files.Where(f => f.Kind == FileKind.ReShadeShader).Select(f => HealthCheck.NameOf((f.Target?.RelativePath ?? f.SourcePath)))).Concat(StandardNames).Concat(PackagedShaders()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var all = used.SelectMany(f => presets[f.SourcePath].Effects).Where(e => !there.Contains(e)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var paths = used.Select(f => f.SourcePath).ToArray();
+        var issues = new List<AnalysisIssue>();
+        var fetchable = reShadeSetup is null ? [] : all.Where(e => ReShadePackages.Of(e) is not null).ToArray();
+        if (fetchable.Length > 0)
+            issues.Add(new AnalysisIssue(IssueSeverity.Info, IssueCode.MissingShaders, Trf($"预设还要用到 {fetchable.Length} 个没有带的着色器，导入后在主界面点一下就能自动补齐。"), paths));
+        var missing = all.Except(fetchable).ToArray();
+        if (missing.Length == 0) return [.. issues];
 
         var names = string.Join(Tr("、"), missing.Take(MaxShadersNamed)) + (missing.Length > MaxShadersNamed ? Tr(" 等") : string.Empty);
         var message = Trf($"预设用到的着色器有 {missing.Length} 个找不到，压缩包、启用的 mod 和游戏里都没有：{names}。这几个效果不会显示，其余效果照常。请看作者的说明，把缺的着色器也装上。");
@@ -71,7 +80,7 @@ public sealed partial class ModManager
             .Where(x => x.Has.Length > 0).OrderByDescending(x => x.Has.Length).Take(MaxModsNamed).ToArray();
         if (having.Length > 0)
             message = Language.Append(message, Trf($"mod 库里没有启用的{string.Join(Tr("、"), having.Select(x => Trf($"“{x.Mod.Name}”")))}带有其中 {having.SelectMany(x => x.Has).Distinct(StringComparer.OrdinalIgnoreCase).Count()} 个，启用后就能用上。"));
-        return new AnalysisIssue(IssueSeverity.Warning, IssueCode.MissingShaders, message, used.Select(f => f.SourcePath).ToArray());
+        return [.. issues, new AnalysisIssue(IssueSeverity.Warning, IssueCode.MissingShaders, message, paths)];
     }
 
     // ---- the list ----
@@ -84,6 +93,7 @@ public sealed partial class ModManager
         var shaders = new Lazy<ILookup<string, DesiredFile>>(() => wanted.Files.Where(f => f.Kind == FileKind.ReShadeShader).ToLookup(f => HealthCheck.NameOf(f.Target.RelativePath), StringComparer.OrdinalIgnoreCase));
         var there = new Lazy<HashSet<string>>(() => shaders.Value.Select(g => g.Key).Concat(foreign).Concat(wanted.ReShade == ReShadeFound.ByHand ? [] : StandardNames).ToHashSet(StringComparer.OrdinalIgnoreCase));
         var parts = new Dictionary<string, (long, DateTime, string[])>(StringComparer.OrdinalIgnoreCase);
+        var have = new Lazy<IReadOnlySet<string>>(() => ReShadePackages.In(UsableReShade(libraryThere: true)));
         var changing = preview?.Steps.Select(s => s.Target).ToHashSet();
         var read = new Dictionary<string, (long, DateTime, ReShadePreset?)>(StringComparer.OrdinalIgnoreCase);
         // ReShade saves to the copy in the game: the player may have switched the effect off. Not when that copy is about to go.
@@ -95,7 +105,7 @@ public sealed partial class ModManager
             var row = rows[i];
             if (!row.Enabled || row.Blocked is not null) continue;
             var effects = presets[row.Mod.Id].SelectMany(f => InUse(f)?.Effects ?? []).ToArray();
-            var missing = effects.Where(e => !there.Value.Contains(e)).Concat(MissingParts(effects, shaders.Value, there.Value, parts)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var missing = effects.Where(e => !there.Value.Contains(e) || (have.Value.Count > 0 && LacksOthers(e, have.Value) && shaders.Value[e].Any(f => f.ModId == IModStore.ReShadeId))).Concat(MissingParts(effects, shaders.Value, there.Value, parts)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             if (missing.Length > 0) rows[i] = row with { MissingShaders = missing };
         }
         (_presets, _parts) = (read, parts);

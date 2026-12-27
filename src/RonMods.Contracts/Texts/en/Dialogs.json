@@ -430,5 +430,6 @@
  "不会复制或移除任何 mod 文件，只改 ReShade 的设置。": "No mod files are copied or removed. Only the settings of ReShade are changed.",
  "ReShade {0}，还差公共着色器": "ReShade {0}, standard shaders missing",
  "公共着色器没有装全，有些画面效果可能不会出现。": "Some of the standard shaders are missing, so some picture effects may not appear.",
- "点“下载 ReShade”补上，再应用一次。": "Press “Download ReShade” to add them, then apply again."
+ "点“下载 ReShade”补上，再应用一次。": "Press “Download ReShade” to add them, then apply again.",
+ "\n库里还有 {0} 个补齐用的着色器包，预设需要时才装。": "\nThe library also has {0} shader {0|package|packages}, installed only while a preset needs them."
 }

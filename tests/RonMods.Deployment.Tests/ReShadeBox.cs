@@ -45,6 +45,9 @@ internal sealed class ReShadeBox : IDisposable
     public DesiredFile Standard(string version = "1") => File(IModStore.ReShadeId, "ReShade", $"reshade/{version}", FileKind.ReShadeShader, StandardPath, "MOD standard");
     public const string StandardPath = ReShadePaths.Shaders + "/ReShade.fxh";
 
+    public DesiredFile Package() => File(IModStore.ReShadeId, "ReShade", "reshade/packages", FileKind.ReShadeShader, PackagePath, "MOD package");
+    public const string PackagePath = ReShadePaths.Shaders + "/SweetFX/CAS.fx";
+
     public static string DllText(string version = "1") => $"MOD {ReShadePaths.ContentMark} {version}";
     public static string IniText(string version = "1") => $"[GENERAL]\r\nPresetPath=.\\reshade-presets\\ReShadePreset.ini\r\nMod={version}\r\n";
     public static string PresetText(string version = "1") => $"Techniques=A@A.fx\nMOD look {version}";

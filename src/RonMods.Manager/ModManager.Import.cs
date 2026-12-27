@@ -30,6 +30,8 @@ public sealed partial class ModManager
         public ModPackage? CurrentReShade { get; init; }
         /// <summary>Folder with the standard shaders that were downloaded together with ReShade.</summary>
         public string? StandardShaders { get; set; }
+        /// <summary>The same for shader packages.</summary>
+        public IReadOnlyList<FetchedPackage> Packages { get; set; } = [];
         public volatile bool Committed;
         public volatile bool Disposed;
 
@@ -114,7 +116,7 @@ public sealed partial class ModManager
             if (only32Bit) analysis = Explain32Bit(analysis);
             var library = store.Mods.ToArray();
             var match = Compare(sources, analysis, library);
-            if (MissingInPackage(match, presets, library) is { } missing) match = match with { Analysis = match.Analysis with { Issues = [.. match.Analysis.Issues, missing] } };
+            if (MissingInPackage(match, presets, library) is { Length: > 0 } missing) match = match with { Analysis = match.Analysis with { Issues = [.. match.Analysis.Issues, .. missing] } };
             if (match.Existing is null && !hash.IsCompleted && library.Any(m => m.Source.Sha256 is not null))
                 await Task.WhenAny(hash, Task.Delay(HashWait, ct)).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();

@@ -18,10 +18,11 @@ public sealed class ReShadeSetup : IReShadeSetup
     private readonly string _dllSha256;
     private readonly ReleaseDownload _standard;
     private readonly IReadOnlyList<ReShadeStandardFile> _standardFiles;
+    private readonly Func<ReleaseFile, ReleaseDownload> _open;
 
     public ReShadeSetup()
     {
-        (_standard, _standardFiles) = (new(Standard), ReShadePaths.StandardFiles);
+        (_open, _standard, _standardFiles) = (f => new(f), new(Standard), ReShadePaths.StandardFiles);
         var release = ReShadePaths.KnownReleases[0];
         _download = new(Release(release.SetupSha256));
         _dllSha256 = release.DllSha256;
@@ -29,7 +30,7 @@ public sealed class ReShadeSetup : IReShadeSetup
 
     internal ReShadeSetup(HttpMessageHandler handler, string besideProgram, string setupSha256, string dllSha256, TimeSpan silence, IReadOnlyList<ReShadeStandardFile>? standard = null)
     {
-        (_standard, _standardFiles) = (new(Standard, handler, besideProgram, silence), standard ?? ReShadePaths.StandardFiles);
+        (_open, _standard, _standardFiles) = (f => new(f, handler, besideProgram, silence), new(Standard, handler, besideProgram, silence), standard ?? ReShadePaths.StandardFiles);
         _download = new(Release(setupSha256), handler, besideProgram, silence);
         _dllSha256 = dllSha256;
     }
@@ -42,25 +43,40 @@ public sealed class ReShadeSetup : IReShadeSetup
 
     public async Task<string> FetchStandardAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        var archive = await _standard.FetchAsync(folder, progress, ct).ConfigureAwait(false);
         var result = Path.Combine(folder, "standard");
+        await TakeOut(_standard, folder, result, _standardFiles.Select(f => new ReShadePackageFile(f.Path, f.Path, f.Size, f.Sha256)), progress, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    public async Task<string> FetchPackageAsync(ReShadePackage package, string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var result = Path.Combine(folder, package.Id);
+        // The authors' archives also have pictures and sources that are of no use here.
+        await TakeOut(_open(new(package.Name, "GitHub", package.Id + ".zip", package.Url, null, Math.Max(4L << 20, package.Download * 2)) { IsPart = true }), folder, result, package.Files, progress, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private static async Task TakeOut(ReleaseDownload download, string folder, string result, IEnumerable<ReShadePackageFile> files, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var archive = await download.FetchAsync(folder, progress, ct).ConfigureAwait(false);
         try
         {
             using var zip = ZipFile.OpenRead(archive);
-            foreach (var file in _standardFiles)
+            // Everything is in one folder named after the commit.
+            var entries = zip.Entries.Where(e => e.FullName.Contains('/')).GroupBy(e => e.FullName[(e.FullName.IndexOf('/') + 1)..], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            foreach (var file in files)
             {
-                // Everything is in one folder named after the commit.
-                if (zip.Entries.FirstOrDefault(e => e.FullName.EndsWith("/" + file.Path, StringComparison.Ordinal) && e.Length == file.Size) is not { } entry) throw _standard.NotTheRightFile();
+                if (entries.GetValueOrDefault(file.Source) is not { } entry || entry.Length != file.Size) throw download.NotTheRightFile();
                 var content = new byte[file.Size];
                 await using (var data = entry.Open()) await data.ReadExactlyAsync(content, ct).ConfigureAwait(false);
-                if (Convert.ToHexStringLower(SHA256.HashData(content)) != file.Sha256) throw _standard.NotTheRightFile();
-                var target = Path.Combine(result, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                if (Convert.ToHexStringLower(SHA256.HashData(content)) != file.Sha256) throw download.NotTheRightFile();
+                var target = Path.Combine(result, SafePath.Normalize(file.Path).Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 await File.WriteAllBytesAsync(target, content, ct).ConfigureAwait(false);
             }
         }
-        catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { throw _standard.NotTheRightFile(); }
-        return result;
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { throw download.NotTheRightFile(); }
+        finally { File.Delete(archive); }
     }
 
     public async Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)

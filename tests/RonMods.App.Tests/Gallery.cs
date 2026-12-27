@@ -238,6 +238,7 @@ internal static class Gallery
         yield return new("reshade-installed-1440", Large, Both, Pictures(DemoTool.Installed), w => Select(w, "电影感"));
         yield return new("reshade-gaps-1000", Small, Both, Pictures(DemoTool.Installed), w => Select(w, "夜间突袭"));
         yield return new("reshade-gaps-open-1440", Large, Both, Pictures(DemoTool.Installed), async w => { await Select(w, "夜间突袭"); w.Model.Detail!.ShowAllShaders = true; });
+        yield return new("reshade-fetched-1000", Small, Light, Pictures(DemoTool.Installed), async w => { await w.Model.DownloadShadersCommand.ExecuteAsync(null); await Select(w, "夜间突袭"); });
         async Task NewDefault(MainWindow w)
         {
             await w.Model.ApplyCommand.ExecuteAsync(null);

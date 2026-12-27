@@ -351,6 +351,48 @@ public sealed class ReShadeScenarios
         Assert.False(Directory.Exists(InGame(world, Win64 + "reshade-presets")) || Directory.Exists(InGame(world, Win64 + "reshade-shaders")));
     }
 
+    [Theory(DisplayName = "坏了的话：补齐的着色器没有跟着预设装进游戏，停用后留在游戏里，重启后又说缺，或随 mod 传给了别人")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Missing_shaders_are_fetched_and_come_and_go_with_the_preset(bool byHand)
+    {
+        await using var world = await World.CreateAsync(start: false, scenario: $"shader-packages-{byHand}");
+        if (byHand) FileTools.Write(InGame(world, ReShadePaths.Dll), Dll("by hand"));
+        world.Rebaseline();
+        await world.StartAppAsync();
+        await ImportSetup(world, "9.1");
+        var look = await world.ImportAsync(new ModArchive("plain", "Plain Look-7797-1-0-1796000002.zip", "", [Entry("Plain.ini", Preset("plain", "DownsampleSSAA", "AdvancedAutoHDR", "Nobody"))]));
+        var bodycam = await world.ImportAsync(Bodycam());
+        await world.EnableAsync(look, bodycam);
+        await world.ApplyAsync();
+        Assert.Equal(3, world.Row(look).MissingShaders.Count);
+        Assert.Equal(["advancedautohdr", "ptho-fx"], world.State.ReShade.Fetchable.Select(p => p.Id));
+
+        await world.Manager.DownloadShadersAsync(null, World.Ct);
+        Assert.True(world.State.Preview.NeedsApply);
+        await world.ApplyAsync();
+        var effect = InGame(world, Shaders + "Ptho-FX/DownsampleSSAA.fx");
+        Assert.True(File.Exists(effect) && File.Exists(InGame(world, Shaders + "Pumbo/Color.fxh")));
+        await world.RestartAppAsync();
+        Assert.False(world.State.Preview.NeedsApply);
+        Assert.Equal(["Nobody.fx"], world.Row(look).MissingShaders);
+        Assert.Empty(world.State.ReShade.Fetchable);
+
+        var zip = Path.Combine(world.Sandbox.Root, "look.zip");
+        await world.Manager.ExportModAsync(look.Id, null, zip, null, World.Ct);
+        using (var archive = ZipFile.OpenRead(zip)) Assert.DoesNotContain(archive.Entries, e => e.FullName.EndsWith(".fx", StringComparison.OrdinalIgnoreCase));
+
+        await world.DisableAsync(look);
+        await world.ApplyAsync();
+        Assert.False(Directory.Exists(Path.GetDirectoryName(effect)));
+        await ImportSetup(world, "9.2");
+        await world.EnableAsync(look);
+        await world.ApplyAsync();
+        Assert.True(File.Exists(effect));
+        await world.RestoreAsync();
+        world.AssertNothingElseWasTouched();
+    }
+
     [Fact(DisplayName = "坏了的话：朋友收到导出的画面预设后，装出来和我的不一样")]
     public async Task Exported_it_installs_the_same_files()
     {
@@ -377,6 +419,26 @@ public sealed class ReShadeScenarios
         await friends.ApplyAsync();
         Assert.Empty(friends.Snapshot().DifferencesFrom(mine.Snapshot()));
         await friends.RestoreAsync();
+    }
+
+    /// <summary>Goes online, only when a folder for the result is given: the game's Win64 as it would be, for trying it with the real ReShade.</summary>
+    [Theory(DisplayName = "真实的着色器包能下载和安装（没有指定输出文件夹时跳过）")]
+    [InlineData("usual", "LumaSharpen", "PD80_04_Contrast_Brightness_Saturation", "FilmicAnamorphSharpen", "qUINT_mxao", "Clarity2")]
+    [InlineData("astray", "RadiantGI", "Temporal_AA")]
+    [InlineData("uniq", "UniqFX_FakeBumpMap")]
+    public async Task The_real_packages_are_fetched(string name, params string[] effects)
+    {
+        var output = Environment.GetEnvironmentVariable("RONMODS_SHADERS");
+        Assert.SkipWhen(output is null, "RONMODS_SHADERS is not set");
+        await using var world = await World.CreateAsync(scenario: "real-shaders-" + name);
+        var look = await world.ImportAsync(new ModArchive(name, "Real Look-1-1-0-1796000003.zip", "", [Entry(name + ".ini", Preset(name, effects))]));
+        await world.EnableAsync(look);
+        await world.Manager.DownloadReShadeAsync(null, World.Ct);
+        await world.ApplyAsync();
+        Assert.Empty(world.Row(look).MissingShaders);
+        foreach (var file in Directory.GetFiles(InGame(world, GameFolders.Binaries), "*", SearchOption.AllDirectories).Where(f => f.Contains("reshade", StringComparison.OrdinalIgnoreCase) || f.EndsWith("dxgi.dll")))
+            FileTools.Write(Path.Combine(output!, name, Path.GetRelativePath(InGame(world, GameFolders.Binaries), file)), File.ReadAllBytes(file));
+        await world.RestoreAsync();
     }
 
     [Fact(DisplayName = "真实的 ReShade 安装包和预设包能导入和安装（没有提供文件时跳过）")]

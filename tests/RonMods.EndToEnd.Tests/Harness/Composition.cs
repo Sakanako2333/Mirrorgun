@@ -98,7 +98,7 @@ internal static class Composition
             locator, inspector, archives, analyzer, pakReader, priority, conflicts, planner, store, engines, groups, packs, nexus, New<IStockFileWatch>("RonMods.Game", "StockFileWatch", paths),
             // Neither goes online before somebody asks for a download, which no scenario does.
             New<IUe4ssDownload>("RonMods.Nexus", "Ue4ssDownload"), New<IRonbankDownload>("RonMods.Nexus", "RonbankDownload"), New<IGameLogs>("RonMods.Game", "GameLogReader", Path.Combine(paths.DataRoot, "logs", "game")),
-            New<IReShadeSetup>("RonMods.Nexus", "ReShadeSetup"));
+            Environment.GetEnvironmentVariable("RONMODS_SHADERS") is null ? new OfflineShaders(New<IReShadeSetup>("RonMods.Nexus", "ReShadeSetup")) : New<IReShadeSetup>("RonMods.Nexus", "ReShadeSetup"));
         return new Composed(paths, locator, inspector, archives, analyzer, pakReader, priority, conflicts, planner, store, engines, groups, packs, nexus, manager);
     }
 

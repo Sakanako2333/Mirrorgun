@@ -643,7 +643,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         using var _ = probe.Exclusive();
         probe.Hit("store.SetReShade");
         Assert.Contains(files, f => f.Target!.Equals(InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll)));
-        Assert.All(files, f => Assert.True(f.Selected && (f.Kind == FileKind.ReShadeCore ? ReShadePaths.Fits(f.Target!) : f.Kind == FileKind.ReShadeShader && ReShadePaths.FitsStandard(f.Target!)) && new FileInfo(Path.Combine(stagingFolder, f.LibraryPath)).Length == f.Size));
+        Assert.All(files, f => Assert.True(f.Selected && (f.Kind == FileKind.ReShadeCore ? ReShadePaths.Fits(f.Target!) : ReShadePaths.FitsMod(FileKind.ReShadeShader, f.Target!) && f.Kind == FileKind.ReShadeShader) && new FileInfo(Path.Combine(stagingFolder, f.LibraryPath)).Length == f.Size));
         var folder = Path.Combine(LibraryRoot, "reshade");
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
         Directory.CreateDirectory(LibraryRoot);
@@ -814,6 +814,9 @@ public sealed class World : IDisposable
     /// <summary>What "GitHub" answers; null = the good file.</summary>
     public Exception? DownloadFailure { get; set; }
     public string? DownloadFolder { get; private set; }
+    /// <summary>Ids of the shader packages that were asked for, and those that cannot be had.</summary>
+    public List<string> FetchedPackages { get; } = [];
+    public HashSet<string> UnreachablePackages { get; } = [];
     /// <summary>The same for ReShade's standard shaders.</summary>
     public Exception? StandardFailure { get; set; }
 
@@ -860,6 +863,21 @@ public sealed class World : IDisposable
                 File.WriteAllText(path, "standard " + file.Path);
             }
             return Task.FromResult(standard);
+        }
+
+        public Task<string> FetchPackageAsync(ReShadePackage package, string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        {
+            world.DownloadFolder = folder;
+            world.FetchedPackages.Add(package.Id);
+            if (world.UnreachablePackages.Contains(package.Id)) throw new ManagerException($"现在连不上 GitHub，{package.Name} 没有下载成功。");
+            var result = Path.Combine(folder, package.Id);
+            foreach (var file in package.Files)
+            {
+                var path = Path.Combine(result, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, new string('x', (int)file.Size));
+            }
+            return Task.FromResult(result);
         }
 
         public string? Unpack(string setup, string folder)

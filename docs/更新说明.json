@@ -1,4 +1,8 @@
 {
+ "1.0.0": {
+  "zh": "正式版。ReShade 预设缺的着色器可以一键补齐：Mirrorgun 会从作者的仓库下载要用的着色器包，核对后和预设一起装进游戏，停用时一起取出。ReShade 官方清单里的 511 个效果都支持。",
+  "en": "The first full release. Shaders that a ReShade preset lacks can be fetched with one click: Mirrorgun downloads the packages it needs from the authors' repositories, checks them and installs them together with the preset. All 511 effects of ReShade's own list are supported."
+ },
  "0.8.0": {
   "zh": "支持 ReShade 的画面预设：压缩包直接拖进来，点一下按钮就能下载并装好 ReShade，停用后会一起取出；在游戏里调过的效果会保留；预设缺着色器时会列出缺哪些。修正了列表滚动后往下拖 mod，画面会跳、落点偏上的问题。",
   "en": "Presets for ReShade: drag the archive in, and one button downloads and installs ReShade itself. Both leave the game when switched off, and what you change in the game is kept. Presets that lack shaders say which ones. Fixed: dragging a mod down in a scrolled list could make the list jump and drop it too high."

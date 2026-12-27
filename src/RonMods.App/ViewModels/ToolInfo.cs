@@ -9,6 +9,8 @@ internal sealed record HelperTool(string Name, string FileName, string Page)
     public static readonly HelperTool Ue4ss = new("UE4SS", Ue4ssPaths.DownloadName, Ue4ssPaths.DownloadPage);
     public static readonly HelperTool Ronbank = new("ronbank", RonbankPaths.DownloadName, RonbankPaths.DownloadPage);
     public static readonly HelperTool ReShade = new("ReShade", ReShadePaths.DownloadName, ReShadePaths.DownloadPage);
+    /// <summary>What presets need besides ReShade. No single file to get by hand.</summary>
+    public static HelperTool Shaders => new(Tr("着色器"), string.Empty, string.Empty);
 }
 
 /// <summary>What the detail panel and the list say about the tool that a part of a mod needs. The mod is installed without it too.</summary>
@@ -48,9 +50,12 @@ public static class RonbankInfo
 /// <param name="MoreNames">All others, shown on demand.</param>
 public sealed record ReShadeInfo(ToolInfo Tool, string Preset, string Missing, string MissingNames, string MoreNames, string MoreText)
 {
+    /// <summary>One click brings some of the missing shaders. Not while ReShade itself is missing: its button does both.</summary>
+    public bool CanFetch { get; init; }
+
     private const int MaxNames = 5;
 
-    public static string DownloadTip => Trf($"从 reshade.me 下载 {ReShadePaths.DownloadName}（约 4 MB），从 GitHub 下载 ReShade 的公共着色器（约 60 KB），核对无误后存进 mod 库。不会运行安装程序");
+    public static string DownloadTip => Trf($"从 reshade.me 下载 {ReShadePaths.DownloadName}（约 4 MB），从 GitHub 下载 ReShade 的公共着色器（约 60 KB）和预设要用的其他着色器，核对无误后存进 mod 库。不会运行安装程序");
 
     public bool HasPreset => Preset.Length > 0;
     public bool HasMissing => Missing.Length > 0;
@@ -65,9 +70,12 @@ public sealed record ReShadeInfo(ToolInfo Tool, string Preset, string Missing, s
         var missing = MissingOf(row, enabled);
         var more = Math.Max(0, missing.Count - MaxNames);
         return new ReShadeInfo(Describe(state.ReShade, enabled), DescribePreset(row, state, enabled, highestFirst),
-            missing.Count > 0 ? DescribeMissing(missing) : string.Empty,
+            missing.Count > 0 ? DescribeMissing(missing, row.FetchableShaders, state.ReShade.IsMissing) : string.Empty,
             string.Join('\n', missing.Take(MaxNames)), string.Join('\n', missing.Skip(MaxNames)),
-            more > 0 ? Trf($"看看另外 {Texts.Count(more)} 个") : string.Empty);
+            more > 0 ? Trf($"看看另外 {Texts.Count(more)} 个") : string.Empty)
+        {
+            CanFetch = missing.Count > 0 && row.FetchableShaders.Count > 0 && !state.ReShade.IsMissing,
+        };
     }
 
     /// <summary>For the list. Leaves the presets alone: which one is used takes a look at every mod, and this is asked for every row.</summary>
@@ -78,13 +86,20 @@ public sealed record ReShadeInfo(ToolInfo Tool, string Preset, string Missing, s
         if (tool.Hint.Length > 0) return new RowHint(tool.Hint, tool.Message);
         // Shaders that nobody could use are no news.
         if (tool.Silent || MissingOf(row, enabled) is not { Count: > 0 } missing) return null;
-        return new RowHint(Trf($"缺 {Texts.Count(missing.Count)} 个着色器"), $"{DescribeMissing(missing)}\n{string.Join('\n', missing.Take(MaxNames))}{(missing.Count > MaxNames ? "\n……" : "")}");
+        return new RowHint(Trf($"缺 {Texts.Count(missing.Count)} 个着色器"), $"{DescribeMissing(missing, row.FetchableShaders, state.ReShade.IsMissing)}\n{string.Join('\n', missing.Take(MaxNames))}{(missing.Count > MaxNames ? "\n……" : "")}");
     }
 
     private static IReadOnlyList<string> MissingOf(ModRow row, bool enabled) => enabled ? row.MissingShaders : [];
 
-    private static string DescribeMissing(IReadOnlyList<string> missing) =>
-        Trf($"还缺 {Texts.Count(missing.Count)} 个着色器，用到它们的效果不会出现，其余效果照常。想要完整的效果，看看作者的说明，装上缺的着色器：");
+    /// <summary>What a click downloads.</summary>
+    public static string FetchTip(ReShadeStatus status) =>
+        Trf($"从作者的 GitHub 仓库下载 {Texts.Count(status.Fetchable.Count)} 个着色器包（约 {Texts.Size(status.Fetchable.Sum(p => p.Download))}）：{string.Join(Tr("、"), status.Fetchable.Select(p => p.Name))}。核对无误后存进 mod 库");
+
+    private static string DescribeMissing(IReadOnlyList<string> missing, IReadOnlyList<string> fetchable, bool withReShade) =>
+        withReShade && fetchable.Count > 0 ? Trf($"还缺 {Texts.Count(missing.Count)} 个着色器，其中 {Texts.Count(fetchable.Count)} 个会和 ReShade 一起下载：")
+        : fetchable.Count == missing.Count ? Trf($"还缺 {Texts.Count(missing.Count)} 个着色器，用到它们的效果不会出现，其余效果照常。点“补齐着色器”就能自动下载：")
+        : fetchable.Count > 0 ? Trf($"还缺 {Texts.Count(missing.Count)} 个着色器，用到它们的效果不会出现，其余效果照常。其中 {Texts.Count(fetchable.Count)} 个点“补齐着色器”就能自动下载，别的要看作者的说明自己装：")
+        : Trf($"还缺 {Texts.Count(missing.Count)} 个着色器，用到它们的效果不会出现，其余效果照常。想要完整的效果，看看作者的说明，装上缺的着色器：");
 
     private static ToolInfo Describe(ReShadeStatus status, bool enabled) => (status.Game, status.Core) switch
     {

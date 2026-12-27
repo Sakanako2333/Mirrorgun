@@ -657,6 +657,8 @@
                         </StackPanel>
                         <ToggleButton Name="MoreShadersButton" Classes="link small" IsChecked="{Binding ShowAllShaders}" Content="{Binding ReShade.MoreText}" IsVisible="{Binding ReShade.HasMore, FallbackValue=False}"
                                       HorizontalAlignment="Left" Margin="-6,0,0,0" FontSize="13" />
+                        <Button Name="ShadersButton" Classes="small" Content="{l:Tr '补齐着色器'}" IsVisible="{Binding ReShade.CanFetch, FallbackValue=False}" HorizontalAlignment="Left"
+                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DownloadShadersCommand}" />
                       </StackPanel>
                     </StackPanel>
                   </Border>

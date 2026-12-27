@@ -510,7 +510,12 @@ internal static partial class HealthCheck
         if (unknown.Select(u => u.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is { Length: > 0 } names)
         {
             var some = string.Join(Tr("、"), names.Take(5)) + (names.Length > 5 ? Tr(" 等") : string.Empty);
-            message = Language.Append(message, Trf($"预设打开的效果里有 {names.Length} 个没有找到：{some}。多半是没有装它的着色器，请看作者的说明，把缺的也装上。"));
+            var have = ReShadePackages.In(facts.State.ReShade.Core);
+            var why = names.All(n => ReShadePackages.Of(n) is { } package && !have.Contains(package.Id)) ? facts.State.ReShade.IsMissing ? Tr("在主界面点“下载 ReShade”，会一起补齐。") : Tr("在主界面点“补齐着色器”就能自动下载。")
+                // The file is there, so the author of the shader has changed something since the preset was made.
+                : names.All(n => ReShadePackages.Of(n) is { } package && have.Contains(package.Id)) ? Tr("着色器已经有了，多半是它后来改了名字，这个预设是按旧版做的。其余效果不受影响，想用它可以在游戏里按 Home 键重新打开。")
+                : Tr("多半是没有装它的着色器，请看作者的说明，把缺的也装上。");
+            message = Language.Append(message, Trf($"预设打开的效果里有 {names.Length} 个没有找到：{some}。") + why);
         }
         if (log.MissingTextures.Count > 0) message = Language.Append(message, Trf($"ReShade 有 {log.MissingTextures.Count} 张图片没有找到，用到它们的效果可能不对。请看作者的说明，把缺的文件也装上。"));
         add(level, message, failed.Select(f => f.Line).Concat(unknown.Select(u => u.Line)).Concat(log.MissingTextures.Select(t => t.Line)), owners.Length == 1 && failed.All(f => f.Owner is not null) ? owners[0].Id : null);

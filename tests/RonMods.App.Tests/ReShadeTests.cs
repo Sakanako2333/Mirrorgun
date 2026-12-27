@@ -76,6 +76,51 @@ public class ReShadeTests
     });
 
     [Fact]
+    public Task Shaders_that_are_missing_are_fetched_with_one_click_and_the_rest_stays_named() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync(DemoTool.Installed);
+        var notice = Assert.Single(model.Notices, n => n.Text.Contains("着色器没有带齐"));
+        Assert.Contains("“夜间突袭画面”用到的着色器", notice.Text);
+        var link = Assert.Single(notice.Links);
+        Assert.Equal("补齐着色器", link.Text);
+        Assert.Contains("SweetFX", link.Tip);
+        Assert.Contains("GitHub", link.Tip);
+        var info = Select(model, Gaps).ReShade!;
+        Assert.True(info is { CanFetch: true, HasMissing: true, Tool.CanDownload: false });
+        Assert.Contains("“补齐着色器”就能自动下载", info.Missing);
+        Assert.Contains("别的要看作者的说明", info.Missing);
+        Assert.False(Select(model, Cinematic).ReShade!.CanFetch);
+        Assert.True(model.DownloadShadersCommand.CanExecute(null));
+
+        manager.Before = (call, _) => call == "DownloadShaders" ? throw new ManagerException("现在连不上 GitHub。") : Task.CompletedTask;
+        await model.DownloadShadersCommand.ExecuteAsync(null);
+        Assert.Contains("现在连不上 GitHub。", Assert.Single(_shell.Errors).ToString());
+        manager.Before = null;
+        await model.DownloadShadersCommand.ExecuteAsync(null);
+        Assert.StartsWith("着色器已经补齐。点“应用”后", model.ResultText);
+        Assert.DoesNotContain(model.Notices, n => n.Text.Contains("着色器没有带齐"));
+        info = Select(model, Gaps).ReShade!;
+        Assert.True(info is { CanFetch: false, HasMissing: true });
+        Assert.DoesNotContain("补齐着色器", info.Missing);
+        Assert.DoesNotContain("LumaSharpen.fx", info.MissingNames);
+    });
+
+    [Fact]
+    public Task The_button_in_the_details_can_be_pressed() => Headless.Run(async () =>
+    {
+        var window = new MainWindow(new HookedManager(DemoOptions.Instant with { ReShade = DemoTool.Installed }), new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        window.Show();
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        window.Model.SelectOnly(Row(window.Model, Gaps));
+        await Headless.Settle();
+        var button = window.Find<Button>("ShadersButton")!;
+        Assert.True(button is { IsVisible: true, IsEffectivelyEnabled: true });
+        button.Command!.Execute(null);
+        await Headless.WaitFor(() => !button.IsVisible, "download");
+        window.Close();
+    });
+
+    [Fact]
     public Task Three_missing_tools_share_one_notice_and_leave_it_one_by_one() => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync(DemoTool.Missing, DemoTool.Missing, DemoUe4ss.Missing);

@@ -21,7 +21,10 @@ public sealed partial class DemoManager
         DemoTool.ByHand => ReShadeFound.ByHand,
         DemoTool.OtherTool => ReShadeFound.OtherTool,
         _ => _inGame.Values.Any(p => p.Kind == FileKind.ReShadeCore) ? ReShadeFound.Managed : ReShadeFound.None,
-    }, _reShade, EnabledPictures(profile).Count(), TopPreset(profile));
+    }, _reShade, EnabledPictures(profile).Count(), TopPreset(profile))
+    {
+        Fetchable = _options.ReShade == DemoTool.OtherTool ? [] : ReShadePackages.For(EnabledPictures(profile).SelectMany(m => FetchableOf(MissingShadersOf(m, profile)))),
+    };
 
     private string? TopPreset(Profile profile) => EnabledPictures(profile).Reverse()
         .Select(m => m.InstallFiles.Where(f => f.Kind == FileKind.ReShadePreset).Select(f => Path.GetFileName(f.Target!.RelativePath)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault())
@@ -38,13 +41,25 @@ public sealed partial class DemoManager
         _reShade is null || _options.ReShade is DemoTool.ByHand or DemoTool.OtherTool || !EnabledPictures(profile).Any() ? []
             : _reShade.Files.Select(f => new Placed(_reShade.Id, "ReShade", f.Target!, f.Kind, f.Size));
 
-    private static IReadOnlyList<string> MissingShadersOf(ModPackage mod, Profile profile) =>
-        mod.FolderName == DemoData.PresetWithGaps && profile.Enabled.Contains(mod.Id) ? DemoData.MissingShaders : [];
+    private IReadOnlyList<string> MissingShadersOf(ModPackage mod, Profile profile) =>
+        mod.FolderName == DemoData.PresetWithGaps && profile.Enabled.Contains(mod.Id) ? DemoData.MissingShaders.Where(n => ReShadePackages.Of(n) is not { } p || !ReShadePackages.In(_reShade).Contains(p.Id)).ToArray() : [];
+
+    private static IReadOnlyList<string> FetchableOf(IReadOnlyList<string> missing) => missing.Where(n => ReShadePackages.Of(n) is not null).ToArray();
+
+    public Task DownloadShadersAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => _reShade is null ? DownloadReShadeAsync(progress, ct)
+        : _options.Offline ? throw new ManagerException(Tr("现在连不上 GitHub，着色器没有下载成功。可以再点一次。"))
+        : WorkAsync(Tr("正在下载着色器…"), progress, ct, AddPackages);
+
+    private void AddPackages() => _reShade = _reShade! with
+    {
+        Files = [.. _reShade.Files, .. ReShadePackages.For(DemoData.MissingShaders).Where(p => !ReShadePackages.In(_reShade).Contains(p.Id)).SelectMany(p => p.Files.Select(f =>
+            new ModFile($"{ReShadePackages.FolderName}/{p.Id}/{f.Path}", FileKind.ReShadeShader, DemoData.Target(TargetRoot.Game, $"{ReShadePaths.ShaderRoot}/{f.Path}"), f.Size, true)))],
+    };
 
     public async Task<ModPackage> DownloadReShadeAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (_options.Offline) throw new ManagerException(Trf($"现在连不上 reshade.me，ReShade 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来。"));
-        await WorkAsync(Trf($"正在下载 {"ReShade"}…"), progress, ct, () => _reShade = DemoData.ReShade(KnownReShade));
+        await WorkAsync(Trf($"正在下载 {"ReShade"}…"), progress, ct, () => { _reShade = DemoData.ReShade(KnownReShade); if (_mods.Values.Any(m => m.FolderName == DemoData.PresetWithGaps)) AddPackages(); });
         return _reShade!;
     }
 

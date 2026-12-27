@@ -60,7 +60,9 @@ ReShade draws effects over the picture of the game, for example a bodycam or fil
 When you turn on a preset and ReShade is missing, a “Download ReShade” button appears, and only when you press it the official version 6.9.1 (about 4 MB) is downloaded from reshade.me and checked. Only the file that is needed is taken out; the installer is never run. ReShade's standard shaders (about 60 KB), which many effects use, are downloaded from GitHub along with it. You can also download `ReShade_Setup_6.9.1.exe` yourself and drag it in without running it; then only the most used standard shader is there, and the button adds the others.
 ReShade is put into the game when an enabled mod needs it, and taken out again when none does.
 Several presets can be on at once. The one with the highest priority is used at first; press Home in the game to choose another one or to change the effects. Your choice and your changes are kept, also when you turn the mod off and on again. When the author updates the preset, the new one is used and your changed old one is put aside.
-Some presets do not bring all their shaders and are shown as missing some. Those effects do not appear, the others work. The author's page usually says what else to install.
+Many presets do not bring their shaders and are shown as missing some. Those effects do not appear, the others work.
+Press “Get missing shaders” to download them. The program knows the 45 shader packages of ReShade's own list and fetches only those your presets need, from the authors' GitHub repositories. Every file is checked and kept in the mod library. They take no row in the list, are in the game only while a preset needs them, and are never exported with a mod. When ReShade itself is missing, “Download ReShade” fetches them as well.
+Shaders that are not on that list, such as paid ones or an author's own, cannot be fetched; read the author's instructions. Some old presets use effects that were renamed since. Those do not appear either; press Home in the game to switch them on again.
 If the game already has a ReShade that you installed yourself, that one is used and its settings are not changed: press Home in the game to choose the preset. If another tool already has a `dxgi.dll` in the game's `Win64` folder, the program leaves it alone and presets have no effect.
 The effects cost graphics performance. Online, ReShade may switch off effects that need depth information; that is its own rule.
 
@@ -189,7 +191,7 @@ When you come from 0.5 and the mod library is still in the old default place, it
 
 ## Internet access
 
-To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS” or “Download ronbank”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. When you press “Download ReShade” it connects to reshade.me and GitHub and sends the same. Otherwise it does not go online. Nexus is contacted:
+To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS” or “Download ronbank”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. When you press “Download ReShade” or “Get missing shaders” it connects to reshade.me and GitHub and sends the same. Otherwise it does not go online. Nexus is contacted:
 
 - when the program starts, if at least one mod is linked to a Nexus page and was not checked for a day. Without linked mods it is not contacted.
 - when you check for updates, look up a Nexus address, or link a mod to its page.

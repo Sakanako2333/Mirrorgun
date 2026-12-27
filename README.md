@@ -1,6 +1,6 @@
 # Mirrorgun
 
-《严阵以待》（Ready or Not）Steam 版的 mod 管理器，用于 Windows。测试版。
+《严阵以待》（Ready or Not）Steam 版的 mod 管理器，用于 Windows。
 
 **[下载最新版](https://github.com/Sakanako2333/Mirrorgun/releases/latest)**：下载 `Mirrorgun-版本号-win-x64.zip`，解压到一个固定的文件夹（例如 `D:\Mirrorgun`），打开 `Mirrorgun.exe`。不用安装。`update.json` 和 `update.json.sig` 是给自动更新用的，不用下载。
 
@@ -11,7 +11,7 @@
 - 认得补丁包，中文、日文语音自动对应
 - 用标签整理和筛选 mod
 - 分组可以导出成一个文件，分享给朋友；单个 mod 可以导出成 zip
-- 支持需要 UE4SS 的脚本 mod、需要 ronbank 的声音 mod 和 ReShade 的画面预设
+- 支持需要 UE4SS 的脚本 mod、需要 ronbank 的声音 mod 和 ReShade 的画面预设，缺的工具和着色器点一下就能下载
 - 有新版时会提醒，点一下就能更新，只换程序本身，不动 mod 和设置
 - 界面有中文和英文
 
@@ -27,7 +27,7 @@ mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前�
 
 # Mirrorgun (English)
 
-A mod manager for the Steam version of Ready or Not, for Windows. Beta. The interface is in English and Simplified Chinese.
+A mod manager for the Steam version of Ready or Not, for Windows. The interface is in English and Simplified Chinese.
 
 **[Download the latest version](https://github.com/Sakanako2333/Mirrorgun/releases/latest)**: get `Mirrorgun-<version>-win-x64.zip`, extract it to a permanent folder such as `D:\Mirrorgun` and open `Mirrorgun.exe`. There is nothing to install. `update.json` and `update.json.sig` are for the automatic update; you do not need them.
 
@@ -38,7 +38,7 @@ A mod manager for the Steam version of Ready or Not, for Windows. Beta. The inte
 - Recognises patches, and follows the voice language you use
 - Sort and filter your mods with tags
 - Export a group of mods as one file for a friend, or one mod as a zip
-- Supports script mods that need UE4SS, sound mods that need ronbank, and presets for ReShade
+- Supports script mods that need UE4SS, sound mods that need ronbank, and presets for ReShade; missing tools and shaders come with one click
 - Tells you about new versions and updates with one click. Only the program is replaced, not your mods or settings
 
 Mods are kept in the `Library` folder next to the program. Do not delete it. Mods you installed by hand should be moved out of the game before you import them; the guide in the archive explains how.

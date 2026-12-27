@@ -816,7 +816,20 @@
  "默认的画面预设没有换成，原因见上面的提示。": "The default preset was not changed. The notice above says why.",
  "ReShade 的公共着色器没有装全，{0}的有些画面效果可能不会出现。点“下载 ReShade”补上，再点“应用”。": "Some of ReShade's standard shaders are missing, so some picture effects of {0} may not appear. Press “Download ReShade” to add them, then “Apply”.",
  "{0} 个 mod 的有些画面效果可能不会出现": "some picture effects of {0} {0|mod|mods} may not appear",
- "从 reshade.me 下载 {0}（约 4 MB），从 GitHub 下载 ReShade 的公共着色器（约 60 KB），核对无误后存进 mod 库。不会运行安装程序": "Downloads {0} from reshade.me (about 4 MB) and ReShade's standard shaders from GitHub (about 60 KB), checks them and keeps them in the mod library. The installer is not run",
  "它的画面效果要靠 ReShade 显示。ReShade 已经有了，但公共着色器没有装全，有些效果可能不会出现。点“下载 ReShade”补上，再应用一次。": "Its effects are drawn by ReShade. ReShade is there, but some of its standard shaders are missing, so some effects may not appear. Press “Download ReShade” to add them, then apply again.",
- "还差公共着色器": "Needs standard shaders"
+ "还差公共着色器": "Needs standard shaders",
+ "现在连不上 GitHub，着色器没有下载成功。可以再点一次。": "GitHub cannot be reached right now, so the shaders were not downloaded. You can press it again.",
+ "正在下载着色器…": "Downloading shaders…",
+ "补齐着色器": "Get missing shaders",
+ "都可以自动下载。": "All of it can be downloaded automatically.",
+ "{0}用到的着色器没有带齐，有些画面效果不会出现。点“补齐着色器”就能自动下载（约 {1}）。": "{0} did not bring all shaders, so some picture effects will not appear. Press “Get missing shaders” to download them (about {1}).",
+ "{0} 个 mod 的着色器没有带齐": "{0} {0|mod lacks|mods lack} shaders",
+ "着色器没有全部下载成功": "Not all shaders were downloaded",
+ "着色器已经补齐。": "The missing shaders are here.",
+ "点“应用”后，缺的画面效果就会出现。": "Press “Apply” and the missing effects will appear.",
+ "从 reshade.me 下载 {0}（约 4 MB），从 GitHub 下载 ReShade 的公共着色器（约 60 KB）和预设要用的其他着色器，核对无误后存进 mod 库。不会运行安装程序": "Downloads {0} from reshade.me (about 4 MB), and from GitHub ReShade's standard shaders (about 60 KB) and the other shaders your presets use. Everything is checked and kept in the mod library. The installer is not run",
+ "从作者的 GitHub 仓库下载 {0} 个着色器包（约 {1}）：{2}。核对无误后存进 mod 库": "Downloads {0} shader {0|package|packages} (about {1}) from the authors' GitHub repositories: {2}. They are checked and kept in the mod library",
+ "还缺 {0} 个着色器，用到它们的效果不会出现，其余效果照常。点“补齐着色器”就能自动下载：": "{0} {0|shader is|shaders are} missing. The effects that use them will not appear, the others work. Press “Get missing shaders” to download:",
+ "还缺 {0} 个着色器，用到它们的效果不会出现，其余效果照常。其中 {1} 个点“补齐着色器”就能自动下载，别的要看作者的说明自己装：": "{0} {0|shader is|shaders are} missing. The effects that use them will not appear, the others work. “Get missing shaders” downloads {1} of them; for the rest, see the author's instructions:",
+ "还缺 {0} 个着色器，其中 {1} 个会和 ReShade 一起下载：": "{0} {0|shader is|shaders are} missing. {1} of them will be downloaded together with ReShade:"
 }

@@ -72,7 +72,7 @@ public sealed partial class ModManager
             var files = plan.Files.ToList();
             if (choice is { Layout: { } layout }) AddUe4ss(files, free, choice, layout, found!.Ue4ss, managed);
             AddRonbank(files, free, found?.Ronbank, libraryThere);
-            AddReShade(files, free, found?.ReShade, libraryThere);
+            AddReShade(files, free, found, libraryThere, managed);
 
             // Without these mods the rest is planned anew: a file they covered may come up, or UE4SS may not be needed.
             var before = blocks.Count;

@@ -192,7 +192,7 @@ internal sealed class LoaderKind
 {
     public static readonly LoaderKind Ue4ss = new() { Id = IModStore.LoaderId, Name = "UE4SS", Role = "ue4ss", Step = "loader", Files = FileKind.Ue4ssCore, Fits = t => Ue4ssPaths.Fits(FileKind.Ue4ssCore, t) };
     public static readonly LoaderKind Ronbank = new() { Id = IModStore.BankLoaderId, Name = "ronbank", Role = "ronbank", Step = "bank-loader", Files = FileKind.BankLoader, Fits = RonbankPaths.Fits, MainFile = RonbankPaths.DllName };
-    public static readonly LoaderKind ReShade = new() { Id = IModStore.ReShadeId, Name = "ReShade", Role = "reshade", Step = "reshade", Files = FileKind.ReShadeCore, Fits = ReShadePaths.Fits, Also = (FileKind.ReShadeShader, ReShadePaths.FitsStandard), MainFile = ReShadePaths.DllName };
+    public static readonly LoaderKind ReShade = new() { Id = IModStore.ReShadeId, Name = "ReShade", Role = "reshade", Step = "reshade", Files = FileKind.ReShadeCore, Fits = ReShadePaths.Fits, Also = (FileKind.ReShadeShader, t => ReShadePaths.FitsMod(FileKind.ReShadeShader, t)), MainFile = ReShadePaths.DllName };
     public static readonly IReadOnlyList<LoaderKind> All = [Ue4ss, Ronbank, ReShade];
 
     public required Guid Id { get; init; }

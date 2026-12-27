@@ -152,7 +152,7 @@ internal static class Oracle
             if (edits?.Presets.GetValueOrDefault(Path.GetFileName(file.Target!.RelativePath)) is { } preset) expected[KeyOf(file.Target)] = (preset, "the player's version of a preset");
         if (state.ReShade.Core is { } reShade && installed.Any(m => m.InstallFiles.Any(f => f.Target!.RelativePath.Contains("/Win64/reshade-", StringComparison.Ordinal)))
             && baseline.Find($"{GameRoot}/{GameFolders.Binaries}/dxgi.dll") is null)
-            foreach (var file in reShade.InstallFiles)
+            foreach (var file in reShade.InstallFiles.Where(f => !f.LibraryPath.StartsWith("packages/", StringComparison.Ordinal)))
             {
                 // The standard shaders make way for those of a mod.
                 if (file.Kind == FileKind.ReShadeShader && expected.ContainsKey(KeyOf(file.Target!))) continue;
@@ -164,6 +164,17 @@ internal static class Oracle
                 }
                 expected[KeyOf(file.Target)] = (bytes, "ReShade from the library");
             }
+
+        // Shader packages: whole ones, for the effects that the presets in the game switch on and no mod brings. A ReShade of the player gets them too.
+        if (state.ReShade.Core is { } shelf && state.ReShade.Game != ReShadeFound.OtherTool)
+        {
+            var effects = expected.Where(e => e.Key.Contains("/reshade-presets/", StringComparison.Ordinal)).SelectMany(e => System.Text.Encoding.UTF8.GetString(e.Value.Bytes).Split('\n').Where(l => l.StartsWith("Techniques=", StringComparison.Ordinal)))
+                .SelectMany(l => l.Trim()["Techniques=".Length..].Split(',')).Select(t => t[(t.IndexOf('@') + 1)..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var brought = expected.Keys.Select(k => k[(k.LastIndexOf('/') + 1)..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var package in shelf.InstallFiles.Where(f => f.LibraryPath.StartsWith("packages/", StringComparison.Ordinal)).GroupBy(f => f.LibraryPath.Split('/')[1]))
+                if (package.Any(f => Path.GetFileName(f.LibraryPath) is var name && effects.Contains(name) && !brought.Contains(name)))
+                    foreach (var file in package) expected[KeyOf(file.Target!)] = (File.ReadAllBytes(Path.Combine(state.LibraryRoot, "reshade", file.LibraryPath.Replace('/', Path.DirectorySeparatorChar))), "a shader package that a preset needs");
+        }
 
         foreach (var (key, want) in expected.OrderBy(e => e.Key, StringComparer.Ordinal))
         {

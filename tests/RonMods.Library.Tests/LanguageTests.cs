@@ -31,7 +31,7 @@ public sealed class LanguageTests : Sandbox
     {
         var assembly = typeof(Language).Assembly;
         var values = Enumerable.Range(0, 20).Select(i => $"<{i}>").ToArray();
-        foreach (var file in assembly.GetManifestResourceNames())
+        foreach (var file in assembly.GetManifestResourceNames().Where(n => n.StartsWith("en.", StringComparison.Ordinal)))
             foreach (var (key, text) in JsonSerializer.Deserialize<Dictionary<string, string>>(assembly.GetManifestResourceStream(file)!)!)
                 Assert.False(string.IsNullOrEmpty(Language.Fill(text, values)), key);
     }

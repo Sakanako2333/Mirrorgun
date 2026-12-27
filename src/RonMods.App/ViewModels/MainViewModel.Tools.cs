@@ -32,7 +32,7 @@ public sealed partial class MainViewModel
             string List(Func<MissingTool, string> part) => string.Join(Tr("、"), missing.Select(part));
             var text = missing is [var only] ? only.Alone
                 : Append(Trf($"还差 {List(t => t.Tool.Name)}：{string.Join(Tr("，"), missing.Select(t => t.Effect))}。"),
-                    Trf($"可以自动下载，也可以自己下载 {List(t => t.Tool.FileName)} 拖进来。"));
+                    missing.Any(t => t.Tool.FileName.Length == 0) ? Tr("都可以自动下载。") : Trf($"可以自动下载，也可以自己下载 {List(t => t.Tool.FileName)} 拖进来。"));
             return (string.Join(KeySeparator, missing.Select(t => t.Key)), text, NoticeAction.Download, missing.Select(t => t.Tool).ToList());
         }
     }
@@ -56,6 +56,10 @@ public sealed partial class MainViewModel
             yield return new(HelperTool.ReShade, $"reshade|missing|{Ids(plain)}",
                 Trf($"{Subject(plain)}的画面效果不会出现，还差 ReShade（改变游戏画面的工具）。可以自动下载，也可以自己下载 {ReShadePaths.DownloadName} 拖进来。"),
                 Trf($"{Texts.Count(plain.Count)} 个 mod 的画面效果不会出现"));
+        else if (state.ReShade.Fetchable.Count > 0 && state.Mods.Where(m => m.FetchableShaders.Count > 0).ToList() is { Count: > 0 } gaps)
+            yield return new(HelperTool.Shaders, $"reshade|shaders|{string.Join(',', state.ReShade.Fetchable.Select(p => p.Id))}|{Ids(gaps)}",
+                Trf($"{Subject(gaps)}用到的着色器没有带齐，有些画面效果不会出现。点“补齐着色器”就能自动下载（约 {Texts.Size(state.ReShade.Fetchable.Sum(p => p.Download))}）。"),
+                Trf($"{Texts.Count(gaps.Count)} 个 mod 的着色器没有带齐"));
 
         static string Ids(List<ModRow> mods) => string.Join('|', mods.Select(m => m.Mod.Id.ToString()).Order(StringComparer.Ordinal));
     }
@@ -67,13 +71,28 @@ public sealed partial class MainViewModel
     private NoticeLink DownloadLink(HelperTool tool) =>
         tool == HelperTool.Ue4ss ? new(Tr("下载 UE4SS"), Tr("从 GitHub 下载官方文件（约 9 MB），核对后存进 mod 库"), DownloadUe4ssCommand)
         : tool == HelperTool.Ronbank ? new(Tr("下载 ronbank"), RonbankInfo.DownloadTip, DownloadRonbankCommand)
-        : new(Tr("下载 ReShade"), ReShadeInfo.DownloadTip, DownloadReShadeCommand);
+        : tool == HelperTool.ReShade ? new(Tr("下载 ReShade"), ReShadeInfo.DownloadTip, DownloadReShadeCommand)
+        : new(Tr("补齐着色器"), State is { } state ? ReShadeInfo.FetchTip(state.ReShade) : string.Empty, DownloadShadersCommand);
 
     [RelayCommand(CanExecute = nameof(CanImport))]
     private Task DownloadRonbankAsync() => DownloadToolAsync(HelperTool.Ronbank, _manager.DownloadRonbankAsync);
 
     [RelayCommand(CanExecute = nameof(CanImport))]
     private Task DownloadReShadeAsync() => DownloadToolAsync(HelperTool.ReShade, _manager.DownloadReShadeAsync);
+
+    [RelayCommand(CanExecute = nameof(CanImport))]
+    private Task DownloadShadersAsync() => ExclusiveAsync(async () =>
+    {
+        string? error = null;
+        var done = await RunBusyAsync(Tr("正在下载着色器…"), Tr("没有下载成功"), cancellable: true, async (progress, ct) =>
+        {
+            try { await _manager.DownloadShadersAsync(progress, ct); }
+            catch (ManagerException ex) { error = ex.Message; }
+        });
+        if (error is not null) await _shell.ShowErrorAsync(Tr("着色器没有全部下载成功"), error);
+        else if (done && State is { } state)
+            ResultText = Append(Tr("着色器已经补齐。"), state.Preview.HasChanges ? Tr("点“应用”后，缺的画面效果就会出现。") : string.Empty);
+    });
 
     /// <summary>The player's click is the consent. When it does not work, the page in the browser is offered instead.</summary>
     private Task DownloadToolAsync(HelperTool tool, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download) => ExclusiveAsync(async () =>

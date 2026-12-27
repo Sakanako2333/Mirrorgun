@@ -146,6 +146,21 @@ public class ReShadeTests
         Assert.Equal((ReShadeBox.DllText(), ReShadeBox.IniText()), (Read(box.Dll), Read(box.Ini)));
     }
 
+    [Fact]
+    public async Task Shader_packages_stay_ours_when_another_ReShade_is_put_over_ours()
+    {
+        using var box = new ReShadeBox();
+        var package = box.Package();
+        await box.Apply([.. box.Core(), package, .. box.Look()]);
+        Write(box.Dll, "MOD " + ReShadePaths.ContentMark + " of the player");
+        Assert.Contains(package.Target, box.Box.Engine().ManagedTargets);
+        await box.Apply([package, .. box.Look()]);
+        Assert.True(File.Exists(box.Box.G(ReShadeBox.PackagePath)));
+        await box.Apply();
+        Assert.False(File.Exists(box.Box.G(ReShadeBox.PackagePath)));
+        Assert.True(File.Exists(box.Dll));
+    }
+
     /// <summary>The installer of ReShade writes the very same shaders. Taking "ours" away would leave the player's ReShade without them.</summary>
     [Theory]
     [InlineData(false), InlineData(true)]

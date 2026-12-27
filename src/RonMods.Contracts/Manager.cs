@@ -19,6 +19,9 @@ public sealed record ModRow(ModPackage Mod, bool Enabled, int Order, bool Applie
     /// The rest of the preset works. Empty for every other mod.
     /// </summary>
     public IReadOnlyList<string> MissingShaders { get; init; } = [];
+
+    /// <summary>Those of <see cref="MissingShaders"/> that <see cref="IModManager.DownloadShadersAsync"/> would bring.</summary>
+    public IReadOnlyList<string> FetchableShaders { get; init; } = [];
 }
 
 /// <summary>Everything the UI needs, computed together so that it is consistent.</summary>
@@ -278,8 +281,14 @@ public interface IModManager
     Task RemoveRonbankAsync() => throw new NotSupportedException();
 
     // ---- ReShade ----
-    /// <summary>As <see cref="DownloadUe4ssAsync"/>, for ReShade.</summary>
+    /// <summary>As <see cref="DownloadUe4ssAsync"/>, for ReShade, together with <see cref="ReShadeStatus.Fetchable"/>.</summary>
     Task<ModPackage> DownloadReShadeAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>
+    /// Downloads <see cref="ReShadeStatus.Fetchable"/> from the authors' repositories and keeps them with our copy of ReShade, which is
+    /// fetched as well when there is none. They go into the game with the presets that need them.
+    /// </summary>
+    /// <exception cref="ManagerException">Some could not be fetched; the others are kept.</exception>
+    Task DownloadShadersAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Removes our copy from the library. It leaves the game with the next apply; presets and shaders stay installed but do nothing.</summary>
     Task RemoveReShadeAsync() => throw new NotSupportedException();
 

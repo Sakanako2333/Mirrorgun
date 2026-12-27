@@ -102,7 +102,7 @@ public interface IModStore
 
     static readonly Guid ReShadeId = new("e4a7c5d2-9b61-4c38-a0f5-61d28b7e93c4");
 
-    /// <summary>As <see cref="SetLoader"/>: all files are selected, of kind ReShadeCore with targets that pass <see cref="ReShadePaths.Fits"/>, or of kind ReShadeShader with <see cref="ReShadePaths.FitsStandard"/>; the dll is among them.</summary>
+    /// <summary>As <see cref="SetLoader"/>: all files are selected, of kind ReShadeCore with targets that pass <see cref="ReShadePaths.Fits"/>, or of kind ReShadeShader with <see cref="ReShadePaths.FitsMod"/>; the dll is among them.</summary>
     ModPackage SetReShade(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files) => throw new NotSupportedException();
 
     void RemoveReShade() => throw new NotSupportedException();

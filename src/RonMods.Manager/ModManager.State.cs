@@ -191,6 +191,7 @@ public sealed partial class ModManager
 
         var rows = BuildRows(mods, active, wanted, usable ? preview : null, owners, libraryMissing, conflicts);
         if (found is not null && wanted is not null && !libraryMissing) AddMissingShaders(rows, wanted, found.ForeignShaders, owners, preview);
+        if (reShade.Game != ReShadeFound.OtherTool) reShade = reShade with { Fetchable = MarkFetchable(rows, reShade.Core) };
         return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
         {

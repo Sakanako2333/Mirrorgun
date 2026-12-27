@@ -105,6 +105,23 @@ public sealed class ReShadeSetupTests : IDisposable
         Assert.Contains("GitHub", (await Assert.ThrowsAsync<ManagerException>(FetchStandard)).Message);
     }
 
+    [Fact]
+    public async Task A_package_is_taken_out_by_its_list_and_checked()
+    {
+        ReShadePackageFile File(string source, string path) => new(source, path, TextOf(source).Length, Sha(TextOf(source)));
+        var package = new ReShadePackage("tint", "Tint by Someone", "someone/tint", new string('a', 40), 500, [File("Shaders/Tint.fx", "Shaders/Tint/Tint.fx"), File("Textures/a/lut.png", "Textures/Tint/a/lut.png")]);
+        var folder = Path.Combine(_root, "temp");
+        Task<string> Fetch() => new ReShadeSetup(_server, Path.Combine(_root, "program"), "", "", TimeSpan.FromSeconds(5)).FetchPackageAsync(package, folder, null, TestContext.Current.CancellationToken);
+        _server.Answer = () => new(HttpStatusCode.OK) { Content = new ByteArrayContent(StandardZip(("Shaders/Tint.fx", TextOf("Shaders/Tint.fx")), ("tool.exe", "x"u8.ToArray()), ("Textures/a/lut.png", TextOf("Textures/a/lut.png")))) };
+        var result = await Fetch();
+        Assert.Equal(["Shaders/Tint/Tint.fx", "Textures/Tint/a/lut.png"], Directory.GetFiles(result, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(result, f).Replace('\\', '/')).Order(StringComparer.Ordinal));
+        Assert.Equal([result], Directory.GetFileSystemEntries(folder));
+        Assert.Equal($"https://github.com/someone/tint/archive/{new string('a', 40)}.zip", Assert.Single(_server.Asked).RequestUri!.ToString());
+
+        _server.Answer = () => new(HttpStatusCode.OK) { Content = new ByteArrayContent(StandardZip(("Shaders/Tint.fx", TextOf("Shaders/Tint.fX")), ("Textures/a/lut.png", TextOf("Textures/a/lut.png")))) };
+        Assert.Contains("Tint by Someone", (await Assert.ThrowsAsync<ManagerException>(Fetch)).Message);
+    }
+
     private static void HasOnlyTheDll(string path)
     {
         using var zip = ZipFile.OpenRead(path);

@@ -22,7 +22,7 @@ public sealed partial class ProfileItemViewModel(Guid id, string name) : Observa
     public Guid Id { get; } = id;
 }
 
-public enum NoticeAction { None, Environment, Preview, GameFiles, LostBackup, Ue4ssDownload, RonbankDownload, BothDownloads, TakeOver, Blocked, OtherLibrary }
+public enum NoticeAction { None, Environment, Preview, GameFiles, LostBackup, Download, TakeOver, Blocked, OtherLibrary }
 
 /// <summary>A new version of the program: a strip of its own, because among the notices it would hide behind the others.</summary>
 /// <param name="Notes">What is new; may be empty.</param>

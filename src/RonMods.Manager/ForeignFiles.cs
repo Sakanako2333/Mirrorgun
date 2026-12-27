@@ -16,7 +16,7 @@ internal sealed class ForeignFiles
     private static readonly string[] ProxyNames =
         ["dxgi.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "dinput8.dll", "dsound.dll", "opengl32.dll", "version.dll", "winhttp.dll", "winmm.dll",
          "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll"];
-    private static readonly string[] ReShadeParts = ["ReShade.ini", "reshade-shaders"];
+    private static readonly string[] ReShadeParts = [ReShadePaths.SettingsName, "ReShade.log", "reshade-shaders", ReShadePaths.PresetsName];
     private const long MaxProxySize = 64 << 20;
 
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
@@ -121,6 +121,7 @@ internal sealed class ForeignFiles
         }
         foreach (var layout in Enum.GetValues<Ue4ssLayout>())
             if (managed.Contains(Ue4ssChoice.Dll(layout))) _ours.UnionWith(Ue4ssPaths.RuntimeFiles(layout));
+        if (managed.Contains(InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll))) _ours.Add(ReShadePaths.Log);
     }
 
     private bool IsOurs(string path) => !_staying.Contains(path) && (_keep.Contains(path) || _ours.Any(o => o.EndsWith('/') ? path.StartsWith(o, StringComparison.OrdinalIgnoreCase) : path.Equals(o, StringComparison.OrdinalIgnoreCase)));
@@ -200,7 +201,7 @@ internal sealed class ForeignFiles
 
     private enum ProxyOwner { Unknown, Known, ReShade }
 
-    /// <summary>By the size of an official UE4SS release, or by the product name in the file's version information.</summary>
+    /// <summary>By the size of an official UE4SS release, by the text every ReShade has, or by the product name in the file's version information.</summary>
     private static ProxyOwner OwnerOf(string fullPath)
     {
         try
@@ -208,7 +209,9 @@ internal sealed class ForeignFiles
             var file = new FileInfo(fullPath);
             if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Length > MaxProxySize) return ProxyOwner.Unknown;
             if (Ue4ssPaths.KnownReleases.Any(r => r.ProxySize == file.Length)) return ProxyOwner.Known;
-            return ProductName(File.ReadAllBytes(file.FullName)) switch
+            var content = File.ReadAllBytes(file.FullName);
+            if (content.AsSpan().IndexOf(Encoding.ASCII.GetBytes(ReShadePaths.ContentMark)) >= 0) return ProxyOwner.ReShade;
+            return ProductName(content) switch
             {
                 "ReShade" => ProxyOwner.ReShade,
                 "UE4SS" or "RE-UE4SS" => ProxyOwner.Known,
@@ -222,18 +225,18 @@ internal sealed class ForeignFiles
     }
 
     /// <summary>
-    /// Dlls beside the game's exe that another tool put there to be loaded by the game, only to be named. The one in
-    /// ronbank's place is not among them; the environment report has it.
+    /// Dlls beside the game's exe that another tool put there to be loaded by the game, only to be named. Those in the places of
+    /// ronbank and ReShade are not among them; the environment report has them.
     /// </summary>
-    internal static IReadOnlyList<(string Path, bool IsReShade)> OtherTools(GameInstall game, EnvironmentReport environment, IReadOnlySet<InstallTarget> managed)
+    internal static IReadOnlyList<string> OtherTools(GameInstall game, EnvironmentReport environment, IReadOnlySet<InstallTarget> managed)
     {
-        var found = new List<(string, bool)>();
+        var found = new List<string>();
         var names = environment.Ue4ss.Problem == Ue4ssProblem.ProxyOfOtherTool ? ProxyNames.Append("dwmapi.dll") : ProxyNames;
-        foreach (var name in names.Where(n => !n.Equals(RonbankPaths.DllName, StringComparison.OrdinalIgnoreCase)))
+        foreach (var name in names.Except([RonbankPaths.DllName, ReShadePaths.DllName], StringComparer.OrdinalIgnoreCase))
         {
             var target = InstallTarget.Create(TargetRoot.Game, GameFolders.Binaries + "/" + name);
             var path = game.Resolve(target);
-            if (!managed.Contains(target) && File.Exists(path)) found.Add((path, OwnerOf(path) == ProxyOwner.ReShade));
+            if (!managed.Contains(target) && File.Exists(path) && OwnerOf(path) != ProxyOwner.ReShade) found.Add(path);
         }
         return found;
     }

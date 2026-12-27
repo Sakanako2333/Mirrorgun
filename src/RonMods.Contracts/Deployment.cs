@@ -15,7 +15,7 @@ public sealed record DesiredFile(Guid ModId, string ModName, string SourcePath, 
     /// A file in a script folder or of UE4SS. When it was changed after installing, the change is the player's: not
     /// drift, never overwritten or lost. Rules: docs/UE4SS设计.md 3.5.
     /// </summary>
-    public bool KeepsPlayerChanges => Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
+    public bool KeepsPlayerChanges => Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadePreset or FileKind.ReShadeCore;
 }
 
 /// <summary>Turns enabled mods + order into final targets.</summary>
@@ -69,13 +69,19 @@ public sealed record DeploymentPreview(IReadOnlyList<DeployStep> Steps, IReadOnl
     public bool HasChanges => Steps.Count > 0;
 
     /// <summary>Also true when only the records are out of date (a drifted file and nothing to copy or remove). Use this to offer "apply".</summary>
-    public bool NeedsApply => HasChanges || Drifted.Any(d => d.FixedByApply) || Unrecorded > 0;
+    public bool NeedsApply => HasChanges || Drifted.Any(d => d.FixedByApply) || Unrecorded > 0 || NextPreset is not null;
 
     /// <summary>
     /// Files that are already in the game with the right content but missing from our records (lost or damaged records).
     /// Applying only writes the records; until then these files could not be removed again.
     /// </summary>
     public int Unrecorded { get; init; }
+
+    /// <summary>
+    /// Added by the manager: applying makes this preset (file name) the current one in ReShade.ini. Null when it stays as it is. When
+    /// nothing else is to be done, the order of two presets was changed.
+    /// </summary>
+    public string? NextPreset { get; init; }
 
     /// <summary>What applying does with files the player changed or a mod created. Informative: these alone are no reason to apply.</summary>
     public IReadOnlyList<PlayerFileStep> PlayerFiles { get; init; } = [];
@@ -136,6 +142,17 @@ public interface IDeploymentEngine
     /// their files), so that the others can still be installed.
     /// </summary>
     IReadOnlyList<RefusedMod> FindTooLong(IReadOnlyList<DesiredFile> desired) => [];
+
+    /// <summary>
+    /// Makes this preset the current one, see <see cref="ReShadeSettings.WithPreset"/>. Only when the ReShade.ini in the game is
+    /// ours; it counts as changed by the player then and is kept like that. After an apply; does nothing when nothing has to change.
+    /// </summary>
+    /// <param name="preset">File name in <see cref="ReShadePaths.Presets"/>.</param>
+    /// <returns>Chinese warning when it could not be written, otherwise null. Never throws for a file problem.</returns>
+    string? ChooseReShadePreset(string preset) => null;
+
+    /// <summary>Would <see cref="ChooseReShadePreset"/> write something, with the files that are in the game now? Only reads; false when that fails.</summary>
+    bool WouldChooseReShadePreset(string preset) => false;
 
     /// <summary>An earlier run was interrupted and <see cref="RecoverAsync"/> would write to the game folder. Only looks.</summary>
     bool HasInterruptedRun => false;

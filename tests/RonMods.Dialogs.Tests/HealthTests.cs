@@ -38,7 +38,7 @@ public class HealthTests
     {
         var report = SamplesHealth.Bad();
         var model = await CheckedAsync(report with { Items = report.Items.Reverse().ToList() });
-        Assert.Equal(["游戏", "装进游戏的文件", "mod 的情况", "UE4SS 和 ronbank", "上次运行"], model.Sections.Select(s => s.Title));
+        Assert.Equal(["游戏", "装进游戏的文件", "mod 的情况", "UE4SS、ronbank 和 ReShade", "上次运行"], model.Sections.Select(s => s.Title));
         Assert.Equal([false, true], model.Sections[0].Rows.Select(r => r.IsGood));
         Assert.Equal("注意：", model.Sections[0].Rows[0].Label);
     }

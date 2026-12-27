@@ -1,10 +1,11 @@
 using System.Globalization;
+using System.Text;
 using RonMods.Contracts;
 
 namespace RonMods.Deployment;
 
 /// <summary>
-/// The part of the plan about files in script folders, of UE4SS and of ronbank that the player changed or a mod wrote.
+/// The part of the plan about files in script folders, of UE4SS, ronbank and ReShade that the player changed or a mod wrote.
 /// Such a file is only ever moved: it is in the game, or in player-files, or among the outdated ones there.
 /// </summary>
 internal sealed partial class Planner
@@ -58,9 +59,13 @@ internal sealed partial class Planner
     private Slot? _oldLoader;
     private Slot? _newLoader;
     private string? _newLoaderSha;
-    // ronbank's dll, before and after.
-    private Slot? _oldBankDll;
-    private Slot? _newBankDll;
+    // The dlls of ronbank and ReShade, before and after.
+    private readonly Dictionary<ProxyLoader, Slot> _oldProxies = [];
+    private readonly Dictionary<ProxyLoader, Slot> _newProxies = [];
+    private readonly HashSet<Guid> _modsWithPresets = [];
+    /// <summary>Where the library has ReShade's settings, before and after.</summary>
+    private readonly HashSet<string> _settingsSources = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _notByPlayer = [];
 
     private string ModsRoot(Ue4ssLayout layout) => Resolve(InstallTarget.Create(TargetRoot.Game, Ue4ssPaths.ModsRoot(layout)));
 
@@ -79,7 +84,8 @@ internal sealed partial class Planner
                 _entryTargets.Add(slot.Target.Key);
                 if (FolderOf(entry.Kind, slot.Target) is { } folder) _oldFolders.TryAdd(folder.Id, folder);
                 if (PlayerStore.IsLoaderDll(entry.Kind, slot.Target)) _oldLoader = slot;
-                if (PlayerStore.IsBankDll(entry.Kind, slot.Target)) _oldBankDll = slot;
+                if (ProxyLoader.IsDll(entry.Kind, slot.Target)) _oldProxies[ProxyLoader.Of(entry.Kind)!] = slot;
+                if (entry.Kind == FileKind.ReShadeCore && ProxyLoader.IsSettings(slot.Target)) _settingsSources.Add(entry.SourcePath);
                 if (slot.Key is not null && slot.Desired is null) _leaving.TryAdd(slot.Key.Id, slot);
             }
             if (slot.Desired is { } file)
@@ -87,7 +93,9 @@ internal sealed partial class Planner
                 _wantedTargets.Add(slot.Target.Key);
                 if (FolderOf(file.Kind, slot.Target) is { } folder) _wantedFolders.TryAdd(folder.Id, folder);
                 if (PlayerStore.IsLoaderDll(file.Kind, slot.Target)) _newLoader = slot;
-                if (PlayerStore.IsBankDll(file.Kind, slot.Target)) _newBankDll = slot;
+                if (ProxyLoader.IsDll(file.Kind, slot.Target)) _newProxies[ProxyLoader.Of(file.Kind)!] = slot;
+                if (file.Kind == FileKind.ReShadeCore && ProxyLoader.IsSettings(slot.Target)) _settingsSources.Add(file.SourcePath);
+                if (file.Kind == FileKind.ReShadePreset) _modsWithPresets.Add(file.ModId);
             }
         }
     }
@@ -97,8 +105,8 @@ internal sealed partial class Planner
     /// <summary>Null when the file is to be treated like any other: nothing of the player's is involved.</summary>
     private Incoming? DecidePlayerFile(Slot slot, DesiredFile file)
     {
-        // Only the library's copy of ronbank's dll ever goes into the game, whatever is among the kept files.
-        if (PlayerStore.IsBankDll(file.Kind, file.Target)) return null;
+        // Only the library's copy of ronbank's or ReShade's dll ever goes into the game, whatever is among the kept files.
+        if (ProxyLoader.IsDll(file.Kind, file.Target)) return null;
         var decided = DecideCurrent(slot, file);
         return decided is null or Incoming.Needed && Revive(slot, file) ? Incoming.Carry : decided;
     }
@@ -142,9 +150,9 @@ internal sealed partial class Planner
             return Incoming.Needed;
         }
 
-        if (slot.Stat is not null && (FolderOf(file.Kind, slot.Target) is { } here ? _oldFolders.ContainsKey(here.Id) : file.Kind == FileKind.BankLoader && _oldBankDll is not null))
+        if (slot.Stat is not null && (FolderOf(file.Kind, slot.Target) is { } here ? _oldFolders.ContainsKey(here.Id) : ProxyLoader.Of(file.Kind) is { } proxy && _oldProxies.ContainsKey(proxy)))
         {
-            // The mod (or the player, beside our ronbank) made this file so far, or it was there before us; the new version brings one of the same name.
+            // The mod (or the player, beside our ronbank or ReShade) made this file so far, or it was there before us; the new version brings one of the same name.
             if (SameAsSource(slot, file)) return null;
             RequireSource(file);
             // Code that was there before us is backed up like any other file in the way.
@@ -263,7 +271,8 @@ internal sealed partial class Planner
         {
             var folder = FolderOf(entry!.Kind, slot.Target);
             var stillWanted = entry.Kind == FileKind.Ue4ssCore ? _newLoader is not null
-                : entry.Kind == FileKind.BankLoader ? _newBankDll is not null
+                : ProxyLoader.Of(entry.Kind) is { } proxy ? _newProxies.ContainsKey(proxy)
+                : entry.Kind == FileKind.ReShadePreset ? _modsWithPresets.Contains(entry.ModId)
                 : folder is not null && (_wantedFolders.ContainsKey(folder.Id) || _wantedFolders.ContainsKey(folder.Elsewhere.Id));
             if (slot.Outdated)
             {
@@ -273,7 +282,7 @@ internal sealed partial class Planner
             {
                 Retire(slot.Path, key, slot.Stat!.Size, replaced: false, entry.Sha256);
             }
-            else if (stillWanted && entry is { Kind: FileKind.BankLoader, HasBackup: false })
+            else if (stillWanted && ProxyLoader.Of(entry.Kind) is not null && !entry.HasBackup)
             {
                 // The new version has no settings file; the player's works with it all the same.
                 _plan.PlayerFiles.Add(new PlayerFileStep(PlayerFileAction.Keep, key.Folder, key.Path));
@@ -375,6 +384,7 @@ internal sealed partial class Planner
             return;
         }
         MoveIntoStore(from, to, size);
+        NoteIfOnlyOurs(key, from);
         var loader = PlayerStore.Same(key.Folder, PlayerStore.LoaderFolder) && PlayerStore.Same(key.Path, PlayerStore.SettingsFile) ? _oldLoader?.Entry!.Sha256 : null;
         store.Added.Add(new StoreIndexFile(key.Path, original, loader));
         store.Changed = true;
@@ -404,7 +414,7 @@ internal sealed partial class Planner
         }
         _plan.PlayerFiles.Add(new PlayerFileStep(PlayerFileAction.Outdated, key.Folder, key.Path));
         // Settings are never taken back by themselves, see Revive.
-        var back = original is null || Ue4ssPaths.IsPlayerEditable(InGame($"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{key.Folder}/{key.Path}")) ? "" : Tr("以后装回原来那个版本时会自动放回。");
+        var back = original is null || !PlayerStore.IsPreset(key) && Ue4ssPaths.IsPlayerEditable(InGame($"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{key.Folder}/{key.Path}")) ? "" : Tr("以后装回原来那个版本时会自动放回。");
         _plan.Warnings.Add(replaced switch
         {
             true => Trf($"你改过的 {key.Folder}/{key.Path} 换成了新版，旧的在 {to}，需要的话请重新改一遍。") + back,
@@ -422,6 +432,7 @@ internal sealed partial class Planner
     private void TakeOut(StoredFile stored)
     {
         MarkGone(stored);
+        NoteIfOnlyOurs(new PlayerKey(stored.Store.Folder, stored.Path), stored.FullPath);
         _plan.PlayerFiles.Add(new PlayerFileStep(PlayerFileAction.PutBack, stored.Store.Folder, stored.Path));
     }
 
@@ -523,7 +534,8 @@ internal sealed partial class Planner
                 if (!stored.Gone && stored.Original is not null && !stored.Path.StartsWith(PlayerStore.SameNamePrefix, StringComparison.OrdinalIgnoreCase)) RetireStored(stored, replaced: false);
         }
         FinishLoader(loaderNow, slots, inUse);
-        FinishBankLoader(next.Select(e => e.Target).ToList(), next.Any(e => PlayerStore.IsBankDll(e.Entry.Kind, e.Target)));
+        var recorded = next.Select(e => e.Target).ToHashSet();
+        foreach (var proxy in ProxyLoader.All) FinishProxyLoader(proxy, recorded, next.Any(e => e.Entry.Kind == proxy.Kind && ProxyLoader.IsDll(e.Entry.Kind, e.Target)));
         WriteIndexes();
         SaySummary();
     }
@@ -606,7 +618,7 @@ internal sealed partial class Planner
             if (!_wantedTargets.Contains(file.Target.Key) && !busy.Contains(file.Path)) _plan.FoundFiles.Add(new DirRef(file.Target.Root, file.Target.RelativePath));
     }
 
-    // ---------- UE4SS and ronbank themselves ----------
+    // ---------- UE4SS, ronbank and ReShade themselves ----------
 
     private List<(string Path, InstallTarget Target, long Size)> RuntimeFiles(IReadOnlyList<string> names, List<string> folders)
     {
@@ -678,25 +690,22 @@ internal sealed partial class Planner
             MoveIntoStore(path, Path.Combine(logs, target.RelativePath[(root.Length + 1)..].Replace('/', Path.DirectorySeparatorChar)), size);
     }
 
-    private void SkipBankLoader(DesiredFile file, string reason)
+    private void SkipProxyLoader(DesiredFile file, string reason)
     {
         _plan.Skipped.Add(new SkippedFile(file.Target, file.ModId, reason));
         // That another program replaced it was said already.
-        if (!_bankDllReplaced) _plan.Warnings.Add(reason);
+        if (!_replacedProxies.GetValueOrDefault(ProxyLoader.Of(file.Kind)!)) _plan.Warnings.Add(reason);
     }
 
-    private static string TakenReason(string path, DesiredFile file) =>
-        Trf($"游戏里已经有 {path}，不是管理器放的，所以没有动它，也没有装入 mod 库里的 {file.ModName}。如果它不是 ronbank，需要 ronbank 的声音不会播放。");
-
     /// <summary>
-    /// The same rule as in <see cref="WithoutBlockedBankLoader"/>, for the state of the disk the plan is made from: a dll that
+    /// The same rule as in <see cref="WithoutBlockedProxy"/>, for the state of the disk the plan is made from: a dll that
     /// came in between must not be taken for ours or for an original of the game.
     /// </summary>
-    private void RefuseTakenBankDll(List<Slot> slots)
+    private void RefuseTakenDll(ProxyLoader loader, List<Slot> slots)
     {
-        if (slots.Find(s => s is { Entry: null, Stat: not null, Desired: { } file } && PlayerStore.IsBankDll(file.Kind, file.Target)) is not { } dll) return;
-        SkipBankLoader(dll.Desired!, TakenReason(dll.Path, dll.Desired!));
-        foreach (var slot in slots.Where(s => s.Desired is { Kind: FileKind.BankLoader }))
+        if (slots.Find(s => s is { Entry: null, Stat: not null, Desired: { } file } && file.Kind == loader.Kind && ProxyLoader.IsDll(file.Kind, file.Target)) is not { } dll) return;
+        SkipProxyLoader(dll.Desired!, loader.PlaceIsTaken(dll.Path, dll.Desired!.ModName));
+        foreach (var slot in slots.Where(s => s.Desired?.Kind == loader.Kind))
         {
             slot.Desired = null;
             if (slot.Entry is null) slot.Key = null;
@@ -704,54 +713,56 @@ internal sealed partial class Planner
     }
 
     /// <summary>
-    /// ronbank's dll is only ever put into an empty place: a dsound.dll we did not install belongs to somebody else, also
-    /// when it is ronbank, and is neither replaced nor taken into the records. Then the settings are left out too, so
-    /// that they do not change how the other one works. The sounds of the mods are installed all the same.
+    /// The dll of ronbank or ReShade is only ever put into an empty place: a dsound.dll or dxgi.dll we did not install belongs to
+    /// somebody else, also when it is the same program, and is neither replaced nor taken into the records. Then the settings are
+    /// left out too, so that they do not change how the other one works. What the mods bring for it is installed all the same.
     /// </summary>
-    private IReadOnlyList<DesiredFile> WithoutBlockedBankLoader(IReadOnlyList<DesiredFile> desired, Dictionary<string, Slot> byKey)
+    private IReadOnlyList<DesiredFile> WithoutBlockedProxy(ProxyLoader loader, IReadOnlyList<DesiredFile> desired, Dictionary<string, Slot> byKey)
     {
-        var files = desired.Where(f => f.Kind == FileKind.BankLoader).ToList();
+        var files = desired.Where(f => f.Kind == loader.Kind).ToList();
         if (files.Count == 0) return desired;
         foreach (var file in files) Validate(file);
-        var dll = files.Find(f => PlayerStore.IsBankDll(f.Kind, f.Target)) ?? files[0] with { Target = InGame(RonbankPaths.Dll) };
+        var dll = files.Find(f => ProxyLoader.IsDll(f.Kind, f.Target)) ?? files[0] with { Target = InGame(loader.Dll) };
         var path = Resolve(dll.Target);
-        var reason = !byKey.ContainsKey(dll.Target.Key) && _fs.Stat(path) is not null ? TakenReason(path, dll)
+        var reason = !byKey.ContainsKey(dll.Target.Key) && _fs.Stat(path) is not null ? loader.PlaceIsTaken(path, dll.ModName)
             : PathProblem(dll.Target, path) is { } problem ? Trf($"不能写入 {path}：{problem}。所以 {dll.ModName} 没有装进游戏，其他 mod 不受影响。")
             : null;
         if (reason is not null)
         {
-            SkipBankLoader(dll, reason);
-            return desired.Where(f => f.Kind != FileKind.BankLoader).ToList();
+            SkipProxyLoader(dll, reason);
+            return desired.Where(f => f.Kind != loader.Kind).ToList();
         }
-        // ronbank works without its settings file.
+        // Both work without their settings file.
         if (files.Find(f => !f.Target.Equals(dll.Target)) is not { } settings || PathProblem(settings.Target, Resolve(settings.Target)) is not { } why) return desired;
-        SkipBankLoader(settings, Trf($"不能写入 {Resolve(settings.Target)}：{why}。所以 {settings.ModName} 的设置文件没有装进游戏，其他文件不受影响。"));
+        SkipProxyLoader(settings, Trf($"不能写入 {Resolve(settings.Target)}：{why}。所以 {settings.ModName} 的设置文件没有装进游戏，其他文件不受影响。"));
         return desired.Where(f => f != settings).ToList();
     }
 
     /// <param name="recorded">Targets with an entry from now on.</param>
     /// <param name="stays">Our dll is in the game after this run.</param>
-    private void FinishBankLoader(List<InstallTarget> recorded, bool stays)
+    private void FinishProxyLoader(ProxyLoader loader, HashSet<InstallTarget> recorded, bool stays)
     {
         // Also when another program replaced our dll: what lies beside it goes with that one now.
-        if (!stays && _oldBankDll is null) return;
-        var settings = InGame(RonbankPaths.Settings);
+        var wasThere = _oldProxies.ContainsKey(loader);
+        if (!stays && !wasThere) return;
+        var settings = InGame(loader.Settings);
+        var settingsKey = PlayerStore.KeyOf(loader.Kind, settings);
         // The log, and settings the player wrote beside a ronbank that came without any.
-        var loose = RuntimeFiles([RonbankPaths.Log, RonbankPaths.Settings], []).Where(f => !_entryTargets.Contains(f.Target.Key) && !recorded.Contains(f.Target)).ToList();
-        if (stays && _oldBankDll is not null)
+        var loose = RuntimeFiles([loader.Log, loader.Settings], []).Where(f => !_entryTargets.Contains(f.Target.Key) && !recorded.Contains(f.Target)).ToList();
+        if (stays && wasThere)
         {
             _plan.FoundFiles.AddRange(_manifest.FoundFiles.Where(f => loose.Any(l => l.Target.Equals(InstallTarget.Create(f.Root, f.RelativePath)))));
         }
         else if (stays)
         {
             _plan.FoundFiles.AddRange(loose.Select(f => new DirRef(f.Target.Root, f.Target.RelativePath)));
-            if (!recorded.Contains(settings) && StoreOf(PlayerStore.BankLoaderFolder).Files.FirstOrDefault(f => !f.Gone && PlayerStore.Same(f.Path, RonbankPaths.SettingsName)) is { } stored) Refill(stored, settings);
+            if (!recorded.Contains(settings) && StoreOf(loader.Folder).Files.FirstOrDefault(f => !f.Gone && PlayerStore.Same(f.Path, settingsKey.Path)) is { } stored) Refill(stored, settings);
         }
         else
         {
             var made = loose.Where(f => !_found.Contains(f.Target.Key)).ToList();
-            foreach (var file in made.Where(f => f.Target.Equals(settings))) Keep(file.Path, PlayerStore.KeyOf(FileKind.BankLoader, settings), file.Size, null);
-            StoreLogs(made.Where(f => !f.Target.Equals(settings)).ToList(), PlayerStore.BankLoaderFolder, GameFolders.Binaries);
+            foreach (var file in made.Where(f => f.Target.Equals(settings))) Keep(file.Path, settingsKey, file.Size, null);
+            StoreLogs(made.Where(f => !f.Target.Equals(settings)).ToList(), loader.Folder, GameFolders.Binaries);
         }
     }
 
@@ -764,9 +775,27 @@ internal sealed partial class Planner
     private void SayKept(PlayerKey key, DesiredFile file) =>
         _plan.Warnings.Add(Trf($"保留了你改过的 {key.Folder}/{key.Path}。新版自带的那份在 mod 库里：{file.SourcePath}。"));
 
+    /// <summary>ReShade.ini in which only we chose a preset is kept like any other, but the player must not hear that they changed it.</summary>
+    private void NoteIfOnlyOurs(PlayerKey key, string path)
+    {
+        if (key.Folder != ProxyLoader.ReShade.Folder || !PlayerStore.Same(key.Path, ReShadePaths.SettingsName)) return;
+        try
+        {
+            if (_fs.ReadAll(path) is not { } data) return;
+            var text = Encoding.UTF8.GetString(data);
+            // The library's copy may be gone already; it is made from the default settings.
+            if (ReShadeSettings.OnlyPresetChosen(text, ReShadePaths.DefaultSettings) ||
+                _settingsSources.Any(s => _fs.ReadAll(s) is { } original && ReShadeSettings.OnlyPresetChosen(text, Encoding.UTF8.GetString(original)))) _notByPlayer.Add(key.Id);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Only a message depends on it.
+        }
+    }
+
     private void SaySummary()
     {
-        foreach (var group in _plan.PlayerFiles.Where(f => f.Action is PlayerFileAction.Store or PlayerFileAction.PutBack).GroupBy(f => (f.Action, f.Folder)))
+        foreach (var group in _plan.PlayerFiles.Where(f => f.Action is PlayerFileAction.Store or PlayerFileAction.PutBack && !_notByPlayer.Contains(new PlayerKey(f.Folder, f.Path).Id)).GroupBy(f => (f.Action, f.Folder)))
         {
             var names = string.Join(Tr("、"), group.Take(3).Select(f => f.Path)) + (group.Count() > 3 ? Trf($" 等 {group.Count()} 个文件") : "");
             _plan.Warnings.Add(group.Key.Action == PlayerFileAction.Store

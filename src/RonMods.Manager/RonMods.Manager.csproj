@@ -3,4 +3,9 @@
     <ProjectReference Include="../RonMods.Contracts/RonMods.Contracts.csproj" />
     <InternalsVisibleTo Include="RonMods.Manager.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- From https://github.com/crosire/reshade-shaders, CC0-1.0, unchanged. -->
+    <EmbeddedResource Include="Assets/ReShade.fxh" LogicalName="ReShade.fxh" />
+  </ItemGroup>
+
 </Project>

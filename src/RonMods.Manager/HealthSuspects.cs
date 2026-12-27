@@ -49,6 +49,15 @@ internal static partial class HealthSuspects
         return OnlyOwner(facts, target => target.Root == TargetRoot.Game && target.RelativePath.Equals(path, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <param name="effect">Full path, as ReShade writes it.</param>
+    internal static ModPackage? OwnerOfShader(HealthFacts facts, string effect)
+    {
+        const string folder = "/reshade-shaders/";
+        var path = effect.Replace('\\', '/');
+        return path.LastIndexOf(folder, StringComparison.OrdinalIgnoreCase) is >= 0 and var at
+            ? OnlyOwner(facts, target => target.Root == TargetRoot.Game && target.RelativePath.Equals(ReShadePaths.ShaderRoot + "/" + path[(at + folder.Length)..], StringComparison.OrdinalIgnoreCase)) : null;
+    }
+
     private static ModPackage? OnlyOwner(HealthFacts facts, Func<InstallTarget, bool> which)
     {
         var owners = facts.Owners.Where(o => which(o.Key)).Select(o => o.Value).Distinct().ToArray();

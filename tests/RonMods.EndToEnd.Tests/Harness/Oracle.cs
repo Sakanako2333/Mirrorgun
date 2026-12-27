@@ -33,6 +33,8 @@ internal static class Oracle
     public static string LibraryFile(ManagerState state, ModPackage mod, ModFile file) =>
         Path.Combine(state.LibraryRoot, "mods", mod.FolderName, file.LibraryPath.Replace('/', Path.DirectorySeparatorChar));
 
+    private static bool IsEffect(ModFile file) => file.Kind == FileKind.ReShadeShader && file.LibraryPath.EndsWith(".fx", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsExtraBank(InstallTarget target) => target.RelativePath.StartsWith(GameFolders.Fmod + "/ModBanks/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Enabled mods of the active profile, lowest priority first.</summary>
@@ -92,6 +94,8 @@ internal static class Oracle
             // Script folders are never mixed, so they are added as a whole below.
             foreach (var file in mod.InstallFiles.Where(f => f.Kind != FileKind.Ue4ssMod || Ue4ssPaths.ModFolder(f.Target!) is null))
             {
+                // ReShade would draw an effect once per file of its name, wherever it lies. The test shaders do not include each other's .fx.
+                if (IsEffect(file) && installed.Skip(installed.IndexOf(mod) + 1).SelectMany(m => m.InstallFiles).Any(f => IsEffect(f) && Path.GetFileName(f.LibraryPath).Equals(Path.GetFileName(file.LibraryPath), StringComparison.OrdinalIgnoreCase))) continue;
                 if (file.Kind == FileKind.Pak && replaced.Contains(Path.GetFileName(file.LibraryPath))) continue;
                 if (file.Language is { } language && !IsSpoken(language.Language, file)) continue;
                 var source = LibraryFile(state, mod, file);
@@ -143,6 +147,24 @@ internal static class Oracle
                 expected[KeyOf(file.Target!)] = (file.Target!.RelativePath.EndsWith(".ini", StringComparison.Ordinal) && edits?.RonbankSettings is { } own
                     ? own : File.ReadAllBytes(Path.Combine(state.LibraryRoot, "ronbank", file.LibraryPath.Replace('/', Path.DirectorySeparatorChar))), "ronbank from the library");
 
+        // ReShade: the same, for presets and shaders. A preset can be the player's; in the settings we choose the preset and nothing else.
+        foreach (var file in installed.SelectMany(m => m.InstallFiles).Where(f => f.Kind == FileKind.ReShadePreset))
+            if (edits?.Presets.GetValueOrDefault(Path.GetFileName(file.Target!.RelativePath)) is { } preset) expected[KeyOf(file.Target)] = (preset, "the player's version of a preset");
+        if (state.ReShade.Core is { } reShade && installed.Any(m => m.InstallFiles.Any(f => f.Target!.RelativePath.Contains("/Win64/reshade-", StringComparison.Ordinal)))
+            && baseline.Find($"{GameRoot}/{GameFolders.Binaries}/dxgi.dll") is null)
+            foreach (var file in reShade.InstallFiles)
+            {
+                // The standard shaders make way for those of a mod.
+                if (file.Kind == FileKind.ReShadeShader && expected.ContainsKey(KeyOf(file.Target!))) continue;
+                var bytes = File.ReadAllBytes(Path.Combine(state.LibraryRoot, "reshade", file.LibraryPath.Replace('/', Path.DirectorySeparatorChar)));
+                if (file.Target!.RelativePath.EndsWith(".ini", StringComparison.Ordinal))
+                {
+                    bytes = edits?.ReShadeSettings ?? bytes;
+                    if (actual.Find(KeyOf(file.Target)) is { } now && WithoutChoice(now.Bytes).SequenceEqual(WithoutChoice(bytes))) bytes = now.Bytes;
+                }
+                expected[KeyOf(file.Target)] = (bytes, "ReShade from the library");
+            }
+
         foreach (var (key, want) in expected.OrderBy(e => e.Key, StringComparer.Ordinal))
         {
             var have = actual.Find(key);
@@ -163,4 +185,8 @@ internal static class Oracle
             .Select(f => $"empty voice folder left behind, this character is now silent: {f}"));
         return new OracleVerdict(problems, notes);
     }
+
+    /// <summary>ReShade.ini without the current preset and without our own section.</summary>
+    private static IEnumerable<string> WithoutChoice(byte[] settings) => System.Text.Encoding.UTF8.GetString(settings).Split('\n').Select(l => l.Trim())
+        .Where(l => l.Length > 0 && !l.StartsWith("PresetPath=", StringComparison.Ordinal) && !l.StartsWith("Preset=", StringComparison.Ordinal) && l != "[MIRRORGUN]");
 }

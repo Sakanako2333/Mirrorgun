@@ -48,7 +48,7 @@ public sealed partial class ModManager
         var staging = store.CreateStagingFolder();
         try
         {
-            await archives.ExtractAsync(import.SourcePaths, new HashSet<string>(StringComparer.Ordinal) { path }, staging, null, ct).ConfigureAwait(false);
+            await archives.ExtractAsync(import.Readable, new HashSet<string>(StringComparer.Ordinal) { path }, staging, null, ct).ConfigureAwait(false);
             return await File.ReadAllTextAsync(InStaging(staging, path), Encoding.UTF8, ct).ConfigureAwait(false);
         }
         finally
@@ -86,7 +86,7 @@ public sealed partial class ModManager
         }, progress, ct).ConfigureAwait(false);
     }
 
-    /// <summary>For UE4SS and ronbank: extracts the files and hands the folder over to the store.</summary>
+    /// <summary>For UE4SS, ronbank and ReShade: extracts the files and hands the folder over to the store.</summary>
     /// <param name="handOver">Gets the staging folder. It is removed when this throws.</param>
     private async Task<ModPackage> Keep(Op op, ImportSession import, IReadOnlyList<ModFile> files, Func<string, ModPackage> handOver, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
@@ -94,7 +94,7 @@ public sealed partial class ModManager
         var handedOver = false;
         try
         {
-            await archives.ExtractAsync(import.SourcePaths, files.Select(f => f.LibraryPath).ToHashSet(StringComparer.Ordinal), staging, progress, ct).ConfigureAwait(false);
+            await archives.ExtractAsync(import.Readable, files.Select(f => f.LibraryPath).ToHashSet(StringComparer.Ordinal), staging, progress, ct).ConfigureAwait(false);
             CheckExtracted(staging, files);
             ct.ThrowIfCancellationRequested();
             op.Mutated = true;
@@ -111,27 +111,28 @@ public sealed partial class ModManager
     public Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Download(Tr("下载 UE4SS"), Ue4ssPaths.DownloadName, ue4ssDownload is null ? null : ue4ssDownload.FetchAsync, null, progress, ct);
 
+    private static string TemporaryFolder() => Path.Combine(Path.GetTempPath(), "Mirrorgun-" + Guid.NewGuid().ToString("N"));
+
     /// <param name="fetch">Null when this build cannot download it.</param>
     /// <param name="check">Throws when the downloaded file did not turn out to be what was asked for.</param>
     private async Task<ModPackage> Download(string what, string fileName, Func<string, IProgress<OperationProgress>?, CancellationToken, Task<string>>? fetch,
-        Action<PackageAnalysis>? check, IProgress<OperationProgress>? progress, CancellationToken ct)
+        Action<ImportSession>? check, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         RequireState();
-        if (fetch is null) throw new ManagerException(Trf($"现在不能自动下载。请自己下载 {fileName}，不用解压，直接拖进来。"));
+        if (fetch is null) throw new ManagerException(Trf($"现在不能自动下载。请自己下载 {fileName}，直接拖进来。"));
         if (store.LibraryProblem is { } problem) throw new ManagerException(problem);
-        var folder = Path.Combine(Path.GetTempPath(), "Mirrorgun-" + Guid.NewGuid().ToString("N"));
+        var folder = TemporaryFolder();
         try
         {
             // Beside the queue: a slow connection must not hold up anything else.
             var zip = await Outside(what, ct, () => fetch(folder, progress, ct)).ConfigureAwait(false);
             await using var session = await BeginImportAsync([zip], ct).ConfigureAwait(false);
-            check?.Invoke(session.Analysis);
+            check?.Invoke((ImportSession)session);
             return await CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), replaceModId: null, progress, ct).ConfigureAwait(false);
         }
         finally
         {
-            try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* only a temporary file */ }
+            DeleteLeftovers(folder);
         }
     }
 

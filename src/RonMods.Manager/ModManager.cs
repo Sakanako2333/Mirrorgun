@@ -20,7 +20,8 @@ public sealed partial class ModManager(
     IStockFileWatch watch,
     IUe4ssDownload? ue4ssDownload = null,
     IRonbankDownload? ronbankDownload = null,
-    IGameLogs? logs = null) : IModManager
+    IGameLogs? logs = null,
+    IReShadeSetup? reShadeSetup = null) : IModManager
 {
     private readonly object _gate = new();
     private Task _tail = Task.CompletedTask;

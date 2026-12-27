@@ -642,6 +642,25 @@
                     </StackPanel>
                   </Border>
 
+                  <!-- Presets and shaders, which need ReShade -->
+                  <Border Name="ReShadePanel" Classes="conflict" Classes.wins="{Binding ReShade.IsFine, FallbackValue=False}" IsVisible="{Binding HasReShade}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="{Binding ReShade.Tool.Message}" TextWrapping="Wrap" />
+                      <Button Name="ReShadeButton" Classes="small" Content="{l:Tr '下载 ReShade'}" IsVisible="{Binding ReShade.Tool.CanDownload, FallbackValue=False}" HorizontalAlignment="Left"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DownloadReShadeCommand}" ToolTip.Tip="{x:Static vm:ReShadeInfo.DownloadTip}" />
+                      <TextBlock Name="PresetText" Text="{Binding ReShade.Preset}" IsVisible="{Binding ReShade.HasPreset, FallbackValue=False}" TextWrapping="Wrap" />
+                      <StackPanel Name="MissingShaders" Spacing="4" IsVisible="{Binding ReShade.HasMissing, FallbackValue=False}">
+                        <TextBlock Text="{Binding ReShade.Missing}" TextWrapping="Wrap" />
+                        <StackPanel>
+                          <TextBlock Classes="path" Text="{Binding ReShade.MissingNames}" TextWrapping="Wrap" />
+                          <TextBlock Name="MoreShaders" Classes="path" Text="{Binding ReShade.MoreNames}" TextWrapping="Wrap" IsVisible="{Binding ShowAllShaders}" />
+                        </StackPanel>
+                        <ToggleButton Name="MoreShadersButton" Classes="link small" IsChecked="{Binding ShowAllShaders}" Content="{Binding ReShade.MoreText}" IsVisible="{Binding ReShade.HasMore, FallbackValue=False}"
+                                      HorizontalAlignment="Left" Margin="-6,0,0,0" FontSize="13" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
                   <!-- News from Nexus comes first; without news the same section stands further down -->
                   <ContentControl Content="{Binding Nexus}" ContentTemplate="{StaticResource NexusSection}" IsVisible="{Binding Nexus.Prominent, FallbackValue=False}" />
 
@@ -795,7 +814,7 @@
         <!-- Pending changes: only there when something waits to be applied -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding ShowPendingBar}">
           <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-            <TextBlock Name="PendingLabel" Text="{Binding PendingText}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+            <TextBlock Name="PendingLabel" Text="{Binding PendingText}" FontWeight="SemiBold" HorizontalAlignment="Right" MaxWidth="480" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PendingText}" />
             <TextBlock Classes="caption" Text="{l:Tr '启动游戏时会自动应用'}" HorizontalAlignment="Right" />
           </StackPanel>
           <Button Name="ReviewButton" Content="{l:Tr '查看'}" Command="{Binding ReviewPendingCommand}" ToolTip.Tip="{l:Tr '看看应用时会改动哪些文件'}" />

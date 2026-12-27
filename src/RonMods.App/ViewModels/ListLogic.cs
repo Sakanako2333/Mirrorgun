@@ -52,6 +52,11 @@ public static class ImportGrouping
 {
     private static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar", MainViewModel.PackExtension];
 
+    /// <summary>The installer of ReShade. It is read like an archive and never run; every other program stays a loose file that is refused.</summary>
+    public const string ReShadeSetupPattern = "ReShade_Setup_*.exe";
+
+    private static bool IsReShadeSetup(string path) => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(ReShadeSetupPattern, Texts.FileName(path));
+
     /// <summary>
     /// Every archive and every folder is a mod of its own. Loose files dropped together are one mod at first, because that
     /// is how a mod looks after the player unpacked it by hand; for several paks the player is asked.
@@ -64,7 +69,7 @@ public static class ImportGrouping
         foreach (var path in paths)
         {
             if (string.IsNullOrWhiteSpace(path) || !seen.Add(path)) continue;
-            if (isDirectory(path) || ArchiveExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            if (isDirectory(path) || ArchiveExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) || IsReShadeSetup(path))
             {
                 groups.Add([path]);
                 continue;
@@ -91,21 +96,46 @@ internal static class ListSync
     /// <summary>
     /// Makes <paramref name="current"/> equal to <paramref name="target"/> with removes, moves and inserts only.
     /// A Reset would make the list control drop its selection and scroll back to the top.
+    /// As few rows as possible are moved: the list control holds on to the first row on screen, so when a row that is dragged
+    /// down stayed and all the others stepped over it, the whole picture would travel along with it.
     /// </summary>
     public static void Apply<T>(ObservableCollection<T> current, IReadOnlyList<T> target) where T : class
     {
-        var keep = new HashSet<T>(target, ReferenceEqualityComparer.Instance);
+        var place = new Dictionary<T, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < target.Count; i++) place[target[i]] = i;
         for (var i = current.Count - 1; i >= 0; i--)
-            if (!keep.Contains(current[i])) current.RemoveAt(i);
+            if (!place.ContainsKey(current[i])) current.RemoveAt(i);
 
+        var staying = InOrder(current.Select(r => place[r]).ToList());
         for (var i = 0; i < target.Count; i++)
         {
-            if (i < current.Count && ReferenceEquals(current[i], target[i])) continue;
-            var from = -1;
-            for (var j = i + 1; j < current.Count; j++)
-                if (ReferenceEquals(current[j], target[i])) { from = j; break; }
-            if (from >= 0) current.Move(from, i);
-            else current.Insert(i, target[i]);
+            if (staying.Contains(i)) continue;
+            var to = i == 0 ? 0 : current.IndexOf(target[i - 1]) + 1;
+            var from = current.IndexOf(target[i]);
+            if (from < 0) current.Insert(to, target[i]);
+            else if (from < to - 1) current.Move(from, to - 1);
+            else if (from > to) current.Move(from, to);
         }
+    }
+
+    /// <summary>The longest run of values that are in rising order already, gaps allowed.</summary>
+    private static HashSet<int> InOrder(List<int> values)
+    {
+        var ends = new List<int>(); // index of the smallest last value of a run of each length
+        var before = new int[values.Count];
+        for (var i = 0; i < values.Count; i++)
+        {
+            int low = 0, high = ends.Count;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (values[ends[middle]] < values[i]) low = middle + 1; else high = middle;
+            }
+            before[i] = low == 0 ? -1 : ends[low - 1];
+            if (low == ends.Count) ends.Add(i); else ends[low] = i;
+        }
+        var result = new HashSet<int>();
+        for (var i = ends.Count == 0 ? -1 : ends[^1]; i >= 0; i = before[i]) result.Add(values[i]);
+        return result;
     }
 }

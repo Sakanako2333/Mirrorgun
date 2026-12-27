@@ -11,7 +11,7 @@ public enum HealthArea
     Installed,
     /// <summary>The mods: not installed, probably without effect, conflicts.</summary>
     Mods,
-    /// <summary>UE4SS and ronbank.</summary>
+    /// <summary>UE4SS, ronbank and ReShade.</summary>
     Tools,
     /// <summary>What the logs say about the last time the game ran.</summary>
     LastRun,
@@ -71,6 +71,20 @@ public sealed record GameLogs(Ue4ssLog? Ue4ss, RonbankLog? Ronbank, IReadOnlyLis
 
     /// <summary>Logs of runs before the last one that were kept, newest first; without the one in <see cref="Ue4ss"/>.</summary>
     public IReadOnlyList<Ue4ssLog> Earlier { get; init; } = [];
+
+    public ReShadeLog? ReShade { get; init; }
+}
+
+/// <param name="Version">Without the build number, e.g. "6.9.1".</param>
+/// <param name="Failed">Effects that did not compile (path as in the log), with the first line that says why.</param>
+/// <param name="MissingTextures">Names of textures that were found nowhere, with their line.</param>
+public sealed record ReShadeLog(DateTimeOffset At, string? Version, IReadOnlyList<(string Effect, string Line)> Failed, IReadOnlyList<(string Texture, string Line)> MissingTextures)
+{
+    /// <summary>What a preset switches on and ReShade does not have ("Gone@Gone.fx", or only the name), with the line. Not those that did not compile.</summary>
+    public IReadOnlyList<(string Technique, string Line)> UnknownTechniques { get; init; } = [];
+
+    /// <summary>For those of <see cref="Failed"/> that lack a file they include: the effect as there, and the file as the effect names it.</summary>
+    public IReadOnlyDictionary<string, string> MissingIncludes { get; init; } = new Dictionary<string, string>();
 }
 
 /// <param name="At">When the log was last written: the end of that run.</param>

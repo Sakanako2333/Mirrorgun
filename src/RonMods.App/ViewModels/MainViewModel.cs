@@ -181,6 +181,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : !state.Preview.HasChanges
                 ? drifted > 0
                     ? Trf($"游戏里有 {Texts.Count(drifted)} 个文件和记录对不上")
+                : state.Preview is { Unrecorded: 0, NextPreset: { } preset }
+                    ? Trf($"默认的画面预设会换成“{ReShadeInfo.ShownName(preset)}”，还没有应用")
                     : Trf($"游戏里有 {Texts.Count(state.Preview.Unrecorded)} 个 mod 文件还缺少记录")
             : mods > 0
                 ? Trf($"{Texts.Count(mods)} 个 mod 的改动还没有应用")
@@ -290,6 +292,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PasteAddressCommand.NotifyCanExecuteChanged();
         DownloadUe4ssCommand.NotifyCanExecuteChanged();
         DownloadRonbankCommand.NotifyCanExecuteChanged();
+        DownloadReShadeCommand.NotifyCanExecuteChanged();
         ExportSelectedCommand.NotifyCanExecuteChanged();
         CheckUpdatesCommand.NotifyCanExecuteChanged();
         UpdateProgramCommand.NotifyCanExecuteChanged();

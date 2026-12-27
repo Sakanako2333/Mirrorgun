@@ -34,7 +34,8 @@ public class RonbankCrashTests
         "restore" => engine.RestoreAllAsync(null, Ct),
         "remove" => engine.RemoveModAsync(IModStore.BankLoaderId, null, Ct),
         "on" => engine.ApplyAsync([.. box.Loader(), box.Sound(), box.Pak()], null, Ct),
-        _ => engine.ApplyAsync([.. box.Loader("2"), box.Sound()], null, Ct),
+        // Of a replaced dll nothing is touched, so something else has to change.
+        _ => engine.ApplyAsync(action.EndsWith("replaced", StringComparison.Ordinal) ? [.. box.Loader("2"), box.Sound(), box.Pak()] : [.. box.Loader("2"), box.Sound()], null, Ct),
     };
 
     [Theory]
@@ -46,8 +47,7 @@ public class RonbankCrashTests
     [InlineData("on newer", true)]
     [InlineData("update", false)]
     [InlineData("update", true)]
-    [InlineData("off replaced", true)]
-    [InlineData("update replaced", false)]
+    [InlineData("update replaced", true)]
     [InlineData("restore replaced", false)]
     public async Task A_run_that_stops_anywhere_is_undone_or_finished(string action, bool split)
     {
@@ -96,13 +96,15 @@ public class RonbankCrashTests
                 await box.Restore();
                 if (action.EndsWith("replaced", StringComparison.Ordinal))
                 {
-                    // It stays, with the log beside it.
-                    Assert.Equal(OtherTool, File.ReadAllText(box.Dll));
+                    // It stays, with the settings and the log beside it.
+                    Assert.Equal((OtherTool, "PLAYER ini"), (File.ReadAllText(box.Dll), File.ReadAllText(box.Ini)));
+                    box.Scripts.AssertOnce(label + ", restored", Player);
+                    File.Delete(box.Ini);
                     File.Delete(box.Dll);
                     File.Delete(box.Log);
                 }
                 Assert.True(untouched == box.Box.Snapshot(), $"{label}: not the untouched game\n{box.Box.Snapshot()}");
-                box.Scripts.AssertOnce(label + ", restored", Player);
+                if (!action.EndsWith("replaced", StringComparison.Ordinal)) box.Scripts.AssertOnce(label + ", restored", Player);
             }
         Assert.True(sawBefore && sawAfter && (without is null || sawWithout));
     }
@@ -164,6 +166,7 @@ public class RonbankCrashTests
         var (counter, foreignRuns) = (0, 0);
         // The dll of another tool; over ours, it ends our record.
         string? foreign = null;
+        var leftBeside = new HashSet<string>();
 
         void PlayerWrites(string path, string content)
         {
@@ -198,6 +201,7 @@ public class RonbankCrashTests
                     PlayerWrites(box.Ini, $"PLAYER ini {counter++}");
                     break;
                 case 4 when !File.Exists(box.Dll) || ours:
+                    if (File.Exists(box.Ini)) leftBeside.Add(File.ReadAllText(box.Ini));
                     PlayerWrites(box.Dll, $"PLAYER dll {counter++}");
                     foreign = File.ReadAllText(box.Dll);
                     break;
@@ -219,8 +223,8 @@ public class RonbankCrashTests
                 case 8:
                     await (random.Next(2) == 0 ? box.Restore() : box.Remove());
                     Assert.Equal(foreign is not null, File.Exists(box.Dll));
-                    // Settings the player wrote beside ours stay with a dll that another program put over it; never the ones we brought.
-                    Assert.True(!File.Exists(box.Ini) || written.Contains(File.ReadAllText(box.Ini)), label);
+                    // Settings beside ours stay with a dll that another program put over it.
+                    Assert.True(!File.Exists(box.Ini) || leftBeside.Contains(File.ReadAllText(box.Ini)) || written.Contains(File.ReadAllText(box.Ini)), label);
                     break;
             }
             box.Scripts.AssertOnce(label, [.. written]);

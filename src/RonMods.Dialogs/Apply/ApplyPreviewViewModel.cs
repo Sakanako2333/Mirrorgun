@@ -14,6 +14,7 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
 
     private const string Ue4ss = "UE4SS";
     private const string Ronbank = "ronbank";
+    private const string ReShade = "ReShade";
     private static string UnknownMod => Tr("不属于现有 mod 的文件");
 
     public ApplyPreviewViewModel(DeploymentPreview preview)
@@ -27,6 +28,10 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         }
 
         AddPlayerFiles(preview.PlayerFiles);
+
+        var preset = preview.NextPreset is { } next ? Path.GetFileNameWithoutExtension(next) : null;
+        if (preset is not null)
+            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Info, Tr("说明："), Trf($"默认的画面预设会换成“{preset}”。进游戏按 Home 键，随时可以换成别的。"), [])));
 
         var backups = preview.Steps.Where(s => s.BacksUpOriginal).ToList();
         var (rest, moved, rewritten) = FindMoves(preview.Steps.Where(s => !s.BacksUpOriginal).ToList());
@@ -46,11 +51,12 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         var count = backups.Count + rest.Count + moved.Count + rewritten.Count;
         Summary = preview.HasChanges
             ? Trf($"将改动 {Format.Files(count)}：{string.Join(Tr("，"), parts)}。")
+            : preset is not null && preview.Unrecorded == 0 && !preview.Drifted.Any(d => d.FixedByApply) ? Tr("不会复制或移除任何 mod 文件，只改 ReShade 的设置。")
             : preview.NeedsApply ? Tr("不会复制或移除任何文件，只更新本工具的记录，让它和游戏里现在的样子一致。")
             : Tr("游戏里的文件已经和当前设置一致，没有需要应用的改动。");
     }
 
-    /// <summary>Also true when only the records are out of date.</summary>
+    /// <summary>Also true when only the records are out of date, or only the preset is another one.</summary>
     public bool CanApply { get; }
     public string Summary { get; }
     public string CancelText => CanApply ? Tr("取消") : Tr("关闭");
@@ -147,12 +153,13 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
     private static string? OwnerName(DeployStep step) =>
         step.ModId == IModStore.LoaderId ? Ue4ss
         : step.ModId == IModStore.BankLoaderId ? Ronbank
+        : step.ModId == IModStore.ReShadeId ? ReShade
         : !string.IsNullOrWhiteSpace(step.ModName) ? step.ModName
         : step.ModId is null && Ue4ssPaths.Fits(FileKind.Ue4ssCore, step.Target) ? Ue4ss
-        : step.ModId is null && IsRonbank(step.Target) ? Ronbank : null;
+        : step.ModId is null && (RonbankPaths.Fits(step.Target) || Is(step.Target, RonbankPaths.Log)) ? Ronbank
+        : step.ModId is null && (ReShadePaths.Fits(step.Target) || Is(step.Target, ReShadePaths.Log)) ? ReShade : null;
 
-    private static bool IsRonbank(InstallTarget target) =>
-        RonbankPaths.Fits(target) || (target.Root == TargetRoot.Game && target.RelativePath.Equals(RonbankPaths.Log, StringComparison.OrdinalIgnoreCase));
+    private static bool Is(InstallTarget target, string path) => target.Root == TargetRoot.Game && target.RelativePath.Equals(path, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What happens to files the player changed. Changed code that gives way to a new version is said apart: there is something to do about it.</summary>
     private void AddPlayerFiles(IReadOnlyList<PlayerFileStep> files)

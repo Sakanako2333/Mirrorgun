@@ -13,5 +13,5 @@ public sealed class RonbankDownload : IRonbankDownload
     public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => _download.FetchAsync(folder, progress, ct);
 
     // The zip has 0.2 MB.
-    private static ReleaseFile Release(string sha256) => new("ronbank", RonbankPaths.DownloadName, RonbankPaths.DownloadUrl, sha256, 8L << 20);
+    private static ReleaseFile Release(string sha256) => new("ronbank", "GitHub", RonbankPaths.DownloadName, RonbankPaths.DownloadUrl, sha256, 8L << 20);
 }

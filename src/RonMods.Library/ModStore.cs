@@ -14,6 +14,7 @@ namespace RonMods.Library;
 /// &lt;LibraryRoot&gt;/trash/                                  folders on their way to being deleted
 /// &lt;LibraryRoot&gt;/ue4ss/, ue4ss-replaced/, ue4ss-empty/     our copy of UE4SS; see ModStore.Loader.cs
 /// &lt;LibraryRoot&gt;/ronbank/, ronbank-replaced/               our copy of ronbank; the same
+/// &lt;LibraryRoot&gt;/reshade/, reshade-replaced/               our copy of ReShade; the same
 /// </code>
 /// ronmods-mod.json repeats the library entry of its mod (id, name, version, source, file list with targets), so
 /// when library.json and its .bak are both unusable the library is rebuilt from the folders with ids intact and
@@ -748,6 +749,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             Mods = mods.Select(m => (ModDto?)StoreFormat.ToDto(m)).ToList(),
             Loader = Entry(LoaderKind.Ue4ss),
             BankLoader = Entry(LoaderKind.Ronbank),
+            ReShade = Entry(LoaderKind.ReShade),
         };
         WriteData(LibraryName, JsonSerializer.SerializeToUtf8Bytes(file, StoreJsonContext.Readable.LibraryFile));
 

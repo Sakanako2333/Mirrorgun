@@ -129,14 +129,17 @@ public sealed partial class ModManager
         var plan = wanted?.Plan;
         var needUe4ss = enabled.Count(m => m.Ue4ss is not null);
         var needRonbank = enabled.Count(m => m.NeedsRonbank);
-        // Where to put script files, and whether to put ronbank there, follows from the game folder. Not knowing it, nothing
+        var needReShade = enabled.Count(m => m.NeedsReShade);
+        // Where to put script files, and whether to put ronbank and ReShade there, follows from the game folder. Not knowing it, nothing
         // true can be said about the steps.
-        if (wanted is not null && owners is not null && !libraryMissing && (found is not null || (needUe4ss == 0 && needRonbank == 0)))
-            preview = Guard(notices, Tr("比较游戏目录和当前配置"), () => engine!.Preview(wanted.Files));
+        if (wanted is not null && owners is not null && !libraryMissing && (found is not null || (needUe4ss == 0 && needRonbank == 0 && needReShade == 0)))
+            preview = Guard(notices, Tr("比较游戏目录和当前配置"), () => WithNextPreset(engine!.Preview(wanted.Files), engine, wanted));
         if (wanted is not null && preview is not null) wanted = WithSkipped(wanted, preview, owners!);
         if (wanted is not null && found is not null) AddLoaderNotices(notices, wanted, found.Ue4ss, preview);
         var ronbank = RonbankNow(found?.Ronbank ?? RonbankFound.None, needRonbank, !libraryMissing);
         AddRonbankNotices(notices, ronbank, wanted, preview);
+        var reShade = ReShadeNow(found?.ReShade ?? ReShadeFound.None, needReShade, wanted, !libraryMissing);
+        AddReShadeNotices(notices, reShade, wanted, preview);
         var stored = engine is null ? [] : Guard(notices, Tr("读取保管的文件"), () => WithoutLogs(engine.StoredPlayerFiles)) ?? [];
 
         var conflicts = EmptyConflicts;
@@ -163,7 +166,8 @@ public sealed partial class ModManager
                 foreach (var stale in _pakCache.Keys.Where(k => !used.Contains(k)).ToArray()) _pakCache.Remove(stale);
 
             conflicts = Guard(notices, Tr("检查 mod 之间的冲突"), () =>
-                conflictDetector.Detect(plan.All, pakPriority.Sort(paks))) ?? EmptyConflicts;
+                conflictDetector.Detect([.. plan.All.Where(f => f.Kind != FileKind.ReShadeShader)], pakPriority.Sort(paks))) ?? EmptyConflicts;
+            if (ShaderConflicts(plan, byId) is { Count: > 0 } shaders) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. shaders] };
             if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks)] };
         }
 
@@ -186,6 +190,7 @@ public sealed partial class ModManager
         }
 
         var rows = BuildRows(mods, active, wanted, usable ? preview : null, owners, libraryMissing, conflicts);
+        if (found is not null && wanted is not null && !libraryMissing) AddMissingShaders(rows, wanted, found.ForeignShaders, owners, preview);
         return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
         {
@@ -194,6 +199,7 @@ public sealed partial class ModManager
             SetAside = setAside,
             Ue4ss = new Ue4ssStatus(found?.Ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss),
             Ronbank = ronbank,
+            ReShade = reShade,
             StoredPlayerFiles = stored,
             UnreachableGameFolder = _unreachableGame,
             RestoreWarning = libraryMissing ? RestoreWithoutLibrary : null,

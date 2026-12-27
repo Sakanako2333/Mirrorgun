@@ -26,5 +26,5 @@ public static class NexusPages
     /// <summary>The only pages this program ever opens.</summary>
     public static bool MayOpen(Uri page) =>
         page is { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0 }
-        && (page.Host == "www.nexusmods.com" || page.AbsoluteUri is Contracts.Ue4ssPaths.DownloadPage or Contracts.RonbankPaths.DownloadPage or ProjectPages.Releases);
+        && (page.Host == "www.nexusmods.com" || page.AbsoluteUri is Contracts.Ue4ssPaths.DownloadPage or Contracts.RonbankPaths.DownloadPage or Contracts.ReShadePaths.DownloadPage or ProjectPages.Releases);
 }

@@ -65,7 +65,7 @@ internal sealed record HealthFacts(ManagerState State, DateTimeOffset Now)
 
     /// <summary>The last time something shows that the game ran.</summary>
     public DateTimeOffset? LastRun => Logs is null ? null
-        : new[] { Logs.Ue4ss?.At, Logs.Ronbank?.At, Logs.Crashes.FirstOrDefault()?.At, Logs.Earlier.FirstOrDefault()?.At }.Max();
+        : new[] { Logs.Ue4ss?.At, Logs.Ronbank?.At, Logs.ReShade?.At, Logs.Crashes.FirstOrDefault()?.At, Logs.Earlier.FirstOrDefault()?.At }.Max();
 
     /// <summary>The game was started again after this crash and left a log.</summary>
     public bool RanAgain(GameCrash crash) => LastRun > crash.At + AfterCrash;
@@ -141,7 +141,7 @@ internal static partial class HealthCheck
         if (ForeignFiles.OtherTools(game, environment, facts.Owners.Keys.ToHashSet()) is { Count: > 0 } tools)
         {
             Add(HealthLevel.Info, Tr("游戏的 Win64 文件夹里有别的工具放的 dll，游戏启动时会加载它们。它们不一定有问题；游戏闪退又找不到原因时，可以按那个工具的说明先停用它再试。"),
-                tools.Select(t => t.IsReShade ? $"{t.Path} (ReShade)" : t.Path));
+                tools);
         }
     }
 
@@ -207,6 +207,8 @@ internal static partial class HealthCheck
         }
         if (facts.State.PendingChanges > 0)
             Add(HealthLevel.Info, Trf($"有 {facts.State.PendingChanges} 处改动还没有写进游戏。点“应用”后，再玩一次，日志才说明现在的情况。"));
+        if (facts.State.Preview.NextPreset is { } preset)
+            Add(HealthLevel.Info, Trf($"默认的画面预设会换成 {preset}，还没有应用。"));
         foreach (var finding in facts.State.Environment.Findings.Where(f => f.Kind == EnvironmentFindingKind.LibraryOnOtherDrive))
             Add(LevelOf(finding.Severity), finding.Message, finding.Paths);
     }
@@ -285,7 +287,7 @@ internal static partial class HealthCheck
         }
     }
 
-    // ---- UE4SS and ronbank ----
+    // ---- UE4SS, ronbank and ReShade ----
 
     private static void AddTools(HealthFacts facts, List<HealthItem> items)
     {
@@ -295,7 +297,7 @@ internal static partial class HealthCheck
         var version = ue4ss.Game.Version ?? facts.Logs?.Ue4ss?.Version ?? (ue4ss.Game.Owner == Ue4ssOwner.Managed ? ue4ss.Loader?.Version : null);
         var name = version is null ? "UE4SS" : $"UE4SS {version}";
         var found = facts.State.Environment.Findings.FirstOrDefault(f => f.Kind == EnvironmentFindingKind.Ue4ssInstalled);
-        if (!facts.Usable) Add(HealthLevel.Info, Tr("现在读不到游戏文件夹里的情况，所以没有检查 UE4SS 和 ronbank。"));
+        if (!facts.Usable) Add(HealthLevel.Info, Tr("现在读不到游戏文件夹里的情况，所以没有检查 UE4SS、ronbank 和 ReShade。"));
         else
         {
             // The finding already says who put it there and what is wrong with it.
@@ -315,6 +317,18 @@ internal static partial class HealthCheck
             else if (ronbank.Game == RonbankFound.Managed) Add(HealthLevel.Good, Tr("游戏里有 ronbank，是管理器装的。"));
             else if (ronbank.NeededBy > 0) Add(HealthLevel.Info, Tr("ronbank 在 mod 库里，现在不在游戏里。点“应用”会放进去。"));
             else Add(HealthLevel.Good, Tr("没有启用需要 ronbank 的 mod。"));
+
+            var reShade = facts.State.ReShade;
+            var build = facts.Logs?.ReShade?.Version ?? (reShade.Game == ReShadeFound.Managed ? reShade.Core?.Version : null);
+            var called = build is null ? "ReShade" : $"ReShade {build}";
+            if (reShade is { IsMissing: true, LacksStandard: true }) Add(HealthLevel.Warning, Trf($"ReShade 的公共着色器没有装全，{reShade.NeededBy} 个启用的画面 mod 里，有些效果可能不会出现。在主界面点“下载 ReShade”补上。"));
+            else if (reShade.IsMissing) Add(HealthLevel.Warning, Trf($"有 {reShade.NeededBy} 个启用的 mod 是给 ReShade 用的画面预设或着色器，现在还没有 ReShade，它们不会生效。在主界面点“下载 ReShade”。"));
+            else if (reShade.IsBlocked) Add(HealthLevel.Warning, Tr("游戏 Win64 文件夹里的 dxgi.dll 是别的工具的，或者读不出来。ReShade 要用同一个位置，所以画面预设不会生效。"));
+            else if (reShade.Game == ReShadeFound.OtherTool) Add(HealthLevel.Info, Tr("游戏 Win64 文件夹里的 dxgi.dll 是别的工具的，或者读不出来，游戏启动时会加载它。它不一定有问题；游戏闪退又找不到原因时，可以按那个工具的说明先停用它再试。"));
+            else if (reShade.Game == ReShadeFound.ByHand) Add(HealthLevel.Good, Trf($"游戏里有 {called}，不是管理器装的，会直接用它。预设要进游戏按 Home 键自己选。"));
+            else if (reShade.Game == ReShadeFound.Managed) Add(HealthLevel.Good, Trf($"游戏里有 {called}，是管理器装的。"));
+            else if (reShade.NeededBy > 0) Add(HealthLevel.Info, Tr("ReShade 在 mod 库里，现在不在游戏里。点“应用”会放进去。"));
+            else Add(HealthLevel.Good, Tr("没有启用需要 ReShade 的 mod。"));
         }
     }
 
@@ -330,10 +344,11 @@ internal static partial class HealthCheck
         }
         if (facts.GameRuns) Add(HealthLevel.Info, Tr("游戏正在运行，日志还在写。退出游戏以后再检查一次会更准。"));
         if (facts.LastRun is { } last) Add(HealthLevel.Good, Trf($"从日志看，游戏上次运行到 {When(last)}。"));
-        else Add(HealthLevel.Info, Tr("没有找到日志。只有用了 UE4SS 或 ronbank，或者游戏闪退过，才会有日志，所以这里看不出上次运行正不正常。"));
+        else Add(HealthLevel.Info, Tr("没有找到日志。只有用了 UE4SS、ronbank 或 ReShade，或者游戏闪退过，才会有日志，所以这里看不出上次运行正不正常。"));
 
         AddScripts(facts, logs.Ue4ss, Add);
         AddSounds(facts, logs.Ronbank, Add);
+        AddEffects(facts, logs.ReShade, Add);
         if (logs.Earlier.Count > 0)
             Add(HealthLevel.Info, Trf($"另外存有之前 {logs.Earlier.Count} 次运行的 UE4SS 日志，用来查找闪退的原因。这些副本只留在这台电脑上，最多留 5 份。"), logs.Earlier.Select(l => When(l.At)));
         AddCrashes(facts, logs.Crashes, suspects, Add);
@@ -442,6 +457,63 @@ internal static partial class HealthCheck
             else if (facts.Changed(mod) <= log.At)
                 add(HealthLevel.Warning, Trf($"上次运行时，“{mod.Name}”有 {group.Count()} 个声音文件没有加载，这些声音可能没有响。"), group.Select(f => f.Line), mod.Id);
         }
+    }
+
+    /// <summary>One entry for everything: a ReShade put in by hand often has a hundred effects that nobody uses.</summary>
+    private static void AddEffects(HealthFacts facts, ReShadeLog? log, Action<HealthLevel, string, IEnumerable<string>?, Guid?> add)
+    {
+        var needing = facts.Installed.Where(r => r.Mod.NeedsReShade).Select(r => r.Mod).ToArray();
+        if (log is null)
+        {
+            if (needing.Length > 0 && facts.State.ReShade.Game is ReShadeFound.Managed or ReShadeFound.ByHand)
+                add(HealthLevel.Info, Tr("没有 ReShade 的日志，还不知道画面效果有没有加载。装好后先玩一次，再来检查。"), null, null);
+            return;
+        }
+        // Without its dll the log is only left over.
+        if (facts.State.ReShade.Game is not (ReShadeFound.Managed or ReShadeFound.ByHand)) return;
+        if (needing.Any(m => facts.Changed(m) > log.At))
+            add(HealthLevel.Info, Trf($"ReShade 的日志是 {When(log.At)} 的，有些预设或着色器是在那之后才装上或更新的，日志里看不出它们的情况。玩一次再来检查。"), needing.Where(m => facts.Changed(m) > log.At).Select(m => m.Name), null);
+
+        var failed = log.Failed.Select(f => (f.Line, f.Effect, Owner: HealthSuspects.OwnerOfShader(facts, f.Effect))).Where(f => f.Owner is null || facts.Changed(f.Owner) <= log.At).ToArray();
+        // The missing shaders may have been installed since.
+        var newer = facts.Installed.Where(r => r.Mod.NeedsReShade && facts.Changed(r.Mod) > log.At).SelectMany(r => r.Mod.InstallFiles).Select(f => NameOf(f.Target!.RelativePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unknown = log.UnknownTechniques.Select(u => (Name: u.Technique[(u.Technique.LastIndexOf('@') + 1)..], u.Line)).Where(u => !newer.Contains(u.Name)).ToArray();
+        if (failed.Length == 0 && log.MissingTextures.Count == 0 && unknown.Length == 0)
+        {
+            if (log.Failed.Count == 0 && log.UnknownTechniques.Count == 0) add(HealthLevel.Good, Tr("ReShade 的日志里没有效果加载失败。"), null, null);
+            return;
+        }
+        var owners = failed.Select(f => f.Owner).OfType<ModPackage>().DistinctBy(m => m.Id).ToArray();
+        var message = string.Empty;
+        var level = owners.Length > 0 ? HealthLevel.Warning : HealthLevel.Info;
+        if (failed.Length > 0)
+        {
+            message = Trf($"上次运行时，ReShade 有 {failed.Length} 个效果没有编译成功，不会显示，其余效果照常。不影响游戏本身。");
+            var lacking = failed.Where(f => log.MissingIncludes.ContainsKey(f.Effect)).Select(f => NameOf(log.MissingIncludes[f.Effect].Replace('\\', '/'))).ToArray();
+            var standard = lacking.Where(n => ReShadePaths.StandardFiles.Any(s => n.Equals(NameOf(s.Path), StringComparison.OrdinalIgnoreCase))).ToArray();
+            var others = lacking.Where(n => !standard.Contains(n, StringComparer.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            string Names(IEnumerable<string> files) => string.Join(Tr("、"), files.Distinct(StringComparer.OrdinalIgnoreCase).Take(5));
+            if (standard.Length > 0)
+            {
+                var core = facts.State.ReShade.Core;
+                var isFixed = facts.State.ReShade.Game == ReShadeFound.Managed && core is not null && core.ImportedAt > log.At
+                    && standard.All(n => core.InstallFiles.Any(f => n.Equals(NameOf(f.Target!.RelativePath), StringComparison.OrdinalIgnoreCase)));
+                message = Language.Append(message, Trf($"其中 {standard.Length} 个是因为缺 ReShade 的公共着色器（{Names(standard)}）。"));
+                message = Language.Append(message, isFixed ? Tr("现在已经补上了，再玩一次就能确认。")
+                    : facts.State.ReShade.Game == ReShadeFound.Managed ? Tr("请在主界面点“下载 ReShade”补上，再点“应用”。")
+                    : Tr("游戏里的 ReShade 是手动装的，请再运行一次它的安装程序，把 Standard effects 装上。"));
+                if (isFixed && standard.Length == failed.Length) level = HealthLevel.Info;
+            }
+            if (others.Length > 0) message = Language.Append(message, Trf($"{(standard.Length > 0 ? Tr("另有") : Tr("其中"))} {others.Length} 个缺少要用的文件：{Names(others)}。请看作者的说明，把缺的着色器也装上。"));
+            if (owners.Length > 0 && lacking.Length < failed.Length) message = Language.Append(message, Trf($"出问题的着色器来自{string.Join(Tr("、"), owners.Select(m => Trf($"“{m.Name}”")))}，可以看看它有没有更新，或者作者有没有说还要装别的着色器。"));
+        }
+        if (unknown.Select(u => u.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is { Length: > 0 } names)
+        {
+            var some = string.Join(Tr("、"), names.Take(5)) + (names.Length > 5 ? Tr(" 等") : string.Empty);
+            message = Language.Append(message, Trf($"预设打开的效果里有 {names.Length} 个没有找到：{some}。多半是没有装它的着色器，请看作者的说明，把缺的也装上。"));
+        }
+        if (log.MissingTextures.Count > 0) message = Language.Append(message, Trf($"ReShade 有 {log.MissingTextures.Count} 张图片没有找到，用到它们的效果可能不对。请看作者的说明，把缺的文件也装上。"));
+        add(level, message, failed.Select(f => f.Line).Concat(unknown.Select(u => u.Line)).Concat(log.MissingTextures.Select(t => t.Line)), owners.Length == 1 && failed.All(f => f.Owner is not null) ? owners[0].Id : null);
     }
 
     private static void AddCrashes(HealthFacts facts, IReadOnlyList<GameCrash> crashes, IReadOnlyList<HealthSuspect> suspects, Action<HealthLevel, string, IEnumerable<string>?, Guid?> add)

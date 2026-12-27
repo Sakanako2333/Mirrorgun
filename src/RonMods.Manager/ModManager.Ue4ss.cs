@@ -9,12 +9,15 @@ public sealed partial class ModManager
 
     /// <summary>What the active profile puts into the game: preview, apply and the list all use the same one.</summary>
     /// <param name="Plan">The mods that are not blocked, without UE4SS itself.</param>
-    /// <param name="Files">Everything for the engine: the plan's files and what is needed of UE4SS and ronbank.</param>
+    /// <param name="Files">Everything for the engine: the plan's files and what is needed of UE4SS, ronbank and ReShade.</param>
     /// <param name="Blocks">Enabled mods of which nothing is installed.</param>
     private sealed record Wanted(LoadOrderPlan Plan, IReadOnlyList<DesiredFile> Files, IReadOnlyDictionary<Guid, ModBlock> Blocks, Ue4ssChoice? Ue4ss)
     {
-        /// <summary>Set when ronbank had to be left out because its path is too long here.</summary>
-        public string? RonbankTooLong { get; init; }
+        /// <summary>Why ronbank or ReShade (by its id) had to be left out: its path is too long here.</summary>
+        public IReadOnlyDictionary<Guid, string> TooLong { get; init; } = new Dictionary<Guid, string>();
+
+        /// <summary>As found in the game folder.</summary>
+        public ReShadeFound ReShade { get; init; }
     }
 
     private ModPackage[] EnabledInOrder()
@@ -31,7 +34,7 @@ public sealed partial class ModManager
         var enabled = EnabledInOrder();
         IReadOnlySet<InstallTarget>? managed = null;
         EnvironmentReport? found = null;
-        if (enabled.Any(m => m.Ue4ss is not null || m.NeedsRonbank))
+        if (enabled.Any(m => m.Ue4ss is not null || m.NeedsRonbank || m.NeedsReShade))
         {
             managed = engine.ManagedTargets;
             found = inspector.Inspect(_game!, store.LibraryRoot, store.Settings, managed);
@@ -69,21 +72,22 @@ public sealed partial class ModManager
             var files = plan.Files.ToList();
             if (choice is { Layout: { } layout }) AddUe4ss(files, free, choice, layout, found!.Ue4ss, managed);
             AddRonbank(files, free, found?.Ronbank, libraryThere);
+            AddReShade(files, free, found?.ReShade, libraryThere);
 
             // Without these mods the rest is planned anew: a file they covered may come up, or UE4SS may not be needed.
             var before = blocks.Count;
-            string? ronbankTooLong = null;
+            var tooLong = new Dictionary<Guid, string>();
             foreach (var refused in engine?.FindTooLong(files) ?? [])
             {
-                if (refused.ModId == IModStore.BankLoaderId) ronbankTooLong = refused.Message;
+                if (refused.ModId == IModStore.BankLoaderId || refused.ModId == IModStore.ReShadeId) tooLong[refused.ModId] = refused.Message;
                 else if (refused.ModId != IModStore.LoaderId) blocks[refused.ModId] = new ModBlock(BlockReason.PathTooLong, refused.Message);
                 else foreach (var mod in free.Where(m => m.Ue4ss is not null))
                     blocks.TryAdd(mod.Id, new ModBlock(BlockReason.PathTooLong, Trf($"这个 mod 需要 UE4SS，但 UE4SS 放不进这个游戏文件夹，{Ue4ssChoice.NotInstalled}{refused.Message}")));
             }
             if (blocks.Count != before) continue;
-            // No reason to block a mod: its sounds are only silent.
-            if (ronbankTooLong is not null) files.RemoveAll(f => f.ModId == IModStore.BankLoaderId);
-            return new Wanted(plan, files, blocks, choice) { RonbankTooLong = ronbankTooLong };
+            // No reason to block a mod: its sounds are only silent, its effects only not shown.
+            files.RemoveAll(f => tooLong.ContainsKey(f.ModId));
+            return new Wanted(plan, files, blocks, choice) { TooLong = tooLong, ReShade = found?.ReShade ?? ReShadeFound.None };
         }
     }
 
@@ -113,7 +117,7 @@ public sealed partial class ModManager
         var separate = store.Settings.KeepSeparateCopies;
         var languages = new Dictionary<Guid, IReadOnlyList<string>>();
         enabledInOrder = ImportMatch.OnlyLanguagesInUse(enabledInOrder, store.Mods, languages);
-        var plan = PatchedPaks.LeaveOutReplaced(planner.Plan(enabledInOrder, store.GetSourcePath, layout), enabledInOrder);
+        var plan = OneOfEachEffect(PatchedPaks.LeaveOutReplaced(planner.Plan(enabledInOrder, store.GetSourcePath, layout), enabledInOrder));
         return plan with { Files = Mark(plan.Files), Overridden = Mark(plan.Overridden), All = Mark(plan.All), Languages = languages };
 
         DesiredFile[] Mark(IReadOnlyList<DesiredFile> files) => files.Select(f => f with { SeparateCopy = separate || f.Kind.AlwaysCopy() }).ToArray();
@@ -220,7 +224,7 @@ public sealed partial class ModManager
     private static HashSet<InstallTarget> DllsOf(Wanted wanted, Guid loaderId) =>
         wanted.Files.Where(f => f.ModId == loaderId && f.Target.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(f => f.Target).ToHashSet();
 
-    /// <summary>Names of the dlls of UE4SS or ronbank that we installed and that are gone. Virus scanners take them.</summary>
+    /// <summary>Names of the dlls of UE4SS, ronbank or ReShade that we installed and that are gone. Virus scanners take them.</summary>
     private static string[] GoneFromGame(Wanted? wanted, DeploymentPreview? preview, Guid loaderId)
     {
         if (wanted is null || preview is null) return [];
@@ -229,7 +233,7 @@ public sealed partial class ModManager
     }
 
     /// <summary>
-    /// After lost records our own UE4SS or ronbank looks like one put in by hand. The same dll as in the library is the only hint,
+    /// After lost records our own UE4SS, ronbank or ReShade looks like one put in by hand. The same dll as in the library is the only hint,
     /// good enough for a message but not for removing it.
     /// </summary>
     private bool HasUnrecorded(IDeploymentEngine engine, ModPackage? loader, params InstallTarget[] dlls) =>

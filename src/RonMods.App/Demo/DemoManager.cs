@@ -10,12 +10,13 @@ namespace RonMods.App.Demo;
 /// <param name="GameFilesChanged">Somebody overwrote files of the game.</param>
 /// <param name="Ue4ss">Script mods and the UE4SS they find.</param>
 /// <param name="Ronbank">Mods with new sounds and the ronbank they find.</param>
+/// <param name="ReShade">Presets and the ReShade they find.</param>
 /// <param name="Unwell">The health check finds problems, and the logs point at mods.</param>
 /// <param name="GameUnreachable">The drive with the game is missing until the second look.</param>
 public sealed record DemoOptions(TimeSpan StartDelay, TimeSpan QuickDelay, TimeSpan WorkDuration, bool GameFound = true, bool EmptyLibrary = false, int FillerMods = 0, int Groups = 3, bool Offline = false,
-    bool GameFilesChanged = false, bool GameUnreachable = false, DemoUe4ss Ue4ss = DemoUe4ss.NoScripts, DemoRonbank Ronbank = DemoRonbank.NoSounds, bool Unwell = false)
+    bool GameFilesChanged = false, bool GameUnreachable = false, DemoUe4ss Ue4ss = DemoUe4ss.NoScripts, DemoTool Ronbank = DemoTool.NotNeeded, bool Unwell = false, DemoTool ReShade = DemoTool.NotNeeded)
 {
-    public static DemoOptions Default { get; } = new(TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3), GameFilesChanged: true, Ue4ss: DemoUe4ss.Missing, Ronbank: DemoRonbank.Missing, Unwell: true);
+    public static DemoOptions Default { get; } = new(TimeSpan.FromMilliseconds(600), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3), GameFilesChanged: true, Ue4ss: DemoUe4ss.Missing, Ronbank: DemoTool.Missing, Unwell: true, ReShade: DemoTool.Missing);
 
     /// <summary>No waiting at all, for tests and screenshots.</summary>
     public static DemoOptions Instant { get; } = new(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
@@ -53,7 +54,7 @@ public sealed partial class DemoManager : IModManager
     public DemoManager(DemoOptions? options = null)
     {
         _options = options ?? DemoOptions.Default;
-        var entries = _options.EmptyLibrary ? [] : DemoData.Build().Concat(_options.Ue4ss == DemoUe4ss.NoScripts ? [] : DemoData.Scripts()).Concat(_options.Ronbank == DemoRonbank.NoSounds ? [] : DemoData.Sounds(_options.Ronbank != DemoRonbank.Ready)).Concat(DemoData.Filler(_options.FillerMods)).ToList();
+        var entries = _options.EmptyLibrary ? [] : DemoData.Build().Concat(_options.Ue4ss == DemoUe4ss.NoScripts ? [] : DemoData.Scripts()).Concat(_options.Ronbank == DemoTool.NotNeeded ? [] : DemoData.Sounds(_options.Ronbank != DemoTool.Ready)).Concat(_options.ReShade == DemoTool.NotNeeded ? [] : DemoData.Pictures(_options.ReShade != DemoTool.Ready)).Concat(DemoData.Filler(_options.FillerMods)).ToList();
         foreach (var entry in entries)
         {
             _mods[entry.Mod.Id] = entry.Mod;
@@ -71,10 +72,12 @@ public sealed partial class DemoManager : IModManager
 
         InitializeUe4ss();
         InitializeRonbank();
+        InitializeReShade();
 
         // What is "in the game" at the start: the plan of the mods marked as deployed, in the same order.
         var deployedBefore = daily with { Enabled = entries.Where(e => e.Deployed).Select(e => e.Mod.Id).ToHashSet() };
         foreach (var placed in Plan(deployedBefore)) _inGame[placed.Target.Key] = placed;
+        _chosenPreset = PresetToUse(deployedBefore);
 
         _gameFilesChanged = _options.GameFilesChanged;
         if (_options.GameUnreachable) _unreachable = DemoData.GameRoot;
@@ -198,6 +201,8 @@ public sealed partial class DemoManager : IModManager
         public bool CanUseBundledLoader { get; init; }
         public RonbankCheck? Ronbank { get; init; }
         public ModPackage? CurrentBankLoader { get; init; }
+        public ReShadeCheck? ReShade { get; init; }
+        public ModPackage? CurrentReShade { get; init; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -209,6 +214,7 @@ public sealed partial class DemoManager : IModManager
             throw new ManagerException(Trf($"{fileName} 打不开，文件可能没有下载完整。mod 库和游戏目录都没有改动，重新下载后再导入。"));
 
         if (BeginRonbank(paths, fileName) is { } ronbank) return ronbank;
+        if (BeginReShade(paths, fileName) is { } reShade) return reShade;
         var name = Path.GetFileNameWithoutExtension(fileName);
         var dash = name.IndexOf('-');
         if (dash > 0 && name[(dash + 1)..].All(c => char.IsDigit(c) || c == '-')) name = name[..dash];
@@ -238,6 +244,11 @@ public sealed partial class DemoManager : IModManager
             if (session.Analysis.IsBankLoaderOnly)
             {
                 result = KeepBankLoader(session, choices);
+                return;
+            }
+            if (session.Analysis.IsReShadeOnly)
+            {
+                result = KeepReShade(session, choices);
                 return;
             }
             if (KeepLoader(session, choices) && session.Analysis.IsLoaderOnly)
@@ -290,7 +301,7 @@ public sealed partial class DemoManager : IModManager
                 byTarget[target.Key] = new Placed(mod.Id, mod.Name, target, file.Kind, file.Size);
             }
         }
-        foreach (var file in LoaderFiles(profile).Concat(BankLoaderFiles(profile))) byTarget[file.Target.Key] = file;
+        foreach (var file in LoaderFiles(profile).Concat(BankLoaderFiles(profile)).Concat(ReShadeFiles(profile))) byTarget[file.Target.Key] = file;
         return [.. byTarget.Values];
     }
 
@@ -323,6 +334,7 @@ public sealed partial class DemoManager : IModManager
     {
         _inGame.Clear();
         foreach (var placed in Plan(Active)) _inGame[placed.Target.Key] = placed;
+        _chosenPreset = PresetToUse(Active) ?? _chosenPreset;
         if (_game is not null) _settings = _settings with { LastDeployedBuildId = _game.BuildId };
     }
 
@@ -381,7 +393,7 @@ public sealed partial class DemoManager : IModManager
 
         var rows = profile.Order.Where(_mods.ContainsKey).Select((id, index) => new ModRow(
             _mods[id], profile.Enabled.Contains(id), index, !touched.Contains(id) && Block(id) is null,
-            overriddenBy.GetValueOrDefault(id) ?? [], overrides.GetValueOrDefault(id) ?? []) { Blocked = Block(id) }).ToList();
+            overriddenBy.GetValueOrDefault(id) ?? [], overrides.GetValueOrDefault(id) ?? []) { Blocked = Block(id), MissingShaders = MissingShadersOf(_mods[id], profile) }).ToList();
 
         ModBlock? Block(Guid id) => _game is not null && profile.Enabled.Contains(id) ? BlockOf(_mods[id]) : null;
 
@@ -407,13 +419,14 @@ public sealed partial class DemoManager : IModManager
         _notices.Clear();
         return new ManagerState(_game, _settings with { GameRoot = _game?.RootPath, ActiveProfileId = _activeProfile }, @"D:\Mirrorgun\Library",
             _profiles.ToList(), profile, rows, new ConflictReport(conflicts, []), new EnvironmentReport(findings, foreign),
-            new DeploymentPreview(_game is null ? [] : steps.Select(s => s.Deploy).ToList(), []), notices)
+            new DeploymentPreview(_game is null ? [] : steps.Select(s => s.Deploy).ToList(), []) { NextPreset = _game is not null && PresetToUse(profile) is { } preset && preset != _chosenPreset ? preset : null }, notices)
         {
             Groups = _groups.Select(g => GroupRowOf(g, profile)).ToList(),
             Updates = new Dictionary<Guid, UpdateInfo>(_updates),
             SetAside = _setAside.ToList(),
             Ue4ss = Ue4ssStatusOf(profile),
             Ronbank = RonbankStatusOf(profile),
+            ReShade = ReShadeStatusOf(profile),
             StoredPlayerFiles = _stored.ToList(),
             UnreachableGameFolder = _unreachable,
         };

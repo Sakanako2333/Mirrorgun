@@ -8,8 +8,8 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
     public PackageAnalysis Analyze(PackageListing listing)
     {
         ArgumentNullException.ThrowIfNull(listing);
-        var items = Classifier.Classify(listing.Entries ?? [], listing.SourceName, listing.RonbankDll, out var scripts, out var namedFolder);
         var (name, version, source) = SourceNames.Parse(listing.SourceName);
+        var items = Classifier.Classify(listing, name, out var scripts, out var namedFolder);
 
         var questions = VoiceQuestions(items, name);
         var variants = Variants.Build(items, out var collidingPaths, out var doubtfulPaths);
@@ -21,17 +21,24 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
         var bankLoader = BankLoader(items);
         var bankLoaderOnly = !installable && !loaderOnly && wrongPackage is null && bankLoader is not null;
         if (bankLoaderOnly) name = "ronbank";
+        var reShade = items.FirstOrDefault(i => i.Kind == FileKind.ReShadeCore && i.Path == listing.ReShadeDll) is { } dll
+            ? new BundledReShade(new PlannedFile(dll.Path, dll.Entry.Size, FileKind.ReShadeCore, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll))) : null;
+        // With add-ons the archive is about them, and it brings the build that is not meant for playing with others.
+        var reShadeOnly = !installable && !loaderOnly && !bankLoaderOnly && wrongPackage is null && reShade is not null && !items.Any(Classifier.IsReShadeAddOn);
+        if (reShadeOnly) name = "ReShade";
         var modsTxt = scripts.ModsTxt(items);
         var issues = Issues.Build(items, listing.Rejected ?? [], collidingPaths, doubtfulPaths,
-            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder), bankLoaderOnly);
+            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder), bankLoaderOnly, reShadeOnly);
 
-        var files = items.Select(i => new PlannedFile(i.Path, i.Entry.Size, i.Kind, i.Target)).ToList();
+        var files = items.Select(i => new PlannedFile(i.Path, i.Entry.Size, i.Kind, i.Target) { Crc = i.Entry.Crc }).ToList();
         return new PackageAnalysis(name, version, source, files, variants, questions, issues)
         {
             Loader = loader,
             IsLoaderOnly = loaderOnly,
             BankLoader = bankLoader,
             IsBankLoaderOnly = bankLoaderOnly,
+            ReShade = reShade,
+            IsReShadeOnly = reShadeOnly,
             ModsTxtPath = modsTxt,
             NamedScriptFolder = namedFolder,
         };
@@ -93,12 +100,16 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
             }
         }
 
+        // The same shader twice, in the parts that were picked: one is enough.
+        excluded.UnionWith(analysis.Files.Where(f => f is { Kind: FileKind.ReShadeShader, Target: not null } && !excluded.Contains(f.SourcePath))
+            .GroupBy(f => f.Target!.Key).Where(g => g.Count() > 1 && Variants.IsSameContent(g.Select(f => (f.Size, f.Crc)))).SelectMany(g => g.OrderBy(f => f.SourcePath, StringComparer.Ordinal).Skip(1)).Select(f => f.SourcePath).ToList());
+
         var result = new List<ModFile>(analysis.Files.Count);
         var taken = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var file in analysis.Files)
         {
             var target = file.Target ?? voiceTargets.GetValueOrDefault(file.SourcePath);
-            // A copy of a game file, UE4SS itself and ronbank keep their kind but have no place to go: never part of the install.
+            // A copy of a game file, UE4SS itself, ronbank and ReShade keep their kind but have no place to go: never part of the install.
             var selected = !excluded.Contains(file.SourcePath) && !(target is null && file.Kind.CanDeploy());
             var language = languages.GetValueOrDefault(file.SourcePath);
             // Only one language is in the game at a time.

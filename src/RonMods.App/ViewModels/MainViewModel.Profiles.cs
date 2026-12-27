@@ -174,10 +174,10 @@ public sealed partial class MainViewModel
         }
 
         var wanted = new List<NoticeViewModel>();
-        void Add(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files = null)
+        void Add(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files = null, IReadOnlyList<HelperTool>? downloads = null)
         {
             if (_dismissedNotices.Contains(key) || wanted.Any(n => n.Key == key)) return;
-            wanted.Add(Notices.FirstOrDefault(n => n.Key == key && n.Text == text) ?? CreateNotice(key, text, serious, action, files));
+            wanted.Add(Notices.FirstOrDefault(n => n.Key == key && n.Text == text) ?? CreateNotice(key, text, serious, action, files, downloads));
         }
 
         foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Blocking && f.Kind != EnvironmentFindingKind.GameFilesModified))
@@ -192,8 +192,8 @@ public sealed partial class MainViewModel
         ShowUpdateBanner();
         foreach (var (key, text, serious) in UpdateNotices())
             Add(key, text, serious, NoticeAction.None);
-        foreach (var (key, text, action) in ToolNotices(state))
-            Add(key, text, false, action);
+        foreach (var (key, text, action, downloads) in ToolNotices(state))
+            Add(key, text, false, action, downloads: downloads);
         foreach (var text in _managerNotices)
             Add($"note|{text}", text, false, state.OtherLibraryFound && _libraryNotices.Contains(text) ? NoticeAction.OtherLibrary : NoticeAction.None);
         foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Warning && f.Kind != EnvironmentFindingKind.GameFilesModified))
@@ -244,7 +244,7 @@ public sealed partial class MainViewModel
         if (State is { } state) SyncNotices(state);
     }
 
-    private NoticeViewModel CreateNotice(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files)
+    private NoticeViewModel CreateNotice(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files, IReadOnlyList<HelperTool>? downloads)
     {
         var notice = new NoticeViewModel(key, text, serious, DismissNotice, files);
         var showFiles = new NoticeLink(Tr("查看文件"), Tr("看看是哪些文件"), new RelayCommand(() =>
@@ -253,16 +253,12 @@ public sealed partial class MainViewModel
             if (notice.ShowFiles) NoticesExpanded = true;
             else if (!HasMoreNotices) NoticesExpanded = false;
         }));
-        NoticeLink Ue4ss() => new(Tr("下载 UE4SS"), Tr("从 GitHub 下载官方文件（约 9 MB），核对后存进 mod 库"), DownloadUe4ssCommand);
-        NoticeLink Ronbank() => new(Tr("下载 ronbank"), RonbankInfo.DownloadTip, DownloadRonbankCommand);
         notice.Links = action switch
         {
             NoticeAction.LostBackup => [showFiles],
             NoticeAction.Environment => [new NoticeLink(Tr("查看"), Tr("看看在游戏目录里发现了什么"), OpenEnvironmentCommand)],
             NoticeAction.Preview => [new NoticeLink(Tr("查看"), Tr("看看应用时会改动哪些文件"), ReviewPendingCommand)],
-            NoticeAction.Ue4ssDownload => [Ue4ss()],
-            NoticeAction.RonbankDownload => [Ronbank()],
-            NoticeAction.BothDownloads => [Ue4ss(), Ronbank()],
+            NoticeAction.Download => [.. (downloads ?? []).Select(DownloadLink)],
             NoticeAction.TakeOver => [new NoticeLink(Tr("由管理器接管…"), Tr("把游戏里现在的 UE4SS 移到一边，换成 mod 库里的那份"), TakeOverUe4ssCommand)],
             NoticeAction.OtherLibrary => [new NoticeLink(Tr("改用这个库…"), Tr("以后就用现在这个文件夹里的 mod 库"), AdoptLibraryCommand)],
             NoticeAction.Blocked => [new NoticeLink(Tr("查看"), Tr("在列表里只看还没有装进游戏的 mod"), ShowBlockedCommand)],

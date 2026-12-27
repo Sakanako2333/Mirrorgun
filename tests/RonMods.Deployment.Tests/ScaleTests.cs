@@ -100,6 +100,8 @@ public class ScaleTests
         public IReadOnlyList<string> ListFiles(string directory) => inner.ListFiles(directory);
         public bool IsDirectoryEmpty(string directory) => inner.IsDirectoryEmpty(directory);
         public byte[]? ReadAll(string path) => inner.ReadAll(path);
+        public bool MayBeInUse(string path) => inner.MayBeInUse(path);
+        public void Write(string path, byte[] data) => inner.Write(path, data);
         public void CreateDirectory(string path) => inner.CreateDirectory(path);
         public void RemoveDirectory(string path) => inner.RemoveDirectory(path);
         public void Rename(string from, string to) => inner.Rename(from, to);

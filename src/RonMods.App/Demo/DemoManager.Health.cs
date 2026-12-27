@@ -24,7 +24,7 @@ public sealed partial class DemoManager
         Item(HealthArea.Game, HealthLevel.Good, Tr("游戏自带的文件没有发现改动，也没有别人放的 pak。")),
         Item(HealthArea.Installed, HealthLevel.Good, Tr("装进游戏的文件都在，内容也对。")),
         Item(HealthArea.Mods, HealthLevel.Good, Tr("启用的 mod 都装进了游戏。")),
-        Item(HealthArea.Tools, HealthLevel.Good, Tr("现在没有 mod 需要 UE4SS 或 ronbank。")),
+        Item(HealthArea.Tools, HealthLevel.Good, Tr("现在没有 mod 需要 UE4SS、ronbank 或 ReShade。")),
         Item(HealthArea.LastRun, HealthLevel.Good, Tr("没有找到闪退记录。")),
     ];
 
@@ -37,7 +37,7 @@ public sealed partial class DemoManager
             Item(HealthArea.Installed, HealthLevel.Problem, Tr("有 1 个装进游戏的文件不见了，可能是被杀毒软件拿走的。点“应用”会重新放进去。"), "ReadyOrNot/Content/Paks/~mods/0004-MP5SD6/pakchunk99-Mods_MP5SD6_P.pak") with { ModId = Called("MP5SD6")?.Id },
             Item(HealthArea.Mods, HealthLevel.Warning, Tr("“主菜单音乐替换”换的 MainMenu.bank 在现在的游戏里没有对应的原文件，装上可能没有效果。")) with { ModId = Called("MainMenu_Music")?.Id },
             Item(HealthArea.Mods, HealthLevel.Info, Tr("有 4 处冲突。选中 mod，可以看到是谁生效。")),
-            Item(HealthArea.Tools, HealthLevel.Good, Tr("现在没有 mod 需要 UE4SS 或 ronbank。")),
+            Item(HealthArea.Tools, HealthLevel.Good, Tr("现在没有 mod 需要 UE4SS、ronbank 或 ReShade。")),
             Item(HealthArea.LastRun, HealthLevel.Warning, Tr("最近闪退过 4 次，最后一次在昨天 23:37。闪退不一定和 mod 有关。"), "Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000018"),
         };
         if (State is { } state && state.Mods.Count(m => m.Blocked is not null) is > 0 and var blocked)

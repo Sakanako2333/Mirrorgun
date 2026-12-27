@@ -11,7 +11,7 @@ public class RonbankTests
 {
     private readonly FakeShell _shell = new();
 
-    private async Task<(MainViewModel Model, HookedManager Manager)> StartAsync(DemoRonbank kind, DemoUe4ss scripts = DemoUe4ss.NoScripts)
+    private async Task<(MainViewModel Model, HookedManager Manager)> StartAsync(DemoTool kind, DemoUe4ss scripts = DemoUe4ss.NoScripts)
     {
         var manager = new HookedManager(DemoOptions.Instant with { Ronbank = kind, Ue4ss = scripts });
         var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
@@ -33,7 +33,7 @@ public class RonbankTests
     [Fact]
     public Task A_mod_without_ronbank_is_installed_and_only_its_sound_is_missing() => Headless.Run(async () =>
     {
-        var (model, manager) = await StartAsync(DemoRonbank.Missing);
+        var (model, manager) = await StartAsync(DemoTool.Missing);
         var row = Row(model, "M110 狙击");
         Assert.True(row is { IsApplied: true, IsBlocked: false, IsSilent: true, SilentText: "还差 ronbank" });
         Assert.StartsWith("“M110 狙击枪（自带枪声）”的声音不会播放", Notice(model).Text);
@@ -55,7 +55,7 @@ public class RonbankTests
     [Fact]
     public Task It_is_downloaded_only_when_asked_for_and_goes_in_with_the_next_apply() => Headless.Run(async () =>
     {
-        var (model, manager) = await StartAsync(DemoRonbank.Missing);
+        var (model, manager) = await StartAsync(DemoTool.Missing);
         Assert.DoesNotContain("DownloadRonbank", manager.Calls);
         manager.Before = (call, _) => call == "DownloadRonbank" ? throw new ManagerException("现在连不上 GitHub。") : Task.CompletedTask;
         await model.DownloadRonbankCommand.ExecuteAsync(null);
@@ -77,7 +77,7 @@ public class RonbankTests
     [Fact]
     public Task Both_tools_missing_share_one_notice_with_a_button_each() => Headless.Run(async () =>
     {
-        var (model, _) = await StartAsync(DemoRonbank.Missing, DemoUe4ss.Missing);
+        var (model, _) = await StartAsync(DemoTool.Missing, DemoUe4ss.Missing);
         var both = Notice(model);
         Assert.Contains("4 个 mod 没有装进游戏，1 个 mod 的声音不会播放", both.Text);
         Assert.Equal(["下载 UE4SS", "下载 ronbank"], both.Links.Select(l => l.Text));
@@ -89,7 +89,7 @@ public class RonbankTests
     [Fact]
     public Task Dismissing_the_shared_notice_dismisses_both() => Headless.Run(async () =>
     {
-        var (model, _) = await StartAsync(DemoRonbank.Missing, DemoUe4ss.Missing);
+        var (model, _) = await StartAsync(DemoTool.Missing, DemoUe4ss.Missing);
         Notice(model).DismissCommand.Execute(null);
         Assert.DoesNotContain(model.Notices, n => n.Text.Contains("还差"));
         await model.DownloadUe4ssCommand.ExecuteAsync(null);
@@ -97,11 +97,11 @@ public class RonbankTests
     });
 
     [Theory]
-    [InlineData(DemoRonbank.Ready, "一起装进游戏", false)]
-    [InlineData(DemoRonbank.Installed, "已经装进游戏", false)]
-    [InlineData(DemoRonbank.ByHand, "手动装的", false)]
-    [InlineData(DemoRonbank.OtherTool, "别的工具", true)]
-    public Task The_details_tell_the_situations_apart(DemoRonbank kind, string text, bool silent) => Headless.Run(async () =>
+    [InlineData(DemoTool.Ready, "一起装进游戏", false)]
+    [InlineData(DemoTool.Installed, "已经装进游戏", false)]
+    [InlineData(DemoTool.ByHand, "手动装的", false)]
+    [InlineData(DemoTool.OtherTool, "别的工具", true)]
+    public Task The_details_tell_the_situations_apart(DemoTool kind, string text, bool silent) => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync(kind);
         var info = Select(model, "M110 狙击").Ronbank!;
@@ -115,7 +115,7 @@ public class RonbankTests
     [Fact]
     public Task A_removed_ronbank_can_be_downloaded_again_before_it_leaves() => Headless.Run(async () =>
     {
-        var (model, manager) = await StartAsync(DemoRonbank.Installed);
+        var (model, manager) = await StartAsync(DemoTool.Installed);
         await manager.RemoveRonbankAsync();
         var info = Select(model, "M110 狙击").Ronbank!;
         Assert.True(info is { Silent: false, CanDownload: true });
@@ -126,7 +126,7 @@ public class RonbankTests
     [Fact]
     public Task Dropping_ronbank_adds_no_row() => Headless.Run(async () =>
     {
-        var (model, _) = await StartAsync(DemoRonbank.Missing);
+        var (model, _) = await StartAsync(DemoTool.Missing);
         var rows = model.Rows.Count;
         await model.ImportPathsAsync(["/" + RonbankPaths.DownloadName]);
         Assert.StartsWith("ronbank 0.1.0 已就绪。", model.ResultText);
@@ -136,7 +136,7 @@ public class RonbankTests
     [Fact]
     public Task An_unknown_ronbank_among_several_files_is_never_taken_silently() => Headless.Run(async () =>
     {
-        var (model, manager) = await StartAsync(DemoRonbank.Missing);
+        var (model, manager) = await StartAsync(DemoTool.Missing);
         _shell.Choice = true;
         // Whoever only clicks the window away with its defaults has not said yes.
         await model.ImportPathsAsync(["/a_P.pak", "/b_P.pak", "/ronbank-loader-9.9.zip"]);
@@ -166,7 +166,7 @@ public class RonbankTests
     [Fact]
     public Task The_window_shows_the_panel_and_its_button() => Headless.Run(async () =>
     {
-        var window = new MainWindow(new DemoManager(DemoOptions.Instant with { Ronbank = DemoRonbank.Missing }), new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        var window = new MainWindow(new DemoManager(DemoOptions.Instant with { Ronbank = DemoTool.Missing }), new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();
         await Headless.WaitFor(() => window.Model.State is not null, "start");
         Select(window.Model, "M110 狙击");

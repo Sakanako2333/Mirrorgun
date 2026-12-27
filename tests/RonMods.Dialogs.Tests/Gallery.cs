@@ -104,7 +104,7 @@ internal static class Gallery
         yield return new Scene("import-ronbank-new", () => new ImportWindow(SamplesRonbank.Import(known: true)));
         yield return new Scene("import-ronbank-replace", () => new ImportWindow(SamplesRonbank.Import(known: true, "0.0.9")));
         yield return new Scene("import-ronbank-unknown", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")));
-        yield return new Scene("import-ronbank-trusted", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), async w => { Model(w).TrustBankLoader = true; await Settle(); });
+        yield return new Scene("import-ronbank-trusted", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), async w => { Model(w).Trust = true; await Settle(); });
         yield return new Scene("import-ronbank-small-screen", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), null, new Size(500, 427));
         yield return new Scene("import-ronbank-converter", () => Import(SamplesRonbank.Converter()));
         yield return new Scene("filelist-ronbank", () => new FileListWindow(SamplesRonbank.Import(known: true).CreateFileList()));
@@ -116,6 +116,24 @@ internal static class Gallery
             ("by-hand", new(RonMods.Contracts.RonbankFound.ByHand, null, 2)), ("other-tool", new(RonMods.Contracts.RonbankFound.OtherTool, null, 2)),
         })
             yield return new Scene("settings-ronbank-" + name, () => new SettingsWindow(SamplesRonbank.Manager(status, stored: true), _ => Task.FromResult(true)), w => ShowSection(w, "PlayerFilesSection"));
+        yield return new Scene("import-reshade-new", () => new ImportWindow(SamplesReShade.Import(known: true)));
+        yield return new Scene("import-reshade-replace", () => new ImportWindow(SamplesReShade.Import(known: true, "6.8.0")));
+        yield return new Scene("import-reshade-unknown", () => new ImportWindow(SamplesReShade.Import(known: false, "6.9.1", "7.0.0")));
+        yield return new Scene("import-reshade-small-screen", () => new ImportWindow(SamplesReShade.Import(known: false, "6.9.1", "7.0.0")), null, new Size(500, 427));
+        yield return new Scene("import-reshade-preset", () => Import(SamplesReShade.Look()));
+        yield return new Scene("import-reshade-other-program", () => Import(SamplesReShade.OtherProgram()));
+        yield return new Scene("filelist-reshade-preset", () => new FileListWindow(new ImportViewModel(SamplesReShade.Look()).CreateFileList()));
+        yield return new Scene("apply-reshade", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(SamplesReShade.Preview())),
+            async w => { var m = (ApplyPreviewViewModel)w.DataContext!; m.Rows.OfType<NoticeRow>().Last().Notice.IsExpanded = true; m.Toggle(m.Rows.OfType<GroupRow>().Last()); await Settle(); });
+        yield return new Scene("apply-reshade-preset", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []) { NextPreset = "Cinematic Bright.ini" })));
+        yield return new Scene("apply-reshade-preset-and-files", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(SamplesReShade.Preview() with { NextPreset = "Cinematic Bright.ini" })));
+        foreach (var (name, status) in new (string, RonMods.Contracts.ReShadeStatus)[]
+        {
+            ("missing", new(RonMods.Contracts.ReShadeFound.None, null, 2, null)), ("ready", new(RonMods.Contracts.ReShadeFound.None, SamplesReShade.Installed(), 2, "a.ini")),
+            ("old", new(RonMods.Contracts.ReShadeFound.Managed, SamplesReShade.Installed("6.8.0"), 2, "a.ini")),
+            ("by-hand", new(RonMods.Contracts.ReShadeFound.ByHand, null, 2, null)), ("other-tool", new(RonMods.Contracts.ReShadeFound.OtherTool, null, 2, null)),
+        })
+            yield return new Scene("settings-reshade-" + name, () => new SettingsWindow(SamplesReShade.Manager(status), _ => Task.FromResult(true)), w => ShowSection(w, "PlayerFilesSection"));
         yield return new Scene("export-plain", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Gunfighter Sounds"), ExportAndAboutTests.Plain)));
         yield return new Scene("export-everything", () => new ModExportWindow(new ModExportViewModel(ExportAndAboutTests.Scripted(), ExportAndAboutTests.Everything with { CurrentLanguage = "zh" })));
         yield return new Scene("export-choose-language", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Teammate Voices"), ExportAndAboutTests.Plain with { Languages = ["zh", "ja"] })));

@@ -138,7 +138,7 @@ public sealed partial class MainViewModel
             var leftOut = status == RowStatus.Blocked && row.Blocked?.Reason == BlockReason.NothingToInstall;
             if (leftOut || (status == RowStatus.Applied && skipped.Count > 0 && row.Mod.InstallFiles.All(f => skipped.Any(s => s.Target == f.Target)))) status = RowStatus.Skipped;
             vm.Update(row, enabled, status, text, tip, conflict,
-                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()), RonbankInfo.Of(row.Mod, state, enabled));
+                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()), ToolHint(row, state, enabled));
             vm.CanEdit = canEdit;
             all.Add(vm);
         }
@@ -147,6 +147,13 @@ public sealed partial class MainViewModel
         _allRows = all;
         SyncUpdateFilter();
         RefreshVisibleRows();
+    }
+
+    /// <summary>What a part of the mod still needs, for the list; one thing at a time, the one that matters most.</summary>
+    private static RowHint? ToolHint(ModRow row, ManagerState state, bool enabled)
+    {
+        if (RonbankInfo.Of(row.Mod, state, enabled) is { Hint.Length: > 0 } sounds) return new(sounds.Hint, sounds.Message);
+        return ReShadeInfo.HintOf(row, state, enabled);
     }
 
     /// <summary>The filter for updates is there only while it would find something.</summary>

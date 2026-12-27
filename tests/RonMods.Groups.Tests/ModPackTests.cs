@@ -449,7 +449,7 @@ public sealed class ModPackTests : IDisposable
     [Fact]
     public async Task Incomplete_or_newer_manifest_is_refused()
     {
-        await AssertRefused("更新版本", json => { json["formatVersion"] = 3; json["mods"] = "something else"; });
+        await AssertRefused("更新版本", json => { json["formatVersion"] = 4; json["mods"] = "something else"; });
         await AssertRefused("版本信息", json => json["formatVersion"] = "1");
         await AssertRefused("不是本软件", json => json["format"] = "other");
         await AssertRefused("没有 mod", json => json["mods"] = new JsonArray());
@@ -497,6 +497,26 @@ public sealed class ModPackTests : IDisposable
         foreach (var file in contents.Mods[1].Files)
             Assert.Equal(File.ReadAllBytes(Source(mod, file)), File.ReadAllBytes(Path.Combine(_folder.At("out"), file.LibraryPath)));
         Assert.Equal(8, Directory.GetFiles(_folder.At("out"), "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task Presets_and_shaders_round_trip_as_version_3_without_ReShade_itself()
+    {
+        var mod = Mod("夜战", "night",
+            ("夜战.ini", FileKind.ReShadePreset, Game($"{ReShadePaths.Presets}/夜战.ini"), 40, true),
+            ("x/Shaders/sub/a.fxh", FileKind.ReShadeShader, Game($"{ReShadePaths.Shaders}/sub/a.fxh"), 30, true),
+            ("x/Textures/lut.cube", FileKind.ReShadeShader, Game($"{ReShadePaths.Textures}/lut.cube"), 20, true),
+            ("读我.txt", FileKind.Document, null, 5, true),
+            // Never handed on, even if the library marks it for installation.
+            ("dxgi.dll", FileKind.ReShadeCore, Game(ReShadePaths.Dll), 90, true));
+        await Export([PakMod(), mod]);
+        Assert.Equal(3, await PackVersion());
+        var contents = await _service.ReadAsync(Pack, Ct);
+        Assert.Equal(mod.Files.Take(4).Select(f => (f.LibraryPath, f.Kind, f.Target, f.Size)), contents.Mods[1].Files.Select(f => (f.LibraryPath, f.Kind, f.Target, f.Size)));
+        await _service.ExtractModAsync(Pack, 1, _folder.At("out"), null, Ct);
+        Assert.All(contents.Mods[1].Files, f => Assert.Equal(File.ReadAllBytes(Source(mod, f)), File.ReadAllBytes(Path.Combine(_folder.At("out"), f.LibraryPath))));
+
+        await Assert.ThrowsAsync<ArchiveException>(() => Export([Mod("ReShade", "reshade", ("dxgi.dll", FileKind.ReShadeCore, Game(ReShadePaths.Dll), 90, true))]));
     }
 
     [Fact]
@@ -577,6 +597,42 @@ public sealed class ModPackTests : IDisposable
     [InlineData("Pak", "ReadyOrNot/Content/Paks/LogicMods/a.pak")]
     [InlineData("Pak", NewMods + "/Foo/a.pak")]
     public Task Code_outside_its_place_is_refused(string kind, string target) => AssertCodeRefused("安装位置不对", kind, target);
+
+    private const string Win64 = "ReadyOrNot/Binaries/Win64";
+
+    [Theory]
+    [InlineData("ReShadePreset", Win64 + "/reshade-presets/a.ini")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/sub/a.fxh")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Textures/a.cube")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/a.unheard-of")]
+    public async Task Presets_and_shaders_are_accepted_from_version_3_on(string kind, string target)
+    {
+        await AssertCodeRefused("", kind, target, version: 3);
+        await AssertCodeRefused("不允许安装的内容", kind, target, version: 2);
+        await AssertCodeRefused("不允许安装的内容", kind, target, version: 1);
+    }
+
+    [Theory]
+    [InlineData("ReShadePreset", Win64 + "/ReShade.ini")]
+    [InlineData("ReShadePreset", Win64 + "/reshade-presets/sub/a.ini")]
+    [InlineData("ReShadePreset", Win64 + "/reshade-presets/a.txt")]
+    [InlineData("ReShadePreset", Win64 + "/reshade-shaders/Shaders/a.ini")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/a.fx")]
+    [InlineData("ReShadeShader", Win64 + "/dxgi.dll")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/a.dll")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Textures/a.LNK")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/a.addon64")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/a.application")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/a.hta")]
+    [InlineData("ReShadeShader", Win64 + "/reshade-shaders/Shaders/a.sh")]
+    public Task Presets_and_shaders_outside_their_places_are_refused(string kind, string target) => AssertCodeRefused("安装位置不对", kind, target, version: 3);
+
+    [Fact]
+    public async Task ReShade_itself_in_a_pack_is_refused()
+    {
+        await AssertRefused("不允许安装", Code("ReShadeCore", ReShadePaths.Dll, version: 3), entry: "mods/0/a.dll");
+        await AssertRefused("不允许放进", json => { json["formatVersion"] = 3; Kind("ReShadeCore", null, null, "a.dll")(json); }, entry: "mods/0/a.dll");
+    }
 
     [Theory]
     [InlineData(NewMods + "/../../dwmapi.dll", "跳出目标目录")]

@@ -1,0 +1,127 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using RonMods.Contracts;
+
+namespace RonMods.Nexus;
+
+/// <summary>
+/// Gets ReShade out of its installer. The installer is a program with a zip attached to its end; nothing of it is run. The one
+/// release this program knows is downloaded with <see cref="ReleaseDownload"/>.
+/// </summary>
+public sealed class ReShadeSetup : IReShadeSetup
+{
+    // The installer has 4 MB. Bigger files are something else and are not read.
+    private const long MaxSetupSize = 64L << 20;
+    private const int EndRecordSize = 22;
+    private readonly ReleaseDownload _download;
+    private readonly string _dllSha256;
+    private readonly ReleaseDownload _standard;
+    private readonly IReadOnlyList<ReShadeStandardFile> _standardFiles;
+
+    public ReShadeSetup()
+    {
+        (_standard, _standardFiles) = (new(Standard), ReShadePaths.StandardFiles);
+        var release = ReShadePaths.KnownReleases[0];
+        _download = new(Release(release.SetupSha256));
+        _dllSha256 = release.DllSha256;
+    }
+
+    internal ReShadeSetup(HttpMessageHandler handler, string besideProgram, string setupSha256, string dllSha256, TimeSpan silence, IReadOnlyList<ReShadeStandardFile>? standard = null)
+    {
+        (_standard, _standardFiles) = (new(Standard, handler, besideProgram, silence), standard ?? ReShadePaths.StandardFiles);
+        _download = new(Release(setupSha256), handler, besideProgram, silence);
+        _dllSha256 = dllSha256;
+    }
+
+    private static ReleaseFile Release(string sha256) =>
+        new("ReShade", "reshade.me", ReShadePaths.DownloadName, ReShadePaths.DownloadUrl, sha256, MaxSetupSize) { IsInstaller = true };
+
+    // 58 KB. GitHub packs it when it is asked for, so only the files in it have a fixed hash.
+    private static ReleaseFile Standard => new(Tr("ReShade 的公共着色器"), "GitHub", "reshade-shaders.zip", ReShadePaths.StandardUrl, null, 4L << 20) { IsPart = true };
+
+    public async Task<string> FetchStandardAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var archive = await _standard.FetchAsync(folder, progress, ct).ConfigureAwait(false);
+        var result = Path.Combine(folder, "standard");
+        try
+        {
+            using var zip = ZipFile.OpenRead(archive);
+            foreach (var file in _standardFiles)
+            {
+                // Everything is in one folder named after the commit.
+                if (zip.Entries.FirstOrDefault(e => e.FullName.EndsWith("/" + file.Path, StringComparison.Ordinal) && e.Length == file.Size) is not { } entry) throw _standard.NotTheRightFile();
+                var content = new byte[file.Size];
+                await using (var data = entry.Open()) await data.ReadExactlyAsync(content, ct).ConfigureAwait(false);
+                if (Convert.ToHexStringLower(SHA256.HashData(content)) != file.Sha256) throw _standard.NotTheRightFile();
+                var target = Path.Combine(result, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                await File.WriteAllBytesAsync(target, content, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { throw _standard.NotTheRightFile(); }
+        return result;
+    }
+
+    public async Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var setup = await _download.FetchAsync(folder, progress, ct).ConfigureAwait(false);
+        if (ReadDll(setup) is not { } dll || Convert.ToHexStringLower(SHA256.HashData(dll)) != _dllSha256) throw _download.NotTheRightFile();
+        return Pack(dll, setup, folder);
+    }
+
+    public string? Unpack(string setup, string folder) => ReadDll(setup) is { } dll ? Pack(dll, setup, folder) : null;
+
+    private static string Pack(byte[] dll, string setup, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var target = Path.Combine(folder, Path.GetFileNameWithoutExtension(setup) + ".zip");
+        using var zip = new ZipArchive(new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None), ZipArchiveMode.Create);
+        using var entry = zip.CreateEntry(ReShadePaths.DllInSetup, CompressionLevel.Fastest).Open();
+        entry.Write(dll);
+        return target;
+    }
+
+    /// <summary>Null when this is not an installer of ReShade. Problems with reading the file itself are thrown.</summary>
+    private static byte[]? ReadDll(string setup)
+    {
+        byte[] content;
+        using (var file = new FileStream(setup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            if (file.Length is < EndRecordSize or > MaxSetupSize) return null;
+            content = new byte[file.Length];
+            file.ReadExactly(content);
+        }
+        // A program in front makes all places in the zip wrong, unless whoever attached it corrected them.
+        return ReadDll(content, 0, content.Length) ?? (FindZip(content) is var (start, length) ? ReadDll(content, start, length) : null);
+    }
+
+    private static byte[]? ReadDll(byte[] content, int start, int length)
+    {
+        try
+        {
+            using var zip = new ZipArchive(new MemoryStream(content, start, length, writable: false), ZipArchiveMode.Read);
+            if (zip.Entries.FirstOrDefault(e => e.FullName.Equals(ReShadePaths.DllInSetup, StringComparison.OrdinalIgnoreCase)) is not { Length: > 0 and <= ReShadePaths.MaxDllSize } entry) return null;
+            var dll = new byte[entry.Length];
+            using var data = entry.Open();
+            data.ReadExactly(dll);
+            return dll;
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException or ArgumentException) { return null; }
+    }
+
+    /// <summary>From the zip's last record, which says how long the list of files is and how far from the zip's start. A signature may follow it.</summary>
+    private static (int Start, int Length)? FindZip(byte[] content)
+    {
+        for (var end = content.AsSpan().LastIndexOf("PK\x05\x06"u8); end >= 0; end = content.AsSpan(0, end).LastIndexOf("PK\x05\x06"u8))
+        {
+            if (end + EndRecordSize > content.Length) continue;
+            long size = BinaryPrimitives.ReadUInt32LittleEndian(content.AsSpan(end + 12)), offset = BinaryPrimitives.ReadUInt32LittleEndian(content.AsSpan(end + 16));
+            var list = end - size;
+            if (list - offset < 0 || size < 4 || !content.AsSpan((int)list, 4).SequenceEqual("PK\x01\x02"u8)) continue;
+            var start = (int)(list - offset);
+            return (start, end + EndRecordSize - start);
+        }
+        return null;
+    }
+}

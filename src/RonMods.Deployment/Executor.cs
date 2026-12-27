@@ -202,7 +202,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
             {
                 var target = fs.Stat(op.To);
                 if (target is null || target.IsDirectory) break;
-                if (IsWhatWePlaced(op, target) && (!strict || HasPlacedContent(op))) fs.Delete(op.To);
+                if (IsProvenOurs(op, target) && (!strict || op.Sha256 is not null || HasPlacedContent(op))) fs.Delete(op.To);
                 else warnings.Add(Trf($"撤回时发现 {op.To} 不是管理器放进去的文件，已保留。"));
                 break;
             }
@@ -226,7 +226,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
                 if (target is null) fs.Rename(old, op.To);
                 // Stopped between the second name and the rename: the target is still the old file.
                 else if (target.Size == parked.Size && fs.SameFile(op.To, old)) fs.Delete(old);
-                else if (!target.IsDirectory && IsWhatWePlaced(op, target)) fs.RenameOver(old, op.To);
+                else if (!target.IsDirectory && IsProvenOurs(op, target)) fs.RenameOver(old, op.To);
                 else
                 {
                     fs.Delete(old);
@@ -280,6 +280,9 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
     private bool IsWhatWePlaced(JournalOp op, FileStat target) =>
         target.Size == op.Size &&
         (Math.Abs(target.MtimeTicks - op.MtimeTicks) <= TimeTolerance || (fs.Stat(op.From!)?.Size == op.Size && fs.SameFile(op.To, op.From!)));
+
+    private bool IsProvenOurs(JournalOp op, FileStat target) =>
+        IsWhatWePlaced(op, target) && (op.Sha256 is null || fs.Hash(op.To, CancellationToken.None) == op.Sha256);
 
     /// <summary>For a place that an earlier step also used: the same bytes as the library file, not just its size and time.</summary>
     private bool HasPlacedContent(JournalOp op)

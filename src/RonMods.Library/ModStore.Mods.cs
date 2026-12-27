@@ -304,7 +304,7 @@ public sealed partial class ModStore
         return staging;
     }
 
-    /// <summary>In a mod the files of UE4SS and ronbank are only remembered by name; what is installed comes from <see cref="Loader"/> and <see cref="BankLoader"/>.</summary>
+    /// <summary>In a mod the files of UE4SS, ronbank and ReShade are only remembered by name; what is installed comes from <see cref="Loader"/>, <see cref="BankLoader"/> and <see cref="ReShade"/>.</summary>
     private static IReadOnlyList<ModFile> CheckNoLoaderFiles(IReadOnlyList<ModFile> files)
     {
         if (files?.FirstOrDefault(f => f is not null && StoreFormat.IsInstalledLoader(f)) is { } file)
@@ -321,7 +321,8 @@ public sealed partial class ModStore
         {
             if (file is null) throw new ArgumentException(Tr("文件列表里有空项。没有改动任何文件。"), nameof(files)).ForPlayer();
             if (!SafePath.TryNormalize(file.LibraryPath, out var path, out var reason)) throw new ArgumentException(reason + Tr("。没有改动任何文件。"), nameof(files)).ForPlayer();
-            if (path.Equals(StoreFormat.ModMetaFileName, StringComparison.OrdinalIgnoreCase))
+            // The other two are written and removed on the way to it.
+            if (new[] { "", ".tmp", ".bak" }.Any(end => path.Equals(StoreFormat.ModMetaFileName + end, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException(Trf($"{StoreFormat.ModMetaFileName} 这个文件名由管理器自己使用，mod 里不能有同名文件。没有改动任何文件。"), nameof(files)).ForPlayer();
             if (!seen.Add(path)) throw new ArgumentException(Trf($"文件列表里有重复的路径：{path}。没有改动任何文件。"), nameof(files)).ForPlayer();
             if (file.Size < 0) throw new ArgumentException(Trf($"文件大小不对：{path}。没有改动任何文件。"), nameof(files)).ForPlayer();

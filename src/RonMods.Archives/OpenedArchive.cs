@@ -96,6 +96,7 @@ internal sealed class OpenedArchive : IDisposable
         Guard(() =>
         {
             var entries = _entries!;
+            FindOutAboutCrc();
             var keys = entries.Select(e => e.Key ?? string.Empty).ToList();
             // 7z stores names as UTF-16, there is nothing to guess.
             IReadOnlyList<string> names = _source.Kind == ArchiveKind.SevenZip ? keys : NameDecoder.Decode(keys);
@@ -114,7 +115,7 @@ internal sealed class OpenedArchive : IDisposable
                 // SharpCompress reports stream-less (empty) 7z files as encrypted.
                 if (entry.IsEncrypted && !(_source.Kind == ArchiveKind.SevenZip && size == 0)) locked.Add(names[i]);
                 else if (LinkReason(entry) is { } reason) plan.Reject(names[i], reason);
-                else plan.Add(names[i], size, i);
+                else plan.Add(names[i], size, i, StatedCrc(entry));
             }
             // Without a password a protected rar or zip still "extracts", as noise. Those entries are never offered.
             if (locked.Count > 0 && locked.Count >= withData) throw Failure.Password(_source.Name);
@@ -166,8 +167,7 @@ internal sealed class OpenedArchive : IDisposable
         var chosen = wanted.ToDictionary(w => w.Index);
         Guard(() =>
         {
-            // Decided before any entry is opened: the check moves the read position of the volumes.
-            _crcUsable = _source.Kind != ArchiveKind.Rar || !Rar5Hashes.MayBePresent(_streams, _watch.Token);
+            FindOutAboutCrc();
             switch (_source.Kind)
             {
                 case ArchiveKind.SevenZip: ExtractSevenZip(chosen, extraction); break;
@@ -279,6 +279,12 @@ internal sealed class OpenedArchive : IDisposable
             }
         }
     }
+
+    /// <summary>Has to come before any entry is opened: the check moves the read position of the volumes.</summary>
+    private void FindOutAboutCrc() => _crcUsable ??= _source.Kind != ArchiveKind.Rar || !Rar5Hashes.MayBePresent(_streams, _watch.Token);
+
+    /// <summary>For the listing. Zero counts as "not stated": some tools leave the field empty.</summary>
+    private uint? StatedCrc(IArchiveEntry entry) => ExpectedCrc(entry) is { } crc and not 0 ? crc : null;
 
     private uint? ExpectedCrc(IArchiveEntry entry)
     {

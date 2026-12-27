@@ -29,14 +29,14 @@ public class RonbankTests
     public void One_that_nobody_checked_needs_a_tick()
     {
         var model = SamplesRonbank.Import(known: false, version: "0.1.1");
-        Assert.True(model is { AsksForTrust: true, TrustBankLoader: false, CanImport: false });
+        Assert.True(model is { AsksForTrust: true, Trust: false, CanImport: false });
         Assert.False(model.ImportCommand.CanExecute(null));
         Assert.Contains("先勾选", model.BlockReason);
         var warning = Assert.Single(model.Issues);
         Assert.Equal((Tone.Warning, "没有核对过这个版本，它会在游戏里运行代码。"), (warning.Tone, warning.Message));
         Assert.False(model.BuildDecision().Choices.TrustBankLoader);
 
-        model.TrustBankLoader = true;
+        model.Trust = true;
         Assert.True(model.CanImport);
         Assert.True(model.BuildDecision().Choices.TrustBankLoader);
         // A session that says nothing about the build is no reason to trust it.
@@ -100,10 +100,10 @@ public class RonbankTests
     public void The_settings_line_says_what_is_there(RonbankStatus status, string text, string note, bool attention, bool download)
     {
         var model = new SettingsViewModel(SamplesRonbank.Manager(status), new Host());
-        Assert.Contains(text, model.RonbankText);
-        Assert.Contains(note, model.RonbankNote);
-        Assert.Equal((attention, download, status.Loader is not null), (model.RonbankNeedsAttention, model.CanDownloadRonbank, model.HasOwnRonbank));
-        if (status.Game == RonbankFound.OtherTool) Assert.False(model.ShowRonbankPage);
+        Assert.Contains(text, model.Ronbank.Text);
+        Assert.Contains(note, model.Ronbank.Note);
+        Assert.Equal((attention, download, status.Loader is not null), (model.Ronbank.NeedsAttention, model.Ronbank.CanDownload, model.Ronbank.HasOwn));
+        if (status.Game == RonbankFound.OtherTool) Assert.False(model.Ronbank.ShowPage);
     }
 
     private sealed class Host(bool confirm = true, bool browser = true) : ISettingsHost
@@ -123,16 +123,16 @@ public class RonbankTests
     {
         var manager = SamplesRonbank.Manager(new(RonbankFound.Managed, SamplesRonbank.Installed(), 2));
         var refused = new Host(confirm: false);
-        await new SettingsViewModel(manager, refused).RemoveRonbankCommand.ExecuteAsync(null);
+        await new SettingsViewModel(manager, refused).Ronbank.RemoveCommand.ExecuteAsync(null);
         Assert.Contains("2 个启用的 mod", refused.Asked);
         Assert.Contains("声音不会播放", refused.Asked);
         Assert.Empty(manager.Calls);
 
         var model = new SettingsViewModel(manager, new Host());
-        await model.RemoveRonbankCommand.ExecuteAsync(null);
+        await model.Ronbank.RemoveCommand.ExecuteAsync(null);
         Assert.Equal(["remove ronbank"], manager.Calls);
-        Assert.False(model.RemoveRonbankCommand.CanExecute(null));
-        Assert.Equal(Tone.Success, model.RonbankMessage.Tone);
+        Assert.False(model.Ronbank.RemoveCommand.CanExecute(null));
+        Assert.Equal(Tone.Success, model.Ronbank.Message.Tone);
         Assert.False(model.Ue4ssMessage.HasText);
     }
 
@@ -154,19 +154,19 @@ public class RonbankTests
         var manager = SamplesRonbank.Manager(new(RonbankFound.None, null, 1));
         var host = new Host(browser: false);
         var model = new SettingsViewModel(manager, host);
-        Assert.False(model.ShowRonbankPage);
+        Assert.False(model.Ronbank.ShowPage);
         manager.DownloadFailure = new ManagerException("现在连不上 GitHub。");
-        await model.DownloadRonbankCommand.ExecuteAsync(null);
-        Assert.Equal((Tone.Danger, "现在连不上 GitHub。"), (model.RonbankMessage.Tone, model.RonbankMessage.Text));
-        Assert.True(model.ShowRonbankPage);
-        await model.OpenRonbankPageCommand.ExecuteAsync(null);
+        await model.Ronbank.DownloadCommand.ExecuteAsync(null);
+        Assert.Equal((Tone.Danger, "现在连不上 GitHub。"), (model.Ronbank.Message.Tone, model.Ronbank.Message.Text));
+        Assert.True(model.Ronbank.ShowPage);
+        await model.Ronbank.OpenPageCommand.ExecuteAsync(null);
         Assert.Equal(RonbankPaths.DownloadPage, Assert.Single(host.Opened).AbsoluteUri);
-        Assert.Contains(RonbankPaths.DownloadPage, model.RonbankMessage.Text);
+        Assert.Contains(RonbankPaths.DownloadPage, model.Ronbank.Message.Text);
 
         manager.DownloadFailure = null;
-        await model.DownloadRonbankCommand.ExecuteAsync(null);
-        Assert.Equal(Tone.Success, model.RonbankMessage.Tone);
-        Assert.True(model.HasOwnRonbank);
-        Assert.False(model.CanDownloadRonbank);
+        await model.Ronbank.DownloadCommand.ExecuteAsync(null);
+        Assert.Equal(Tone.Success, model.Ronbank.Message.Tone);
+        Assert.True(model.Ronbank.HasOwn);
+        Assert.False(model.Ronbank.CanDownload);
     }
 }

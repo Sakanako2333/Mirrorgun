@@ -8,7 +8,7 @@ using RonMods.Contracts;
 namespace RonMods.Game;
 
 /// <summary>
-/// Reads what UE4SS, ronbank and the game's crash reporter wrote. The files belong to programs that may be running, so
+/// Reads what UE4SS, ronbank, ReShade and the game's crash reporter wrote. The files belong to programs that may be running, so
 /// everything is opened shared; what is missing, locked or damaged counts as not there.
 /// </summary>
 public sealed partial class GameLogReader : IGameLogs
@@ -44,12 +44,15 @@ public sealed partial class GameLogReader : IGameLogs
         ct.ThrowIfCancellationRequested();
         var ronbank = ReadText(Below(game.RootPath, RonbankPaths.Log));
         ct.ThrowIfCancellationRequested();
+        var reShade = ReadText(Below(game.RootPath, ReShadePaths.Log));
+        ct.ThrowIfCancellationRequested();
         return new GameLogs(
             ue4ss is null ? null : ParseUe4ss(ue4ss.At, ue4ss.Lines, ct),
             ronbank is null ? null : ParseRonbank(ronbank.At, ronbank.Lines),
             ReadCrashes(Below(game.LocalAppDataPath, "Saved/Crashes"), ct))
         {
             Earlier = ReadKept(game, ue4ss?.At, ct),
+            ReShade = reShade is null ? null : ParseReShade(reShade.At, reShade.Lines),
         };
     }
 
@@ -432,6 +435,78 @@ public sealed partial class GameLogReader : IGameLogs
         }
         // One that played once in this run is no broken one, whatever happened when it was asked for again.
         return new RonbankLog(at, loaded, failed.Where(f => !loaded.Contains(f.Bank, StringComparer.OrdinalIgnoreCase)).DistinctBy(f => f.Bank.ToUpperInvariant()).ToArray());
+    }
+
+    // ---- ReShade ----
+
+    /// <summary>"14:25:07:123 [ 1234] | ERROR | text". The compiler's own words follow on lines without this start.</summary>
+    [GeneratedRegex(@"^\d\d:\d\d:\d\d:\d+ \[ *\d+\] \| (?<level>\w+) *\| (?<text>.*)$")]
+    private static partial Regex ReShadeLine();
+
+    [GeneratedRegex(@"^Initializing crosire's ReShade version '(?<version>\d+\.\d+\.\d+)")]
+    private static partial Regex ReShadeStart();
+
+    [GeneratedRegex(@"^(?<what>Successfully compiled|Failed to compile) '(?<file>[^']+)'")]
+    private static partial Regex EffectResult();
+
+    [GeneratedRegex(@"^Source '(?<file>[^']+)' for texture '[^']*' was not found")]
+    private static partial Regex MissingTexture();
+
+    [GeneratedRegex(@"^Preset '.+' uses unknown technique '(?<technique>.+)'\.$")]
+    private static partial Regex UnknownTechnique();
+
+    [GeneratedRegex(@"\berror\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CompilerError();
+
+    [GeneratedRegex(@"could not open included file '(?<file>[^']+)'")]
+    private static partial Regex MissingInclude();
+
+    internal static ReShadeLog ParseReShade(DateTimeOffset at, IReadOnlyList<string> lines)
+    {
+        string? version = null;
+        // The last word counts: effects are compiled again when the player changes a setting.
+        var failed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var textures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var unknown = new Dictionary<string, string>(StringComparer.Ordinal);
+        var includes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? reading = null;
+        foreach (var line in lines)
+        {
+            if (ReShadeLine().Match(line) is not { Success: true } entry)
+            {
+                // Warnings come before the error that stopped the compiler.
+                if (reading is null || !CompilerError().IsMatch(line)) continue;
+                failed[reading] = Shorten(line.Trim());
+                if (MissingInclude().Match(line) is { Success: true } include) includes[reading] = include.Groups["file"].Value;
+                reading = null;
+                continue;
+            }
+            reading = null;
+            var text = entry.Groups["text"].Value;
+            if (ReShadeStart().Match(text) is { Success: true } start)
+            {
+                version = start.Groups["version"].Value;
+                failed.Clear();
+                textures.Clear();
+                unknown.Clear();
+                includes.Clear();
+            }
+            else if (EffectResult().Match(text) is { Success: true } result)
+            {
+                var file = result.Groups["file"].Value;
+                failed.Remove(file);
+                includes.Remove(file);
+                if (result.Groups["what"].Value.StartsWith("Success", StringComparison.Ordinal)) continue;
+                failed[reading = file] = Shorten(text);
+            }
+            else if (MissingTexture().Match(text) is { Success: true } texture) textures.TryAdd(texture.Groups["file"].Value, Shorten(text));
+            else if (UnknownTechnique().Match(text) is { Success: true } technique) unknown.TryAdd(technique.Groups["technique"].Value, Shorten(text));
+        }
+        return new ReShadeLog(at, version, failed.Select(f => (f.Key, f.Value)).ToArray(), textures.Select(t => (t.Key, t.Value)).ToArray())
+        {
+            MissingIncludes = includes,
+            UnknownTechniques = unknown.Where(u => !failed.Keys.Any(f => u.Key.EndsWith("@" + f[(f.LastIndexOfAny(['/', '\\']) + 1)..], StringComparison.OrdinalIgnoreCase))).Select(u => (u.Key, u.Value)).ToArray(),
+        };
     }
 
     // ---- crashes ----

@@ -80,6 +80,9 @@ public sealed class ModZipTests : IDisposable
         (new("Menu.pak", FileKind.LogicModPak, Game($"{GameFolders.LogicMods}/Menu.pak"), 50, true), "ReadyOrNot/Content/Paks/LogicMods/Menu.pak"),
         (new("Foo/Scripts/main.lua", FileKind.Ue4ssMod, Game($"{Scripts}/Foo/Scripts/main.lua"), 60, true), $"{Scripts}/Foo/Scripts/main.lua"),
         (new("Foo/enabled.txt", FileKind.Ue4ssMod, Game($"{Scripts}/Foo/enabled.txt"), 0, true) { Generated = true }, $"{Scripts}/Foo/enabled.txt"),
+        (new("夜战/夜战.ini", FileKind.ReShadePreset, Game($"{ReShadePaths.Presets}/夜战.ini"), 40, true), "ReadyOrNot/Binaries/Win64/reshade-presets/夜战.ini"),
+        (new("夜战/Shaders/sub/a.fxh", FileKind.ReShadeShader, Game($"{ReShadePaths.Shaders}/sub/a.fxh"), 30, true), "ReadyOrNot/Binaries/Win64/reshade-shaders/Shaders/sub/a.fxh"),
+        (new("夜战/lut.png", FileKind.ReShadeShader, Game($"{ReShadePaths.Textures}/lut.png"), 20, true), "ReadyOrNot/Binaries/Win64/reshade-shaders/Textures/lut.png"),
         (Document("读我.txt"), "说明文件/读我.txt"),
     ];
 
@@ -102,9 +105,10 @@ public sealed class ModZipTests : IDisposable
     {
         await Export(Mod(Pak("a.pak"), Pak("left-out.pak") with { Selected = false },
             new("setup.exe", FileKind.Executable, null, 10, true), new("Player.sav", FileKind.PlayerSave, null, 10, true), Document("link.url"),
-            // Neither loader may get out, even if the library marks it for installation.
+            // No loader may get out, even if the library marks it for installation.
             new("UE4SS.dll", FileKind.Ue4ssCore, Game("ReadyOrNot/Binaries/Win64/ue4ss/UE4SS.dll"), 10, true),
-            new("dsound.dll", FileKind.BankLoader, Game(RonbankPaths.Dll), 10, true)));
+            new("dsound.dll", FileKind.BankLoader, Game(RonbankPaths.Dll), 10, true),
+            new("dxgi.dll", FileKind.ReShadeCore, Game(ReShadePaths.Dll), 10, true)));
         Assert.Equal([Guide, "ReadyOrNot/Content/Paks/~mods/a.pak"], Entries().Keys);
     }
 
@@ -183,7 +187,7 @@ public sealed class ModZipTests : IDisposable
         Assert.Equal('\uFEFF', plain[0]);
         Assert.DoesNotContain('\n', plain.Replace("\r\n", ""));
         foreach (var text in new[] { "写实枪声", "版本：1.2", "Version: 1.2", "“Ready Or Not”", "\"Ready Or Not\"" }) Assert.Contains(text, plain);
-        foreach (var text in new[] { "UE4SS", "ronbank", "SaveGames", "补丁", "patch", "注意", "note", "null" }) Assert.DoesNotContain(text, plain);
+        foreach (var text in new[] { "UE4SS", "ronbank", "ReShade", "SaveGames", "补丁", "patch", "注意", "note", "null" }) Assert.DoesNotContain(text, plain);
 
         var all = await GuideOf(Mod([.. EveryKind().Select(f => f.File)]));
         foreach (var text in new[] { "UE4SS 4.0.0", Ue4ssPaths.DownloadPage, RonbankPaths.DownloadPage, "%LocalAppData%\\ReadyOrNot\\Saved\\SaveGames", "备份", "back up" }) Assert.Contains(text, all);
@@ -193,6 +197,12 @@ public sealed class ModZipTests : IDisposable
         Assert.Contains("ronbank", added);
         Assert.DoesNotContain("备份", added);
         Assert.DoesNotContain("ronbank", await GuideOf(Mod(Bank($"{GameFolders.Fmod}/Weapons.bank"))));
+
+        var preset = await GuideOf(Mod(new ModFile("a.ini", FileKind.ReShadePreset, Game($"{ReShadePaths.Presets}/a.ini"), 10, true)));
+        foreach (var text in new[] { ReShadePaths.DownloadPage, "按 Home", "press Home", @"ReadyOrNot\Binaries\Win64\reshade-presets" }) Assert.Contains(text, preset);
+        var shaders = await GuideOf(Mod(new ModFile("a.fx", FileKind.ReShadeShader, Game($"{ReShadePaths.Shaders}/a.fx"), 10, true)));
+        Assert.Contains(ReShadePaths.DownloadPage, shaders);
+        Assert.DoesNotContain("Home", shaders);
 
         var saves = await GuideOf(Mod(EveryKind()[5].File));
         Assert.Contains("2. 把 zip 里 SaveGames", saves);

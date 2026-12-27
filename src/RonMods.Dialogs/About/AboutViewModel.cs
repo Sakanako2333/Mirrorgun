@@ -9,6 +9,9 @@ public sealed partial class AboutViewModel(AboutInfo info, Func<Uri, Task<bool>>
     public string Version { get; } = Trf($"版本 {info.Version}");
     public string ReleaseAddress { get; } = info.ReleasePage.AbsoluteUri;
     public string SourceAddress { get; } = info.SourcePage.AbsoluteUri;
+    /// <summary>They are not part of the program, so they are not in its list of licences.</summary>
+    public string Tools { get; } = Tr("下面这些不在程序里，点了下载才会从它们自己的网站取来，版权归各自的作者：")
+        + "\n· UE4SS (MIT)\n· ronbank (MIT)\n· ReShade (BSD-3-Clause, © Patrick Mours)";
     public bool CanCheckUpdates { get; } = info.CanCheckUpdates;
 
     [ObservableProperty]

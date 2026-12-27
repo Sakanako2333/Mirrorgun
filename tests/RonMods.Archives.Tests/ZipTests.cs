@@ -37,7 +37,7 @@ public sealed class ZipTests : IDisposable
         var (listing, files) = await _service.RoundTrip(_box.Destination, zip);
 
         Assert.Equal("Forest House-1235-1-0.zip", listing.SourceName);
-        Assert.Equal([new("Mods/pakchunk99-Forest_P.pak", 300_000), new("Mods/stored.bank", 5000), new PackageEntry("Mods/empty.txt", 0)], listing.Entries);
+        Assert.Equal([new("Mods/pakchunk99-Forest_P.pak", 300_000) { Crc = Bytes.Crc(pak) }, new("Mods/stored.bank", 5000) { Crc = Bytes.Crc(Bytes.Pattern(5000, 2)) }, new PackageEntry("Mods/empty.txt", 0)], listing.Entries);
         Assert.Empty(listing.Rejected);
         Assert.Equal(3, files.Count);
         Assert.Equal(pak, files["Mods/pakchunk99-Forest_P.pak"]);

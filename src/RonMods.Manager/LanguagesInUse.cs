@@ -6,7 +6,7 @@ namespace RonMods.Manager;
 /// A patch can bring the same thing for several voice packs, one per language. All of it is in the library, and what goes
 /// into the game follows the voice pack that is on. Players change the voices and do not think of the patch.
 /// </summary>
-internal sealed partial class ImportMatch
+internal sealed partial record ImportMatch
 {
     /// <param name="languages">Per mod with files in several languages the ones that go into the game; may be empty.</param>
     public static List<ModPackage> OnlyLanguagesInUse(IReadOnlyList<ModPackage> enabledInOrder, IReadOnlyList<ModPackage> library, Dictionary<Guid, IReadOnlyList<string>> languages)

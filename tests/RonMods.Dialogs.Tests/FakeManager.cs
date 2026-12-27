@@ -133,6 +133,22 @@ internal sealed class FakeManager : IModManager
         return Task.CompletedTask;
     }
 
+    public Task<ModPackage> DownloadReShadeAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        Record("download reshade");
+        if (DownloadFailure is not null) throw DownloadFailure;
+        var core = SamplesReShade.Installed();
+        Update(State! with { ReShade = State.ReShade with { Core = core } });
+        return Task.FromResult(core);
+    }
+
+    public Task RemoveReShadeAsync()
+    {
+        Record("remove reshade");
+        Update(State! with { ReShade = State.ReShade with { Core = null } });
+        return Task.CompletedTask;
+    }
+
     public Task DeletePlayerFilesAsync(string folder, CancellationToken ct)
     {
         Record("delete " + folder);

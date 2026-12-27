@@ -1,7 +1,11 @@
 namespace RonMods.Contracts;
 
 /// <summary>One file in an archive or dropped folder. <paramref name="Path"/> uses '/' and is already validated.</summary>
-public sealed record PackageEntry(string Path, long Size);
+public sealed record PackageEntry(string Path, long Size)
+{
+    /// <summary>CRC-32 of the content as the archive states it. Null when it does not say, and for folders.</summary>
+    public uint? Crc { get; init; }
+}
 
 /// <summary>Everything found in one import source.</summary>
 /// <param name="SourceName">File name shown to the user, e.g. "Forest House-1235-1-0-1797480690.zip".</param>
@@ -13,11 +17,21 @@ public sealed record PackageListing(string SourceName, IReadOnlyList<PackageEntr
     /// only, and other tools use that name as well; without this the file counts as an injector.
     /// </summary>
     public string? RonbankDll { get; init; }
+
+    /// <summary>In the same way: the entry that is ReShade's 64 bit dll, whatever its name (dxgi.dll, d3d11.dll, ReShade64.dll).</summary>
+    public string? ReShadeDll { get; init; }
+
+    /// <summary>In the same way: the .ini entries that are presets for ReShade. All other .ini files are settings and stay out.</summary>
+    public IReadOnlySet<string> ReShadePresets { get; init; } = new HashSet<string>();
 }
 
 public sealed record RejectedEntry(string RawPath, string Reason);
 
-public sealed record PlannedFile(string SourcePath, long Size, FileKind Kind, InstallTarget? Target);
+public sealed record PlannedFile(string SourcePath, long Size, FileKind Kind, InstallTarget? Target)
+{
+    /// <summary>See <see cref="PackageEntry.Crc"/>.</summary>
+    public uint? Crc { get; init; }
+}
 
 public enum SelectionMode
 {
@@ -67,6 +81,12 @@ public enum IssueCode
     NeedsBankLoader,
     /// <summary>Several paks that may exclude each other; the user should read the author's page.</summary>
     PossiblyExclusive,
+    /// <summary>Info: has presets or shaders, which do something only with ReShade.</summary>
+    NeedsReShade,
+    /// <summary>Info: the archive brings its own ReShade or its settings, which are not used.</summary>
+    BundledReShade,
+    /// <summary>Warning, added by the manager: the preset switches on effects that are neither in the archive nor in the library.</summary>
+    MissingShaders,
     /// <summary>Copies of files that ship with the game (pakchunk0-WindowsNoEditor.pak, "original files"). Never installed.</summary>
     ContainsGameFiles,
     UnknownFiles,
@@ -132,6 +152,15 @@ public sealed record PackageAnalysis(
     /// <summary>The archive is ronbank and nothing else that can be installed. Importing it sets <see cref="IModStore.BankLoader"/>.</summary>
     public bool IsBankLoaderOnly { get; init; }
 
+    /// <summary>
+    /// ReShade found in the archive; only when <see cref="PackageListing.ReShadeDll"/> was set. Treated like <see cref="BankLoader"/>:
+    /// without a target in <see cref="Files"/>, never selected, and the one in a mod's archive is not used.
+    /// </summary>
+    public BundledReShade? ReShade { get; init; }
+
+    /// <summary>The archive is ReShade and nothing else that can be installed. Importing it sets <see cref="IModStore.ReShade"/>.</summary>
+    public bool IsReShadeOnly { get; init; }
+
     /// <summary>mods.txt in the archive, if any. Its content decides about script folders without an enabled.txt.</summary>
     public string? ModsTxtPath { get; init; }
 }
@@ -144,6 +173,9 @@ public sealed record BundledLoader(Ue4ssLayout Layout, string? Version, bool Com
 /// <param name="Files">Kind BankLoader with their targets: the dll first, and ronbank.ini when it lies beside it.</param>
 public sealed record BundledBankLoader(IReadOnlyList<PlannedFile> Files);
 
+/// <param name="Dll">Kind ReShadeCore, target <see cref="ReShadePaths.Dll"/>. The manager adds the settings.</param>
+public sealed record BundledReShade(PlannedFile Dll);
+
 /// <summary>What the user picked in the import dialog.</summary>
 public sealed record ImportChoices(
     string Name,
@@ -155,6 +187,9 @@ public sealed record ImportChoices(
 
     /// <summary>The player wants to keep a build of ronbank that nobody looked at (<see cref="RonbankCheck.IsKnown"/> is false).</summary>
     public bool TrustBankLoader { get; init; }
+
+    /// <summary>The same for ReShade, <see cref="ReShadeCheck.IsKnown"/>.</summary>
+    public bool TrustReShade { get; init; }
 
     /// <summary>The player's answer to "a patch, or another mod?". Null = not asked; what the files look like counts then.</summary>
     public bool? AsPatch { get; init; }

@@ -124,8 +124,10 @@ public sealed class RonbankScenarios
         FileTools.Write(dll, theirs);
         await world.Manager.RefreshAsync(World.Ct);
         Assert.Equal(isRonbank ? RonbankFound.ByHand : RonbankFound.OtherTool, world.State.Ronbank.Game);
-        await world.Manager.ApplyAsync(null, World.Ct);
+        Assert.True(world.State.Preview.NeedsApply);
+        await world.Manager.ApplyAsync(world.State, null, World.Ct);
         Assert.Contains(world.State.Notices, n => n.Contains("别的程序换掉了"));
+        Assert.False(world.State.Preview.NeedsApply);
         Assert.True(world.Row(sound).Applied);
         await world.Manager.RefreshAsync(World.Ct);
         Assert.DoesNotContain(world.State.Notices, n => n.Contains("别的程序换掉了"));
@@ -135,7 +137,10 @@ public sealed class RonbankScenarios
         Assert.Equal(isRonbank, plan.ForeignFiles.Contains(RonbankPaths.Dll));
         await world.Manager.RestoreAllAsync(null, World.Ct);
         Assert.Equal(theirs, File.ReadAllBytes(dll));
+        // The settings beside it are its own now.
+        Assert.Equal(Settings, File.ReadAllBytes(InGame(world, RonbankPaths.Settings)));
         File.Delete(dll);
+        File.Delete(InGame(world, RonbankPaths.Settings));
         world.AssertPristine("restoring, and taking the other dll away");
     }
 
@@ -155,7 +160,7 @@ public sealed class RonbankScenarios
         await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
         Assert.Equal(!isRonbank, File.Exists(dll));
         Assert.Equal(!isRonbank, File.Exists(InGame(world, RonbankPaths.Log)));
-        Assert.False(File.Exists(InGame(world, RonbankPaths.Settings)));
+        Assert.Equal(!isRonbank, File.Exists(InGame(world, RonbankPaths.Settings)));
     }
 
     [Fact(DisplayName = "坏了的话：杀毒软件拿走 dsound.dll 后，界面说已装好，或点“应用”放不回去")]

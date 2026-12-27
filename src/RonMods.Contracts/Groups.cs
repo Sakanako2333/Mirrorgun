@@ -96,4 +96,7 @@ public sealed record PackImportResult(ModGroup Group, int Added, int Reused, IRe
 /// <param name="IsPatch">Useless without the mod it belongs to.</param>
 /// <param name="LeftOutOnImport">Parts of the original archive are not in the library, so not in the zip either.</param>
 public sealed record ModExportPlan(string FileName, long Size, IReadOnlyList<string> Languages, string? CurrentLanguage, bool IsPatch,
-    bool NeedsUe4ss, bool NeedsRonbank, bool LeftOutOnImport);
+    bool NeedsUe4ss, bool NeedsRonbank, bool LeftOutOnImport)
+{
+    public bool NeedsReShade { get; init; }
+}

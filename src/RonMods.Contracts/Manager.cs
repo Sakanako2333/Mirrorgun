@@ -14,6 +14,11 @@ public sealed record ModRow(ModPackage Mod, bool Enabled, int Order, bool Applie
     public IReadOnlyList<string> Patches { get; init; } = [];
     /// <summary>For an enabled mod that has files in several languages and follows the others: the ones in the game now. Null for every other mod.</summary>
     public IReadOnlyList<string>? Languages { get; init; }
+    /// <summary>
+    /// For an enabled mod with a preset: effects it switches on whose files (e.g. "SMAA.fx") are in no enabled mod and not in the game.
+    /// The rest of the preset works. Empty for every other mod.
+    /// </summary>
+    public IReadOnlyList<string> MissingShaders { get; init; } = [];
 }
 
 /// <summary>Everything the UI needs, computed together so that it is consistent.</summary>
@@ -38,6 +43,8 @@ public sealed record ManagerState(
     public Ue4ssStatus Ue4ss { get; init; } = Ue4ssStatus.None;
 
     public RonbankStatus Ronbank { get; init; } = RonbankStatus.None;
+
+    public ReShadeStatus ReShade { get; init; } = ReShadeStatus.None;
 
     /// <summary>The player's own versions of script files that are out of the game now.</summary>
     public IReadOnlyList<StoredPlayerFiles> StoredPlayerFiles { get; init; } = [];
@@ -112,6 +119,12 @@ public interface IImportSession : IAsyncDisposable
     /// <summary>The ronbank already in the library.</summary>
     ModPackage? CurrentBankLoader => null;
 
+    /// <summary>For an archive that is only ReShade, or its installer: whether this build is known. Null for everything else.</summary>
+    ReShadeCheck? ReShade => null;
+
+    /// <summary>The ReShade already in the library.</summary>
+    ModPackage? CurrentReShade => null;
+
     /// <summary>The bundled UE4SS may be offered: complete, and neither library nor game has one.</summary>
     bool CanUseBundledLoader => false;
 }
@@ -136,7 +149,7 @@ public interface IModManager
 
     Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct);
     /// <param name="replaceExisting">Update <see cref="IImportSession.ExistingMod"/> instead of adding a second mod.</param>
-    /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS, <see cref="IModStore.BankLoader"/> for one that is only ronbank.</returns>
+    /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS, <see cref="IModStore.BankLoader"/> for one that is only ronbank, <see cref="IModStore.ReShade"/> for ReShade.</returns>
     Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct);
 
     /// <summary>
@@ -263,6 +276,12 @@ public interface IModManager
     Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Removes our copy from the library. It leaves the game with the next apply; the sounds that need it stay installed but silent.</summary>
     Task RemoveRonbankAsync() => throw new NotSupportedException();
+
+    // ---- ReShade ----
+    /// <summary>As <see cref="DownloadUe4ssAsync"/>, for ReShade.</summary>
+    Task<ModPackage> DownloadReShadeAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Removes our copy from the library. It leaves the game with the next apply; presets and shaders stay installed but do nothing.</summary>
+    Task RemoveReShadeAsync() => throw new NotSupportedException();
 
     // ---- health check ----
     /// <summary>Looks at the game folder, the library and the logs. Changes nothing, in the game or in the state.</summary>

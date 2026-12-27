@@ -97,6 +97,16 @@ public interface IModStore
 
     void RemoveBankLoader() => throw new NotSupportedException();
 
+    /// <summary>Our one copy of ReShade with its settings, in &lt;LibraryRoot&gt;/reshade, kept in the same way as <see cref="Loader"/>. Always has the id <see cref="ReShadeId"/>.</summary>
+    ModPackage? ReShade => null;
+
+    static readonly Guid ReShadeId = new("e4a7c5d2-9b61-4c38-a0f5-61d28b7e93c4");
+
+    /// <summary>As <see cref="SetLoader"/>: all files are selected, of kind ReShadeCore with targets that pass <see cref="ReShadePaths.Fits"/>, or of kind ReShadeShader with <see cref="ReShadePaths.FitsStandard"/>; the dll is among them.</summary>
+    ModPackage SetReShade(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files) => throw new NotSupportedException();
+
+    void RemoveReShade() => throw new NotSupportedException();
+
     /// <summary>Absolute path of an empty file the store keeps in the library (created when missing), as source for an enabled.txt that belongs to no mod.</summary>
     string EmptyFile { get; }
 

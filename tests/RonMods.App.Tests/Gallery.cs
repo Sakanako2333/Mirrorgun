@@ -211,24 +211,49 @@ internal static class Gallery
         yield return new("ue4ss-by-hand-1440", Large, Both, Scripts(DemoUe4ss.ByHand), w => Select(w, "RPG-7"));
         yield return new("ue4ss-broken-1000", Small, Both, Scripts(DemoUe4ss.Broken), w => Select(w, "击杀提示"));
         yield return new("ue4ss-broken-alone-1000", Small, Light, Scripts(DemoUe4ss.BrokenAlone), w => Select(w, "击杀提示"));
-        DemoOptions Sounds(DemoRonbank kind, DemoUe4ss scripts = DemoUe4ss.NoScripts) => instant with { Ronbank = kind, Ue4ss = scripts };
+        DemoOptions Sounds(DemoTool kind, DemoUe4ss scripts = DemoUe4ss.NoScripts) => instant with { Ronbank = kind, Ue4ss = scripts };
         // The other notices of the demo would stand in front.
         Task Quiet(MainWindow w, string name)
         {
-            foreach (var other in w.Model.Notices.Where(n => n.Links.All(l => l.Command != w.Model.DownloadRonbankCommand)).ToList()) other.DismissCommand.Execute(null);
+            foreach (var other in w.Model.Notices.Where(n => n.Links.All(l => l.Command != w.Model.DownloadRonbankCommand && l.Command != w.Model.DownloadReShadeCommand)).ToList()) other.DismissCommand.Execute(null);
             return Select(w, name);
         }
-        yield return new("ronbank-missing-1000", Small, Both, Sounds(DemoRonbank.Missing), w => Quiet(w, "M110 狙击"));
-        yield return new("ronbank-missing-1440", Large, Both, Sounds(DemoRonbank.Missing), w => Quiet(w, "M110 狙击"));
-        yield return new("ronbank-both-1000", Small, Both, Sounds(DemoRonbank.Missing, DemoUe4ss.Missing), w => Quiet(w, "击杀提示"));
-        yield return new("ronbank-both-open-1000", Small, Dark, Sounds(DemoRonbank.Missing, DemoUe4ss.Missing), w => { w.Model.ExpandNoticesCommand.Execute(null); return Select(w, "M110 狙击"); });
-        yield return new("ronbank-arrived-1000", Small, Light, Sounds(DemoRonbank.Missing), async w => { await w.Model.DownloadRonbankCommand.ExecuteAsync(null); await Select(w, "M110 狙击"); });
-        yield return new("ronbank-installed-1000", Small, Light, Sounds(DemoRonbank.Installed), w => Select(w, "M110 狙击"));
-        yield return new("ronbank-by-hand-1000", Small, Light, Sounds(DemoRonbank.ByHand), w => Select(w, "M110 狙击"));
-        yield return new("ronbank-other-tool-1000", Small, Both, Sounds(DemoRonbank.OtherTool), w => Select(w, "M110 狙击"));
-        yield return new("export-menu-1000", Small, Both, Sounds(DemoRonbank.Installed), async w => { await Select(w, "HK416D"); await RightClick(w, 1, openGroups: false); });
-        yield return new("export-gun-1000", Small, Both, Sounds(DemoRonbank.Installed), async w => { await Select(w, "M110 狙击"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
-        yield return new("export-voices-1000", Small, Light, Sounds(DemoRonbank.Installed), async w => { await Select(w, "队友语音"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
+        yield return new("ronbank-missing-1000", Small, Both, Sounds(DemoTool.Missing), w => Quiet(w, "M110 狙击"));
+        yield return new("ronbank-missing-1440", Large, Both, Sounds(DemoTool.Missing), w => Quiet(w, "M110 狙击"));
+        yield return new("ronbank-both-1000", Small, Both, Sounds(DemoTool.Missing, DemoUe4ss.Missing), w => Quiet(w, "击杀提示"));
+        yield return new("ronbank-both-open-1000", Small, Dark, Sounds(DemoTool.Missing, DemoUe4ss.Missing), w => { w.Model.ExpandNoticesCommand.Execute(null); return Select(w, "M110 狙击"); });
+        yield return new("ronbank-arrived-1000", Small, Light, Sounds(DemoTool.Missing), async w => { await w.Model.DownloadRonbankCommand.ExecuteAsync(null); await Select(w, "M110 狙击"); });
+        yield return new("ronbank-installed-1000", Small, Light, Sounds(DemoTool.Installed), w => Select(w, "M110 狙击"));
+        yield return new("ronbank-by-hand-1000", Small, Light, Sounds(DemoTool.ByHand), w => Select(w, "M110 狙击"));
+        yield return new("ronbank-other-tool-1000", Small, Both, Sounds(DemoTool.OtherTool), w => Select(w, "M110 狙击"));
+        DemoOptions Pictures(DemoTool kind) => instant with { ReShade = kind };
+        var three = instant with { ReShade = DemoTool.Missing, Ronbank = DemoTool.Missing, Ue4ss = DemoUe4ss.Missing };
+        yield return new("reshade-missing-1000", Small, Both, Pictures(DemoTool.Missing), w => Quiet(w, "电影感"));
+        yield return new("reshade-missing-1440", Large, Both, Pictures(DemoTool.Missing), w => Quiet(w, "电影感"));
+        yield return new("reshade-three-1000", Small, Both, three, w => Quiet(w, "击杀提示"));
+        yield return new("reshade-three-1440", Large, Light, three, w => Quiet(w, "击杀提示"));
+        yield return new("reshade-three-open-1000", Small, Both, three, w => { w.Model.ExpandNoticesCommand.Execute(null); return Select(w, "电影感"); });
+        yield return new("reshade-arrived-1000", Small, Light, Pictures(DemoTool.Missing), async w => { await w.Model.DownloadReShadeCommand.ExecuteAsync(null); await Select(w, "电影感"); });
+        yield return new("reshade-installed-1000", Small, Both, Pictures(DemoTool.Installed), w => Select(w, "电影感"));
+        yield return new("reshade-installed-1440", Large, Both, Pictures(DemoTool.Installed), w => Select(w, "电影感"));
+        yield return new("reshade-gaps-1000", Small, Both, Pictures(DemoTool.Installed), w => Select(w, "夜间突袭"));
+        yield return new("reshade-gaps-open-1440", Large, Both, Pictures(DemoTool.Installed), async w => { await Select(w, "夜间突袭"); w.Model.Detail!.ShowAllShaders = true; });
+        async Task NewDefault(MainWindow w)
+        {
+            await w.Model.ApplyCommand.ExecuteAsync(null);
+            await Select(w, "夜间突袭");
+            await w.Model.MoveDownCommand.ExecuteAsync(null);
+            await Select(w, "夜间突袭");
+        }
+        yield return new("reshade-new-default-1000", Small, Both, Pictures(DemoTool.Installed), w => NewDefault(w));
+        yield return new("reshade-new-default-1440", Large, Both, Pictures(DemoTool.Installed), w => NewDefault(w));
+        yield return new("reshade-new-default-long-1000", Small, Light, Pictures(DemoTool.Installed), w => NewDefault(w),
+            Adjust: s => s.Preview.NextPreset is null ? s : s with { Preview = s.Preview with { NextPreset = "Ultra Realistic Body Cam Look for Night Missions, Version 3 (performance).ini" } });
+        yield return new("reshade-by-hand-1000", Small, Light, Pictures(DemoTool.ByHand), w => Select(w, "电影感"));
+        yield return new("reshade-other-tool-1000", Small, Both, Pictures(DemoTool.OtherTool), w => Select(w, "电影感"));
+        yield return new("export-menu-1000", Small, Both, Sounds(DemoTool.Installed), async w => { await Select(w, "HK416D"); await RightClick(w, 1, openGroups: false); });
+        yield return new("export-gun-1000", Small, Both, Sounds(DemoTool.Installed), async w => { await Select(w, "M110 狙击"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
+        yield return new("export-voices-1000", Small, Light, Sounds(DemoTool.Installed), async w => { await Select(w, "队友语音"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
         var release = new Contracts.ProgramRelease("0.7.1", Contracts.Language.IsEnglish ? "Fixes two problems with importing." : "修了两个导入的问题。");
         yield return new("about-update-found-1000", Small, Both, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Available = release });
         yield return new("about-update-ready-1000", Small, Light, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Ready = release });

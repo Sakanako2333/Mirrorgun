@@ -52,6 +52,8 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
         private int _modIoPaks;
         private Ue4ssState _ue4ss = Ue4ssState.None;
         private RonbankFound _ronbank;
+        private ReShadeFound _reShade;
+        private IReadOnlySet<string> _foreignShaders = new HashSet<string>();
 
         public EnvironmentReport Run(string? libraryRoot, AppSettings settings)
         {
@@ -64,6 +66,8 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
                 InspectVoiceFolder();
                 InspectUe4ss();
                 _ronbank = RonbankLook.At(GamePath(RonbankPaths.Dll), IsManaged(TargetRoot.Game, RonbankPaths.Dll));
+                _reShade = ReShadeLook.At(GamePath, IsManaged(TargetRoot.Game, ReShadePaths.Dll));
+                _foreignShaders = ReShadeLook.ForeignShaders(GamePath(ReShadePaths.ShaderRoot), path => IsManaged(TargetRoot.Game, path));
             }
             else
             {
@@ -79,7 +83,10 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             ReportGameUpdate(settings);
             ReportUnreadable();
 
-            return new EnvironmentReport(_findings.OrderByDescending(finding => finding.Severity).ToArray(), _foreignPaks.ToArray()) { Ue4ss = _ue4ss, Ronbank = _ronbank };
+            return new EnvironmentReport(_findings.OrderByDescending(finding => finding.Severity).ToArray(), _foreignPaks.ToArray())
+            {
+                Ue4ss = _ue4ss, Ronbank = _ronbank, ReShade = _reShade, ForeignShaders = _foreignShaders,
+            };
         }
 
         private void InspectPaks()

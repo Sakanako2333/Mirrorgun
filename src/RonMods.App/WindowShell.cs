@@ -38,7 +38,7 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
             AllowMultiple = true,
             FileTypeFilter =
             [
-                new FilePickerFileType(Tr("压缩包、mod 文件和分组文件")) { Patterns = ["*.zip", "*.7z", "*.rar", "*" + MainViewModel.PackExtension, "*.pak", "*.bank", "*.mp4", "*.ogg", "*.csv", "*.sav"] },
+                new FilePickerFileType(Tr("压缩包、mod 文件和分组文件")) { Patterns = ["*.zip", "*.7z", "*.rar", "*" + MainViewModel.PackExtension, "*.pak", "*.bank", "*.mp4", "*.ogg", "*.csv", "*.sav", ImportGrouping.ReShadeSetupPattern] },
                 FilePickerFileTypes.All,
             ],
         });

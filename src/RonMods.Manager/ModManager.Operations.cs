@@ -141,13 +141,16 @@ public sealed partial class ModManager
         // Before anything is worked out, so that a plan made from older records is never carried out.
         var records = engine.RecordsVersion;
         var wanted = Want(engine);
-        var preview = engine.Preview(wanted.Files);
+        var files = engine.Preview(wanted.Files);
+        var preview = WithNextPreset(files, engine, wanted);
+        var newPresets = preview.Steps.Any(s => s.Action == DeployAction.Add && ReShadePaths.FitsMod(FileKind.ReShadePreset, s.Target));
         if (seen is not null && WhatIsNew(seen, wanted, preview) is { } news)
         {
             op.Mutated = true;
             throw new PlanChangedException(Trf($"{news}这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
         }
-        if (preview.NeedsApply)
+        // Another preset alone is no work for the engine's run.
+        if (files.NeedsApply)
         {
             ct.ThrowIfCancellationRequested();
             op.Mutated = true;
@@ -161,6 +164,7 @@ public sealed partial class ModManager
                 throw new PlanChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，所以这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
             }
         }
+        ChoosePreset(op, engine, wanted, newPresets);
         if (store.Settings.LastDeployedBuildId != _game.BuildId)
         {
             op.Mutated = true;
@@ -204,7 +208,10 @@ public sealed partial class ModManager
 
         var knownPlayerFiles = seen.Preview.PlayerFiles.Where(f => f.Action == PlayerFileAction.Outdated).ToHashSet();
         if (preview.PlayerFiles.FirstOrDefault(f => f.Action == PlayerFileAction.Outdated && !knownPlayerFiles.Contains(f)) is { } outdated)
-            return Trf($"你改过的脚本 {outdated.Folder}/{outdated.Path} 会被新版本换下来，刚才没有显示。");
+            return Trf($"你改过的 {outdated.Folder}/{outdated.Path} 会被新版本换下来，刚才没有显示。");
+
+        if (preview.NextPreset is { } preset && !preset.Equals(seen.Preview.NextPreset, StringComparison.OrdinalIgnoreCase))
+            return Trf($"默认的画面预设会换成 {preset}，刚才没有显示。");
 
         var knownSteps = seen.Preview.Steps.Select(s => (s.Action, s.Target, s.ModId, s.BacksUpOriginal)).ToHashSet();
         var written = seen.Preview.Steps.Where(s => s.Action is DeployAction.Add or DeployAction.Update or DeployAction.Replace).Select(s => (s.Target, s.ModId)).ToHashSet();
@@ -230,6 +237,7 @@ public sealed partial class ModManager
         var unsure = new List<string>();
         if (HasUnrecorded(engine, store.Loader, [.. Enum.GetValues<Ue4ssLayout>().Select(Ue4ssChoice.Dll)])) unsure.Add(LoaderName);
         if (HasUnrecorded(engine, store.BankLoader, InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll))) unsure.Add(BankLoaderName);
+        if (HasUnrecorded(engine, store.ReShade, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll))) unsure.Add(ReShadeName);
         foreach (var name in unsure)
             op.Notices.Add(Trf($"{name} 还在游戏里。没有它的安装记录，分不清是管理器装的还是你自己放的，所以没有取出来。想把它也移出去，可以用“还原成原版”。"));
         ForgetDeployedBuild(op);

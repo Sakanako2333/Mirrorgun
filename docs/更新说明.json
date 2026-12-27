@@ -1,4 +1,8 @@
 {
+ "0.8.0": {
+  "zh": "支持 ReShade 的画面预设：压缩包直接拖进来，点一下按钮就能下载并装好 ReShade，停用后会一起取出；在游戏里调过的效果会保留；预设缺着色器时会列出缺哪些。修正了列表滚动后往下拖 mod，画面会跳、落点偏上的问题。",
+  "en": "Presets for ReShade: drag the archive in, and one button downloads and installs ReShade itself. Both leave the game when switched off, and what you change in the game is kept. Presets that lack shaders say which ones. Fixed: dragging a mod down in a scrolled list could make the list jump and drop it too high."
+ },
  "0.7.2": {
   "zh": "可以给 mod 加标签，按标签筛选；方案里启用的 mod 可以一起导出；游戏体检能认出更多日志里的问题，比如错误出现的次数、联机时和房主的 mod 版本不同；启动游戏前会存一份上次的日志，闪退后不会丢。",
   "en": "Mods can have tags, and the list can be filtered by them. The enabled mods of a profile can be exported together. The health check finds more in the logs, such as how often an error occurs or a mod version that differs from the host's. The log of the last run is kept before the game starts again, so it is still there after a crash."

@@ -4,7 +4,7 @@ using RonMods.Contracts;
 namespace RonMods.Deployment;
 
 /// <summary>
-/// Identity of a file in a script folder, of UE4SS or of ronbank, the same in both layouts. Folder is also its folder below
+/// Identity of a file in a script folder, of UE4SS, ronbank or ReShade, the same in both layouts. Folder is also its folder below
 /// player-files.
 /// </summary>
 internal sealed record PlayerKey(string Folder, string Path)
@@ -28,8 +28,6 @@ internal static class PlayerStore
 {
     /// <summary>Folder name for the files of UE4SS itself.</summary>
     public const string LoaderFolder = "UE4SS";
-    /// <summary>Folder name for the files of ronbank. Not "ronbank": a script mod may be called that and have files here already.</summary>
-    public const string BankLoaderFolder = "ronbank-loader";
     public const string SharedFolder = "shared";
     public const string IndexFile = "index.json";
     /// <summary>Changed files that do not fit the installed version, by date.</summary>
@@ -44,17 +42,18 @@ internal static class PlayerStore
 
     private static readonly string[] Taken = [IndexFile, IndexFile + ".tmp", OutdatedFolder, LogFolder, EscapeFolder];
 
-    public static bool Keeps(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
+    public static bool Keeps(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore or FileKind.ReShadePreset;
 
     public static Ue4ssLayout LayoutOf(InstallTarget target) =>
         target.RelativePath.StartsWith(Ue4ssPaths.Root(Ue4ssLayout.New) + "/", StringComparison.OrdinalIgnoreCase) ? Ue4ssLayout.New : Ue4ssLayout.Old;
 
     /// <summary>The store folder of a loader that a script folder of this name would share. Null for all other names.</summary>
-    private static string? LoaderNamed(string folder) => Same(folder, LoaderFolder) ? LoaderFolder : Same(folder, BankLoaderFolder) ? BankLoaderFolder : null;
+    private static string? LoaderNamed(string folder) => Same(folder, LoaderFolder) ? LoaderFolder : ProxyLoader.All.FirstOrDefault(l => Same(folder, l.Folder))?.Folder;
 
     public static PlayerKey KeyOf(FileKind kind, InstallTarget target)
     {
-        if (kind == FileKind.BankLoader) return new PlayerKey(BankLoaderFolder, Same(target.RelativePath, RonbankPaths.Dll) ? RonbankPaths.DllName : RonbankPaths.SettingsName);
+        if (ProxyLoader.Of(kind) is { } proxy) return new PlayerKey(proxy.Folder, NameOf(Same(target.RelativePath, proxy.Dll) ? proxy.Dll : proxy.Settings));
+        if (kind == FileKind.ReShadePreset) return new PlayerKey(ProxyLoader.ReShade.Folder, $"{ReShadePaths.PresetsName}/{NameOf(target.RelativePath)}");
         var modsRoot = Ue4ssPaths.ModsRoot(Ue4ssLayout.New) + "/";
         var inNew = Ue4ssPaths.ToLayout(target, Ue4ssLayout.New).RelativePath;
         var belowMods = inNew.StartsWith(modsRoot, StringComparison.OrdinalIgnoreCase) ? inNew[modsRoot.Length..] : null;
@@ -69,6 +68,11 @@ internal static class PlayerStore
         var inRoot = target.RelativePath[(Ue4ssPaths.Root(LayoutOf(target)).Length + 1)..];
         return new PlayerKey(LoaderFolder, Same(inRoot, "dwmapi.dll") ? "ue4ss/" + inRoot : inRoot);
     }
+
+    private static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    /// <summary>A preset is no settings file: a new version of the mod brings a new one, and the player's belongs to the old.</summary>
+    public static bool IsPreset(PlayerKey key) => key.Folder == ProxyLoader.ReShade.Folder && key.Path.StartsWith(ReShadePaths.PresetsName + "/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What the keys of all files in one folder below Mods begin with. The store folder comes first.</summary>
     public static (string Folder, string Prefix) KeysOf(string modFolder, bool ofLoader) =>
@@ -87,11 +91,9 @@ internal static class PlayerStore
     public static bool IsLoaderDll(FileKind kind, InstallTarget target) =>
         kind == FileKind.Ue4ssCore && KeyOf(kind, target) is { } key && Same(key.Path, LoaderDll);
 
-    public static bool IsBankDll(FileKind kind, InstallTarget target) => kind == FileKind.BankLoader && Same(target.RelativePath, RonbankPaths.Dll);
-
     /// <summary>Settings: the player's version is right for every version of the mod or loader.</summary>
     public static bool IsEditable(InstallTarget target) =>
-        Ue4ssPaths.IsPlayerEditable(target) || (target.Root == TargetRoot.Game && Same(target.RelativePath, RonbankPaths.Settings));
+        Ue4ssPaths.IsPlayerEditable(target) || ProxyLoader.IsSettings(target);
 
     public static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 

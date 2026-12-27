@@ -29,7 +29,7 @@ internal sealed class FolderScan
     /// <summary>Folders whose content is missing from <see cref="Files"/>, in part or completely.</summary>
     public List<string> Unreadable { get; } = [];
 
-    public static FolderScan Run(string root)
+    public static FolderScan Run(string root, int maxFiles = MaxFiles)
     {
         var scan = new FolderScan();
 
@@ -38,7 +38,7 @@ internal sealed class FolderScan
         var visited = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) { root };
         var pending = new Stack<(string Path, string RealPath, string Relative, int Depth)>();
         pending.Push((root, root, string.Empty, 0));
-        while (pending.Count > 0 && scan.Files.Count < MaxFiles)
+        while (pending.Count > 0 && scan.Files.Count < maxFiles)
         {
             var folder = pending.Pop();
             try
@@ -53,7 +53,7 @@ internal sealed class FolderScan
                     if ((attributes & FileAttributes.Directory) == 0)
                     {
                         scan.Files.Add(new ScannedFile(entry.FullName, relative, entry.Name));
-                        if (scan.Files.Count >= MaxFiles) break;
+                        if (scan.Files.Count >= maxFiles) break;
                         continue;
                     }
 
@@ -79,7 +79,7 @@ internal sealed class FolderScan
             }
         }
 
-        if (scan.Files.Count >= MaxFiles) scan.Unreadable.Add(root);
+        if (scan.Files.Count >= maxFiles) scan.Unreadable.Add(root);
         scan.Files.Sort((a, b) =>
             StringComparer.OrdinalIgnoreCase.Compare(a.RelativePath, b.RelativePath) is var order and not 0
                 ? order

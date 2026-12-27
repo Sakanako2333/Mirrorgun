@@ -292,7 +292,7 @@ public class RonbankTests
         Assert.Single(box.Scripts.Places("PLAYER ini"));
     }
 
-    /// <summary>What is not what we installed is not ours, whatever happens to ronbank afterwards.</summary>
+    /// <summary>What is not what we installed is not ours, whatever happens to ronbank afterwards. The settings beside it are used by it now.</summary>
     [Theory]
     [InlineData("apply")]
     [InlineData("remove")]
@@ -313,15 +313,24 @@ public class RonbankTests
         var engine = box.Box.Engine();
         Assert.DoesNotContain(all[0].Target, engine.ManagedTargets);
         Assert.DoesNotContain(all[0].Target, engine.ManagedOwners.Keys);
-        Assert.Contains(all[1].Target, engine.ManagedTargets);
+        Assert.DoesNotContain(all[1].Target, engine.ManagedTargets);
+        Assert.Contains(all[2].Target, engine.ManagedTargets);
+        // With nothing else to do, this alone makes the player apply, which ends the record.
+        foreach (var wanted in new DesiredFile[][] { all, all[2..], [] })
+        {
+            var preview = engine.Preview(wanted);
+            var drift = Assert.Single(preview.Drifted);
+            Assert.Equal((all[0].Target, DriftKind.Changed, true), (drift.Target, drift.Kind, preview.NeedsApply));
+        }
+        // It is no file that applying would put back.
         Assert.Empty(engine.CheckDrift());
 
         var result = how switch { "update" => await box.Apply([.. box.Loader("2"), box.Sound()]), "same" => await box.Apply(all), _ => await box.Leave(how) };
         Assert.Single(result.Warnings, w => w.Contains(box.Dll));
         Assert.Contains("别的程序换掉了", result.Warnings.Single(w => w.Contains(box.Dll)));
         Assert.Equal(("other tool", time), (Read(box.Dll), File.GetLastWriteTimeUtc(box.Dll)));
-        Assert.Equal("log 1", Read(box.Log));
-        Assert.Equal("PLAYER ini", Read(box.StoredIni));
+        Assert.Equal(("log 1", "PLAYER ini"), (Read(box.Log), Read(box.Ini)));
+        Assert.Empty(box.Box.Engine().StoredPlayerFiles);
         Assert.DoesNotContain("BankLoader", Read(box.Box.ManifestFile));
 
         // Said once; and it stays through everything that comes later.
@@ -330,13 +339,16 @@ public class RonbankTests
         await box.Apply([.. box.Loader("2"), box.Sound()]);
         await box.Restore();
         Assert.Equal(("other tool", time), (Read(box.Dll), File.GetLastWriteTimeUtc(box.Dll)));
+        Assert.Equal("PLAYER ini", Read(box.Ini));
         Assert.False(File.Exists(Path.Combine(box.Store, "dsound.dll")));
         Assert.False(Directory.Exists(box.Box.Originals));
 
-        // Out of the way, the library's copy comes back, with the kept settings.
+        // Out of the way, the library's copy comes back. The settings of the other one wait in the backups.
         File.Delete(box.Dll);
         await box.Apply(all);
-        Assert.Equal((RonbankBox.DllText(), "PLAYER ini"), (Read(box.Dll), Read(box.Ini)));
+        Assert.Equal((RonbankBox.DllText(), "[ronbank] 1"), (Read(box.Dll), Read(box.Ini)));
+        await box.Restore();
+        Assert.Equal("PLAYER ini", Read(box.Ini));
     }
 
     [Fact]
@@ -690,7 +702,7 @@ public class RonbankTests
         await box.Apply(box.Sound());
         Assert.Equal(1, VersionOf(Read(box.Box.ManifestFile)));
         await box.Apply([.. box.Loader(), box.Sound()]);
-        File.WriteAllText(box.Box.ManifestFile, Read(box.Box.ManifestFile).Replace("\"Version\": 2", "\"Version\": 3"));
+        File.WriteAllText(box.Box.ManifestFile, Read(box.Box.ManifestFile).Replace("\"Version\": 2", "\"Version\": 4"));
         Assert.Contains("更新版本", Assert.Throws<DeploymentException>(() => box.Box.Engine().ManagedTargets).Message);
         Assert.Contains("更新版本", (await Assert.ThrowsAsync<DeploymentException>(() => box.Apply())).Message);
     }

@@ -57,6 +57,11 @@ public sealed record EnvironmentReport(IReadOnlyList<EnvironmentFinding> Finding
     public Ue4ssState Ue4ss { get; init; } = Ue4ssState.None;
 
     public RonbankFound Ronbank { get; init; }
+
+    public ReShadeFound ReShade { get; init; }
+
+    /// <summary>File names (no folder) of the effects (.fx) and the files they include (.fxh, ...) in the game's reshade-shaders that are not ours. Empty when there is no such folder.</summary>
+    public IReadOnlySet<string> ForeignShaders { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Read-only look at the game folder. Must never write.</summary>

@@ -12,7 +12,7 @@ public class ExportAndAboutTests
 
     private async Task<(MainViewModel Model, HookedManager Manager)> StartAsync()
     {
-        var manager = new HookedManager(DemoOptions.Instant with { Ronbank = DemoRonbank.Missing });
+        var manager = new HookedManager(DemoOptions.Instant with { Ronbank = DemoTool.Missing });
         var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
         await model.StartAsync();
         await model.AutoCheck;

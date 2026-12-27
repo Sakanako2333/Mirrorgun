@@ -95,7 +95,7 @@ public class RonbankTests : TestBase
 
         // An archive without such a file is not touched at all.
         W.Archives.Extracted.Clear();
-        await using (await Open(("a.pak", "X/a"), ("dxgi.dll", "MZ"))) Assert.Empty(W.Archives.Extracted);
+        await using (await Open(("a.pak", "X/a"), ("version.dll", "MZ"))) Assert.Empty(W.Archives.Extracted);
     }
 
     [Fact]

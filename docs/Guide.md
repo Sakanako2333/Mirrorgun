@@ -19,11 +19,12 @@ The interface is in Chinese on a Chinese Windows and in English on every other. 
 
 | Installed | Only reported, not installed |
 |---|---|
-| Paks (weapons, looks, maps, gameplay) | ini tweaks, ReShade and similar tools |
+| Paks (weapons, looks, maps, gameplay) | ini tweaks, picture tools other than ReShade, add-ons for ReShade |
 | Audio (.bank), video (.mp4) | Save games in an archive |
 | Voice lines (.ogg) and subtitles | Separate programs (.exe, .bat) |
 | Map caches (WorldGen) | |
 | UE4SS scripts and LogicMods | |
+| Presets, shaders and textures for ReShade | |
 
 If the game already has a map cache with the same name, it is not overwritten. The mod is shown as “Not installed”; select it to see the reason on the right.
 
@@ -52,6 +53,16 @@ A version the program does not know is only accepted when you tick a box in the 
 ronbank is put into the game when an enabled mod needs it, and taken out again when none does. Your changes to `ronbank.ini` are kept.
 If the game already has a ronbank that you installed yourself, that one is used and not replaced. If another tool already has a `dsound.dll` in the game's `Win64` folder, the program leaves it alone and these sounds will not play.
 The converter `ronbank.exe` is for mod authors; you do not need it here.
+
+## Picture presets (ReShade)
+
+ReShade draws effects over the picture of the game, for example a bodycam or film look. Such a mod is a preset (`.ini`), sometimes with shaders and textures. Just drag the archive in; presets are recognised by their content.
+When you turn on a preset and ReShade is missing, a “Download ReShade” button appears, and only when you press it the official version 6.9.1 (about 4 MB) is downloaded from reshade.me and checked. Only the file that is needed is taken out; the installer is never run. ReShade's standard shaders (about 60 KB), which many effects use, are downloaded from GitHub along with it. You can also download `ReShade_Setup_6.9.1.exe` yourself and drag it in without running it; then only the most used standard shader is there, and the button adds the others.
+ReShade is put into the game when an enabled mod needs it, and taken out again when none does.
+Several presets can be on at once. The one with the highest priority is used at first; press Home in the game to choose another one or to change the effects. Your choice and your changes are kept, also when you turn the mod off and on again. When the author updates the preset, the new one is used and your changed old one is put aside.
+Some presets do not bring all their shaders and are shown as missing some. Those effects do not appear, the others work. The author's page usually says what else to install.
+If the game already has a ReShade that you installed yourself, that one is used and its settings are not changed: press Home in the game to choose the preset. If another tool already has a `dxgi.dll` in the game's `Win64` folder, the program leaves it alone and presets have no effect.
+The effects cost graphics performance. Online, ReShade may switch off effects that need depth information; that is its own rule.
 
 ## Updates and patches
 
@@ -92,7 +103,7 @@ Tags are for you alone and are never exported.
 ## Exporting one mod as a zip
 
 Right-click a mod and choose “Export as zip…”. The files are laid out like the game folder, with a short text on how to install them: the other person can unpack it into the `Ready Or Not` folder, or drag it into Mirrorgun.
-Your notes, script settings you changed, and parts you left out during the import are not included, so it is not exactly the author's archive. UE4SS and ronbank are not included either.
+Your notes, script settings you changed, and parts you left out during the import are not included, so it is not exactly the author's archive. UE4SS, ronbank and ReShade are not included either.
 When a patch has several languages, only one fits into the zip. To send several mods or all languages to a friend who uses Mirrorgun, export a group.
 Please get the author's permission before you pass on somebody else's mod.
 
@@ -108,9 +119,10 @@ If it does not, select the mod and paste its Nexus address on the right. When th
 
 ## Do not overwrite files in the game to update a mod
 
-Drag the new archive into Mirrorgun instead. If you have already overwritten something, choose “Refresh” under “More” and then press “Apply”. The version from the mod library is put back, and the files you put in are kept in a separate place. Two cases are different:
+Drag the new archive into Mirrorgun instead. If you have already overwritten something, choose “Refresh” under “More” and then press “Apply”. The version from the mod library is put back, and the files you put in are kept in a separate place. Three cases are different:
 
 - Files of script mods: what you changed stays and is not put back.
+- Presets for ReShade: what you changed, in the game or by hand, stays and is not put back.
 - With “Save space” selected in the settings, paks cannot be put back. Import them again.
 
 ## Restoring the game
@@ -138,7 +150,7 @@ When the host uses mods, friends without them have to switch on “Join Modded S
 
 ## Health check
 
-When the game crashes or a mod has no effect, use “More → Health check…”. It looks at the game files, the mods that are installed, UE4SS and ronbank, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
+When the game crashes or a mod has no effect, use “More → Health check…”. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
 When the logs contain a clue, the mods that may cause trouble are listed at the top, with what is wrong and what to try. “Likely” means that the log names a file of that mod; “possible” is only a guess because the time fits. When there is no clue, it says so.
 In co-op, it also tells you when the host has a different version of a mod than you, if the mod says so in the log.
 The game overwrites the UE4SS log every time it starts. So the program keeps a copy of the last one when you open it and before it starts the game: at most 5, in the `game` folder inside the log folder, and only on your computer. That way a crash can still be looked into after you started the game again. These copies are not changed in any way and may contain your user name; to send something to others, use “Copy report”.
@@ -177,7 +189,7 @@ When you come from 0.5 and the mod library is still in the old default place, it
 
 ## Internet access
 
-To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS” or “Download ronbank”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. Otherwise it does not go online. Nexus is contacted:
+To check for updates, the program uses the public interface of Nexus Mods. It sends mod numbers and its own name and version, nothing else. When you press “Download UE4SS” or “Download ronbank”, and to look for and download new versions of itself, it connects to GitHub and sends only its name and version. When you press “Download ReShade” it connects to reshade.me and GitHub and sends the same. Otherwise it does not go online. Nexus is contacted:
 
 - when the program starts, if at least one mod is linked to a Nexus page and was not checked for a day. Without linked mods it is not contacted.
 - when you check for updates, look up a Nexus address, or link a mod to its page.

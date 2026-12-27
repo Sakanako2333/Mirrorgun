@@ -13,6 +13,23 @@
         <SelectableTextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" LineHeight="21" />
       </Grid>
     </DataTemplate>
+    <!-- ronbank and ReShade -->
+    <DataTemplate DataType="vm:ToolSection">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="section" Text="{Binding Title}" />
+        <Grid ColumnDefinitions="Auto,*">
+          <s:ToneIcon Tone="Warning" IsVisible="{Binding NeedsAttention}" />
+          <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
+        </Grid>
+        <TextBlock Classes="caption" Text="{Binding Note}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="{Binding DownloadText}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" />
+          <Button Content="{Binding PageText}" Command="{Binding OpenPageCommand}" IsVisible="{Binding ShowPage}" AutomationProperties.Name="{Binding PageLabel}" />
+          <Button Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveCommand}" IsVisible="{Binding HasOwn}" AutomationProperties.Name="{Binding RemoveLabel}" />
+        </StackPanel>
+        <ContentControl Content="{Binding Message}" IsVisible="{Binding Message.HasText}" />
+      </StackPanel>
+    </DataTemplate>
   </Window.DataTemplates>
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -100,24 +117,13 @@
           <ContentControl Content="{Binding Ue4ssMessage}" IsVisible="{Binding Ue4ssMessage.HasText}" />
         </StackPanel>
 
-        <StackPanel Name="RonbankSection" Spacing="8">
-          <TextBlock Classes="section" Text="{l:Tr 'ronbank（让游戏加载 mod 新增声音的工具）'}" />
-          <Grid ColumnDefinitions="Auto,*">
-            <s:ToneIcon Tone="Warning" IsVisible="{Binding RonbankNeedsAttention}" />
-            <TextBlock Name="RonbankLine" Grid.Column="1" Text="{Binding RonbankText}" TextWrapping="Wrap" />
-          </Grid>
-          <TextBlock Classes="caption" Text="{Binding RonbankNote}" TextWrapping="Wrap" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Name="DownloadRonbankButton" Content="{Binding DownloadRonbankText}" Command="{Binding DownloadRonbankCommand}" IsVisible="{Binding CanDownloadRonbank}" />
-            <Button Name="RonbankPageButton" Content="{l:Tr '打开下载页'}" Command="{Binding OpenRonbankPageCommand}" IsVisible="{Binding ShowRonbankPage}" AutomationProperties.Name="{l:Tr '打开 ronbank 下载页'}" />
-            <Button Name="RemoveRonbankButton" Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveRonbankCommand}" IsVisible="{Binding HasOwnRonbank}" AutomationProperties.Name="{l:Tr '移除 ronbank'}" />
-          </StackPanel>
-          <ContentControl Content="{Binding RonbankMessage}" IsVisible="{Binding RonbankMessage.HasText}" />
-        </StackPanel>
+        <ContentControl Name="RonbankSection" Content="{Binding Ronbank}" />
+
+        <ContentControl Name="ReShadeSection" Content="{Binding ReShade}" />
 
         <StackPanel Name="PlayerFilesSection" Spacing="8" IsVisible="{Binding HasPlayerFiles}">
           <TextBlock Classes="section" Text="{l:Tr '你改过的设置'}" />
-          <TextBlock Classes="caption" Text="{l:Tr '脚本 mod 停用、更新或移除时，你改过的文件和它生成的文件会保管在这里，再启用时放回游戏。UE4SS 和 ronbank 的设置也一样。更新换下来的旧版也留在这里；你改过的代码，装回原来那个版本时会放回。'}" TextWrapping="Wrap" />
+          <TextBlock Classes="caption" Text="{l:Tr '脚本 mod 停用、更新或移除时，你改过的文件和它生成的文件会保管在这里，再启用时放回游戏。UE4SS、ronbank、ReShade 的设置和你调过的画面预设也一样。更新换下来的旧版也留在这里；你改过的代码，装回原来那个版本时会放回。'}" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding PlayerFiles}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:PlayerFilesRow">

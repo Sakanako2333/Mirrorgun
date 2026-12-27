@@ -9,16 +9,27 @@ public sealed partial class ModManager
     private static readonly TimeSpan HashWait = TimeSpan.FromMilliseconds(700);
 
     private sealed class ImportSession(IReadOnlyList<string> paths, ImportMatch match, IReadOnlyList<ModPackage> library,
-        Task<string?> hash, CancellationTokenSource hashCancel, ModPackage? currentLoader, bool canUseBundledLoader, FoundRonbank? ronbank, ModPackage? currentBankLoader) : IImportSession
+        Task<string?> hash, CancellationTokenSource hashCancel) : IImportSession
     {
         public IReadOnlyList<string> SourcePaths => paths;
         public PackageAnalysis Analysis => match.Analysis;
         public Task<string?> Hash => hash;
-        public ModPackage? CurrentLoader => currentLoader;
-        public bool CanUseBundledLoader => canUseBundledLoader;
-        public FoundRonbank? FoundRonbank => ronbank;
-        public RonbankCheck? Ronbank => match.Analysis.IsBankLoaderOnly ? ronbank?.Check : null;
-        public ModPackage? CurrentBankLoader => currentBankLoader;
+        /// <summary>What to unpack: the paths, or what was taken out of an installer.</summary>
+        public required IReadOnlyList<string> Readable { get; init; }
+        /// <summary>Holds <see cref="Readable"/> when it is not the player's file.</summary>
+        public string? Temporary { get; init; }
+        public ModPackage? CurrentLoader { get; init; }
+        public bool CanUseBundledLoader { get; init; }
+        /// <summary>Found in the archive, whatever the analysis makes of it.</summary>
+        public FoundDll? RonbankDll { get; init; }
+        public RonbankCheck? Ronbank { get; init; }
+        public ModPackage? CurrentBankLoader { get; init; }
+        /// <summary>As <see cref="RonbankDll"/>.</summary>
+        public FoundDll? ReShadeDll { get; init; }
+        public ReShadeCheck? ReShade { get; init; }
+        public ModPackage? CurrentReShade { get; init; }
+        /// <summary>Folder with the standard shaders that were downloaded together with ReShade.</summary>
+        public string? StandardShaders { get; set; }
         public volatile bool Committed;
         public volatile bool Disposed;
 
@@ -35,9 +46,10 @@ public sealed partial class ModManager
 
         public async ValueTask DisposeAsync()
         {
-            // Nothing is on disk outside CommitImportAsync, which cleans up after itself.
             if (Disposed) return;
             Disposed = true;
+            // Besides this nothing is on disk outside CommitImportAsync, which cleans up after itself.
+            if (Temporary is not null) DeleteLeftovers(Temporary);
             await hashCancel.CancelAsync().ConfigureAwait(false);
             await ((Task)hash).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             hashCancel.Dispose();
@@ -87,21 +99,35 @@ public sealed partial class ModManager
         var hash = sources.Length == 1 && File.Exists(sources[0])
             ? Task.Run(() => HashFile(sources[0], hashCancel.Token))
             : Task.FromResult<string?>(null);
+        string? temporary = null;
         try
         {
-            var listing = await archives.ListAsync(sources, ct).ConfigureAwait(false);
-            var ronbank = await FindRonbank(sources, listing, ct).ConfigureAwait(false);
-            listing = listing with { RonbankDll = ronbank?.Entry };
+            var readable = sources;
+            if (UnpackSetup(sources) is { } setup) (temporary, readable) = (setup.Folder, [setup.Zip]);
+            var listing = await archives.ListAsync(readable, ct).ConfigureAwait(false);
+            if (temporary is not null) listing = listing with { SourceName = Path.GetFileName(sources[0]) };
+            var ronbank = await FindDll(readable, listing, [RonbankPaths.DllName], RonbankPaths.MaxDllSize, RonbankHash, ct).ConfigureAwait(false);
+            var (reShade, only32Bit) = await FindReShade(readable, listing, ct).ConfigureAwait(false);
+            var presets = await FindPresets(readable, listing, ct).ConfigureAwait(false);
+            listing = listing with { RonbankDll = ronbank?.Entry, ReShadeDll = reShade?.Entry, ReShadePresets = presets.Keys.ToHashSet(StringComparer.Ordinal) };
             var analysis = WithFolderName(sources, listing, analyzer.Analyze(listing));
+            if (only32Bit) analysis = Explain32Bit(analysis);
             var library = store.Mods.ToArray();
             var match = Compare(sources, analysis, library);
+            if (MissingInPackage(match, presets, library) is { } missing) match = match with { Analysis = match.Analysis with { Issues = [.. match.Analysis.Issues, missing] } };
             if (match.Existing is null && !hash.IsCompleted && library.Any(m => m.Source.Sha256 is not null))
                 await Task.WhenAny(hash, Task.Delay(HashWait, ct)).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            return new ImportSession(sources, match, library, hash, hashCancel, store.Loader, MayKeepBundledLoader(analysis), ronbank, store.BankLoader);
+            return new ImportSession(sources, match, library, hash, hashCancel)
+            {
+                Readable = readable, Temporary = temporary, CurrentLoader = store.Loader, CanUseBundledLoader = MayKeepBundledLoader(analysis),
+                RonbankDll = ronbank, Ronbank = analysis.IsBankLoaderOnly && ronbank is not null ? CheckOf(ronbank.Sha256) : null, CurrentBankLoader = store.BankLoader,
+                ReShadeDll = reShade, ReShade = analysis.IsReShadeOnly && reShade is not null ? ReShadeCheckOf(reShade.Sha256) : null, CurrentReShade = store.ReShade,
+            };
         }
         catch
         {
+            if (temporary is not null) DeleteLeftovers(temporary);
             await hashCancel.CancelAsync().ConfigureAwait(false);
             await ((Task)hash).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             hashCancel.Dispose();
@@ -126,20 +152,23 @@ public sealed partial class ModManager
             if (analysis.Issues.FirstOrDefault(i => i.Severity == IssueSeverity.Blocking) is { } blocking)
                 throw new ManagerException(blocking.Message);
 
-            if (analysis is { IsLoaderOnly: true, Loader: not null } or { IsBankLoaderOnly: true, BankLoader: not null })
+            if (analysis is { IsLoaderOnly: true, Loader: not null } or { IsBankLoaderOnly: true, BankLoader: not null } or { IsReShadeOnly: true, ReShade: not null })
             {
                 var loaderHash = await import.Hash.WaitAsync(ct).ConfigureAwait(false);
                 var loaderSource = analysis.Source with { Sha256 = loaderHash ?? analysis.Source.Sha256 };
-                var kept = await (analysis is { IsLoaderOnly: true, Loader: { } onlyLoader }
-                    ? KeepLoader(op, import, onlyLoader, loaderSource, progress, ct)
-                    : KeepBankLoader(op, import, analysis.BankLoader!, choices.TrustBankLoader, loaderSource, progress, ct)).ConfigureAwait(false);
+                var kept = await (analysis switch
+                {
+                    { IsLoaderOnly: true, Loader: { } onlyLoader } => KeepLoader(op, import, onlyLoader, loaderSource, progress, ct),
+                    { IsBankLoaderOnly: true, BankLoader: { } bankLoader } => KeepBankLoader(op, import, bankLoader, choices.TrustBankLoader, loaderSource, progress, ct),
+                    _ => KeepReShade(op, import, analysis.ReShade!, choices.TrustReShade, loaderSource, progress, ct),
+                }).ConfigureAwait(false);
                 import.Committed = true;
                 return kept;
             }
 
             // The store keeps its own file under this name at the root of every mod folder.
             var resolved = analyzer.Resolve(analysis, choices).Where(f => !string.Equals(f.LibraryPath, "ronmods-mod.json", StringComparison.OrdinalIgnoreCase)).ToArray();
-            static bool Needed(ModFile f) => f.Selected && f.Target is not null && f.Kind.CanDeploy() && f.Kind is not (FileKind.Ue4ssCore or FileKind.BankLoader);
+            static bool Needed(ModFile f) => f.Selected && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind);
             var needed = resolved.Where(Needed).ToArray();
             if (needed.Length == 0)
                 throw new ManagerException(Tr("按现在的选择，没有可以安装的文件，库没有改动。可以回到上一步换一种选择。"));
@@ -174,7 +203,7 @@ public sealed partial class ModManager
             var handedOver = false;
             try
             {
-                await archives.ExtractAsync(import.SourcePaths, needed.Select(f => f.LibraryPath).ToHashSet(StringComparer.Ordinal), staging, progress, ct).ConfigureAwait(false);
+                await archives.ExtractAsync(import.Readable, needed.Select(f => f.LibraryPath).ToHashSet(StringComparer.Ordinal), staging, progress, ct).ConfigureAwait(false);
                 CheckExtracted(staging, needed);
                 foreach (var file in generated) WriteGenerated(staging, file.LibraryPath, string.Empty);
                 ct.ThrowIfCancellationRequested();
@@ -205,6 +234,9 @@ public sealed partial class ModManager
         return file with { Target = InstallTarget.Create(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{folder}/{Ue4ssPaths.PathInModFolder(target)}") };
     }
 
+    /// <summary>What the library has one copy of, for all mods. The one in a mod's archive is never used.</summary>
+    private static bool IsLoader(FileKind kind) => kind is FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore;
+
     private static void CheckExtracted(string staging, IReadOnlyList<ModFile> needed)
     {
         var root = Path.GetFullPath(staging);
@@ -226,7 +258,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Runs while the real failure is already on its way to the user; that one must not be replaced.
+            // Only temporary files. Often runs while the real failure is already on its way to the user; that one must not be replaced.
         }
     }
 }

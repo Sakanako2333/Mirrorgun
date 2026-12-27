@@ -39,13 +39,15 @@ internal sealed class LibraryFile
     [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ModDto? Loader { get; set; }
     /// <summary>Our copy of ronbank, since 0.7.0; left out when there is none.</summary>
     [JsonPropertyName("bankLoader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ModDto? BankLoader { get; set; }
+    /// <summary>Our copy of ReShade, since 0.8.0; left out when there is none.</summary>
+    [JsonPropertyName("reshade"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ModDto? ReShade { get; set; }
 }
 
 /// <summary>The file inside every mod folder. It repeats the library entry so the library can be rebuilt from the folders.</summary>
 internal sealed class ModMetaFile
 {
     [JsonPropertyName("format")] public int Format { get; set; }
-    /// <summary><see cref="LoaderKind.Role"/> for our copies of UE4SS and ronbank; left out for mods.</summary>
+    /// <summary><see cref="LoaderKind.Role"/> for our copies of UE4SS, ronbank and ReShade; left out for mods.</summary>
     [JsonPropertyName("role"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Role { get; set; }
     [JsonPropertyName("mod")] public ModDto? Mod { get; set; }
 }
@@ -117,11 +119,20 @@ internal sealed class FileDto
     [JsonPropertyName("sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Sha256 { get; set; }
     /// <summary>"ronbank" for a file of ronbank in a mod; see <see cref="StoreFormat.ToDto(StoredMod)"/>.</summary>
     [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Loader { get; set; }
+    /// <summary>For a preset, a shader or a file of ReShade in a mod: <see cref="ReShadeFileDto"/>. Any value passes, one that makes no sense counts as absent.</summary>
+    [JsonPropertyName("reshade"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? ReShade { get; set; }
     // Both or neither.
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Language { get; set; }
     [JsonPropertyName("languageGroup"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LanguageGroup { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>What versions before 0.8.0 would lose when they save: the real kind, and a hash they do not keep for the kind they see.</summary>
+internal sealed class ReShadeFileDto
+{
+    [JsonPropertyName("kind")] public required string Kind { get; init; }
+    [JsonPropertyName("sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Sha256 { get; init; }
 }
 
 internal sealed class ProfilesFile
@@ -147,6 +158,7 @@ internal sealed class ProfileDto
 [JsonSerializable(typeof(LibraryMarkerFile))]
 [JsonSerializable(typeof(LibraryPointerFile))]
 [JsonSerializable(typeof(Ue4ssDto))]
+[JsonSerializable(typeof(ReShadeFileDto))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]
@@ -180,7 +192,8 @@ internal sealed class LoaderKind
 {
     public static readonly LoaderKind Ue4ss = new() { Id = IModStore.LoaderId, Name = "UE4SS", Role = "ue4ss", Step = "loader", Files = FileKind.Ue4ssCore, Fits = t => Ue4ssPaths.Fits(FileKind.Ue4ssCore, t) };
     public static readonly LoaderKind Ronbank = new() { Id = IModStore.BankLoaderId, Name = "ronbank", Role = "ronbank", Step = "bank-loader", Files = FileKind.BankLoader, Fits = RonbankPaths.Fits, MainFile = RonbankPaths.DllName };
-    public static readonly IReadOnlyList<LoaderKind> All = [Ue4ss, Ronbank];
+    public static readonly LoaderKind ReShade = new() { Id = IModStore.ReShadeId, Name = "ReShade", Role = "reshade", Step = "reshade", Files = FileKind.ReShadeCore, Fits = ReShadePaths.Fits, Also = (FileKind.ReShadeShader, ReShadePaths.FitsStandard), MainFile = ReShadePaths.DllName };
+    public static readonly IReadOnlyList<LoaderKind> All = [Ue4ss, Ronbank, ReShade];
 
     public required Guid Id { get; init; }
     public required string Name { get; init; }
@@ -190,14 +203,19 @@ internal sealed class LoaderKind
     public required string Step { get; init; }
     public required FileKind Files { get; init; }
     public required Func<InstallTarget, bool> Fits { get; init; }
+    /// <summary>Another kind of file that comes with it.</summary>
+    public (FileKind Kind, Func<InstallTarget, bool> Fits)? Also { get; init; }
     /// <summary>A copy without this file is of no use. Null when that is not checked.</summary>
     public string? MainFile { get; init; }
 
     public static LoaderKind? Of(Guid id) => All.FirstOrDefault(k => k.Id == id);
     public static LoaderKind? Of(FileKind files) => All.FirstOrDefault(k => k.Files == files);
 
-    public ModDto? EntryIn(LibraryFile? file) => this == Ue4ss ? file?.Loader : file?.BankLoader;
-    public bool IsPart(ModFile file) => file is { Selected: true, Target: { } target } && file.Kind == Files && Fits(target);
+    /// <summary>What the player has to drop in to get a new copy.</summary>
+    public string Download => this == ReShade ? ReShadePaths.DownloadName : Trf($"{Name} 的压缩包");
+
+    public ModDto? EntryIn(LibraryFile? file) => this == Ue4ss ? file?.Loader : this == Ronbank ? file?.BankLoader : file?.ReShade;
+    public bool IsPart(ModFile file) => file is { Selected: true, Target: { } target } && ((file.Kind == Files && Fits(target)) || (Also is { } also && file.Kind == also.Kind && also.Fits(target)));
     public bool IsUsable(IReadOnlyList<ModFile> files) => MainFile is null || files.Any(f => f.Target!.RelativePath.EndsWith("/" + MainFile, StringComparison.OrdinalIgnoreCase));
 }
 
@@ -212,8 +230,10 @@ internal static class StoreFormat
     /// <summary>Lives in the root of every mod folder. A mod may not contain a file of this name itself.</summary>
     public const string ModMetaFileName = "ronmods-mod.json";
 
-    /// <summary>The files whose hash is kept: those a player may edit in the game folder.</summary>
-    public static bool IsHashed(ModFile file) => file.Selected && file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
+    /// <summary>The files whose hash is kept: those a player may edit in the game folder, and shaders, which several mods bring in the same version.</summary>
+    public static bool IsHashed(ModFile file) => file.Selected && (file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader || IsReShade(file.Kind));
+
+    private static bool IsReShade(FileKind kind) => kind is FileKind.ReShadePreset or FileKind.ReShadeShader or FileKind.ReShadeCore;
 
     /// <summary>Reads the top-level "format" number without interpreting the rest. Null when missing or not valid JSON.</summary>
     public static int? PeekFormat(ReadOnlySpan<byte> utf8)
@@ -235,13 +255,16 @@ internal static class StoreFormat
     }
 
     /// <remarks>
-    /// Up to 0.6.0 a file whose kind it does not know is dropped from the record for good. So a file of ronbank in a mod is
-    /// written as what those versions take it for, an injector, with a mark that they keep as an unknown field. The copy in
-    /// <see cref="LibraryFile.BankLoader"/> needs no such care: they never read it.
+    /// A version drops a file whose kind it does not know from the record for good. So a file of ronbank (new in 0.7.0) or for
+    /// ReShade (new in 0.8.0) in a mod is written as what older versions take it for, an injector, with a mark that they keep as
+    /// an unknown field. An injector is never installed, whatever its target. The copies in <see cref="LibraryFile.BankLoader"/>
+    /// and <see cref="LibraryFile.ReShade"/> need no such care: they never read them.
     /// </remarks>
     public static ModDto ToDto(StoredMod stored)
     {
         var mod = stored.Package;
+        var isLoader = LoaderKind.Of(mod.Id) is not null;
+        bool IsMarked(ModFile file) => !isLoader && IsReShade(file.Kind);
         return new ModDto
         {
             Id = mod.Id,
@@ -265,8 +288,9 @@ internal static class StoreFormat
             Files = mod.Files.Select(f => (FileDto?)new FileDto
             {
                 Path = f.LibraryPath,
-                Kind = (IsLeftOutRonbank(f) ? FileKind.Injector : f.Kind).ToString(),
+                Kind = (IsLeftOutRonbank(f) || IsMarked(f) ? FileKind.Injector : f.Kind).ToString(),
                 Loader = IsLeftOutRonbank(f) ? Element(LoaderKind.Ronbank.Role) : null,
+                ReShade = IsMarked(f) ? JsonSerializer.SerializeToElement(new ReShadeFileDto { Kind = f.Kind.ToString(), Sha256 = f.Sha256 }, StoreJsonContext.Readable.ReShadeFileDto) : null,
                 TargetRoot = f.Target?.Root.ToString(),
                 Target = f.Target?.RelativePath,
                 Size = f.Size,
@@ -274,7 +298,7 @@ internal static class StoreFormat
                 Part = Element(PartName(f.Part)),
                 Editable = f.Editable ? True : null,
                 Generated = f.Generated ? True : null,
-                Sha256 = f.Sha256 is null ? null : Element(f.Sha256),
+                Sha256 = f.Sha256 is null || IsMarked(f) ? null : Element(f.Sha256),
                 Language = f.Language is null ? null : Element(f.Language.Language),
                 LanguageGroup = f.Language is null ? null : Element(f.Language.Group),
                 Extra = stored.FileExtra?.GetValueOrDefault(f.LibraryPath),
@@ -352,14 +376,14 @@ internal static class StoreFormat
     {
         if (json is not { ValueKind: JsonValueKind.Array } list) return [];
         return CleanTags(list.EnumerateArray().Select(TextOf));
+    }
 
-        static string? TextOf(JsonElement value)
-        {
-            if (value.ValueKind != JsonValueKind.String) return null;
-            // An escaped half of a character ("\ud83d") is valid JSON, but no text.
-            try { return value.GetString(); }
-            catch (InvalidOperationException) { return null; }
-        }
+    private static string? TextOf(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String) return null;
+        // An escaped half of a character ("\ud83d") is valid JSON, but no text.
+        try { return value.GetString(); }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>The rules of <see cref="ModTags"/>: cleaned, each once, not too many.</summary>
@@ -394,7 +418,7 @@ internal static class StoreFormat
         }
     }
 
-    /// <summary>A mod entry. Only our own copies of UE4SS and ronbank may install their files, so in a mod they are never more than a name.</summary>
+    /// <summary>A mod entry. Only our own copies of UE4SS, ronbank and ReShade may install their files, so in a mod they are never more than a name.</summary>
     public static StoredMod? ModFromDto(ModDto? dto, out int droppedFiles)
     {
         if (FromDto(dto, out droppedFiles) is not { } stored || LoaderKind.Of(stored.Package.Id) is not null) return null;
@@ -429,8 +453,15 @@ internal static class StoreFormat
         }
         if (kind == FileKind.Injector && target is null && !dto.Selected && dto.Loader is { ValueKind: JsonValueKind.String } loader && loader.ValueEquals(LoaderKind.Ronbank.Role))
             kind = FileKind.BankLoader;
+        var sha256 = dto.Sha256;
+        if (kind == FileKind.Injector && dto.ReShade is { ValueKind: JsonValueKind.Object } mark && mark.TryGetProperty("kind", out var name)
+            && name.ValueKind == JsonValueKind.String && TryParseName<FileKind>(TextOf(name), out var marked) && IsReShade(marked))
+        {
+            kind = marked;
+            sha256 = mark.TryGetProperty("sha256", out var kept) ? kept : null;
+        }
         file = new ModFile(path, kind, target, dto.Size, dto.Selected) { Generated = dto.Generated is { ValueKind: JsonValueKind.True } };
-        if (IsHashed(file) && dto.Sha256 is { ValueKind: JsonValueKind.String } text && text.GetString() is { Length: 64 } hash && hash.All(char.IsAsciiHexDigit))
+        if (IsHashed(file) && sha256 is { ValueKind: JsonValueKind.String } text && TextOf(text) is { Length: 64 } hash && hash.All(char.IsAsciiHexDigit))
             file = file with { Sha256 = hash.ToLowerInvariant() };
         if (dto.Language is { ValueKind: JsonValueKind.String } language && dto.LanguageGroup is { ValueKind: JsonValueKind.String } group)
             file = file with { Language = new FileLanguage(group.GetString()!, language.GetString()!) };

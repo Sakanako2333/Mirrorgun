@@ -120,6 +120,12 @@ internal sealed class PlayerFiles(GameSandbox sandbox)
     /// <summary>The player's own ronbank.ini, once it was changed.</summary>
     public byte[]? RonbankSettings { get; set; }
 
+    /// <summary>The player's own ReShade.ini, once it was changed.</summary>
+    public byte[]? ReShadeSettings { get; set; }
+
+    /// <summary>Presets the player changed in the game, by file name; only while the mod brings the version they were made from.</summary>
+    public Dictionary<string, byte[]> Presets { get; } = [];
+
     public ScriptPlan Installed { get; private set; } = ScriptPlan.Nothing;
     public IReadOnlyList<PlayerFile> All => _files;
 

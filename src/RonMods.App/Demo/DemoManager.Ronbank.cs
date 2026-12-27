@@ -2,11 +2,12 @@ using RonMods.Contracts;
 
 namespace RonMods.App.Demo;
 
-public enum DemoRonbank
+/// <summary>ronbank or ReShade: what is there of it.</summary>
+public enum DemoTool
 {
-    /// <summary>No mod needs it.</summary>
-    NoSounds,
-    /// <summary>Mods with new sounds are enabled, but there is no ronbank.</summary>
+    /// <summary>There is no mod that needs it.</summary>
+    NotNeeded,
+    /// <summary>Mods that need it are enabled, but it is nowhere.</summary>
     Missing,
     /// <summary>In the library; goes into the game with the next apply.</summary>
     Ready,
@@ -25,20 +26,20 @@ public sealed partial class DemoManager
 
     private void InitializeRonbank()
     {
-        if (_options.Ronbank is DemoRonbank.Ready or DemoRonbank.Installed) _bankLoader = DemoData.BankLoader("0.1.0");
+        if (_options.Ronbank is DemoTool.Ready or DemoTool.Installed) _bankLoader = DemoData.BankLoader("0.1.0");
     }
 
     private RonbankStatus RonbankStatusOf(Profile profile) => new(_options.Ronbank switch
     {
-        DemoRonbank.ByHand => RonbankFound.ByHand,
-        DemoRonbank.OtherTool => RonbankFound.OtherTool,
+        DemoTool.ByHand => RonbankFound.ByHand,
+        DemoTool.OtherTool => RonbankFound.OtherTool,
         _ => _inGame.Values.Any(p => p.Kind == FileKind.BankLoader) ? RonbankFound.Managed : RonbankFound.None,
     }, _bankLoader, CountNeedingRonbank(profile));
 
     private int CountNeedingRonbank(Profile profile) => profile.Enabled.Count(id => _mods.TryGetValue(id, out var mod) && mod.NeedsRonbank);
 
     private IEnumerable<Placed> BankLoaderFiles(Profile profile) =>
-        _bankLoader is null || _options.Ronbank is DemoRonbank.ByHand or DemoRonbank.OtherTool || CountNeedingRonbank(profile) == 0 ? []
+        _bankLoader is null || _options.Ronbank is DemoTool.ByHand or DemoTool.OtherTool || CountNeedingRonbank(profile) == 0 ? []
             : _bankLoader.Files.Select(f => new Placed(_bankLoader.Id, "ronbank", f.Target!, f.Kind, f.Size));
 
     public async Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -77,7 +78,7 @@ public sealed partial class DemoManager
         return new ModExportPlan(Path.ChangeExtension(mod.Source.OriginalFileName ?? mod.FolderName, ".zip"), files.Sum(f => f.Size), languages.Count > 1 ? languages : [],
             // As if the Chinese voices were the ones in use; a mod that is off has none.
             languages.Count > 1 && Active.Enabled.Contains(modId) ? languages[0] : null, mod.Source.IsPatch == true, mod.Ue4ss is not null, mod.NeedsRonbank,
-            mod.Files.Any(f => !f.Selected));
+            mod.Files.Any(f => !f.Selected)) { NeedsReShade = mod.NeedsReShade };
     }
 
     public Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>

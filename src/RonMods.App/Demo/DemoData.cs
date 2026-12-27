@@ -152,6 +152,44 @@ internal static class DemoData
         new ModFile(RonbankPaths.SettingsName, FileKind.BankLoader, Target(TargetRoot.Game, RonbankPaths.Settings), 1_100, true),
     ], null);
 
+    public const string PresetWithGaps = "Night_Raid";
+
+    /// <summary>What the preset of <see cref="PresetWithGaps"/> uses and nobody brings.</summary>
+    public static readonly string[] MissingShaders =
+        ["AmbientLight.fx", "ChromaticEdge.fx", "Clarity2.fx", "FilmGrainPlus.fx", "LumaSharpen.fx", "NightTint.fx", "SoftBloom.fx", "Vignette_HQ.fx"];
+
+    /// <summary>A preset with its shaders, one of which others are missing, and shaders alone.</summary>
+    /// <param name="deployed">In the game from the start.</param>
+    public static IEnumerable<Entry> Pictures(bool deployed)
+    {
+        var n = 0;
+        yield return Mod(Tr("夜间突袭画面"), PresetWithGaps, "1.3", 9611, [Preset("Night Raid.ini", 14)]);
+        yield return Mod(Tr("电影感画面（带着色器）"), "Cinematic_Look", "2.0", 9655,
+        [
+            Preset("Cinematic Bright.ini", 11), Preset("Cinematic Dark.ini", 12),
+            .. new[] { "Shaders/Cine/Tonemap.fx", "Shaders/Cine/Grain.fx", "Shaders/Cine/Common.fxh", "Shaders/ReShade.fxh", "Shaders/Letterbox.fx", "Textures/Cine/lut.png" }.Select((path, i) => Shader(path, 18 + 40 * i)),
+        ]);
+        yield return Mod(Tr("常用着色器合集"), "Shader_Collection", "4.1", 9702, [.. Enumerable.Range(1, 260).Select(i => Shader($"Shaders/Pack{i % 7}/Effect{i:000}.fx", 9 + i % 30))]);
+
+        Entry Mod(string name, string folder, string version, int nexus, IReadOnlyList<ModFile> files)
+        {
+            var id = new Guid(0x50494300 + n++, 0x5455, 0x5245, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7);
+            var source = new ModSource($"{folder}-{nexus}-{version.Replace('.', '-')}-1797480690.zip", null, nexus, version, Imported.AddDays(-3));
+            return new Entry(new ModPackage(id, name, folder, version, source, Imported.AddDays(n), files, null), true, deployed, []);
+        }
+
+        static ModFile Preset(string name, long kilobytes) => new(name, FileKind.ReShadePreset, Target(TargetRoot.Game, $"{ReShadePaths.Presets}/{name}"), kilobytes * 1024, true);
+        static ModFile Shader(string path, long kilobytes) => new("reshade-shaders/" + path, FileKind.ReShadeShader, Target(TargetRoot.Game, $"{ReShadePaths.ShaderRoot}/{path}"), kilobytes * 1024, true);
+    }
+
+    /// <summary>Our copy of ReShade.</summary>
+    public static ModPackage ReShade(string? version) => new(IModStore.ReShadeId, "ReShade", "reshade", version, new ModSource(ReShadePaths.DownloadName, null, null, null, null), Imported,
+    [
+        new ModFile(ReShadePaths.DllName, FileKind.ReShadeCore, Target(TargetRoot.Game, ReShadePaths.Dll), 5_395_736, true),
+        new ModFile(ReShadePaths.SettingsName, FileKind.ReShadeCore, Target(TargetRoot.Game, ReShadePaths.Settings), 700, true),
+        .. ReShadePaths.StandardFiles.Select(f => new ModFile("reshade-shaders/" + f.Path, FileKind.ReShadeShader, Target(TargetRoot.Game, $"{ReShadePaths.ShaderRoot}/{f.Path}"), f.Size, true)),
+    ], null);
+
     public static ModFile[] Script(string folder, params (string Path, int Kilobytes)[] files) => files.Select(f =>
         new ModFile($"ue4ss/Mods/{folder}/{f.Path}", FileKind.Ue4ssMod, Target(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{folder}/{f.Path}"), f.Kilobytes * 1024L, true)).ToArray();
 

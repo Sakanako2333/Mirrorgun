@@ -6,7 +6,7 @@ namespace RonMods.Analysis;
 
 internal static partial class SourceNames
 {
-    private static readonly string[] KnownExtensions = [".zip", ".7z", ".rar", ".pak", ".tar", ".gz"];
+    private static readonly string[] KnownExtensions = [".zip", ".7z", ".rar", ".pak", ".tar", ".gz", ".ini", ".fx"];
 
     [GeneratedRegex(@"\s*\(\d+\)$", RegexOptions.CultureInvariant)]
     private static partial Regex BrowserCopySuffix();

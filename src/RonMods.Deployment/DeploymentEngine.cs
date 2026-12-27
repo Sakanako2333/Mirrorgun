@@ -152,10 +152,11 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
 ///                                                 files that were there before us and had to leave (id = the run)
 ///   &lt;state root&gt;/player-files/&lt;script folder&gt;/...  what the player changed or a mod wrote, while it is not in the game;
 ///                                                 shared by all game folders. index.json, _旧版/&lt;date&gt;/, _日志/;
-///                                                 UE4SS and ronbank-loader hold the files of the loaders themselves
+///                                                 UE4SS, ronbank-loader and reshade-loader hold the files of the loaders
+///                                                 themselves, the last one also changed presets
 /// A file counts as ours only by size + time, or size + recorded hash. A file that is not ours is never deleted.
 /// </summary>
-internal sealed class DeploymentEngine : IDeploymentEngine
+internal sealed partial class DeploymentEngine : IDeploymentEngine
 {
     private readonly IFileSystem _fs;
     private readonly string _stateDir;
@@ -179,28 +180,49 @@ internal sealed class DeploymentEngine : IDeploymentEngine
     private string ProgressPath => Path.Combine(_stateDir, "journal.progress");
     private string LockPath => Path.Combine(_stateDir, "lock");
 
-    public IReadOnlySet<InstallTarget> ManagedTargets => ReplacedBankDll() is { } lost
-        ? ReadRecords(fresh: false).Targets.Where(t => !t.Equals(lost)).ToHashSet() : ReadRecords(fresh: false).Targets;
+    public IReadOnlySet<InstallTarget> ManagedTargets => ReplacedDlls() is { Count: > 0 } lost
+        ? ReadRecords(fresh: false).Targets.Where(t => !lost.Contains(t)).ToHashSet() : ReadRecords(fresh: false).Targets;
 
-    public IReadOnlyDictionary<InstallTarget, Guid> ManagedOwners => ReplacedBankDll() is { } lost
-        ? ReadRecords(fresh: false).Owners.Where(o => !o.Key.Equals(lost)).ToDictionary() : ReadRecords(fresh: false).Owners;
+    public IReadOnlyDictionary<InstallTarget, Guid> ManagedOwners => ReplacedDlls() is { Count: > 0 } lost
+        ? ReadRecords(fresh: false).Owners.Where(o => !lost.Contains(o.Key)).ToDictionary() : ReadRecords(fresh: false).Owners;
 
     /// <summary>
-    /// Set when another program put its dll in the place of ronbank's. The next run drops the record; until then it must
-    /// not make the other dll look like ours.
+    /// Where another program put its dll in the place of ronbank's or ReShade's, and the settings beside it. The next run drops
+    /// the records; until then they must not make the files of the other one look like ours.
     /// </summary>
-    private InstallTarget? ReplacedBankDll()
+    private HashSet<InstallTarget> ReplacedDlls()
     {
         var records = ReadRecords(fresh: false);
-        if (records.Manifest.Entries.Find(e => e.Kind == FileKind.BankLoader && PlayerStore.IsBankDll(e.Kind, InstallTarget.Create(e.Root, e.RelativePath))) is not { } entry) return null;
-        try
+        var replaced = new HashSet<InstallTarget>();
+        foreach (var entry in records.Manifest.Entries.Where(e => ProxyLoader.Of(e.Kind) is not null))
         {
-            return NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).IsReplacedBankDll(entry) ? InstallTarget.Create(entry.Root, entry.RelativePath) : null;
+            var target = InstallTarget.Create(entry.Root, entry.RelativePath);
+            if (!ProxyLoader.IsDll(entry.Kind, target)) continue;
+            try
+            {
+                if (!IsReplaced(records, entry, target)) continue;
+                var withShaders = entry.Kind == FileKind.ReShadeCore && records.Manifest.Entries.Exists(ProxyLoader.IsStandardShader)
+                    && NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).IsOtherReShade();
+                replaced.UnionWith(records.Manifest.Entries.Where(e => e.Kind == entry.Kind || (withShaders && ProxyLoader.IsStandardShader(e))).Select(e => InstallTarget.Create(e.Root, e.RelativePath)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // cannot be read now, so nothing says that it is another file
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return null; // cannot be read now, so nothing says that it is another file
-        }
+        return replaced;
+    }
+
+    /// <summary>The answer needs the content of the dll, 5 MB for ReShade, and is asked for several times whenever the window is refreshed.</summary>
+    private readonly Dictionary<InstallTarget, (Records Records, FileStat? File, bool Replaced)> _knownDlls = [];
+
+    private bool IsReplaced(Records records, ManifestEntry entry, InstallTarget target)
+    {
+        var file = _fs.Stat(_game.Resolve(target));
+        if (_knownDlls.TryGetValue(target, out var known) && ReferenceEquals(known.Records, records) && Equals(known.File, file)) return known.Replaced;
+        var replaced = NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).IsReplacedDll(entry);
+        _knownDlls[target] = (records, file, replaced);
+        return replaced;
     }
 
     public IReadOnlySet<InstallTarget> StayingFiles
@@ -209,7 +231,7 @@ internal sealed class DeploymentEngine : IDeploymentEngine
         {
             var manifest = ReadRecords(fresh: false).Manifest;
             return manifest.FoundFiles.Select(f => InstallTarget.Create(f.Root, f.RelativePath))
-                .Concat(manifest.Entries.Where(e => e.Found).Select(e => InstallTarget.Create(e.Root, e.RelativePath)).Where(Ue4ssPaths.IsShared)).ToHashSet();
+                .Concat(manifest.Entries.Where(e => e.Found && Planner.StaysInGame(e)).Select(e => InstallTarget.Create(e.Root, e.RelativePath))).ToHashSet();
         }
     }
 
@@ -248,40 +270,48 @@ internal sealed class DeploymentEngine : IDeploymentEngine
         }, ct));
 
     /// <summary>
-    /// Virus scanners like to take a dsound.dll away the moment it appears. The sounds are installed without ronbank too, so
-    /// that must not keep everything else out of the game: the undone run is made once more without it.
+    /// Virus scanners like to take a dsound.dll or dxgi.dll away the moment it appears. The sounds are installed without ronbank
+    /// too, and presets without ReShade, so that must not keep everything else out of the game: the undone run is made once
+    /// more without the one that was taken, at most once for each.
     /// </summary>
     private DeploymentResult RunApply(IReadOnlyList<DesiredFile> desired, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        try
+        var rest = desired;
+        var said = new List<string>();
+        while (true)
         {
-            return Run(planner => planner.Build(desired, restoreOrphans: desired.Count == 0), progress, ct);
-        }
-        catch (BankLoaderTakenException taken)
-        {
-            var rest = desired.Where(f => f.Kind != FileKind.BankLoader).ToList();
-            var result = Run(planner => planner.Build(rest, restoreOrphans: rest.Count == 0), progress, ct);
-            var said = Trf($"ronbank 的 {taken.FileName} 没能留在游戏里，多半是被杀毒软件拦下或隔离了。所以这次没有装 ronbank，需要它的声音不会播放，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。");
-            return result with { Warnings = [said, .. taken.Warnings, .. result.Warnings] };
+            try
+            {
+                var result = Run(planner => planner.Build(rest, restoreOrphans: rest.Count == 0), progress, ct);
+                return said.Count == 0 ? result : result with { Warnings = [.. said, .. result.Warnings] };
+            }
+            catch (LoaderTakenException taken)
+            {
+                rest = rest.Where(f => f.Kind != taken.Loader.Kind).ToList();
+                said.AddRange([taken.Message, .. taken.Warnings]);
+            }
         }
     }
 
-    /// <summary>Everything was rolled back, and nothing but a file of ronbank was the reason.</summary>
-    private sealed class BankLoaderTakenException(string message, Exception inner, string fileName, IReadOnlyList<string> warnings) : Exception(message, inner)
+    /// <summary>Everything was rolled back, and nothing but a file of ronbank or ReShade was the reason.</summary>
+    /// <param name="message">For the player, once the rest is installed.</param>
+    private sealed class LoaderTakenException(ProxyLoader loader, string message, Exception inner, IReadOnlyList<string> warnings) : Exception(message, inner)
     {
-        public string FileName { get; } = fileName;
+        public ProxyLoader Loader { get; } = loader;
         /// <summary>What the undone run had to say apart from its plan.</summary>
         public IReadOnlyList<string> Warnings { get; } = warnings;
     }
 
-    /// <summary>The step puts a file of ronbank into the game, and that file (or its source) was taken away or refused.</summary>
-    private bool IsTakenBankLoader(JournalOp? step, Exception error)
+    /// <summary>The step puts a file of ronbank or ReShade into the game, and that file (or its source) was taken away, refused or is held.</summary>
+    private (ProxyLoader Loader, bool Held)? TakenLoader(Plan plan, JournalOp? step, Exception error)
     {
-        if (step is not { Kind: OpKind.Place or OpKind.Swap }) return false;
-        if (!new[] { RonbankPaths.Dll, RonbankPaths.Settings }.Any(p => PlayerStore.Same(step.To, Path.GetFullPath(_game.Resolve(InstallTarget.Create(TargetRoot.Game, p)))))) return false;
-        return error is FileNotFoundException or UnauthorizedAccessException
+        if (step is null || plan.Placed.Where(p => p.Op == step).Select(p => ProxyLoader.Of(p.Entry.Kind)).FirstOrDefault() is not { } loader) return null;
+        if (error is FileNotFoundException or UnauthorizedAccessException
             || (error is IOException && (error.HResult & 0xFFFF) is 225 or 226)
-            || (error is UnexpectedStateException && _fs.Stat(step.From!) is null);
+            || (error is UnexpectedStateException && _fs.Stat(step.From!) is null)) return (loader, false);
+        // A scanner can hold ReShade's 5 MB for longer than opening it is tried again. Only for a new file: when one of ours
+        // is held, the game is running, and then nothing may change.
+        return loader == ProxyLoader.ReShade && step.Kind == OpKind.Place && error is IOException && (error.HResult & 0xFFFF) is 32 or 33 ? (loader, true) : null;
     }
 
     public Task<DeploymentResult> RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
@@ -490,7 +520,8 @@ internal sealed class DeploymentEngine : IDeploymentEngine
         warnings.AddRange(plan.Warnings);
         var planned = warnings.Count;
 
-        var journal = plan.ToJournal(txId, manifest.HasBankLoader);
+        var journal = plan.ToJournal(txId, manifest);
+        foreach (var (op, entry) in plan.Placed) op.Sha256 = PlacedHash(entry, ct);
         var next = new Manifest { LastTxId = manifest.LastTxId, GameBuildId = _game.BuildId ?? manifest.GameBuildId, CreatedDirs = plan.CreatedDirs, HandedOver = plan.HandedOver, LeftInPlace = plan.LeftInPlace, FoundFiles = plan.FoundFiles, DamagedSources = plan.DamagedSources };
         var result = new DeploymentResult(
             plan.Steps.Count(s => s.Action == DeployAction.Add),
@@ -605,8 +636,8 @@ internal sealed class DeploymentEngine : IDeploymentEngine
                         $"操作记录已保留，请关闭游戏和其他 mod 工具后重新打开管理器，它会接着把改动撤回。"), e);
                 }
                 if (e is OperationCanceledException) throw;
-                if (IsTakenBankLoader(current, e))
-                    throw new BankLoaderTakenException(Messages.Describe(e, current!.To), e, Path.GetFileName(current.To), [.. early, .. warnings.Skip(planned)]);
+                if (TakenLoader(plan, current, e) is { } taken)
+                    throw new LoaderTakenException(taken.Loader, taken.Loader.LeftOut(Path.GetFileName(current!.To), taken.Held), e, [.. early, .. warnings.Skip(planned)]);
                 throw new DeploymentException(Trf($"{Messages.Describe(e, current?.To)}。这次的改动已全部撤回，游戏文件夹和操作之前一样。"), e);
             }
         }
@@ -621,6 +652,24 @@ internal sealed class DeploymentEngine : IDeploymentEngine
             warnings.Add(Trf($"改动已经生效，但有临时文件没能删掉（{Messages.Describe(e, null)}）。下次打开管理器时会再清理一次。"));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Another program or the player may put a file of their own where these go, also after a crash. Undoing deletes only what is
+    /// proven to be ours, and the library may be out of reach by then. Null for all other files, and when it cannot be read: then
+    /// installing it fails too.
+    /// </summary>
+    private string? PlacedHash(ManifestEntry entry, CancellationToken ct)
+    {
+        if (ProxyLoader.Of(entry.Kind) is null && entry.Kind != FileKind.ReShadePreset) return null;
+        try
+        {
+            return _fs.Hash(entry.SourcePath, ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static List<ManifestEntry> Sorted(IEnumerable<ManifestEntry> entries) =>
@@ -755,6 +804,7 @@ internal sealed class DeploymentEngine : IDeploymentEngine
     private DeploymentResult? Recover()
     {
         var warnings = new List<string>();
+        DropUnfinishedSettings();
         try
         {
             var (journal, status) = StateFiles.LoadJournal(_fs, JournalPath);

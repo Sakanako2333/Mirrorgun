@@ -50,6 +50,7 @@
  "文件清单不完整": "the file list is incomplete",
  "文件大小不合理：{0}": "the file size is not plausible: {0}",
  "文件类型无法识别：{0}": "the file type is not recognized: {0}",
+ "“{0}”里有这种分组文件不允许安装的内容：{1}": "“{0}” has content that this type of group file may not install: {1}",
  "“{0}”里带有 UE4SS 本体，分组文件里不允许有它：{1}": "“{0}” contains UE4SS itself, which is not allowed in a group file: {1}",
  "“{0}”里有这种分组文件不允许安装的脚本内容：{1}": "“{0}” contains script content that this kind of group file is not allowed to install: {1}",
  "“{0}”里有不允许安装的文件带着安装位置：{1}": "“{0}” has a file that must not be installed but has an install location: {1}",

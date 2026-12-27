@@ -34,11 +34,22 @@ public enum FileKind
     /// </summary>
     BankLoader,
 
+    // ---- ReShade, see ReShadePaths ----
+    /// <summary>A preset (.ini). Known by its content, see <see cref="ReShadePreset.Read"/>.</summary>
+    ReShadePreset,
+    /// <summary>A shader, a texture, or another file that belongs to them.</summary>
+    ReShadeShader,
+    /// <summary>
+    /// ReShade itself and its settings. In a mod's file list it has no target and is never selected; only the files of
+    /// <see cref="IModStore.ReShade"/> are installed.
+    /// </summary>
+    ReShadeCore,
+
     // ---- recognised, never installed ----
     /// <summary>Any other .sav. May be the player's real progress. Never installed.</summary>
     PlayerSave,
     Config,
-    /// <summary>dxgi.dll, ReShade and similar.</summary>
+    /// <summary>dxgi.dll and similar, add-ons of ReShade.</summary>
     Injector,
     Executable,
     NestedArchive,
@@ -52,7 +63,8 @@ public static class FileKindExtensions
     /// <summary>True for every kind that can be put into the game, UE4SS included.</summary>
     public static bool CanDeploy(this FileKind kind) =>
         kind is FileKind.Pak or FileKind.FmodBank or FileKind.VoiceOver or FileKind.Movie or FileKind.WorldGenSave
-            or FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader;
+            or FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader
+            or FileKind.ReShadePreset or FileKind.ReShadeShader or FileKind.ReShadeCore;
 
     /// <summary>
     /// True when the target may be a file Steam owns. Those are always copied, never hard linked: Steam may patch
@@ -62,7 +74,7 @@ public static class FileKindExtensions
 
     /// <summary>
     /// True for files that are never hard linked, whatever the settings say: Steam may patch banks and movies in
-    /// place, the game may rewrite a WorldGen save in place, voice files (with subtitles) are small, and players edit script files.
+    /// place, the game may rewrite a WorldGen save in place, voice files (with subtitles) are small, players edit script files, and ReShade writes to presets.
     /// </summary>
     public static bool AlwaysCopy(this FileKind kind) => kind is not (FileKind.Pak or FileKind.LogicModPak);
 }
@@ -89,7 +101,7 @@ public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? T
     public FileLanguage? Language { get; init; }
 
     /// <summary>
-    /// Lower-case hex. Filled by the store when a mod is added, for selected UE4SS files only; null for everything else
+    /// Lower-case hex. Filled by the store when a mod is added, for selected files of UE4SS, ronbank and ReShade only; null for everything else
     /// and for mods from an older version.
     /// </summary>
     public string? Sha256 { get; init; }
@@ -99,7 +111,7 @@ public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? T
     {
         FileKind.Pak => ModPart.Pak,
         FileKind.LogicModPak => ModPart.LogicMod,
-        FileKind.Ue4ssCore or FileKind.BankLoader => ModPart.Loader,
+        FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore => ModPart.Loader,
         FileKind.Ue4ssMod => Target is not null && Ue4ssPaths.IsShared(Target) ? ModPart.Shared : ModPart.Script,
         _ => ModPart.Other,
     };
@@ -119,7 +131,7 @@ public enum ModPart
     Script,
     /// <summary>A library below Mods/shared that does not come with UE4SS.</summary>
     Shared,
-    /// <summary>UE4SS itself, or ronbank.</summary>
+    /// <summary>UE4SS itself, ronbank or ReShade.</summary>
     Loader,
     /// <summary>Banks, voices, movies, map caches, and everything that is not installed.</summary>
     Other,
@@ -162,6 +174,9 @@ public sealed record ModPackage(
 
     /// <summary>Has sounds that only play with ronbank. They are installed without it too.</summary>
     public bool NeedsRonbank => InstallFiles.Any(f => f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!));
+
+    /// <summary>Has presets or shaders for ReShade. They are installed without it too.</summary>
+    public bool NeedsReShade => InstallFiles.Any(f => f.Kind is FileKind.ReShadePreset or FileKind.ReShadeShader);
 
     /// <summary>Contains scripts or dlls that run on the player's PC.</summary>
     public bool HasCode => Files.Any(f => f.Selected && f.Kind == FileKind.Ue4ssMod);

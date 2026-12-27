@@ -16,6 +16,7 @@ internal static class ZipLayout
     private const string GuideStem = "安装说明"; // zh only
     private const string DocumentFolder = "说明文件/"; // zh only
     private const string SaveFolder = "SaveGames/";
+    private static readonly string PresetFolder = ReShadePaths.Presets.Replace('/', '\\');
     private const string GuideTitle = "安装说明（由 Mirrorgun 生成） / How to install (written by Mirrorgun)"; // zh only
 
     /// <summary>One name in the zip for each file, in the same order.</summary>
@@ -54,6 +55,8 @@ internal static class ZipLayout
         var saves = targets.Any(f => f.Target!.Root == TargetRoot.LocalAppData);
         var ue4ss = targets.Any(f => PackFormat.NeedsUe4ss(f.Kind));
         var ronbank = targets.Any(f => f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!));
+        var reshade = targets.Any(f => PackFormat.NeedsReShade(f.Kind));
+        var preset = targets.Any(f => f.Kind == FileKind.ReShadePreset);
         var replaces = targets.Any(f => f.Kind.MayReplaceGameFile() && !RonbankPaths.NeedsLoader(f.Target!));
         name = OneLine(name);
         version = version is null ? null : OneLine(version);
@@ -75,13 +78,15 @@ internal static class ZipLayout
         // The importer asks which paks of several to install, as for every archive.
         var several = files.Count(f => f.Kind == FileKind.Pak) > 1;
         Line("用 Mirrorgun 的话不用解压，直接把这个 zip 拖进去。" + (several ? "它会问要装哪些文件，全部勾上。" : "")); // zh only
-        if (isPatch || ue4ss || ronbank || replaces)
+        if (isPatch || ue4ss || ronbank || reshade || replaces)
         {
             Line();
             Line("注意"); // zh only
             if (isPatch) Line("- 这是补丁，要和它对应的原 mod 一起安装，单独装没有用。"); // zh only
             if (ue4ss) Line($"- 需要先安装 UE4SS 4.0.0，这个 zip 里没有：{Ue4ssPaths.DownloadPage}"); // zh only
             if (ronbank) Line($"- 需要安装 ronbank 才有声音，这个 zip 里没有：{RonbankPaths.DownloadPage}"); // zh only
+            if (reshade) Line($"- 需要安装 ReShade 才有画面效果，这个 zip 里没有：{ReShadePaths.DownloadPage}"); // zh only
+            if (preset) Line($"- 装好后进游戏按 Home 打开 ReShade，在最上面选 {PresetFolder} 里的预设。提示缺少着色器（.fx 文件）时，按作者的说明补上；其余效果照常。"); // zh only
             if (replaces) Line("- 手动解压时如果提示替换文件，请先备份原来的文件。想换回来，也可以在 Steam 里验证游戏文件的完整性。"); // zh only
         }
 
@@ -98,13 +103,15 @@ internal static class ZipLayout
         if (game) Line($"{++step}. Extract the ReadyOrNot folder of this zip into the game folder \"Ready Or Not\", so that it merges with the ReadyOrNot folder already there. To open the game folder, right-click the game in your Steam library and choose Manage > Browse local files.");
         if (saves) Line($"{++step}. Put the files from the SaveGames folder of this zip into %LocalAppData%\\ReadyOrNot\\Saved\\SaveGames. They are map caches, not game progress.");
         Line("With Mirrorgun there is no need to extract anything: drag this zip into it." + (several ? " It asks which files to install: tick all of them." : ""));
-        if (isPatch || ue4ss || ronbank || replaces)
+        if (isPatch || ue4ss || ronbank || reshade || replaces)
         {
             Line();
             Line("Please note");
             if (isPatch) Line("- This is a patch. Install it together with the mod it was made for; it does nothing on its own.");
             if (ue4ss) Line($"- Needs UE4SS 4.0.0, which is not in this zip: {Ue4ssPaths.DownloadPage}");
             if (ronbank) Line($"- The sounds only play with ronbank, which is not in this zip: {RonbankPaths.DownloadPage}");
+            if (reshade) Line($"- The effects only show with ReShade, which is not in this zip: {ReShadePaths.DownloadPage}");
+            if (preset) Line($"- Once it is installed, press Home in the game to open ReShade and choose the preset from {PresetFolder} at the top. If it says that shaders (.fx files) are missing, add them as the author describes; the other effects still work.");
             if (replaces) Line("- If you extract by hand and are asked to replace files, back up the old ones first. Verifying the game files in Steam also brings them back.");
         }
         return [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(text.ToString())];

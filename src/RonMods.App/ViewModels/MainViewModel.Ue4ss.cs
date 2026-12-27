@@ -20,16 +20,13 @@ public sealed partial class MainViewModel
     private static string BlockKey(IEnumerable<ModRow> blocked) =>
         string.Join('|', blocked.Select(m => $"{m.Mod.Id}:{m.Blocked!.Reason}").Order(StringComparer.Ordinal));
 
-    /// <summary>One notice for everything that waits for UE4SS itself, one for the rest: the player should not read the same thing per mod.</summary>
+    /// <summary>
+    /// One notice for everything that waits for a good UE4SS, one for the rest: the player should not read the same thing per mod.
+    /// Mods without any UE4SS are in <see cref="ToolNotices"/>.
+    /// </summary>
     private IEnumerable<(string Key, string Text, NoticeAction Action)> BlockNotices(ManagerState state)
     {
         var blocked = BlockedMods(state);
-        var missing = blocked.Where(m => m.Blocked!.Reason == BlockReason.Ue4ssMissing).ToList();
-        if (missing.Count > 0)
-        {
-            yield return ($"block|missing|{BlockKey(missing)}",
-                Trf($"{Subject(missing)}没有装进游戏，还差 UE4SS（运行脚本 mod 的工具）。可以自动下载，也可以自己下载 {BlockInfo.DownloadName} 拖进来。"), NoticeAction.Ue4ssDownload);
-        }
         var broken = blocked.Where(m => m.Blocked!.Reason == BlockReason.Ue4ssBroken).ToList();
         if (broken.Count > 0)
         {
@@ -37,7 +34,7 @@ public sealed partial class MainViewModel
             yield return ($"block|broken|{action}|{BlockKey(broken)}", Trf($"{Subject(broken)}没有装进游戏，因为游戏里的 UE4SS 有问题。"),
                 action == BlockAction.TakeOver ? NoticeAction.TakeOver : NoticeAction.Blocked);
         }
-        var rest = blocked.Except(missing).Except(broken).ToList();
+        var rest = blocked.Except(broken).Where(m => m.Blocked!.Reason != BlockReason.Ue4ssMissing).ToList();
         if (rest.Count > 0)
             yield return ($"block|rest|{BlockKey(rest)}", Trf($"{Subject(rest)}没有装进游戏。{(rest.Count == 1 ? Tr("选中它") : Tr("选中它们"))}，右边会写明原因和怎么处理。"), NoticeAction.Blocked);
     }
@@ -135,7 +132,9 @@ public sealed partial class MainViewModel
             _ => Trf($"其中 {Texts.Count(blocked.Count)} 个还没有装进游戏，选中它们可以看到原因。"),
         };
         var silent = state.Ronbank.IsMissing ? SilentMods(state).Count(m => m.Blocked is null && ids.Contains(m.Mod.Id)) : 0;
-        if (silent == 0) return text;
-        return Append(text, mods.Count == 1 ? Tr("它的声音还不会播放：还差 ronbank。") : Trf($"其中 {Texts.Count(silent)} 个的声音还不会播放：还差 ronbank。"));
+        if (silent > 0) text = Append(text, mods.Count == 1 ? Tr("它的声音还不会播放：还差 ronbank。") : Trf($"其中 {Texts.Count(silent)} 个的声音还不会播放：还差 ronbank。"));
+        var plain = state.ReShade.IsMissing ? PlainMods(state).Count(m => m.Blocked is null && ids.Contains(m.Mod.Id)) : 0;
+        if (plain > 0) text = Append(text, mods.Count == 1 ? Tr("它的画面效果还不会出现：还差 ReShade。") : Trf($"其中 {Texts.Count(plain)} 个的画面效果还不会出现：还差 ReShade。"));
+        return text;
     }
 }

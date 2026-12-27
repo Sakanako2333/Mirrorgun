@@ -78,6 +78,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _manager = manager;
         _host = host;
+        Ronbank = CreateRonbank();
+        ReShade = CreateReShade();
         Load();
     }
 
@@ -152,7 +154,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         nameof(ChangeLibraryCommand), nameof(OpenLibraryCommand), nameof(RestoreCommand), nameof(CloseCommand),
         nameof(FullResetCommand), nameof(PutBackCommand), nameof(OpenSetAsideCommand),
         nameof(OpenUe4ssPageCommand), nameof(DownloadUe4ssCommand), nameof(RemoveUe4ssCommand),
-        nameof(OpenRonbankPageCommand), nameof(DownloadRonbankCommand), nameof(RemoveRonbankCommand), nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand))]
+        nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -455,7 +457,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             SelectedLanguage = Languages.FirstOrDefault(l => l.Code == state?.Settings.Language) ?? Languages[0];
             SetAside = state?.SetAside.OrderByDescending(e => e.CreatedAt).Select(e => new SetAsideRow(e)).ToList() ?? [];
             LoadUe4ss(state);
-            LoadRonbank(state);
+            LoadTools(state);
             LibraryFolder = state?.LibraryRoot ?? string.Empty;
             EnableAfterImport = state?.Settings.EnableAfterImport ?? true;
             AutoUpdate = state?.Settings.AutoUpdate ?? true;

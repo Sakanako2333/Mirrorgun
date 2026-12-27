@@ -229,10 +229,10 @@ public sealed partial class MainViewModel
                     var decision = single.Contains(groups[i][0]) && NeedsNoLook(session) ? new ImportDecision(ImportChoices.Defaults(session.Analysis), null)
                         : await _shell.ShowImportAsync(session);
                     if (decision is null) continue;
-                    ReportBusy(Trf($"正在导入 {(session.Analysis.IsLoaderOnly ? "UE4SS" : session.Analysis.IsBankLoaderOnly ? "ronbank" : decision.Choices.Name)}{position}"), 0, 0);
+                    ReportBusy(Trf($"正在导入 {ToolIn(session.Analysis) ?? decision.Choices.Name}{position}"), 0, 0);
                     var result = await _manager.CommitImportAsync(session, decision.Choices, decision.ReplaceModId, progress, ct);
-                    // UE4SS and ronbank are no mods: there is no row to show for them.
-                    if (result.Id == IModStore.LoaderId || result.Id == IModStore.BankLoaderId) tools.Add(result);
+                    // The tools are no mods: there is no row to show for them.
+                    if (result.Id == IModStore.LoaderId || result.Id == IModStore.BankLoaderId || result.Id == IModStore.ReShadeId) tools.Add(result);
                     else imported.Add(result);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -267,8 +267,12 @@ public sealed partial class MainViewModel
             await _shell.ShowErrorAsync(groups.Count == 1 ? Tr("没有导入成功") : Trf($"有 {failures.Count} 个没有导入"), string.Join("\n\n", failures));
     }
 
+    /// <summary>Name of the tool that an archive is, and nothing else; null for a mod.</summary>
+    private static string? ToolIn(PackageAnalysis analysis) =>
+        analysis.IsLoaderOnly ? HelperTool.Ue4ss.Name : analysis.IsBankLoaderOnly ? HelperTool.Ronbank.Name : analysis.IsReShadeOnly ? HelperTool.ReShade.Name : null;
+
     private static bool NeedsNoLook(IImportSession session) =>
-        session is { ExistingMod: null, Analysis: { NeedsUserInput: false, IsLoaderOnly: false, IsBankLoaderOnly: false } } && session.Analysis.Issues.All(i => i.Severity == IssueSeverity.Info);
+        session is { ExistingMod: null, Analysis.NeedsUserInput: false } && ToolIn(session.Analysis) is null && session.Analysis.Issues.All(i => i.Severity == IssueSeverity.Info);
 
     /// <summary>For calls that read the disk and cannot be cancelled themselves: a disk that hangs is not waited for.</summary>
     private static Task<T> ReadInBackgroundAsync<T>(Func<T> read, CancellationToken ct) => Task.Run(read, ct).WaitAsync(ct);
@@ -407,7 +411,10 @@ public sealed partial class MainViewModel
             var mods = CountChanging(state);
             var recordsOnly = !state.Preview.HasChanges;
             var outcome = await RunPlanAsync(Tr("正在应用…"), Tr("没有应用成功"), (progress, ct) => _manager.ApplyAsync(state, progress, ct));
-            if (outcome == PlanOutcome.Done)
+            if (outcome == PlanOutcome.Done && state.Preview is { HasChanges: false, NextPreset: { } preset })
+                // The manager keeps what went wrong as a notice; the preset is still to be changed then.
+                ResultText = State?.Preview.NextPreset is null ? Trf($"默认的画面预设已经换成“{ReShadeInfo.ShownName(preset)}”。") : Tr("默认的画面预设没有换成，原因见上面的提示。");
+            else if (outcome == PlanOutcome.Done)
                 ResultText = recordsOnly ? Tr("记录已更新，没有复制或移除文件。") : mods > 0 ? Trf($"已应用 {mods} 个 mod 的改动。") : Tr("已应用。");
             if (outcome != PlanOutcome.Changed) return;
             changed = true;

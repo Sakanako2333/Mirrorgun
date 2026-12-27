@@ -8,7 +8,7 @@ namespace RonMods.Manager;
 /// page? Players click through the import window, so what it starts with has to be right. In doubt the answer is the one
 /// that loses nothing: a mod of its own.
 /// </summary>
-internal sealed partial class ImportMatch
+internal sealed partial record ImportMatch
 {
     /// <summary>A mod in the library with what the comparison needs.</summary>
     private sealed record Known(ModPackage Mod, bool Enabled, Dictionary<string, long> Files, string[] Names)
@@ -35,9 +35,9 @@ internal sealed partial class ImportMatch
     /// <param name="readName">Takes the Nexus additions off a file name.</param>
     public static ImportMatch Find(PackageAnalysis analysis, IReadOnlyList<ModPackage> library, IReadOnlySet<Guid> enabled, IEnumerable<string> hints, Func<string, string> readName)
     {
-        if (analysis.IsLoaderOnly || analysis.IsBankLoaderOnly) return new ImportMatch { Analysis = analysis };
+        if (analysis.IsLoaderOnly || analysis.IsBankLoaderOnly || analysis.IsReShadeOnly) return new ImportMatch { Analysis = analysis };
         var known = library.Select(m => KnownOf(m, enabled.Contains(m.Id), m.Source.OriginalFileName is { Length: > 0 } original ? [m.Name.Trim(), readName(original)] : [m.Name.Trim()])).ToList();
-        var own = FilesOf(analysis.Files.Where(f => f.Kind.CanDeploy() && f.Kind != FileKind.Ue4ssCore && (f.Target is not null || f.Kind == FileKind.VoiceOver)).Select(f => (f.SourcePath, f.Kind, f.Target, f.Size)));
+        var own = FilesOf(analysis.Files.Where(f => f.Kind.CanDeploy() && Tells(f.Kind) && (f.Target is not null || f.Kind == FileKind.VoiceOver)).Select(f => (f.SourcePath, f.Kind, f.Target, f.Size)));
         var name = analysis.SuggestedName.Trim();
         var saysPatch = hints.Append(name).Any(h => PatchWord().IsMatch(Spaced(h)));
 
@@ -84,7 +84,7 @@ internal sealed partial class ImportMatch
     }
 
     private static Known KnownOf(ModPackage mod, bool enabled, params string[] names) =>
-        new(mod, enabled, FilesOf(mod.InstallFiles.Select(f => (f.LibraryPath, f.Kind, f.Target, f.Size))), names);
+        new(mod, enabled, FilesOf(mod.InstallFiles.Where(f => Tells(f.Kind)).Select(f => (f.LibraryPath, f.Kind, f.Target, f.Size))), names);
 
     /// <summary>
     /// Whether a mod in the library is a patch for some of the others. Without the player's answer only a clear case
@@ -100,6 +100,9 @@ internal sealed partial class ImportMatch
     }
 
     private static string Names(IEnumerable<Known> mods) => string.Join(Tr("、"), mods.Select(m => Trf($"“{m.Mod.Name}”")));
+
+    /// <summary>Everybody brings the same few hundred shaders, so they say nothing about which mod it is.</summary>
+    private static bool Tells(FileKind kind) => kind is not (FileKind.Ue4ssCore or FileKind.ReShadeShader);
 
     /// <summary>Paks count by file name, because authors keep it from version to version; the rest by its place in the game.</summary>
     private static Dictionary<string, long> FilesOf(IEnumerable<(string Path, FileKind Kind, InstallTarget? Target, long Size)> files)
@@ -155,6 +158,7 @@ internal sealed partial class ImportMatch
     private static (Known? Mod, ExistingRelation Relation) FindExisting(PackageAnalysis analysis, string name, Dictionary<string, long> own, List<Known> known, List<Known> patched)
     {
         var line = WithoutVersion(name);
+        var presets = PresetsOf(own.Keys);
         var loose = own.Keys.Select(Loose).ToHashSet(StringComparer.Ordinal);
         bool SameName(Known k) => string.Equals(k.Mod.Name.Trim(), name, StringComparison.OrdinalIgnoreCase);
         bool SameLine(Known k) => line.Length > 0 && k.Names.Any(n => WithoutVersion(n) == line);
@@ -164,6 +168,9 @@ internal sealed partial class ImportMatch
         {
             if (patched.Contains(k)) return ExistingRelation.PatchedByThis;
             var alike = LooselyShared(k);
+            // An author puts one look after the other on the page; "Look 2" is none that replaces "Look 1". In doubt both are kept.
+            if (alike == 0 && presets.Length > 0 && PresetsOf(k.Files.Keys) is { Length: > 0 } theirs && !presets.Select(WithoutVersion).Intersect(theirs.Select(WithoutVersion)).Any())
+                return ExistingRelation.OtherFileOfPage;
             if (SameName(k) || SameLine(k))
                 return alike == 0 && own.Values.Sum() * 4 < k.Size ? ExistingRelation.OtherFileOfPage : ExistingRelation.SameMod;
             // Renamed by the author. Most files have to agree both ways: a small mod can be contained in a patch for many.
@@ -183,7 +190,12 @@ internal sealed partial class ImportMatch
         return (best.Mod, best.Mod is null ? ExistingRelation.SameMod : best.Relation);
     }
 
-    private static string Loose(string file) => Digits().Replace(file, "").Replace("_p.pak", ".pak", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
+    private static string[] PresetsOf(IEnumerable<string> keys) => keys.Where(IsPreset).Select(k => k[(k.LastIndexOf('/') + 1)..]).ToArray();
+
+    private static bool IsPreset(string key) => key.Contains($"/{ReShadePaths.PresetsName}/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Without the numbers that change from version to version. In the name of a preset they tell one from the other.</summary>
+    private static string Loose(string file) => IsPreset(file) ? file : Digits().Replace(file, "").Replace("_p.pak", ".pak", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 
     // ---- the answers to start with ----
 

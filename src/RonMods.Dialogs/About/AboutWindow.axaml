@@ -35,6 +35,11 @@
           <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '许可全文和用到的组件的许可，在下载的压缩包里：LICENSE.txt 和 Third-party-licences.txt。'}" />
         </StackPanel>
 
+        <StackPanel Spacing="4">
+          <TextBlock Classes="label" Text="{l:Tr '另外下载的工具'}" />
+          <TextBlock Name="ToolsText" Classes="caption" TextWrapping="Wrap" LineHeight="20" Text="{Binding Tools}" />
+        </StackPanel>
+
         <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。'}" />
       </StackPanel>
     </ScrollViewer>

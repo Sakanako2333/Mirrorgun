@@ -2,10 +2,10 @@ using RonMods.Contracts;
 
 namespace RonMods.Library;
 
-// Our one copy of UE4SS and our one copy of ronbank, see LoaderKind.
+// Our one copy each of UE4SS, ronbank and ReShade, see LoaderKind.
 //   <LibraryRoot>/<role>/            its files and its own ronmods-mod.json with "role": "<role>"
 //   <LibraryRoot>/<role>-replaced/   the old copy while a new one is put in. Not in replaced/, where a mod whose
-//                                    folder is called ue4ss or ronbank would use the same name.
+//                                    folder is called ue4ss, ronbank or reshade would use the same name.
 //   <LibraryRoot>/ue4ss-empty/       an empty enabled.txt, see EmptyFile
 // library.json repeats the entry, so that the copy stays known while the library's drive is away. An older program
 // drops it from there when it saves; the folder then brings it back.
@@ -19,11 +19,14 @@ public sealed partial class ModStore
 
     public ModPackage? Loader => _loaders.GetValueOrDefault(LoaderKind.Ue4ss)?.Package;
     public ModPackage? BankLoader => _loaders.GetValueOrDefault(LoaderKind.Ronbank)?.Package;
+    public ModPackage? ReShade => _loaders.GetValueOrDefault(LoaderKind.ReShade)?.Package;
 
     public ModPackage SetLoader(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files) => Set(LoaderKind.Ue4ss, stagingFolder, version, source, files);
     public ModPackage SetBankLoader(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files) => Set(LoaderKind.Ronbank, stagingFolder, version, source, files);
+    public ModPackage SetReShade(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files) => Set(LoaderKind.ReShade, stagingFolder, version, source, files);
     public void RemoveLoader() => Remove(LoaderKind.Ue4ss);
     public void RemoveBankLoader() => Remove(LoaderKind.Ronbank);
+    public void RemoveReShade() => Remove(LoaderKind.ReShade);
 
     private ModPackage Set(LoaderKind kind, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files)
     {
@@ -152,7 +155,7 @@ public sealed partial class ModStore
         }
         if (!Directory.Exists(live))
         {
-            if (recorded is not null) warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 找不到了，暂时无法安装 {kind.Name}。请重新拖入 {kind.Name} 的压缩包。"));
+            if (recorded is not null) warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 找不到了，暂时无法安装 {kind.Name}。请重新拖入 {kind.Download}。"));
             return recorded;
         }
 
@@ -166,7 +169,7 @@ public sealed partial class ModStore
             dirty = true;
         }
         else if (recorded is not null) RestoreMeta(live, recorded);
-        else warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 缺少可用的记录，不会使用它，文件没有动。请重新拖入 {kind.Name} 的压缩包。"));
+        else warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 缺少可用的记录，不会使用它，文件没有动。请重新拖入 {kind.Download}。"));
 
         if (Directory.Exists(parked)) TryDeleteChild(parked, _libraryRoot);
         return recorded;

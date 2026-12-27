@@ -30,7 +30,13 @@ internal interface IFileSystem
     IReadOnlyList<string> ListChildren(string directory);
     bool IsDirectoryEmpty(string directory);
     string Hash(string path, CancellationToken ct);
+    /// <summary>Null only when there is no such file. Throws when it cannot be read or looked at.</summary>
     byte[]? ReadAll(string path);
+    /// <summary>
+    /// The file cannot be opened for writing: on Windows a running program was loaded from it, or it is not allowed. False only
+    /// when that is ruled out.
+    /// </summary>
+    bool MayBeInUse(string path);
 
     void CreateDirectory(string path);
     void RemoveDirectory(string path);
@@ -44,6 +50,8 @@ internal interface IFileSystem
     /// <param name="progress">Called with the number of bytes written since the last call.</param>
     string Copy(string from, string to, CancellationToken ct, Action<long>? progress = null);
     void WriteAtomic(string path, byte[] data);
+    /// <summary>Writes a new file (fails when it exists) and flushes it to disk. Interrupted, it leaves a part of the file.</summary>
+    void Write(string path, byte[] data);
     void Append(string path, string line, bool durable);
 }
 
@@ -146,7 +154,36 @@ internal sealed class RealFileSystem : IFileSystem
         return Convert.ToHexString(sha.GetHashAndReset());
     }
 
-    public byte[]? ReadAll(string path) => File.Exists(path) ? Retrying(() => File.ReadAllBytes(path)) : null;
+    public byte[]? ReadAll(string path)
+    {
+        try
+        {
+            return Retrying(() => File.ReadAllBytes(path));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException || (e is UnauthorizedAccessException && Directory.Exists(path)))
+        {
+            // File.Exists would say "no" to a file or folder we have no access to as well.
+            return null;
+        }
+    }
+
+    public bool MayBeInUse(string path)
+    {
+        try
+        {
+            // Windows refuses to write to the file of a loaded dll, whatever is shared. Scanners only read.
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 0);
+            return false;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
 
@@ -223,6 +260,13 @@ internal sealed class RealFileSystem : IFileSystem
             output.Flush(Durable);
         }
         Retrying(() => File.Move(temp, path, overwrite: true));
+    }
+
+    public void Write(string path, byte[] data)
+    {
+        using var output = Retrying(() => new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None));
+        output.Write(data);
+        output.Flush(Durable);
     }
 
     public void Append(string path, string line, bool durable)

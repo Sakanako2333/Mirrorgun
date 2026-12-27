@@ -17,7 +17,7 @@ public class ImportTests : TestBase
     public async Task Begin_only_lists_and_commit_extracts_only_what_can_be_installed()
     {
         await Start();
-        var archive = W.Archive("Cool Map.zip", ("Cool/map.pak", "X/map"), ("Cool/readme.txt", "hi"), ("Cool/dxgi.dll", "MZ"), ("ronmods-mod.json", "{}"));
+        var archive = W.Archive("Cool Map.zip", ("Cool/map.pak", "X/map"), ("Cool/readme.txt", "hi"), ("Cool/version.dll", "MZ"), ("ronmods-mod.json", "{}"));
         var events = 0;
         M.StateChanged += (_, _) => events++;
 

@@ -238,6 +238,82 @@ public class HealthTests : HealthTestBase
         Assert.Equal((HealthArea.Tools, level), (One(await Check(), part).Area, One(await M.CheckHealthAsync(Ct), part).Level));
     }
 
+    [Theory]
+    [InlineData(ReShadeFound.None, HealthLevel.Warning, "点“下载 ReShade”")]
+    [InlineData(ReShadeFound.OtherTool, HealthLevel.Warning, "dxgi.dll 是别的工具的")]
+    [InlineData(ReShadeFound.ByHand, HealthLevel.Good, "游戏里有 ReShade 6.9.1，不是管理器装的")]
+    public async Task The_state_of_ReShade_is_told(ReShadeFound found, HealthLevel level, string part)
+    {
+        Mod("Look", 2, ("Presets/look.ini", "Techniques="));
+        W.Inspector.ReShadeByOthers = found;
+        if (found == ReShadeFound.ByHand) W.Logs.Value = GameLogs.None with { ReShade = new ReShadeLog(LastRun, "6.9.1", [], []) };
+        var report = await Check();
+        Assert.Equal((HealthArea.Tools, level), (One(report, part).Area, One(report, part).Level));
+        Assert.Contains("画面预设", report.ForSharing);
+    }
+
+    [Fact]
+    public async Task Effects_that_did_not_compile_are_one_entry_and_no_suspect()
+    {
+        const string shaders = @"D:\Game\ReadyOrNot\Binaries\Win64\reshade-shaders\Shaders\";
+        var pack = Mod("Pack", 2, ("Shaders/Bad.fx", "x"), ("Shaders/sub/Worse.fx", "x"));
+        Mod("Fresh", 0, ("Shaders/New.fx", "x"));
+        W.Inspector.ReShadeByOthers = ReShadeFound.ByHand;
+        W.Logs.Value = GameLogs.None with { ReShade = new ReShadeLog(LastRun, "6.9.1", [(shaders + "bad.fx", "line 1"), (shaders + @"sub\Worse.fx", "line 2"), (shaders + "New.fx", "old")], [("lut.png", "line 3")]) };
+        var report = await Check();
+        var found = One(report, "没有编译成功");
+        Assert.Equal((HealthArea.LastRun, HealthLevel.Warning, pack.Id), (found.Area, found.Level, found.ModId));
+        Assert.Contains("有 2 个效果", found.Message);
+        Assert.Contains("“Pack”", found.Message);
+        Assert.Contains("1 张图片", found.Message);
+        Assert.Equal(["line 1", "line 2", "line 3"], found.Details);
+        Assert.Equal("Fresh", Assert.Single(One(report, "在那之后才装上").Details));
+        Assert.Empty(report.Suspects);
+
+        // One of a stranger: nobody is named as the only one.
+        W.Logs.Value = GameLogs.None with { ReShade = new ReShadeLog(LastRun, null, [(shaders + "Hand.fx", "line 1")], []) };
+        var strange = One(await M.CheckHealthAsync(Ct), "没有编译成功");
+        Assert.Equal((HealthLevel.Info, null), (strange.Level, strange.ModId));
+        W.Logs.Value = GameLogs.None with { ReShade = new ReShadeLog(LastRun, null, [], []) { UnknownTechniques = [("Gone@Gone.fx", "line 1"), ("Again@Gone.fx", "line 2"), ("Now@new.fx", "line 3")] } };
+        // New.fx came after that run.
+        var unknown = One(await M.CheckHealthAsync(Ct), "没有找到：Gone.fx。");
+        Assert.Equal((HealthLevel.Info, 2), (unknown.Level, unknown.Details.Count));
+        // A log that is only left over says nothing.
+        W.Inspector.ReShadeByOthers = ReShadeFound.None;
+        None(await M.CheckHealthAsync(Ct), "没有找到：Gone.fx");
+    }
+
+    [Fact]
+    public async Task Effects_that_lack_a_standard_shader_say_what_to_do_and_later_that_it_is_done()
+    {
+        const string shaders = @"E:\Ready Or Not\ReadyOrNot\Binaries\Win64\reshade-shaders\Shaders\CX4\";
+        var look = Mod("Bodycam", 3, ("Shaders/CX4/One.fx", "x"), ("Shaders/CX4/Two.fx", "x"), ("Shaders/CX4/Three.fx", "x"));
+        await M.StartAsync(Ct);
+        W.StandardFailure = new ManagerException("现在连不上 GitHub。");
+        await Assert.ThrowsAsync<ManagerException>(() => M.DownloadReShadeAsync(null, Ct));
+        await M.ApplyAsync(null, Ct);
+        GameLogs Log(DateTimeOffset at, params (string Effect, string File)[] lacking) => GameLogs.None with
+        {
+            ReShade = new ReShadeLog(at, "6.9.1", [.. lacking.Select(l => (shaders + l.Effect, "line of " + l.Effect))], []) { MissingIncludes = lacking.ToDictionary(l => shaders + l.Effect, l => l.File) },
+        };
+        W.Logs.Value = Log(DateTimeOffset.UtcNow.AddMinutes(1), ("One.fx", "ReShade.fxh"), ("Two.fx", "ReShadeUI.fxh"), ("Three.fx", @"sub\Own.fxh"));
+        var found = One(await M.CheckHealthAsync(Ct), "没有编译成功");
+        Assert.Equal((HealthLevel.Warning, look.Id), (found.Level, found.ModId));
+        Assert.Contains("其中 2 个是因为缺 ReShade 的公共着色器（ReShade.fxh、ReShadeUI.fxh）。请在主界面点“下载 ReShade”补上", found.Message);
+        Assert.Contains("另有 1 个缺少要用的文件：Own.fxh。", found.Message);
+        Assert.DoesNotContain("有没有更新", found.Message);
+
+        // Everything was fetched after that run.
+        W.Logs.Value = Log(DateTimeOffset.UtcNow, ("One.fx", "ReShade.fxh"), ("Two.fx", "ReShadeUI.fxh"));
+        await Task.Delay(20, Ct);
+        W.StandardFailure = null;
+        await M.DownloadReShadeAsync(null, Ct);
+        await M.ApplyAsync(null, Ct);
+        found = One(await M.CheckHealthAsync(Ct), "没有编译成功");
+        Assert.Equal(HealthLevel.Info, found.Level);
+        Assert.Contains("已经补上了", found.Message);
+    }
+
     // ---- the last run ----
 
     [Fact]

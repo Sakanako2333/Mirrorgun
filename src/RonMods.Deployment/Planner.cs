@@ -34,9 +34,9 @@ internal sealed class Plan
     public List<SkippedFile> Skipped { get; } = [];
     public List<DamagedSource> DamagedSources { get; } = [];
 
-    public Journal ToJournal(string txId, bool hadBankLoader) => new()
+    public Journal ToJournal(string txId, Manifest before) => new()
     {
-        Version = hadBankLoader || Entries.Concat(Placed.Select(p => p.Entry)).Any(e => e.Kind == FileKind.BankLoader) ? 2 : 1,
+        Version = Manifest.VersionFor([.. before.Entries, .. Entries, .. Placed.Select(p => p.Entry)]),
         TxId = txId, Ops = [.. Vacate, .. MkDirs, .. Arrive], Cleanup = Cleanup, RemoveDirs = RemoveDirs, PruneDirs = PruneDirs,
     };
 }
@@ -160,10 +160,11 @@ internal sealed partial class Planner
         {
             _ct.ThrowIfCancellationRequested();
             var target = InstallTarget.Create(entry.Root, entry.RelativePath);
-            if (IsReplacedBankDll(entry))
+            if (IsGivenUp(entry))
             {
-                _bankDllReplaced = true;
-                _plan.Warnings.Add(Trf($"{Resolve(target)} 被别的程序换掉了，已经不是管理器装的那一份，所以留在原处没有动，以后也不归管理器管。想用回 mod 库里的 {entry.ModName}，请先移走这个文件，再点“应用”。"));
+                if (!ProxyLoader.IsDll(entry.Kind, target)) continue;
+                _givenUp.Add(new DriftedFile(target, DriftKind.Changed, entry.ModName));
+                _plan.Warnings.Add(Trf($"{Resolve(target)} 被别的程序换掉了，已经不是管理器装的那一份，所以它和它的设置文件都留在原处没有动，以后也不归管理器管。想用回 mod 库里的 {entry.ModName}，请先移走这个文件，再点“应用”。"));
                 continue;
             }
             var slot = new Slot(target, Resolve(target)) { Entry = entry, Key = PlayerStore.Keeps(entry.Kind) ? PlayerStore.KeyOf(entry.Kind, target) : null };
@@ -197,23 +198,45 @@ internal sealed partial class Planner
         return Status.Changed;
     }
 
-    private bool _bankDllReplaced;
+    private readonly Dictionary<ProxyLoader, bool> _replacedProxies = [];
+    private readonly List<DriftedFile> _givenUp = [];
+    private bool? _otherReShade;
 
     /// <summary>
-    /// ronbank's dll as we installed it is the one the player agreed to. Anything else in its place is somebody else's:
-    /// the record ends, and the file stays where it is whatever happens to ronbank.
+    /// The player put another ReShade over ours. It uses the same standard shaders, so they stay with it. Another tool in that place
+    /// has no use for them.
     /// </summary>
-    public bool IsReplacedBankDll(ManifestEntry entry)
+    public bool IsOtherReShade() => _manifest.Entries.Find(e => e.Kind == FileKind.ReShadeCore && IsReplacedDll(e)) is { } dll
+        && Resolve(InstallTarget.Create(dll.Root, dll.RelativePath)) is var path && _fs.Stat(path) is { IsDirectory: false, Size: <= ReShadePaths.MaxDllSize }
+        && _fs.ReadAll(path) is { } content && content.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(ReShadePaths.ContentMark)) >= 0;
+
+    /// <summary>
+    /// With the dll its settings are somebody else's too: most likely the player installed the program over ours, and it goes on
+    /// with this file. One answer for the whole plan.
+    /// </summary>
+    private bool IsGivenUp(ManifestEntry entry)
+    {
+        if (ProxyLoader.IsStandardShader(entry)) return _otherReShade ??= IsOtherReShade();
+        if (ProxyLoader.Of(entry.Kind) is not { } loader) return false;
+        if (!_replacedProxies.TryGetValue(loader, out var replaced)) _replacedProxies[loader] = replaced = _manifest.Entries.Any(e => e.Kind == loader.Kind && IsReplacedDll(e));
+        return replaced;
+    }
+
+    /// <summary>
+    /// The dll of ronbank or ReShade as we installed it is the one the player agreed to. Anything else in its place is somebody
+    /// else's: the record ends, and the file stays where it is whatever happens to ronbank or ReShade.
+    /// </summary>
+    public bool IsReplacedDll(ManifestEntry entry)
     {
         var target = InstallTarget.Create(entry.Root, entry.RelativePath);
-        if (!PlayerStore.IsBankDll(entry.Kind, target)) return false;
+        if (!ProxyLoader.IsDll(entry.Kind, target)) return false;
         var path = Resolve(target);
         var stat = _fs.Stat(path);
         return stat is not null && (stat.IsLink || stat.IsDirectory || StatusOf(entry, path, stat) == Status.Changed);
     }
 
     /// <summary>What we have in the game.</summary>
-    private IEnumerable<ManifestEntry> Owned => _manifest.Entries.Where(e => !IsReplacedBankDll(e));
+    private IEnumerable<ManifestEntry> Owned => _manifest.Entries.Where(e => !IsGivenUp(e));
 
     // ---------- plan ----------
 
@@ -221,9 +244,13 @@ internal sealed partial class Planner
     public Plan Build(IReadOnlyList<DesiredFile> desired, bool restoreOrphans)
     {
         var slots = Classify();
+        // Nothing on disk is to be done for these, but the records are wrong until the next run, and the player has not been told.
+        // Not part of Drift(): there it would count as a file that applying puts right.
+        _plan.Drift.AddRange(_givenUp);
         var byKey = slots.ToDictionary(s => s.Target.Key);
         var wanted = new HashSet<string>();
-        foreach (var file in WithoutBlockedBankLoader(desired, byKey))
+        foreach (var loader in ProxyLoader.All) desired = WithoutBlockedProxy(loader, desired, byKey);
+        foreach (var file in desired)
         {
             _ct.ThrowIfCancellationRequested();
             Validate(file);
@@ -244,7 +271,7 @@ internal sealed partial class Planner
             slot.Desired = file;
             if (file.KeepsPlayerChanges) slot.Key ??= PlayerStore.KeyOf(file.Kind, file.Target);
         }
-        RefuseTakenBankDll(slots);
+        foreach (var loader in ProxyLoader.All) RefuseTakenDll(loader, slots);
         PreparePlayerFiles(slots);
         FindDamagedSources(slots);
 
@@ -335,8 +362,9 @@ internal sealed partial class Planner
             throw new DeploymentException(Trf($"{name} 属于管理器不自动安装的类型（{file.Kind}）。没有做任何改动。"));
         if (file.Kind is FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore && !Ue4ssPaths.Fits(file.Kind, file.Target))
             throw new DeploymentException(Trf($"{name} 不在 UE4SS 或 LogicMods 的文件夹里，管理器不会把这类文件写到别的地方。没有做任何改动。"));
-        if (file.Kind == FileKind.BankLoader && !RonbankPaths.Fits(file.Target))
-            throw new DeploymentException(Trf($"{name} 不是 ronbank 的文件应在的位置，管理器不会把 ronbank 写到别的地方。没有做任何改动。"));
+        if (ProxyLoader.Of(file.Kind) is { } loader && !loader.Fits(file.Target)) throw new DeploymentException(loader.WrongPlace(name));
+        if (file.Kind is FileKind.ReShadePreset or FileKind.ReShadeShader && !ReShadePaths.FitsMod(file.Kind, file.Target))
+            throw new DeploymentException(Trf($"{name} 不在 ReShade 的预设或着色器文件夹里，管理器不会把这类文件写到别的地方。没有做任何改动。"));
         if (StateFiles.IsReserved(name))
             throw new DeploymentException(Trf($"{name} 的名字和管理器的临时文件冲突，不能安装。没有做任何改动。"));
         var fileName = name[(name.LastIndexOf('/') + 1)..];
@@ -354,7 +382,7 @@ internal sealed partial class Planner
     }
 
     /// <summary>Null when the path is fine. Otherwise why we will not write there.</summary>
-    private string? PathProblem(InstallTarget target, string path, bool allowDirectory = false)
+    public string? PathProblem(InstallTarget target, string path, bool allowDirectory = false)
     {
         var root = RootDir(target.Root);
         var full = Path.GetFullPath(path);
@@ -1010,7 +1038,8 @@ internal sealed partial class Planner
                     Discard(backup);
                     Prune(backup);
                 }
-                else if (IsLibraryFile(path))
+                // Settings without a record lie beside a dll that is not ours, which uses them.
+                else if (!ProxyLoader.IsSettings(target) && IsLibraryFile(path))
                 {
                     // Our backup for exactly this place, and by content a mod file: we installed it before the manifest was lost.
                     Discard(path);
@@ -1029,21 +1058,23 @@ internal sealed partial class Planner
     }
 
     /// <summary>
-    /// Folders below ~mods, VO_MOD, LogicMods and UE4SS's Mods exist only for mods. When one of our files leaves, its folders are removed if
+    /// Folders below ~mods, VO_MOD, LogicMods and UE4SS's Mods, and the two folders for ReShade, exist only for mods. When one of our files leaves, its folders are removed if
     /// that leaves them empty, also when the records no longer say we created them: an empty voice folder mutes its
     /// character, an empty numbered folder is clutter.
     /// </summary>
     private void PruneModFolders(string path)
     {
-        _modFolders ??= [Resolve(InstallTarget.Create(TargetRoot.Game, GameFolders.ManagedPaks)), Resolve(InstallTarget.Create(TargetRoot.Game, GameFolders.VoiceMod)),
-            Resolve(InstallTarget.Create(TargetRoot.Game, GameFolders.LogicMods)), ModsRoot(Ue4ssLayout.New), ModsRoot(Ue4ssLayout.Old)];
-        var top = _modFolders.FirstOrDefault(f => path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        _modFolders ??= [.. new[] { GameFolders.ManagedPaks, GameFolders.VoiceMod, GameFolders.LogicMods, Ue4ssPaths.ModsRoot(Ue4ssLayout.New), Ue4ssPaths.ModsRoot(Ue4ssLayout.Old) }.Select(f => (Resolve(InGame(f)), false)),
+            .. ReShadeFolders.Select(f => (Resolve(InGame(f)), true))];
+        var (top, itself) = _modFolders.FirstOrDefault(f => path.StartsWith(f.Path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
         if (top is null) return;
-        for (var dir = Path.GetDirectoryName(path)!; dir.Length > top.Length; dir = Path.GetDirectoryName(dir)!)
+        for (var dir = Path.GetDirectoryName(path)!; dir.Length > top.Length || (itself && dir.Length == top.Length); dir = Path.GetDirectoryName(dir)!)
             if (_pruned.Add(dir)) _plan.PruneDirs.Add(dir);
     }
 
-    private string[]? _modFolders;
+    private static readonly string[] ReShadeFolders = [ReShadePaths.Presets, ReShadePaths.ShaderRoot];
+    /// <summary>Itself: the folder goes too, not only those below it.</summary>
+    private (string Path, bool Itself)[]? _modFolders;
     private readonly HashSet<string> _pruned = new(StringComparer.OrdinalIgnoreCase);
 
     // ---------- files that were there before us ----------
@@ -1060,15 +1091,19 @@ internal sealed partial class Planner
 
     /// <summary>
     /// A file of the player that need not leave with our mod: a library in Mods/shared does nothing by itself, and
-    /// script mods put in by hand may use it. Without the mod library there is no place to set anything aside.
+    /// script mods put in by hand may use it; the same goes for a shader and the player's own presets. Without the mod
+    /// library there is no place to set anything aside.
     /// </summary>
     private bool StaysWithoutUs(Slot slot)
     {
-        if (Ue4ssPaths.IsShared(slot.Target)) return true;
+        if (StaysInGame(slot.Entry!)) return true;
         if (_fs.Stat(_libraryRoot) is not null) return false;
         _plan.Warnings.Add(Trf($"{slot.Path} 在用管理器安装 {slot.Entry!.ModName} 之前就已经在游戏里，不是管理器放的。现在读不到 mod 库，没有地方存放它，所以留在了原处。"));
         return true;
     }
+
+    /// <summary>Of a file that was there before us.</summary>
+    public static bool StaysInGame(ManifestEntry found) => found.Kind == FileKind.ReShadeShader || Ue4ssPaths.IsShared(InstallTarget.Create(found.Root, found.RelativePath));
 
     /// <summary>All of them in one entry, moved like what the player sets aside. Runs last, so that the list is complete.</summary>
     private void SetFoundAside()
@@ -1122,9 +1157,9 @@ internal sealed partial class Planner
         _plan.SetAside = AddSetAside(id, now, files, dirs.Select(d => d.Relative).ToList());
         foreach (var dir in dirs.OrderByDescending(d => d.Path.Length)) _plan.Arrive.Add(new JournalOp { Kind = OpKind.RmDir, To = dir.Path });
 
-        // What is left empty in the folders that exist only for mods goes too, the three folders themselves
+        // What is left empty in the folders that exist only for mods goes too, these folders themselves
         // included: an empty VO_MOD/<character> mutes that character. Removed after the commit, and only if empty then.
-        string[] modOnly = [GameFolders.VoiceMod, GameFolders.ManagedPaks, GameFolders.LogicMods];
+        string[] modOnly = [GameFolders.VoiceMod, GameFolders.ManagedPaks, GameFolders.LogicMods, .. ReShadeFolders];
         var tops = modOnly.Select(f => Resolve(InstallTarget.Create(TargetRoot.Game, f))).ToArray();
         var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var moved in files.Select(f => f.Path).Concat(dirs.Select(d => d.Path)))
@@ -1240,7 +1275,7 @@ internal sealed partial class Planner
 
     /// <summary>
     /// Places where files put back would mix with a mod that is installed: whole script folders, what a UE4SS of ours
-    /// writes itself, and everything of ronbank. From then on they would count as made by that mod, and leave the game with it.
+    /// writes itself, and everything of ronbank and ReShade themselves. From then on they would count as made by that mod, and leave the game with it.
     /// </summary>
     private sealed class HeldFolders
     {
@@ -1254,8 +1289,8 @@ internal sealed partial class Planner
                 var target = InstallTarget.Create(entry.Root, entry.RelativePath);
                 if (FolderOf(entry.Kind, target) is { } folder) _folders.TryAdd(folder.Id, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 mod") : entry.ModName));
                 if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName, Tr("需要 UE4SS 的 mod"))));
-                if (PlayerStore.IsBankDll(entry.Kind, target))
-                    foreach (var path in new[] { RonbankPaths.Dll, RonbankPaths.Settings, RonbankPaths.Log }) _runtime.Add((path, entry.ModName, Tr("需要 ronbank 的 mod")));
+                if (ProxyLoader.IsDll(entry.Kind, target) && ProxyLoader.Of(entry.Kind) is { } loader)
+                    foreach (var path in new[] { loader.Dll, loader.Settings, loader.Log }) _runtime.Add((path, entry.ModName, loader.ModsThatNeedIt));
             }
         }
 
@@ -1283,7 +1318,7 @@ internal sealed partial class Planner
     /// Files we installed that the records no longer list. Looked for only when the records are really lost, and only
     /// where the place itself says "ours": a numbered folder below ~mods, named after a mod folder of the library that
     /// holds a file of the same name and content. Content alone proves nothing (the player may have installed the same
-    /// mod by hand), so files directly in Paks or ~mods, in LogicMods, VO_MOD and the script folders always stay.
+    /// mod by hand), so files directly in Paks or ~mods, in LogicMods, VO_MOD, the script folders and those of ReShade always stay.
     /// </summary>
     private void RemoveUnrecorded(Dictionary<string, Slot> byKey, bool restoring)
     {
@@ -1319,7 +1354,7 @@ internal sealed partial class Planner
         }
         if (!restoring) return;
 
-        string[] shared = [Resolve(InGame(GameFolders.VoiceMod)), Resolve(InGame(GameFolders.LogicMods)), ModsRoot(Ue4ssLayout.New), ModsRoot(Ue4ssLayout.Old)];
+        string[] shared = [Resolve(InGame(GameFolders.VoiceMod)), Resolve(InGame(GameFolders.LogicMods)), ModsRoot(Ue4ssLayout.New), ModsRoot(Ue4ssLayout.Old), .. ReShadeFolders.Select(f => Resolve(InGame(f)))];
         var unsure = 0;
         foreach (var place in shared)
         {
@@ -1332,7 +1367,7 @@ internal sealed partial class Planner
             }
         }
         if (unsure > 0)
-            _plan.Warnings.Add(Trf($"管理器的部署记录丢失了。语音、LogicMods 和脚本文件夹里有 {unsure} 个文件和 mod 库里的内容相同，但无法确认它们是管理器装的还是你自己放的，所以都保留了。想移除它们，可以先启用对应的 mod 并应用一次（管理器会重新认领这些文件），再停用。"));
+            _plan.Warnings.Add(Trf($"管理器的部署记录丢失了。语音、LogicMods、脚本和 ReShade 的文件夹里有 {unsure} 个文件和 mod 库里的内容相同，但无法确认它们是管理器装的还是你自己放的，所以都保留了。想移除它们，可以先启用对应的 mod 并应用一次（管理器会重新认领这些文件），再停用。"));
     }
 
     /// <summary>The library has a file of this name and content inside a folder called <paramref name="modFolder"/>.</summary>

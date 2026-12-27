@@ -119,8 +119,8 @@ public sealed partial class ModManager
             mod.Source.IsPatch == true,
             mod.Ue4ss is not null,
             mod.NeedsRonbank,
-            // Documents are never kept, and a UE4SS or ronbank in the archive is no part of the mod. Neither is worth a word.
-            mod.Files.Any(f => !f.Selected && f.Target is not null && f.Kind.CanDeploy() && f.Kind is not (FileKind.Ue4ssCore or FileKind.BankLoader)));
+            // Documents are never kept, and a UE4SS, ronbank or ReShade in the archive is no part of the mod. Neither is worth a word.
+            mod.Files.Any(f => !f.Selected && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade };
     }
 
     public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)

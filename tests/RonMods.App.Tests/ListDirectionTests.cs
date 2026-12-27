@@ -329,6 +329,60 @@ public class ListDirectionTests
 
     [Theory]
     [InlineData(false), InlineData(true)]
+    public Task In_a_scrolled_list_the_first_row_on_screen_can_be_dragged_down_again_and_again(bool highestFirst) => Headless.Run(async () =>
+    {
+        var (window, _) = await OpenAsync(highestFirst, DemoOptions.Instant with { FillerMods = 60 });
+        var list = List(window);
+        list.Scroll!.Offset = new Vector(0, 40 * 32);
+        await Headless.Settle();
+        for (var turn = 0; turn < 4; turn++)
+        {
+            var seen = Shown(window.Model);
+            var from = Gallery.RowPoint(window, 40);
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(from.WithY(from.Y + 20));
+            window.MouseMove(from.WithY(from.Y + 5 * 32 + 10));
+            window.MouseUp(from.WithY(from.Y + 5 * 32 + 10), MouseButton.Left);
+            await Headless.Settle();
+            Assert.Equal([.. seen.Take(40), .. seen.Skip(41).Take(5), seen[40], .. seen.Skip(46)], Shown(window.Model));
+            // The list stays where it was, and every row is where its number says.
+            Assert.Equal(40 * 32, list.Scroll.Offset.Y);
+            Assert.All(list.GetRealizedContainers(), c => Assert.Equal((list.IndexFromContainer(c) - 40) * 32, c.TranslatePoint(default, list)!.Value.Y));
+        }
+        window.Close();
+    });
+
+    [Fact]
+    public void Only_the_rows_that_changed_their_place_are_moved()
+    {
+        var random = new Random(7);
+        for (var round = 0; round < 300; round++)
+        {
+            var all = Enumerable.Range(0, 12).Select(i => i.ToString()).ToList();
+            var before = all.Where(_ => random.Next(5) > 0).OrderBy(_ => random.Next()).ToList();
+            var after = all.Where(_ => random.Next(5) > 0).OrderBy(_ => random.Next()).ToList();
+            var rows = new System.Collections.ObjectModel.ObservableCollection<string>(before);
+            ListSync.Apply(rows, after);
+            Assert.Equal(after, rows);
+        }
+
+        var names = Enumerable.Range(0, 20).Select(i => i.ToString()).ToList();
+        foreach (var (from, to) in new[] { (3, 15), (15, 3), (0, 19), (19, 0) })
+        {
+            var wanted = names.ToList();
+            wanted.RemoveAt(from);
+            wanted.Insert(to, names[from]);
+            var rows = new System.Collections.ObjectModel.ObservableCollection<string>(names);
+            var moves = new List<(int, int)>();
+            rows.CollectionChanged += (_, e) => moves.Add((e.OldStartingIndex, e.NewStartingIndex));
+            ListSync.Apply(rows, wanted);
+            Assert.Equal(wanted, rows);
+            Assert.Equal([(from, to)], moves);
+        }
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
     public Task Alt_and_the_arrow_keys_move_the_way_they_point(bool highestFirst) => Headless.Run(async () =>
     {
         var (window, manager) = await OpenAsync(highestFirst);

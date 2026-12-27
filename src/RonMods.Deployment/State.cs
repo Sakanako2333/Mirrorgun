@@ -23,10 +23,10 @@ internal sealed record DirRef(TargetRoot Root, string RelativePath);
 internal sealed class Manifest
 {
     /// <summary>
-    /// 2 = has files of ronbank, which no program before 0.7.0 knows. Everything else is still written as 1, so that a
-    /// player who does not use ronbank can go back to an older program.
+    /// 2 = has files of ronbank, which no program before 0.7.0 knows; 3 = of ReShade, its presets or shaders, unknown before 0.8.0.
+    /// Everything else is still written as 1, so that a player who does not use these can go back to an older program.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
     public int Version { get; set; } = 1;
     /// <summary>The transaction that wrote this file. Equal to the journal's id means that transaction is committed.</summary>
     public string? LastTxId { get; set; }
@@ -39,6 +39,9 @@ internal sealed class Manifest
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ManifestEntry>? BankLoader { get; set; }
+    /// <summary>In the same way: the entries of ReShade, its presets and shaders.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ManifestEntry>? ReShade { get; set; }
     /// <summary>Folders in the game or save folder that did not exist before we created them.</summary>
     public List<DirRef> CreatedDirs { get; set; } = [];
     /// <summary>Saves we installed that the game has rewritten since. They are the game's now; remembered only so that this is said once.</summary>
@@ -56,17 +59,21 @@ internal sealed class Manifest
     /// </summary>
     public List<DamagedSource> DamagedSources { get; set; } = [];
 
-    [JsonIgnore]
-    public bool HasBankLoader => Entries.Any(e => e.Kind == FileKind.BankLoader);
+    /// <summary>The oldest format whose programs know this kind.</summary>
+    private static int VersionOf(FileKind kind) => kind switch
+    {
+        FileKind.ReShadeCore or FileKind.ReShadePreset or FileKind.ReShadeShader => 3,
+        FileKind.BankLoader => 2,
+        _ => 1,
+    };
+
+    public static int VersionFor(IEnumerable<ManifestEntry> entries) => entries.Select(e => VersionOf(e.Kind)).DefaultIfEmpty(1).Max();
 
     public Manifest ForDisk()
     {
         var copy = (Manifest)MemberwiseClone();
-        (copy.Version, copy.BankLoader) = (1, null);
-        if (!HasBankLoader) return copy;
-        copy.Version = 2;
-        copy.Entries = Entries.Where(e => e.Kind != FileKind.BankLoader).ToList();
-        copy.BankLoader = Entries.Where(e => e.Kind == FileKind.BankLoader).ToList();
+        List<ManifestEntry>? Of(int version) => Entries.Where(e => VersionOf(e.Kind) == version).ToList() is { Count: > 0 } some ? some : null;
+        (copy.Version, copy.Entries, copy.BankLoader, copy.ReShade) = (VersionFor(Entries), Of(1) ?? [], Of(2), Of(3));
         return copy;
     }
 }
@@ -109,11 +116,14 @@ internal sealed class JournalOp
     public long? ExpectedSize { get; set; }
     /// <summary>Content the file must still have; for files where size and time are not proof enough. Null = not checked.</summary>
     public string? ExpectedSha256 { get; set; }
+    /// <summary>Place and Swap of a file that somebody else may have one of at the same place: only this content is deleted when undoing. Null = size and time decide.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sha256 { get; set; }
 }
 
 internal sealed class Journal
 {
-    /// <summary>2 when files of ronbank are installed before or after the run, like the manifest's.</summary>
+    /// <summary>The higher one of the manifests before and after the run, see <see cref="Manifest.VersionFor"/>.</summary>
     public int Version { get; set; } = 1;
     public string TxId { get; set; } = "";
     public List<JournalOp> Ops { get; set; } = [];
@@ -203,7 +213,7 @@ internal static class StateFiles
             var manifest = JsonSerializer.Deserialize(data, StateJson.Default.Manifest);
             if (manifest is null || manifest.Version < 1 || manifest.Entries is null || manifest.CreatedDirs is null) return (new Manifest(), LoadStatus.Damaged);
             if (manifest.Version > Manifest.CurrentVersion) return (new Manifest(), LoadStatus.Newer);
-            if (manifest.BankLoader is { } loader) (manifest.Entries, manifest.BankLoader) = ([.. manifest.Entries, .. loader], null);
+            (manifest.Entries, manifest.BankLoader, manifest.ReShade) = ([.. manifest.Entries, .. manifest.BankLoader ?? [], .. manifest.ReShade ?? []], null, null);
             manifest.HandedOver ??= [];
             manifest.LeftInPlace ??= [];
             manifest.FoundFiles ??= [];

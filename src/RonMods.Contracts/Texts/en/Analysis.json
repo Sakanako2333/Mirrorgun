@@ -9,7 +9,7 @@
  "压缩包里自带 ronbank（dsound.dll）。它不算 mod 的内容，不会使用，也不会安装。所有 mod 共用另外安装的那一份 ronbank。": "The archive comes with its own ronbank (dsound.dll). It is not part of the mod and will be neither used nor installed. All mods share one separately installed ronbank.",
  "除了脚本，这个 mod 还要在游戏程序旁边放 {0}，本程序不安装这类文件。只装一半不能正常使用，所以整个 mod 都不会导入，需要的话请按作者的说明手动安装。": "Besides scripts, this mod also needs {0} next to the game program. Mirrorgun does not install files of this kind. Half of the mod would not work properly, so none of it will be imported. If you need it, install it by hand as the author describes.",
  "、": ", ",
- "压缩包里有注入游戏的文件（如 ReShade、dxgi.dll、dsound.dll 一类）。本程序不安装这类文件，需要的话请按作者的说明手动安装。": "The archive contains files that inject into the game (such as ReShade, dxgi.dll or dsound.dll). Mirrorgun does not install files of this kind. If you need them, install them by hand as the author describes.",
+ "压缩包里有注入游戏的文件（如 dxgi.dll、dsound.dll 一类）。本程序不安装这类文件，需要的话请按作者的说明手动安装。": "The archive contains files that inject into the game (such as dxgi.dll or dsound.dll). Mirrorgun does not install files of this kind. If you need them, install them by hand as the author describes.",
  "压缩包里有 .ini 配置文件。为了不改动你现有的游戏设置，这些文件不会安装。": "The archive contains .ini configuration files. They will not be installed, so that your existing game settings do not change.",
  "压缩包里有程序或脚本文件。本程序不会运行也不会安装它们。": "The archive contains program or script files. Mirrorgun will neither run nor install them.",
  "压缩包里还有压缩包，里面的内容没有检查，也不会安装。可以先把它解压出来，再单独导入。": "The archive contains another archive. Its content was not checked and will not be installed. You can extract it first and then import it separately.",
@@ -50,7 +50,7 @@
  "地图缓存用的是游戏已经不认的旧命名": "the map cache uses old naming that the game no longer recognizes",
  "里面只有游戏原版文件的副本或备份": "it only contains copies or backups of original game files",
  "里面是存档文件，为了保护你的进度不会安装": "it contains save files, which are not installed to protect your progress",
- "它是注入类工具（如 ReShade），需要手动安装": "it is an injector tool (such as ReShade) and has to be installed by hand",
+ "它是注入类工具，需要手动安装": "it is an injector tool and has to be installed by hand",
  "里面的 ronbank.exe 是给 mod 作者用的转换工具，这里用不着。要让声音 mod 有声音，需要的是 {0}，不用解压，直接拖进来": "the ronbank.exe in it is a converter for mod authors, which is not needed here. To hear sound mods you need {0}; drag it in without extracting it",
  "里面只有配置文件，本程序不改动游戏设置": "it only contains configuration files, and Mirrorgun does not change game settings",
  "它是一个独立的工具程序，不是放进游戏的文件": "it is a standalone tool, not files that go into the game",
@@ -82,5 +82,13 @@
  "选择要安装的文件": "Choose files to install",
  "标准版": "Standard",
  "选择一种语言：{0}": "Choose a language: {0}",
- "选择一种语言": "Choose a language"
+ "选择一种语言": "Choose a language",
+ "ReShade 的预设和着色器要有 ReShade 才有效果。文件会照常安装，没有 ReShade 的话，可以在主界面点“下载 ReShade”。": "Presets and shaders for ReShade only do something when you have ReShade. The files are installed as usual. If you do not have ReShade, click “Download ReShade” in the main window.",
+ "压缩包里自带 ReShade。它不算 mod 的内容，不会使用，也不会安装。所有 mod 共用另外安装的那一份 ReShade。": "The archive comes with its own ReShade. It is not part of the mod and will be neither used nor installed. All mods share one separately installed ReShade.",
+ "压缩包里有作者自己的 ReShade 设置或日志，不会使用，也不会安装。预设不受影响。": "The archive contains the author's own ReShade settings or logs. They will be neither used nor installed. Presets are not affected.",
+ "压缩包里有 ReShade 的附加组件（.addon64、.addon32 一类）。它们要另一种 ReShade 才能用，本程序不支持，也不会安装。": "The archive contains add-ons for ReShade (such as .addon64 or .addon32). They need a different build of ReShade. Mirrorgun does not support them and will not install them.",
+ "压缩包里的 {0} 看不出是不是 ReShade，不会安装。预设和着色器不需要它，会照常安装。": "Mirrorgun cannot tell whether {0} in the archive is ReShade, so it will not be installed. The presets and shaders do not need it and are installed as usual.",
+ "里面是 ReShade 的附加组件（.addon64、.addon32 一类），本程序不支持": "it contains add-ons for ReShade (such as .addon64 or .addon32), which Mirrorgun does not support",
+ "看不出里面的 {0} 是不是 ReShade。要装 ReShade，请从 {1} 下载 {2}，不用运行，直接拖进来": "Mirrorgun cannot tell whether {0} in it is ReShade. To install ReShade, download {2} from {1} and drag it in without running it",
+ "里面只有 ReShade 的设置，没有预设和着色器": "it only contains settings for ReShade, no presets or shaders"
 }

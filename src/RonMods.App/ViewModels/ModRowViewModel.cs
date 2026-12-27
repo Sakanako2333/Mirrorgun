@@ -3,6 +3,9 @@ using RonMods.Contracts;
 
 namespace RonMods.App.ViewModels;
 
+/// <summary>A few words in the list about something a mod still needs, and the whole story when the mouse is over them.</summary>
+public sealed record RowHint(string Text, string Tip);
+
 /// <summary>How a row relates to what is in the game folder right now.</summary>
 public enum RowStatus
 {
@@ -98,7 +101,7 @@ public sealed partial class ModRowViewModel : ObservableObject
     }
 
     internal void Update(ModRow row, bool enabled, RowStatus status, string conflictText, string conflictTip, RowConflict conflict,
-        string groupName, UpdateMark mark, string skipped, RonbankInfo? ronbank = null)
+        string groupName, UpdateMark mark, string skipped, RowHint? tool = null)
     {
         Row = row;
         _skipped = skipped;
@@ -116,8 +119,8 @@ public sealed partial class ModRowViewModel : ObservableObject
         HasConflict = conflict != RowConflict.None;
         HasHint = conflictText.Length > 0;
         IsOverridden = conflict == RowConflict.Loses;
-        SilentText = ronbank?.Hint ?? string.Empty;
-        SilentTip = SilentText.Length > 0 ? Trf($"{ronbank!.Message}\n选中这一行可以看怎么处理。") : string.Empty;
+        SilentText = tool?.Text ?? string.Empty;
+        SilentTip = tool is not null ? Trf($"{tool.Tip}\n选中这一行可以看怎么处理。") : string.Empty;
         Show(enabled, status);
     }
 

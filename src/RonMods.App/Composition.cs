@@ -34,6 +34,7 @@ internal static class Composition
             new StockFileWatch(paths),
             new Ue4ssDownload(),
             ronbankDownload: new RonbankDownload(),
+            reShadeSetup: new ReShadeSetup(),
             logs: new GameLogReader(Path.Combine(paths.DataRoot, "logs", "game")));
     }
 }

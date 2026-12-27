@@ -67,6 +67,9 @@ public sealed class FakeInspector(Probe probe) : IEnvironmentInspector
     public RonbankFound RonbankByOthers;
     /// <summary>A virus scanner took our dll out of the game; the engine still has it in its records.</summary>
     public bool RonbankIsGone;
+    public ReShadeFound ReShadeByOthers;
+    public bool ReShadeIsGone;
+    public HashSet<string> ForeignShaders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public EnvironmentReport Inspect(GameInstall game, string libraryRoot, AppSettings settings, IReadOnlySet<InstallTarget> managed)
     {
@@ -75,6 +78,8 @@ public sealed class FakeInspector(Probe probe) : IEnvironmentInspector
         {
             Ue4ss = Look(managed),
             Ronbank = managed.Contains(InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll)) && !RonbankIsGone ? RonbankFound.Managed : RonbankByOthers,
+            ReShade = managed.Contains(InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll)) && !ReShadeIsGone ? ReShadeFound.Managed : ReShadeByOthers,
+            ForeignShaders = ForeignShaders,
         };
     }
 
@@ -121,7 +126,8 @@ public sealed class FakeArchives(Probe probe) : IArchiveService
             var full = Path.Combine(destination, entry);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             var content = Sources[paths[0]][entry];
-            File.WriteAllText(full, Truncate ? content[..^1] : content);
+            // One byte per character where that is possible, as a dll needs it.
+            File.WriteAllText(full, Truncate ? content[..^1] : content, content.All(c => c < 256) ? Encoding.Latin1 : new UTF8Encoding(false));
             Extracted.Add(entry);
             if (Path.GetFileName(entry) == Quarantined) File.Delete(full);
         }
@@ -137,6 +143,8 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
     public string? NexusVersion;
     public DateTimeOffset? NexusUploadedAt;
     public List<AnalysisIssue> Issues { get; } = [];
+    /// <summary>For an archive with "Scripts/" at its top: the script folder it gets.</summary>
+    public string? MadeUpFolder;
 
     public static (FileKind Kind, InstallTarget? Target) Classify(string path)
     {
@@ -147,6 +155,8 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
         if (path.StartsWith("Mods/")) return path == "Mods/mods.txt" ? (FileKind.Ue4ssCore, null) : (FileKind.Ue4ssMod, InstallTarget.Create(TargetRoot.Game, GameFolders.Binaries + "/ue4ss/" + path));
         if (path.StartsWith("ModBanks/")) return (FileKind.FmodBank, InstallTarget.Create(TargetRoot.Game, GameFolders.Fmod + "/" + path));
         if (path.StartsWith("LogicMods/")) return (FileKind.LogicModPak, InstallTarget.Create(TargetRoot.Game, GameFolders.Paks + "/" + path));
+        if (path.StartsWith("Shaders/") || path.StartsWith("Textures/")) return (FileKind.ReShadeShader, InstallTarget.Create(TargetRoot.Game, ReShadePaths.ShaderRoot + "/" + path));
+        if (path.StartsWith("Presets/")) return (FileKind.ReShadePreset, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Presets + "/" + name));
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".pak" => (FileKind.Pak, InstallTarget.Create(TargetRoot.Game, GameFolders.ManagedPaks + "/" + name)),
@@ -161,15 +171,25 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
     {
         probe.Hit("analyzer.Analyze");
         Hints.Add(listing.RonbankDll);
+        PresetHints.Add(listing.ReShadePresets);
         var ronbank = Ronbank(listing);
-        var files = listing.Entries.Select(e => ronbank?.Files.Any(f => f.SourcePath == e.Path) == true ? new PlannedFile(e.Path, e.Size, FileKind.BankLoader, null)
+        var reShade = listing.Entries.Where(e => e.Path == listing.ReShadeDll).Select(e => new BundledReShade(new PlannedFile(e.Path, e.Size, FileKind.ReShadeCore, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll)))).SingleOrDefault();
+        var files = listing.Entries.Select(e => e.Path == listing.ReShadeDll ? new PlannedFile(e.Path, e.Size, FileKind.ReShadeCore, null)
+            : listing.ReShadePresets.Contains(e.Path) ? new PlannedFile(e.Path, e.Size, FileKind.ReShadePreset, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Presets + "/" + Path.GetFileName(e.Path)))
+            : ronbank?.Files.Any(f => f.SourcePath == e.Path) == true ? new PlannedFile(e.Path, e.Size, FileKind.BankLoader, null)
             : new PlannedFile(e.Path, e.Size, Classify(e.Path).Kind, Classify(e.Path).Target)).ToArray();
+        if (MadeUpFolder is { } made)
+            files = files.Select(f => f.SourcePath.StartsWith("Scripts/") || (f.SourcePath.EndsWith(".ini") && f.Kind != FileKind.ReShadePreset)
+                ? f with { Kind = FileKind.Ue4ssMod, Target = InstallTarget.Create(TargetRoot.Game, $"{GameFolders.Binaries}/ue4ss/Mods/{made}/{f.SourcePath}") } : f).ToArray();
         return new PackageAnalysis(Path.GetFileNameWithoutExtension(listing.SourceName), "1.0",
             new ModSource(listing.SourceName, null, NexusId, NexusVersion, NexusUploadedAt), files, [], [], Issues.ToArray())
         {
             Loader = Loader(listing),
             BankLoader = ronbank,
             IsBankLoaderOnly = ronbank is not null && files.All(f => f.Target is null),
+            NamedScriptFolder = MadeUpFolder,
+            ReShade = reShade,
+            IsReShadeOnly = reShade is not null && files.All(f => f.Target is null),
             IsLoaderOnly = listing.Entries.All(e => e.Path.StartsWith("UE4SS/")),
             ModsTxtPath = listing.Entries.FirstOrDefault(e => e.Path == "Mods/mods.txt")?.Path,
         };
@@ -177,6 +197,7 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
 
     /// <summary>The hint of every listing that was analysed.</summary>
     public List<string?> Hints { get; } = [];
+    public List<IReadOnlySet<string>> PresetHints { get; } = [];
 
     /// <summary>Like the real one, a dll in the folder of a script mod belongs to that mod.</summary>
     private static BundledBankLoader? Ronbank(PackageListing listing)
@@ -403,6 +424,22 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
         return Task.FromResult(new DeploymentResult(0, 0, 0, 0, ["有一个位置已经被占用"]));
     }
 
+    public List<string> Chosen { get; } = [];
+    public string? ChooseWarning;
+    public string? ChooseReShadePreset(string preset)
+    {
+        probe.Hit("engine.ChooseReShadePreset");
+        if (ChooseWarning is null) Chosen.Add(preset);
+        return ChooseWarning;
+    }
+
+    /// <summary>Like the real one, only when the settings in the game are ours.</summary>
+    public bool WouldChooseReShadePreset(string preset)
+    {
+        probe.Hit("engine.WouldChooseReShadePreset");
+        return Installed.ContainsKey(InstallTarget.Create(TargetRoot.Game, ReShadePaths.Settings)) && Chosen.LastOrDefault() != preset;
+    }
+
     public IReadOnlyList<DriftedFile> CheckDrift() => Drift.ToArray();
 
     public IReadOnlySet<InstallTarget> ManagedTargets { get { probe.Hit("engine.ManagedTargets"); return Installed.Keys.ToHashSet(); } }
@@ -513,6 +550,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         var folderName = "m" + (_mods.Count + 1) + "-" + new string(name.Where(char.IsAsciiLetterOrDigit).ToArray());
         Directory.CreateDirectory(Path.Combine(LibraryRoot, "mods"));
         Directory.Move(stagingFolder, ModFolder(folderName));
+        files = files.Select(f => WithHash(f, Path.Combine(ModFolder(folderName), f.LibraryPath))).ToArray();
         var mod = new ModPackage(Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null);
         _mods.Add(mod);
         for (var i = 0; i < _profiles.Count; i++)
@@ -523,6 +561,10 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         }
         return mod;
     }
+
+    /// <summary>Like the real one, which fills it for some kinds only.</summary>
+    private static ModFile WithHash(ModFile file, string path) => file is { Selected: true, Kind: FileKind.ReShadeShader or FileKind.ReShadePreset or FileKind.ReShadeCore }
+        ? file with { Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) } : file;
 
     public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files)
     {
@@ -594,6 +636,23 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
 
     public void RemoveBankLoader() { probe.Hit("store.RemoveBankLoader"); BankLoader = null; Directory.Delete(Path.Combine(LibraryRoot, "ronbank"), true); }
 
+    public ModPackage? ReShade { get; private set; }
+
+    public ModPackage SetReShade(string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit("store.SetReShade");
+        Assert.Contains(files, f => f.Target!.Equals(InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll)));
+        Assert.All(files, f => Assert.True(f.Selected && (f.Kind == FileKind.ReShadeCore ? ReShadePaths.Fits(f.Target!) : f.Kind == FileKind.ReShadeShader && ReShadePaths.FitsStandard(f.Target!)) && new FileInfo(Path.Combine(stagingFolder, f.LibraryPath)).Length == f.Size));
+        var folder = Path.Combine(LibraryRoot, "reshade");
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(LibraryRoot);
+        Directory.Move(stagingFolder, folder);
+        return ReShade = new ModPackage(IModStore.ReShadeId, "ReShade", "reshade", version, source, DateTimeOffset.UtcNow, files.Select(f => WithHash(f, Path.Combine(folder, f.LibraryPath))).ToArray(), null);
+    }
+
+    public void RemoveReShade() { probe.Hit("store.RemoveReShade"); ReShade = null; Directory.Delete(Path.Combine(LibraryRoot, "reshade"), true); }
+
     public string EmptyFile
     {
         get
@@ -606,7 +665,8 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     }
 
     public string GetSourcePath(ModPackage mod, ModFile file) => mod.Id == IModStore.LoaderId ? Path.Combine(LibraryRoot, "ue4ss", file.LibraryPath)
-        : mod.Id == IModStore.BankLoaderId ? Path.Combine(LibraryRoot, "ronbank", file.LibraryPath) : Path.Combine(ModFolder(mod.FolderName), file.LibraryPath);
+        : mod.Id == IModStore.BankLoaderId ? Path.Combine(LibraryRoot, "ronbank", file.LibraryPath)
+        : mod.Id == IModStore.ReShadeId ? Path.Combine(LibraryRoot, "reshade", file.LibraryPath) : Path.Combine(ModFolder(mod.FolderName), file.LibraryPath);
 
     public void SetActiveProfile(Guid id)
     {
@@ -651,7 +711,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllText(full, content);
             var (kind, target) = FakeAnalyzer.Classify(path);
-            list.Add(new ModFile(path, kind, target, Encoding.UTF8.GetByteCount(content), !(target is null && kind.CanDeploy())));
+            list.Add(WithHash(new ModFile(path, kind, target, Encoding.UTF8.GetByteCount(content), !(target is null && kind.CanDeploy())), full));
         }
         var mod = new ModPackage(Guid.NewGuid(), name, folderName, "1.0", new ModSource(null, null, null, null, null), DateTimeOffset.UtcNow, list, null);
         _mods.Add(mod);
@@ -743,18 +803,80 @@ public sealed class World : IDisposable
         Game = new GameInstall(Path.Combine(Root, "game"), Path.Combine(Root, "localappdata"), "100", null);
         Locator.Folders[Game.RootPath] = Game;
         if (withGame) Locator.Detected = Game;
-        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this), Logs)
+        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this), Logs, new FakeReShadeSetup(this))
         {
             RonbankReleases = [new RonbankRelease("0.1.0", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(KnownRonbank))), "")],
+            IsStandard = (path, _) => File.Exists(path),
+            ReShadeReleases = [new ReShadeRelease("6.9.1", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.Latin1.GetBytes(KnownReShade))), "")],
         };
     }
 
     /// <summary>What "GitHub" answers; null = the good file.</summary>
     public Exception? DownloadFailure { get; set; }
     public string? DownloadFolder { get; private set; }
+    /// <summary>The same for ReShade's standard shaders.</summary>
+    public Exception? StandardFailure { get; set; }
 
     /// <summary>Content of the dll that counts as a known release here.</summary>
     public const string KnownRonbank = "MZ ronbank loader 0.1.0";
+
+    /// <summary>A dll as far as anybody looks at it: the place of the header, the machine type, the text inside.</summary>
+    public static string ReShadeDll(string text, bool is64Bit = true) =>
+        "MZ" + new string('\0', 58) + "\u0040\0\0\0" + "PE\0\0" + (is64Bit ? "\u0064\u0086" : "\u004C\u0001") + "crosire's ReShade " + text;
+
+    /// <summary>Content of the dll that counts as a known release here.</summary>
+    public static readonly string KnownReShade = ReShadeDll("6.9.1");
+
+    /// <summary>Installers by their path, with the dll in them.</summary>
+    public Dictionary<string, string> Setups { get; } = [];
+
+    public string Setup(string name, string dll)
+    {
+        var path = Path.Combine(Root, "downloads", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "installer " + dll);
+        Setups[path] = dll;
+        return path;
+    }
+
+    private sealed class FakeReShadeSetup(World world) : IReShadeSetup
+    {
+        public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        {
+            world.DownloadFolder = folder;
+            Directory.CreateDirectory(folder);
+            if (world.DownloadFailure is { } failure) throw failure;
+            return Task.FromResult(Pack(folder, "ReShade_Setup_6.9.1.zip", KnownReShade));
+        }
+
+        public Task<string> FetchStandardAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        {
+            if (world.StandardFailure is { } failure) throw failure;
+            var standard = Path.Combine(folder, "standard");
+            foreach (var file in ReShadePaths.StandardFiles)
+            {
+                var path = Path.Combine(standard, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "standard " + file.Path);
+            }
+            return Task.FromResult(standard);
+        }
+
+        public string? Unpack(string setup, string folder)
+        {
+            world.DownloadFolder = folder;
+            Directory.CreateDirectory(folder);
+            return world.Setups.TryGetValue(setup, out var dll) ? Pack(folder, Path.GetFileNameWithoutExtension(setup) + ".zip", dll) : null;
+        }
+
+        private string Pack(string folder, string name, string dll)
+        {
+            var zip = Path.Combine(folder, name);
+            File.WriteAllText(zip, dll);
+            world.Archives.Sources[zip] = new() { [ReShadePaths.DllInSetup] = dll };
+            return zip;
+        }
+    }
 
     private sealed class FakeRonbankDownload(World world) : IRonbankDownload
     {

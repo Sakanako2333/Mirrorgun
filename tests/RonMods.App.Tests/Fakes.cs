@@ -92,6 +92,8 @@ internal sealed class HookedManager : IModManager
     public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadUe4ss", ct); return await _inner.DownloadUe4ssAsync(progress, ct); }
     public async Task<HealthReport> CheckHealthAsync(CancellationToken ct) { await Enter("CheckHealth", ct); return await _inner.CheckHealthAsync(ct); }
     public async Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadRonbank", ct); return await _inner.DownloadRonbankAsync(progress, ct); }
+    public async Task<ModPackage> DownloadReShadeAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("DownloadReShade", ct); return await _inner.DownloadReShadeAsync(progress, ct); }
+    public async Task RemoveReShadeAsync() { await Enter("RemoveReShade"); await _inner.RemoveReShadeAsync(); }
     public async Task RemoveRonbankAsync() { await Enter("RemoveRonbank"); await _inner.RemoveRonbankAsync(); }
     public string? ExportProblem { get; set; }
     public ModExportPlan PlanModExport(Guid modId) => ExportProblem is null ? _inner.PlanModExport(modId) : throw new ManagerException(ExportProblem);

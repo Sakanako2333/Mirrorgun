@@ -64,6 +64,11 @@ public sealed partial class MainWindow
     {
         if (_dragPointer is null || !ReferenceEquals(e.Pointer, _dragPointer)) return;
         var dropped = IsDraggingRows;
+        if (dropped)
+        {
+            _dragPosition = e.GetPosition(ModList);
+            ShowDropMark();
+        }
         var index = _dropIndex;
         StopRowDrag();
         e.Handled = true;
@@ -87,6 +92,8 @@ public sealed partial class MainWindow
         var height = ModList.Bounds.Height;
         var step = _dragPosition.Y < AutoScrollZone ? _dragPosition.Y - AutoScrollZone
             : _dragPosition.Y > height - AutoScrollZone ? _dragPosition.Y - (height - AutoScrollZone) : 0;
+        // A row taken at the edge and dragged away from it: not the other way first.
+        if ((step < 0 && _dragPosition.Y >= _dragStart.Y) || (step > 0 && _dragPosition.Y <= _dragStart.Y)) return;
         if (step == 0) return;
         var max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
         scroll.Offset = scroll.Offset.WithY(Math.Clamp(scroll.Offset.Y + Math.Clamp(step, -AutoScrollZone, AutoScrollZone) * 0.6, 0, max));
@@ -95,12 +102,19 @@ public sealed partial class MainWindow
 
     private void ShowDropMark()
     {
-        // Every row has the same height, so the gap follows from the scroll position without asking the containers,
-        // which exist only for the rows on screen.
-        var rowHeight = RowHeight();
-        var offset = ModList.Scroll?.Offset.Y ?? 0;
-        _dropIndex = (int)Math.Clamp(Math.Round((_dragPosition.Y + offset) / rowHeight), 0, _model.Rows.Count);
-        Canvas.SetTop(DropMark, Math.Clamp(_dropIndex * rowHeight - offset - 1, 0, Math.Max(0, DragLayer.Bounds.Height - 2)));
+        // After scrolling the rows are only in their new places once they were laid out.
+        ModList.UpdateLayout();
+        // From the rows as they are on screen: the list control only estimates where rows are that it has not built, so
+        // the scroll position does not say which row is where.
+        var rows = ModList.GetRealizedContainers().Select(c => (Index: ModList.IndexFromContainer(c), Row: c))
+            .Where(r => r.Index >= 0 && r.Row.IsVisible && r.Row.Bounds.Height > 0)
+            .Select(r => (r.Index, Top: r.Row.TranslatePoint(default, ModList)?.Y ?? double.NaN, r.Row.Bounds.Height))
+            .Where(r => r.Top + r.Height > 0 && r.Top < ModList.Bounds.Height).OrderBy(r => r.Index).ToList();
+        if (rows.Count == 0) return;
+        var below = rows.FindIndex(r => _dragPosition.Y < r.Top + r.Height / 2);
+        _dropIndex = below < 0 ? rows[^1].Index + 1 : rows[below].Index;
+        var line = below < 0 ? rows[^1].Top + rows[^1].Height : rows[below].Top;
+        Canvas.SetTop(DropMark, Math.Clamp(line - 1, 0, Math.Max(0, DragLayer.Bounds.Height - 2)));
         DropMark.Width = DragLayer.Bounds.Width;
         DropMark.IsVisible = true;
     }

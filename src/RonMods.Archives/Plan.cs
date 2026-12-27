@@ -4,7 +4,8 @@ namespace RonMods.Archives;
 
 /// <param name="Path">Validated relative path with '/'.</param>
 /// <param name="Index">Position of the entry in its source (archive order, or index into the file list).</param>
-internal sealed record PlanItem(string Path, long Size, int Index);
+/// <param name="Crc">As the source states it; null when it does not.</param>
+internal sealed record PlanItem(string Path, long Size, int Index, uint? Crc = null);
 
 /// <summary>
 /// Decides which entries of a source are usable. Listing and extraction both build their plan with this
@@ -28,7 +29,7 @@ internal sealed class Plan
         if (!IsJunk(rawPath)) _rejected.Add(new RejectedEntry(rawPath, reason));
     }
 
-    public void Add(string rawPath, long size, int index)
+    public void Add(string rawPath, long size, int index, uint? crc = null)
     {
         if (IsJunk(rawPath)) return;
         if (HasBrokenSurrogate(rawPath)) { _rejected.Add(new RejectedEntry(rawPath, Tr("文件名里有无法识别的字符"))); return; }
@@ -48,11 +49,11 @@ internal sealed class Plan
 
         _files.Add(key);
         _folders.UnionWith(parents);
-        _items.Add(new PlanItem(path, size, index));
+        _items.Add(new PlanItem(path, size, index, crc));
     }
 
     public PackageListing ToListing(string sourceName) =>
-        new(sourceName, _items.Select(i => new PackageEntry(i.Path, i.Size)).ToList(), _rejected.ToList());
+        new(sourceName, _items.Select(i => new PackageEntry(i.Path, i.Size) { Crc = i.Crc }).ToList(), _rejected.ToList());
 
     /// <summary>Files that operating systems scatter around and that no mod needs.</summary>
     private static bool IsJunk(string rawPath)

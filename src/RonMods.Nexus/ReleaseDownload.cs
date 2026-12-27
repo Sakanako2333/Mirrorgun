@@ -6,14 +6,21 @@ using RonMods.Contracts;
 namespace RonMods.Nexus;
 
 /// <param name="Name">What players call it.</param>
-/// <param name="Sha256">Lower case.</param>
+/// <param name="Site">Where it is fetched from, as players know it.</param>
+/// <param name="Sha256">Lower case. Null for an archive that the site packs anew: then the caller checks what is in it.</param>
 /// <param name="MaxBytes">Anything bigger is certainly another file and is not downloaded to the end.</param>
-internal sealed record ReleaseFile(string Name, string FileName, string Url, string Sha256, long MaxBytes);
+internal sealed record ReleaseFile(string Name, string Site, string FileName, string Url, string? Sha256, long MaxBytes)
+{
+    /// <summary>What to do with the file after getting it by hand.</summary>
+    public bool IsInstaller { get; init; }
+    /// <summary>Belongs to something else that the player asked for; the caller says what that means.</summary>
+    public bool IsPart { get; init; }
+}
 
 /// <summary>
-/// Fetches one known release file from GitHub, only when the player asks for it. The file runs code in the game, so nothing
+/// Fetches one known release file from its author's site, only when the player asks for it. The file runs code in the game, so nothing
 /// but exactly the known file is accepted. A copy beside the program is taken without going online, for players who
-/// cannot reach GitHub.
+/// cannot reach the site.
 /// </summary>
 internal sealed class ReleaseDownload
 {
@@ -41,10 +48,10 @@ internal sealed class ReleaseDownload
         {
             await DownloadAsync(target, progress, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Failed(Tr("GitHub 太久没有回应")); }
-        catch (HttpRequestException e) { throw Failed(e.StatusCode is { } code ? Trf($"GitHub 没有给出这个文件（{(int)code}）") : Tr("现在连不上 GitHub"), e); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Failed(Trf($"{_file.Site} 太久没有回应")); }
+        catch (HttpRequestException e) { throw Failed(e.StatusCode is { } code ? Trf($"{_file.Site} 没有给出这个文件（{(int)code}）") : Trf($"现在连不上 {_file.Site}"), e); }
         catch (HttpIOException e) { throw Failed(Tr("下载到一半断开了"), e); }
-        if (await HashAsync(target, ct).ConfigureAwait(false) != _file.Sha256) throw Failed(Tr("下载到的文件和官方公布的不一致，已经丢掉"));
+        if (_file.Sha256 is not null && await HashAsync(target, ct).ConfigureAwait(false) != _file.Sha256) throw NotTheRightFile();
         return target;
     }
 
@@ -57,7 +64,7 @@ internal sealed class ReleaseDownload
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var total = response.Content.Headers.ContentLength ?? 0;
-        if (total > _file.MaxBytes) throw Failed(Tr("下载到的文件和官方公布的不一致，已经丢掉"));
+        if (total > _file.MaxBytes) throw NotTheRightFile();
         await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
         await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
         var buffer = new byte[1 << 16];
@@ -66,7 +73,7 @@ internal sealed class ReleaseDownload
             limit.CancelAfter(_silence);
             var read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false);
             if (read == 0) return;
-            if ((done += read) > _file.MaxBytes) throw Failed(Tr("下载到的文件和官方公布的不一致，已经丢掉"));
+            if ((done += read) > _file.MaxBytes) throw NotTheRightFile();
             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             progress?.Report(new OperationProgress(Trf($"正在下载 {_file.Name}…"), done, Math.Max(total, done)));
         }
@@ -77,7 +84,7 @@ internal sealed class ReleaseDownload
         var beside = Path.Combine(_besideProgram, _file.FileName);
         try
         {
-            if (!File.Exists(beside) || await HashAsync(beside, ct).ConfigureAwait(false) != _file.Sha256) return false;
+            if (_file.Sha256 is null || !File.Exists(beside) || await HashAsync(beside, ct).ConfigureAwait(false) != _file.Sha256) return false;
             File.Copy(beside, target, overwrite: true);
             return true;
         }
@@ -90,6 +97,11 @@ internal sealed class ReleaseDownload
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
     }
 
-    private ManagerException Failed(string why, Exception? inner = null) =>
-        new(Trf($"{why}，{_file.Name} 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {_file.FileName}，不用解压，直接拖进来。"), inner);
+    internal ManagerException NotTheRightFile() => Failed(Tr("下载到的文件和官方公布的不一致，已经丢掉"));
+
+    private ManagerException Failed(string why, Exception? inner = null) => new(_file.IsPart
+        ? Trf($"{why}，{_file.Name} 没有下载成功。")
+        : _file.IsInstaller
+        ? Trf($"{why}，{_file.Name} 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {_file.FileName}，不用运行，直接拖进来。")
+        : Trf($"{why}，{_file.Name} 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {_file.FileName}，不用解压，直接拖进来。"), inner);
 }

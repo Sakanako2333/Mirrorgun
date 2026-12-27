@@ -138,8 +138,12 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private bool _hasSkipped;
     [ObservableProperty] private ScriptInfo? _script;
     [ObservableProperty] private bool _hasScript;
-    [ObservableProperty] private RonbankInfo? _ronbank;
+    [ObservableProperty] private ToolInfo? _ronbank;
     [ObservableProperty] private bool _hasRonbank;
+    [ObservableProperty] private ReShadeInfo? _reShade;
+    [ObservableProperty] private bool _hasReShade;
+    /// <summary>The player wants to see every missing shader.</summary>
+    [ObservableProperty] private bool _showAllShaders;
 
     internal DetailViewModel(Guid modId, Func<Guid, string?, Task<bool>> saveNotes, Func<Guid, Guid, Task> moveBelow)
     {
@@ -214,6 +218,8 @@ public sealed partial class DetailViewModel : ObservableObject
         HasScript = Script is not null;
         Ronbank = RonbankInfo.Of(mod, state, enabled);
         HasRonbank = Ronbank is not null;
+        ReShade = ReShadeInfo.Of(row, state, enabled, highestFirst);
+        HasReShade = ReShade is not null;
 
         var facts = BuildFacts(mod);
         if (!Facts.SequenceEqual(facts)) Facts = facts;
@@ -276,7 +282,7 @@ public sealed partial class DetailViewModel : ObservableObject
                 Trf($@"放进 {Texts.Folder(place)[(GameFolders.Binaries.LastIndexOf('/') + 1)..]}。你改过的设置会保留"),
                 NameList(files.Select(f => Texts.FullPath(Ue4ssPaths.ToLayout(f.Target!, layout)))), true));
         }
-        foreach (var group in mod.InstallFiles.Where(f => f.Kind != FileKind.Ue4ssMod).GroupBy(f => (f.Kind, Folder: Texts.Folder(f.Target!), ByRonbank: f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!))))
+        foreach (var group in mod.InstallFiles.Where(f => f.Kind is not (FileKind.Ue4ssMod or FileKind.ReShadeShader)).GroupBy(f => (f.Kind, Folder: Texts.Folder(f.Target!), ByRonbank: f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!))))
         {
             var files = group.ToList();
             var destination = group.Key.Kind switch
@@ -286,6 +292,7 @@ public sealed partial class DetailViewModel : ObservableObject
                 FileKind.LogicModPak => Trf($@"放进 {group.Key.Folder}，由 UE4SS 加载"),
                 FileKind.WorldGenSave => Trf($@"放进 {group.Key.Folder}。这是地图缓存，不是你的游戏进度；要和地图版本一致"),
                 FileKind.VoiceOver => Trf($@"放进 {group.Key.Folder}，是新增的文件。语音包里缺的台词会没有声音，不会改放原版"),
+                FileKind.ReShadePreset => Trf($@"放进 {group.Key.Folder}。你在游戏里调过的参数会保留"),
                 _ => Trf($@"放进 {group.Key.Folder}，是新增的文件"),
             };
             var orderNote = group.Key.Kind == FileKind.Pak ? Tr("\n应用时会放在 ~mods 里按顺序编号的子文件夹中。") : string.Empty;
@@ -304,6 +311,12 @@ public sealed partial class DetailViewModel : ObservableObject
                     true));
             }
         }
+        // Shaders are one thing too: hundreds of files in dozens of folders.
+        if (mod.InstallFiles.Where(f => f.Kind == FileKind.ReShadeShader).ToList() is { Count: > 0 } shaders)
+        {
+            result.Add(new DetailFile(Trf($"{Texts.Count(shaders.Count)} 个着色器和贴图文件"), Texts.Size(shaders.Sum(f => f.Size)),
+                Trf($@"放进 {ReShadePaths.ShaderRoot.Replace('/', '\\')}，由 ReShade 读取"), NameList(shaders.Select(f => Texts.FullPath(f.Target!))), true));
+        }
 
         // An older version threw these away on import; only the archive still has them.
         var lost = mod.Files.Where(f => f.Kind is FileKind.Ue4ssMod or FileKind.LogicModPak && f.Target is null).ToList();
@@ -314,10 +327,13 @@ public sealed partial class DetailViewModel : ObservableObject
         if (bundled.Count > 0)
             result.Add(new DetailFile(Tr("自带的 UE4SS"), Texts.Size(bundled.Sum(f => f.Size)), Tr("不算 mod 的一部分，不会覆盖你在用的 UE4SS"), NameList(bundled.Select(f => f.LibraryPath)), false));
 
-        var ronbank = mod.Files.Where(f => f.Kind == FileKind.BankLoader).ToList();
-        if (ronbank.Count > 0)
-            result.Add(new DetailFile(Tr("自带的 ronbank"), Texts.Size(ronbank.Sum(f => f.Size)), Tr("不算 mod 的一部分，不使用这一份"), NameList(ronbank.Select(f => f.LibraryPath)), false));
-        bundled.AddRange(ronbank);
+        foreach (var (kind, title) in new[] { (FileKind.BankLoader, Tr("自带的 ronbank")), (FileKind.ReShadeCore, Tr("自带的 ReShade")) })
+        {
+            var tool = mod.Files.Where(f => f.Kind == kind).ToList();
+            if (tool.Count > 0)
+                result.Add(new DetailFile(title, Texts.Size(tool.Sum(f => f.Size)), Tr("不算 mod 的一部分，不使用这一份"), NameList(tool.Select(f => f.LibraryPath)), false));
+            bundled.AddRange(tool);
+        }
 
         var skipped = mod.Files.Except(lost).Except(bundled).Where(f => f.Selected && (f.Target is null || !f.Kind.CanDeploy())).ToList();
         if (skipped.Count > 0)

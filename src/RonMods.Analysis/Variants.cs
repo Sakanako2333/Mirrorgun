@@ -124,11 +124,18 @@ internal static partial class Variants
 
     private static string Source(Item item) => item.ScriptFolder is null ? item.Path : item.ScriptFolder + "/";
 
+    /// <summary>The same shader twice: nothing to choose, one of them is installed. See <see cref="PackageAnalyzer.Resolve"/>.</summary>
+    private static bool IsSameShader(IReadOnlyList<Item> files) => files.All(f => f.Kind == FileKind.ReShadeShader) && IsSameContent(files.Select(f => (f.Entry.Size, f.Entry.Crc)));
+
+    /// <summary>False when it is not known, for example in a folder: a preset may look different with the other file.</summary>
+    public static bool IsSameContent(IEnumerable<(long Size, uint? Crc)> files) =>
+        files.Distinct().ToList() is [var (size, crc)] && (crc is not null || size == 0);
+
     private static List<Group> Collisions(List<Item> files, Dictionary<Item, Placement> placement)
     {
         var result = new List<Group>();
         var sets = files.Where(f => f.Target is not null).GroupBy(PlaceKey)
-            .Select(g => g.GroupBy(Source, StringComparer.Ordinal).Select(s => s.MinBy(f => f.Path, StringComparer.Ordinal)!).ToList()).Where(g => g.Count > 1)
+            .Select(g => g.GroupBy(Source, StringComparer.Ordinal).Select(s => s.MinBy(f => f.Path, StringComparer.Ordinal)!).ToList()).Where(g => g.Count > 1 && !IsSameShader(g))
             .Select(g => (Files: g, Depth: CommonFolderDepth(g))).ToList();
         if (sets.Count == 0) return result;
         var collidingScripts = sets.SelectMany(s => s.Files).Select(f => f.ScriptFolder).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -233,6 +240,9 @@ internal static partial class Variants
                 .ThenBy(i => !DefaultTitle().IsMatch(options[i].Title))
                 .First();
         }
+        // A single shader that lies apart is no version of the whole set it collides with.
+        if (options.All(o => o.Files.Any(f => f.Kind == FileKind.ReShadeShader)) && !options.Any(o => DefaultTitle().IsMatch(o.Title)))
+            return Enumerable.Range(0, options.Count).OrderBy(i => StockCopyTitle().IsMatch(options[i].Title)).ThenByDescending(i => options[i].Files.Count).First();
         var named = options.FindIndex(o => DefaultTitle().IsMatch(o.Title) && !StockCopyTitle().IsMatch(o.Title));
         return named >= 0 ? named : Math.Max(0, options.FindIndex(o => !StockCopyTitle().IsMatch(o.Title)));
     }

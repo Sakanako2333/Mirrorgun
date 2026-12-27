@@ -105,7 +105,7 @@ public sealed partial class HealthViewModel(IModManager manager, Func<string, Ta
         HealthArea.Game => Tr("游戏"),
         HealthArea.Installed => Tr("装进游戏的文件"),
         HealthArea.Mods => Tr("mod 的情况"),
-        HealthArea.Tools => Tr("UE4SS 和 ronbank"),
+        HealthArea.Tools => Tr("UE4SS、ronbank 和 ReShade"),
         _ => Tr("上次运行"),
     };
 

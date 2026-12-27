@@ -6,7 +6,7 @@ namespace RonMods.Dialogs.Shell;
 /// <summary>Wording shared by all dialogs, so that the same thing is always called the same.</summary>
 internal static class Format
 {
-    private static readonly string[] NounOrder = ["pak", "LogicMods pak", Tr("脚本文件"), Tr("音频文件"), Tr("语音文件"), Tr("字幕"), Tr("视频"), Tr("地图缓存")];
+    private static readonly string[] NounOrder = ["pak", "LogicMods pak", Tr("脚本文件"), Tr("音频文件"), Tr("语音文件"), Tr("字幕"), Tr("视频"), Tr("地图缓存"), Tr("画面预设"), Tr("着色器文件")];
 
     public static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
@@ -38,6 +38,8 @@ internal static class Format
         FileKind.VoiceOver => IsSubtitle(path) ? Tr("字幕") : Tr("语音文件"),
         FileKind.Movie => Tr("视频"),
         FileKind.WorldGenSave => Tr("地图缓存"),
+        FileKind.ReShadePreset => Tr("画面预设"),
+        FileKind.ReShadeShader => Tr("着色器文件"),
         _ => Tr("文件"),
     };
 
@@ -65,9 +67,10 @@ internal static class Format
         _ when path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) => Tr("游戏只播放 .ogg 语音，不播放 .wav"),
         FileKind.Ue4ssCore => Tr("这是 UE4SS 本身的文件，不算 mod 的一部分"),
         FileKind.BankLoader => Tr("这是 ronbank 本身的文件，不算 mod 的一部分"),
+        FileKind.ReShadeCore => Tr("这是 ReShade 本身的文件，不算 mod 的一部分"),
         FileKind.PlayerSave => Tr("可能是游戏存档，为了不覆盖进度不安装"),
         FileKind.Config => Tr("配置文件，不会自动改动游戏设置"),
-        FileKind.Injector => Tr("注入类文件（如 ReShade），目前不支持"),
+        FileKind.Injector => Tr("注入类文件（接管游戏的 dll、ReShade 附加组件等），目前不支持"),
         FileKind.Executable => Tr("可执行文件，不安装也不运行"),
         FileKind.NestedArchive => Tr("压缩包里的压缩包，不会自动解开"),
         FileKind.Document => Tr("说明或图片"),
@@ -87,8 +90,13 @@ internal static class Format
     /// <summary>"4.0.0"; a copy we do not recognise is said to be one.</summary>
     public static string Ue4ssVersion(string? version) => string.IsNullOrWhiteSpace(version) ? Tr("版本不明") : version;
 
-    /// <summary>Folder of kept files as the player knows it. The engine keeps those of ronbank apart from a script mod of that name.</summary>
-    public static string KeptFolder(string folder) => folder.Equals("ronbank-loader", StringComparison.OrdinalIgnoreCase) ? "ronbank" : folder;
+    /// <summary>Folder of kept files as the player knows it. The engine keeps those of the tools apart from script mods of the same name.</summary>
+    public static string KeptFolder(string folder) => folder.ToLowerInvariant() switch
+    {
+        "ronbank-loader" => "ronbank",
+        "reshade-loader" => "ReShade",
+        _ => folder,
+    };
 
     public static string ArchivePath(string path) => path.Replace('\\', '/');
 

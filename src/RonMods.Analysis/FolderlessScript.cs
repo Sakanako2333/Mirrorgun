@@ -18,8 +18,9 @@ internal static partial class FolderlessScript
 
     /// <summary>Puts the missing folder into the segments. <see cref="Item.Path"/> stays what it is in the archive.</summary>
     /// <param name="bankLoader">Paths of ronbank's files. Its place is beside the game's exe, so lying next to the script does not make it part of it.</param>
+    /// <param name="reShade">Paths of presets, shaders and ReShade: they have their own places beside the game's exe too.</param>
     /// <returns>The name of the folder; null when nothing was changed.</returns>
-    public static string? AddFolder(List<Item> items, string? sourceName, HashSet<string> bankLoader)
+    public static string? AddFolder(List<Item> items, string? sourceName, HashSet<string> bankLoader, IReadOnlyCollection<string> reShade)
     {
         if (string.IsNullOrWhiteSpace(sourceName)) return null;
         var starts = items.Where(i => !Classifier.IsJunk(i) && ScriptScan.IsNamelessStart(i.Lower)).Select(i => string.Join('/', i.Lower, 0, i.Lower.Length - 2)).Distinct().ToList();
@@ -31,6 +32,7 @@ internal static partial class FolderlessScript
         if (NameFrom(SourceNames.Parse(sourceName).Name) is not { } name) return null;
 
         var all = depth == 0 && !items.Any(i => !Classifier.IsJunk(i) && (OtherContent.Contains(i.Extension) || i.Lower.SkipLast(1).Any(ScriptScan.IsKnownPlace)));
+        var apart = reShade.ToHashSet(StringComparer.Ordinal);
         for (var n = 0; n < items.Count; n++)
         {
             var item = items[n];
@@ -38,6 +40,7 @@ internal static partial class FolderlessScript
             var isDirectly = item.Lower.Length == depth + 1;
             if (isDirectly && bankLoader.Contains(item.Path)) continue;
             var own = isDirectly ? item.LowerName == Ue4ssPaths.EnabledFile : item.Lower[depth] is "scripts" or "dlls";
+            if (!own && apart.Contains(item.Path)) continue;
             // mods.txt lies beside the folder, not in it.
             if (!own && !(all && !(isDirectly && item.LowerName.StartsWith("mods.", StringComparison.Ordinal)))) continue;
             string[] segments = [.. item.Segments[..depth], name, .. item.Segments[depth..]];

@@ -114,6 +114,7 @@ internal static partial class HealthText
         {
             (FileKind.Pak, "pak"), (FileKind.LogicModPak, "LogicMods"), (FileKind.Ue4ssMod, Tr("脚本")), (FileKind.FmodBank, Tr("声音")),
             (FileKind.VoiceOver, Tr("语音")), (FileKind.Movie, Tr("视频")), (FileKind.WorldGenSave, Tr("地图缓存")),
+            (FileKind.ReShadePreset, Tr("画面预设")), (FileKind.ReShadeShader, Tr("着色器")),
         }.Where(k => kinds.Contains(k.Kind)).Select(k => k.Name).ToArray();
         return names.Length == 0 ? Tr("没有可安装的文件") : string.Join("+", names);
     }
@@ -123,7 +124,7 @@ internal static partial class HealthText
         HealthArea.Game => Tr("游戏"),
         HealthArea.Installed => Tr("装进游戏的文件"),
         HealthArea.Mods => "mod",
-        HealthArea.Tools => Tr("UE4SS 和 ronbank"),
+        HealthArea.Tools => Tr("UE4SS、ronbank 和 ReShade"),
         _ => Tr("上次运行"),
     };
 

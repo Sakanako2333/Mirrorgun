@@ -71,6 +71,9 @@ internal sealed class FaultFs(IFileSystem inner) : IFileSystem
     public IReadOnlyList<string> ListChildren(string directory) => inner.ListChildren(directory);
     public bool IsDirectoryEmpty(string directory) => inner.IsDirectoryEmpty(directory);
     public string Hash(string path, CancellationToken ct) => inner.Hash(path, ct);
+    /// <summary>The game is running with this dll.</summary>
+    public string? Loaded;
+    public bool MayBeInUse(string path) => path == Loaded || inner.MayBeInUse(path);
     public byte[]? ReadAll(string path) => FailRead?.Invoke(path) is { } error ? throw error : inner.ReadAll(path);
 
     public void CreateDirectory(string path) { Before("mkdir", path); inner.CreateDirectory(path); }
@@ -100,6 +103,11 @@ internal sealed class FaultFs(IFileSystem inner) : IFileSystem
     }
 
     public void WriteAtomic(string path, byte[] data) { Before("write", path); inner.WriteAtomic(path, data); }
+    public void Write(string path, byte[] data)
+    {
+        Before("write", path, () => File.WriteAllBytes(path, data[..(data.Length / 2)]));
+        inner.Write(path, data);
+    }
     public void Append(string path, string line, bool durable)
     {
         Before("append", path);

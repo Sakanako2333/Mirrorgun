@@ -12,5 +12,5 @@ public sealed class Ue4ssDownload : IUe4ssDownload
 
     public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => _download.FetchAsync(folder, progress, ct);
 
-    private static ReleaseFile Release(string sha256) => new("UE4SS", Ue4ssPaths.DownloadName, Ue4ssPaths.DownloadUrl, sha256, 64L << 20);
+    private static ReleaseFile Release(string sha256) => new("UE4SS", "GitHub", Ue4ssPaths.DownloadName, Ue4ssPaths.DownloadUrl, sha256, 64L << 20);
 }

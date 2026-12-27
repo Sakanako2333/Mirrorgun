@@ -124,10 +124,10 @@ public sealed partial class SettingsViewModel
         return RemoveToolAsync(Ue4ssMessage, Tr("移除 UE4SS"), Trf($"要从 mod 库里移除 UE4SS 吗？\n\n{needed}以后要用，得重新下载。"), _manager.RemoveUe4ssAsync);
     }
 
-    // ---- the same for UE4SS and ronbank ----
+    // ---- the same for UE4SS, ronbank and ReShade ----
 
     /// <param name="report">Whether it failed; then the page in the browser is offered as well.</param>
-    private Task DownloadToolAsync(InlineMessage message, string text, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download, Action<bool> report, Func<ModPackage, string> done) =>
+    internal Task DownloadToolAsync(InlineMessage message, string text, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download, Action<bool> report, Func<ModPackage, string> done) =>
         RunAsync(message, async () =>
         {
             message.Set(Tone.Info, text);
@@ -143,7 +143,7 @@ public sealed partial class SettingsViewModel
             message.Set(Tone.Success, done(loader));
         });
 
-    private Task OpenToolPageAsync(InlineMessage message, string page, string file) => RunAsync(message, async () =>
+    internal Task OpenToolPageAsync(InlineMessage message, string page, string file) => RunAsync(message, async () =>
     {
         if (await _host.OpenPageAsync(new Uri(page)))
             message.Set(Tone.Info, Trf($"下载页已经在浏览器里打开。请下载 {file}，关掉设置后拖进主窗口。"));
@@ -151,7 +151,7 @@ public sealed partial class SettingsViewModel
             message.Set(Tone.Warning, Trf($"没能打开浏览器。可以复制这个地址，自己在浏览器里打开：\n{page}"));
     });
 
-    private Task RemoveToolAsync(InlineMessage message, string title, string question, Func<Task> remove) => RunAsync(message, async () =>
+    internal Task RemoveToolAsync(InlineMessage message, string title, string question, Func<Task> remove) => RunAsync(message, async () =>
     {
         if (!await _host.ConfirmAsync(title, question, Tr("移除"))) return;
         await remove();

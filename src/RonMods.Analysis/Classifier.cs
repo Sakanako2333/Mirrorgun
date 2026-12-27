@@ -85,7 +85,7 @@ internal static partial class Classifier
 
     private static readonly HashSet<string> InjectorExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".asi", ".addon", ".addon32", ".addon64", ".fx", ".fxh",
+        ".asi", ".addon", ".addon32", ".addon64",
     };
 
     [GeneratedRegex(@"^.+_WorldGen_\d+\.sav$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -128,12 +128,22 @@ internal static partial class Classifier
 
     public const string StartupMovie = "ReadyOrNot_StartupMovie.mp4";
 
+    // The names ReShade is used with. Whether a file is ReShade can only be told from its content.
+    private static readonly HashSet<string> ReShadeDllNames = new(StringComparer.Ordinal) { "dxgi.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "opengl32.dll" };
+
+    /// <summary>A dll that may be ReShade, but was not found to be it.</summary>
+    public static bool MayBeReShade(Item item) =>
+        item.Kind == FileKind.Injector && (ReShadeDllNames.Contains(item.LowerName) || (item.Extension == ".dll" && item.LowerName.StartsWith("reshade", StringComparison.Ordinal)));
+
+    /// <summary>An extension for a special build of ReShade.</summary>
+    public static bool IsReShadeAddOn(Item item) => item.Kind == FileKind.Injector && item.Extension is ".addon" or ".addon32" or ".addon64";
+
     /// <summary>A dll that starts with the game when it lies beside the game's exe.</summary>
     public static bool IsProxyDll(Item item) => item.Kind == FileKind.Injector && ProxyDlls.Contains(item.LowerName);
 
-    /// <param name="ronbankDll">See <see cref="PackageListing.RonbankDll"/>.</param>
-    public static List<Item> Classify(IReadOnlyList<PackageEntry> entries, string? sourceName, string? ronbankDll, out ScriptScan scripts, out string? namedFolder)
+    public static List<Item> Classify(PackageListing listing, string modName, out ScriptScan scripts, out string? namedFolder)
     {
+        var entries = listing.Entries ?? [];
         var items = new List<Item>(entries.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
@@ -152,18 +162,32 @@ internal static partial class Classifier
             });
         }
 
-        var bankLoader = BankLoaderPaths(items, ronbankDll);
-        namedFolder = FolderlessScript.AddFolder(items, sourceName, bankLoader);
+        var bankLoader = BankLoaderPaths(items, listing.RonbankDll);
+        namedFolder = FolderlessScript.AddFolder(items, listing.SourceName, bankLoader, ReShadeFiles.Find(items, listing, modName).Keys);
         var context = new Context(items);
         scripts = context.Scripts;
         foreach (var item in items) ClassifyOne(item, context);
         // Inside a script folder it is a file of that mod: the folder stays whole, and the game does not load the dll from there.
-        if (!items.Any(i => i.Path == ronbankDll && i.Kind == FileKind.Ue4ssMod))
+        if (!items.Any(i => i.Path == listing.RonbankDll && i.Kind == FileKind.Ue4ssMod))
             foreach (var item in items.Where(i => bankLoader.Contains(i.Path))) Set(item, FileKind.BankLoader);
+        PlaceReShade(items, listing, modName);
         DropStockCopiesBesideTheMod(items);
         DropSecondDownloads(items);
         RepairCopyNames(items);
         return items;
+    }
+
+    /// <summary>Only files nothing else wants: one inside a script folder belongs to that mod, whatever it is.</summary>
+    private static void PlaceReShade(List<Item> items, PackageListing listing, string modName)
+    {
+        var free = items.Where(i => i.Notes == Note.None && i.Kind is FileKind.Injector or FileKind.Config or FileKind.Document or FileKind.Unknown or FileKind.Executable);
+        var places = ReShadeFiles.Find(free, listing, modName);
+        foreach (var item in items)
+        {
+            if (!places.TryGetValue(item.Path, out var place)) continue;
+            if (place.Target is { } target) SetTarget(item, place.Kind, TargetRoot.Game, target);
+            else Set(item, place.Kind);
+        }
     }
 
     /// <summary>ronbank's dll and the settings beside it; empty when the archive has none.</summary>

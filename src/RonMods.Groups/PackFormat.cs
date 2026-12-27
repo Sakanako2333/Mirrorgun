@@ -6,14 +6,15 @@ using RonMods.Contracts;
 
 namespace RonMods.Groups;
 
-// *.ronpack, format version 1 or 2: a zip in which every entry is stored without compression.
+// *.ronpack, format version 1 to 3: a zip in which every entry is stored without compression.
 //   manifest.json              first entry; group, mods in load order, files with target and size
 //   mods/<index>/<library path>   index counts from 0, in the order of the manifest
 //   hashes.json                last entry; {"sha256":[[file, ...] per mod]} in the order of the manifest
 // The hashes are only known after the files were streamed, and an entry of a zip cannot be changed afterwards. The
 // separate last entry keeps the manifest in front and needs only one pass over the files.
 // Version 2 has the same layout and says that the pack has script mods or LogicMods paks in it, which a program that only
-// knows version 1 cannot install. A pack without them is still written as version 1.
+// knows version 1 cannot install. Version 3 says the same about presets and shaders for ReShade (since 0.8.0). A pack is always
+// written as the lowest version that has what is in it; an older program says that it has to be updated for a higher one.
 // Hashes detect damage. They are no proof of who made the pack.
 
 internal sealed record ManifestDto(string? Format, int FormatVersion, string? GroupName, string? GameBuildId, DateTimeOffset CreatedAt, List<ModDto?>? Mods);
@@ -33,8 +34,9 @@ internal static partial class PackFormat
 {
     public const string FormatName = "ronmods-pack";
     /// <summary>Newest version that can be read.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
     private const int VersionWithUe4ss = 2;
+    private const int VersionWithReShade = 3;
     public const string ManifestEntry = "manifest.json";
     public const string HashesEntry = "hashes.json";
 
@@ -61,6 +63,7 @@ internal static partial class PackFormat
         "", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
     };
 
+
     [GeneratedRegex(@"\A[^.]{1,6}~[0-9]{1,6}(\.[^.]{0,3})?\z", RegexOptions.CultureInvariant)]
     private static partial Regex ShortName();
 
@@ -84,10 +87,14 @@ internal static partial class PackFormat
 
     public static bool NeedsUe4ss(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.LogicModPak;
 
-    /// <summary>What a pack or an exported zip may install. UE4SS itself and ronbank are never part of one.</summary>
-    public static bool IsPackable(FileKind kind) => kind.CanDeploy() && kind is not (FileKind.Ue4ssCore or FileKind.BankLoader);
+    public static bool NeedsReShade(FileKind kind) => kind is FileKind.ReShadePreset or FileKind.ReShadeShader;
 
-    public static int VersionFor(IEnumerable<ModFile> files) => files.Any(f => NeedsUe4ss(f.Kind)) ? VersionWithUe4ss : 1;
+    /// <summary>What a pack or an exported zip may install. UE4SS itself, ronbank and ReShade are never part of one.</summary>
+    public static bool IsPackable(FileKind kind) => kind.CanDeploy() && kind is not (FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore);
+
+    public static int VersionFor(IEnumerable<ModFile> files) => files.Select(f => VersionFor(f.Kind)).Append(1).Max();
+
+    private static int VersionFor(FileKind kind) => NeedsReShade(kind) ? VersionWithReShade : NeedsUe4ss(kind) ? VersionWithUe4ss : 1;
 
     /// <summary>
     /// Turns the manifest into contents, or throws. Nothing in it is trusted. The exporter sends its own manifest
@@ -143,6 +150,7 @@ internal static partial class PackFormat
 
         if (kind == FileKind.Ue4ssCore) throw Refuse(Trf($"“{mod}”里带有 UE4SS 本体，分组文件里不允许有它：{path}"));
         if (NeedsUe4ss(kind) && version < VersionWithUe4ss) throw Refuse(Trf($"“{mod}”里有这种分组文件不允许安装的脚本内容：{path}"));
+        if (version < VersionFor(kind)) throw Refuse(Trf($"“{mod}”里有这种分组文件不允许安装的内容：{path}"));
         if (!IsPackable(kind))
         {
             if (dto.Target is not null || dto.TargetRoot is not null) throw Refuse(Trf($"“{mod}”里有不允许安装的文件带着安装位置：{path}"));
@@ -165,6 +173,7 @@ internal static partial class PackFormat
             // Script files always name the new layout; only the load-order planner changes that.
             return Ue4ssPaths.Fits(kind, target) && Ue4ssPaths.ToLayout(target, Ue4ssLayout.New) == target
                 && (kind == FileKind.LogicModPak || !IsDisguisedBundledFolder(target));
+        if (NeedsReShade(kind)) return ReShadePaths.FitsMod(kind, target);
         var (root, folder) = kind switch
         {
             FileKind.Pak => (TargetRoot.Game, GameFolders.ManagedPaks),

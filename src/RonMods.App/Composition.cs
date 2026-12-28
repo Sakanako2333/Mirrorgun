@@ -14,7 +14,7 @@ namespace RonMods.App;
 /// <summary>The one place that knows the concrete modules.</summary>
 internal static class Composition
 {
-    public static IModManager CreateManager(IAppPaths paths)
+    public static IModManager CreateManager(IAppPaths paths, IModStore? store = null)
     {
         var priority = new PakPriority();
         return new ModManager(
@@ -26,7 +26,7 @@ internal static class Composition
             priority,
             new ConflictDetector(priority),
             new LoadOrderPlanner(priority),
-            new ModStore(paths),
+            store ?? new ModStore(paths),
             new DeploymentEngineFactory(Path.Combine(paths.DataRoot, "deploy")),
             new GroupStore(paths),
             new ModPackService(),

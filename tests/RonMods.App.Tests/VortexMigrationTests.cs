@@ -15,8 +15,10 @@ public sealed class VortexMigrationTests : IDisposable
     }
 
     private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory();
-    private string GameRoot => Path.Combine(_temp.FullName, "game");
-    private GameInstall Game => new(GameRoot, Path.Combine(_temp.FullName, "local"), null, null);
+    /// <summary>Temporary folders on a Mac are behind a link themselves, and links on the way are refused.</summary>
+    private string Root => OperatingSystem.IsMacOS() ? "/private" + _temp.FullName : _temp.FullName;
+    private string GameRoot => Path.Combine(Root, "game");
+    private GameInstall Game => new(GameRoot, Path.Combine(Root, "local"), null, null);
     private const string Source = "Example 8812 1.1 2026-12-04T18-47Z 8Xjir3Hba";
     private const string Manifest = "vortex.deployment.json";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -37,7 +39,7 @@ public sealed class VortexMigrationTests : IDisposable
     [Fact]
     public Task Import_copies_only_deployed_files_and_leaves_existing_mods_alone() => Headless.Run(async () =>
     {
-        var paths = new Paths(_temp.FullName);
+        var paths = new Paths(Root);
         Write("ReadyOrNot.exe", "");
         var pak = Write(GameFolders.ManagedPaks + "/AAA-Example/Example.pak", "deployed");
         Write(GameFolders.ManagedPaks + "/AAA-Example/unrelated.pak", "unrelated");
@@ -81,10 +83,10 @@ public sealed class VortexMigrationTests : IDisposable
         var second = Write("sub/b.pak", "second");
         var a = Write(Manifest, """{"files":[{"source":"A","relPath":"a.pak","target":""}]}""");
         var b = Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"b.pak"}]}""");
-        var package = Assert.Single(VortexMigration.Scan(Game, Report(a, a, b), Ct));
+        var package = Assert.Single(VortexMigration.Scan(Game, Report(a, a, b), Ct).Packages);
         Assert.Equal(2, package.Files.Count);
         File.WriteAllText(second, "changed while confirming");
-        await Assert.ThrowsAsync<ManagerException>(() => VortexMigration.CopyAsync(package, _temp.FullName, Ct));
+        await Assert.ThrowsAsync<ManagerException>(() => VortexMigration.CopyAsync(package, Root, Ct));
         Assert.Throws<OperationCanceledException>(() => VortexMigration.Scan(Game, Report(a), new CancellationToken(true)));
     }
 
@@ -93,7 +95,6 @@ public sealed class VortexMigrationTests : IDisposable
     [InlineData("A", "../other", "a.pak")]
     [InlineData("A", "", "sub/../a.pak")]
     [InlineData("A", "", "C:\\a.pak")]
-    [InlineData("A", "", "missing.pak")]
     public void Rejects_invalid_records(string source, string target, string relPath)
     {
         Write("a.pak", "original");
@@ -106,16 +107,16 @@ public sealed class VortexMigrationTests : IDisposable
     {
         var broken = Write(Manifest, "{");
         Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(broken), Ct));
-        var outside = Path.Combine(_temp.FullName, Manifest);
+        var outside = Path.Combine(Root, Manifest);
         File.WriteAllText(outside, """{"files":[]}""");
         Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(outside), Ct));
-        Assert.Empty(VortexMigration.Scan(Game, Report(), Ct));
+        Assert.Empty(VortexMigration.Scan(Game, Report(), Ct).Packages);
     }
 
     [Fact]
-    public void Rejects_a_mismatched_staging_marker_and_non_links()
+    public void Rejects_a_mismatched_staging_marker_and_skips_non_links()
     {
-        var staging = Directory.CreateDirectory(Path.Combine(_temp.FullName, "staging")).FullName;
+        var staging = Directory.CreateDirectory(Path.Combine(Root, "staging")).FullName;
         var marker = Path.Combine(staging, "__vortex_staging_folder");
         File.WriteAllText(marker, """{"game":"readyornot","instance":"other"}""");
         Write("a.pak", "original");
@@ -126,8 +127,99 @@ public sealed class VortexMigrationTests : IDisposable
         }));
         Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
         File.WriteAllText(marker, """{"game":"readyornot","instance":"mine"}""");
-        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
+        var found = VortexMigration.Scan(Game, Report(manifest), Ct);
+        Assert.Empty(found.Packages);
+        Assert.Equal("A", Assert.Single(found.Unusable).Source);
     }
+
+    [Theory]
+    [InlineData("symlink_activator")]
+    [InlineData("symlink_activator_elevated")]
+    public async Task Both_kinds_of_symlink_deployment_are_followed_to_the_staging_folder(string method)
+    {
+        var (root, game) = (Root, Game);
+        var staging = Path.Combine(root, "staging");
+        Directory.CreateDirectory(Path.Combine(staging, "A"));
+        Directory.CreateDirectory(game.RootPath);
+        File.WriteAllText(Path.Combine(staging, "__vortex_staging_folder"), """{"game":"readyornot","instance":"mine"}""");
+        File.WriteAllText(Path.Combine(staging, "A", "a.pak"), "staged");
+        try { File.CreateSymbolicLink(Path.Combine(game.RootPath, "a.pak"), Path.Combine(staging, "A", "a.pak")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Assert.Skip("Windows does not let this user make links."); }
+        var manifest = Path.Combine(game.RootPath, Manifest);
+        File.WriteAllText(manifest, JsonSerializer.Serialize(new
+        {
+            deploymentMethod = method, stagingPath = staging, targetPath = game.RootPath, instance = "mine",
+            files = new[] { new { source = "A", relPath = "a.pak", time = Time(Path.Combine(staging, "A", "a.pak")) } }
+        }));
+        var found = VortexMigration.Scan(game, Report(manifest), Ct);
+        Assert.Empty(found.Unusable);
+        var folder = await VortexMigration.CopyAsync(Assert.Single(found.Packages), Path.Combine(root, "copy"), Ct);
+        Assert.Equal("staged", File.ReadAllText(Path.Combine(folder, "a.pak")));
+        Assert.False(File.GetAttributes(Path.Combine(folder, "a.pak")).HasFlag(FileAttributes.ReparsePoint));
+
+        // A link that leads anywhere else is never followed.
+        File.WriteAllText(Path.Combine(root, "private.txt"), "private");
+        File.Delete(Path.Combine(game.RootPath, "a.pak"));
+        File.CreateSymbolicLink(Path.Combine(game.RootPath, "a.pak"), Path.Combine(root, "private.txt"));
+        Assert.Empty(VortexMigration.Scan(game, Report(manifest), Ct).Packages);
+    }
+
+    private static long Time(string path) => new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeSeconds() * 1000;
+
+    [Fact]
+    public void The_load_order_of_Vortex_is_kept()
+    {
+        foreach (var file in new[] { "~mods/AAB-first/z.pak", "~mods/aac-second/a.pak", "~mods/ZZZZ-last/b.pak", "sound.bank" }) Write(file, "x");
+        var manifest = Write(Manifest, """
+            {"files":[{"source":"last","relPath":"b.pak","target":"~mods/ZZZZ-last"},{"source":"second","relPath":"a.pak","target":"~mods/aac-second"},
+            {"source":"sound","relPath":"sound.bank"},{"source":"first","relPath":"z.pak","target":"~mods/AAB-first"}]}
+            """);
+        Assert.Equal(["sound", "first", "second", "last"], VortexMigration.Scan(Game, Report(manifest), Ct).Packages.Select(p => p.Source));
+    }
+
+    [Fact]
+    public void A_mod_that_is_not_complete_any_more_is_left_out_alone()
+    {
+        var good = Write("good.pak", "x");
+        var half = Write("half.pak", "x");
+        var verified = Write("verified.bank", "the original of the game");
+        File.SetLastWriteTimeUtc(verified, DateTime.UtcNow.AddDays(-30));
+        var manifest = Write(Manifest, JsonSerializer.Serialize(new
+        {
+            files = new object[]
+            {
+                new { source = "good", relPath = "good.pak", time = Time(good) },
+                new { source = "half", relPath = "gone.pak", time = 0 },
+                new { source = "half", relPath = "half.pak", time = Time(half) },
+                new { source = "verified", relPath = "verified.bank", time = Time(good) },
+            }
+        }));
+        var found = VortexMigration.Scan(Game, Report(manifest), Ct);
+        Assert.Equal("good", Assert.Single(found.Packages).Source);
+        Assert.Equal(["half", "verified"], found.Unusable.Select(u => u.Source));
+        Assert.Contains("gone.pak", found.Unusable[0].Reason);
+        Assert.Contains("Steam", found.Unusable[1].Reason);
+    }
+
+    [Fact]
+    public Task Mods_that_cannot_be_copied_are_listed_with_the_reason() => Headless.Run(async () =>
+    {
+        var manifest = Write(Manifest, """{"files":[{"source":"half","relPath":"gone.pak"}]}""");
+        var shell = new FakeShell();
+        var manager = new HookedManager { Adjust = s => s with { Game = Game, Environment = Report(manifest) } };
+        var model = new MainViewModel(manager, shell);
+        await model.StartAsync();
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Contains("half：", Assert.Single(shell.Errors).Message);
+        Assert.Empty(shell.Confirms);
+
+        Write("good.pak", "x");
+        File.WriteAllText(manifest, """{"files":[{"source":"half","relPath":"gone.pak"},{"source":"good","relPath":"good.pak"}]}""");
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Contains("另有 1 个来源", Assert.Single(shell.Confirms));
+        Assert.Contains("CommitImport", manager.Calls);
+        Assert.Contains("gone.pak", shell.Errors[^1].Message);
+    });
 
     [Fact]
     public void Personal_saves_are_not_migration_sources()
@@ -135,6 +227,6 @@ public sealed class VortexMigrationTests : IDisposable
         Directory.CreateDirectory(Game.LocalAppDataPath);
         var manifest = Path.Combine(Game.LocalAppDataPath, Manifest);
         File.WriteAllText(manifest, """{"files":[{"source":"A","relPath":"Saved/SaveGames/player.sav"}]}""");
-        Assert.Empty(VortexMigration.Scan(Game, Report(manifest), Ct));
+        Assert.Empty(VortexMigration.Scan(Game, Report(manifest), Ct).Packages);
     }
 }

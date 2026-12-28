@@ -829,5 +829,12 @@
  "靠下的生效": "Lower one wins",
  "{0}\n{1} 个 mod。点一下只看它们；选几个标签时，只显示同时带有这些标签的 mod": "{0}\n{1} {1|mod|mods}. Click to show only {1|it|them}; with several tags chosen, only mods that have all of them are shown",
  "搜索名称、标签或备注": "Search mods",
- "搜索名称、标签、来源文件和备注（Ctrl+F），按 Esc 清空": "Searches names, tags, source files and notes (Ctrl+F). Esc clears it"
+ "搜索名称、标签、来源文件和备注（Ctrl+F），按 Esc 清空": "Searches names, tags, source files and notes (Ctrl+F). Esc clears it",
+ "配置": "Configuration",
+ "用了 {0} / {1}": "{0} of {1} in use",
+ "只改方案“{0}”，其他方案不变。{1}": "Changes only the profile “{0}”; other profiles stay as they are. {1}",
+ "应用后生效。": "Takes effect after you apply.",
+ "启用并应用后生效。": "Takes effect after you enable the mod and apply.",
+ "{0} 个文件属于没有用的配置": "{0} {0|file|files} of configurations not in use",
+ "存在 mod 库里，不会放进游戏": "Kept in the mod library, not put into the game"
 }

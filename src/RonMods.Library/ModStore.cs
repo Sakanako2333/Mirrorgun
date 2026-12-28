@@ -608,7 +608,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         {
             if (dto is null || dto.Id == Guid.Empty || profiles.Any(p => p.Id == dto.Id)) { dirty = true; continue; }
             var name = string.IsNullOrWhiteSpace(dto.Name) ? Trf($"方案 {profiles.Count + 1}") : dto.Name.Trim();
-            var read = new Profile(dto.Id, name, dto.Order ?? [], (dto.Enabled ?? []).ToHashSet());
+            var read = new Profile(dto.Id, name, dto.Order ?? [], (dto.Enabled ?? []).ToHashSet()) { Choices = StoreFormat.ReadChoices(dto.Choices) };
             var fixedUp = Normalize(read, modIds, out var changed, out var unknown);
             stale += unknown;
             dirty |= changed || name != dto.Name;
@@ -642,8 +642,10 @@ public sealed partial class ModStore : IModStore, IDisposable
             if (seen.Add(id)) { order.Add(id); appended++; }
         var enabled = profile.Enabled.Where(known.Contains).ToHashSet();
         unknown += profile.Enabled.Count - enabled.Count;
-        changed = unknown > 0 || duplicates > 0 || appended > 0;
-        return changed ? profile with { Order = order, Enabled = enabled } : profile;
+        // An answer for a mod that is gone is no news for the player.
+        var choices = profile.Choices.Keys.All(known.Contains) ? profile.Choices : profile.Choices.Where(c => known.Contains(c.Key)).ToDictionary();
+        changed = unknown > 0 || duplicates > 0 || appended > 0 || !ReferenceEquals(choices, profile.Choices);
+        return changed ? profile with { Order = order, Enabled = enabled, Choices = choices } : profile;
     }
 
     /// <summary>Removes what a crash left in staging/ and trash/. Nothing outside those two folders is touched.</summary>
@@ -761,7 +763,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         var file = new ProfilesFile
         {
             Format = StoreFormat.Current,
-            Profiles = profiles.Select(p => (ProfileDto?)new ProfileDto { Id = p.Id, Name = p.Name, Order = [.. p.Order], Enabled = [.. p.Order.Where(p.Enabled.Contains)] }).ToList(),
+            Profiles = profiles.Select(p => (ProfileDto?)new ProfileDto { Id = p.Id, Name = p.Name, Order = [.. p.Order], Enabled = [.. p.Order.Where(p.Enabled.Contains)], Choices = StoreFormat.WriteChoices(p) }).ToList(),
         };
         WriteData(ProfilesName, JsonSerializer.SerializeToUtf8Bytes(file, StoreJsonContext.Readable.ProfilesFile));
     }
@@ -921,7 +923,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         if (copyFrom is { } sourceId)
         {
             var source = _profiles.FirstOrDefault(p => p.Id == sourceId) ?? throw new ArgumentException(Tr("找不到要复制的配置方案。没有新建。"), nameof(copyFrom)).ForPlayer();
-            created = new Profile(Guid.NewGuid(), name, [.. source.Order], source.Enabled.ToHashSet());
+            created = new Profile(Guid.NewGuid(), name, [.. source.Order], source.Enabled.ToHashSet()) { Choices = source.Choices };
         }
         else
         {

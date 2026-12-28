@@ -26,6 +26,11 @@ public sealed partial class ModManager
         return match.Success ? match.Groups[1].Value : null;
     }
 
+    /// <summary>The mods as the active profile sees them: with its answers to <see cref="ModPackage.Choices"/>. To be written back only by id.</summary>
+    private ModPackage[] Library() => Library(store.ActiveProfile);
+
+    private ModPackage[] Library(Profile profile) => [.. store.Mods.Select(m => m.With(profile.Choices.GetValueOrDefault(m.Id)))];
+
     private static Profile Normalize(Profile profile, IReadOnlyList<ModPackage> mods)
     {
         var known = mods.Select(m => m.Id).ToHashSet();
@@ -76,7 +81,7 @@ public sealed partial class ModManager
         var notices = new List<string>(operationNotices);
         var settings = store.Settings;
         var libraryRoot = store.LibraryRoot;
-        var mods = store.Mods.ToArray();
+        var mods = Library();
         var byId = mods.ToDictionary(m => m.Id);
         var active = Normalize(store.ActiveProfile, mods);
         var profiles = store.Profiles.Select(p => p.Id == active.Id ? active : Normalize(p, mods)).ToArray();

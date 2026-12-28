@@ -149,7 +149,7 @@ internal static class LogText
             .Concat(preview.PlayerFiles.Select(p => $"玩家的文件 {p.Action} {p.Folder}/{p.Path}")));
 
     private static string Mod(ModPackage mod) =>
-        $"“{mod.Name}” [{mod.FolderName}] 版本 {mod.Version ?? "未知"}，来源 {mod.Source.OriginalFileName}{Lines(mod.Files.Select(f => $"{(f.Selected ? "装" : "不装")} {f.Kind} {f.LibraryPath} → {f.Target}"))}";
+        $"“{mod.Name}” [{mod.FolderName}] 版本 {mod.Version ?? "未知"}，来源 {mod.Source.OriginalFileName}{Lines(mod.Files.Select(f => $"{(f.Selected ? "装" : f.Kept ? "留着" : "不装")} {f.Kind} {f.LibraryPath} → {f.Target}"))}";
 
     private static string Analysis(PackageAnalysis analysis) =>
         $"识别为“{analysis.SuggestedName}”{Lines(analysis.Files.GroupBy(f => f.Kind).Select(g => $"{g.Key}：{g.Count()} 个"))}"

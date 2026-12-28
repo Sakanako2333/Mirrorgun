@@ -375,7 +375,7 @@ public sealed partial class MainViewModel
         if (rows.Count == 1 && State is { } state)
         {
             var row = rows[0];
-            var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBehindAsync);
+            var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBehindAsync, ChooseConfigAsync);
             detail.Update(state, row.Row, row.IsEnabled, row.Status, GroupOf(row)?.Name, HighestPriorityFirst);
             Detail = detail;
         }
@@ -543,6 +543,9 @@ public sealed partial class MainViewModel
     /// "Make this one win": loads a mod directly after the one that beats it, whichever way round the list is shown.
     /// Allowed while the list is filtered, because the target is named and nothing depends on rows the player cannot see.
     /// </summary>
+    private Task ChooseConfigAsync(Guid mod, string choice, IReadOnlyCollection<string> options, Action settled) =>
+        RunLightAsync(() => _manager.ChooseConfigAsync(mod, choice, options), Tr("没有切换成功"), settled);
+
     private Task MoveBehindAsync(Guid mod, Guid winner) => SetOrderAsync(OrderMoves.Below(CurrentOrder(), mod, winner));
 
     /// <summary>

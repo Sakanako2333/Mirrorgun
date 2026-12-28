@@ -44,6 +44,7 @@ internal sealed class HookedManager : IModManager
     public async Task SetOrderAsync(IReadOnlyList<Guid> order) { await Enter("SetOrder"); await _inner.SetOrderAsync(order); }
     public async Task RenameModAsync(Guid modId, string name) { await Enter("RenameMod"); await _inner.RenameModAsync(modId, name); }
     public async Task SetNotesAsync(Guid modId, string? notes) { await Enter("SetNotes"); await _inner.SetNotesAsync(modId, notes); }
+    public async Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) { await Enter("ChooseConfig"); await _inner.ChooseConfigAsync(modId, choiceId, optionIds); }
     public async Task RemoveModAsync(Guid modId, CancellationToken ct) { await Enter("RemoveMod", ct); await _inner.RemoveModAsync(modId, ct); }
     public async Task ApplyAsync(IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter("Apply", ct); await _inner.ApplyAsync(progress, ct); }
     /// <summary>The state handed over with every apply or launch.</summary>

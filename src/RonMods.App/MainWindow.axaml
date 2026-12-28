@@ -651,6 +651,44 @@
                     </StackPanel>
                   </Border>
 
+                  <!-- Versions and parts that are in the library and can be switched -->
+                  <StackPanel Name="ConfigPanel" Spacing="8" IsVisible="{Binding HasConfigs}">
+                    <TextBlock Classes="label" Text="{l:Tr '配置'}" />
+                    <ItemsControl ItemsSource="{Binding Configs}" IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ConfigViewModel">
+                          <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <TextBlock Classes="muted" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" FontSize="13" />
+                              <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CountText}" IsVisible="{Binding IsMany}" Margin="12,0,0,0" />
+                            </Grid>
+                            <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" IsVisible="{Binding IsSingle}" HorizontalAlignment="Stretch" MaxDropDownHeight="320"
+                                      AutomationProperties.Name="{Binding Title}">
+                              <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ConfigOptionViewModel">
+                                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                                </DataTemplate>
+                              </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <ScrollViewer MaxHeight="220" IsVisible="{Binding IsMany}" HorizontalScrollBarVisibility="Disabled">
+                              <ItemsControl ItemsSource="{Binding Options}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:ConfigOptionViewModel">
+                                    <CheckBox IsChecked="{Binding IsPicked, Mode=OneWay}" Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding Title}">
+                                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                                    </CheckBox>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </ScrollViewer>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Name="ConfigHintText" Classes="caption" Text="{Binding ConfigHint}" TextWrapping="Wrap" />
+                  </StackPanel>
+
                   <!-- Sounds that only play with ronbank -->
                   <Border Name="RonbankPanel" Classes="conflict" Classes.wins="{Binding !Ronbank.Silent, FallbackValue=False}" IsVisible="{Binding HasRonbank}">
                     <StackPanel Spacing="8">

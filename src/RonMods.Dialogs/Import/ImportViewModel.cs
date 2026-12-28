@@ -421,11 +421,25 @@ public sealed partial class ImportViewModel : ObservableObject
                 _ => choices with { UseBundledLoader = true },
             }, null);
         }
-        var selected = Groups.ToDictionary(g => g.Id, g => (IReadOnlySet<string>)g.SelectedIds.ToHashSet());
-        var folders = VoiceQuestions.Where(q => q.Error is null).ToDictionary(q => q.Id, q => q.NormalizedFolder);
         var name = UpdatesExisting ? _existing!.Name : Name.Trim();
-        return new ImportDecision(new ImportChoices(name, selected, folders) { UseBundledLoader = CanUseBundledLoader && UseBundledLoader, AsPatch = _looksLikePatch && !UpdatesExisting ? AddAsPatch : null }, UpdatesExisting ? _existing!.Id : null);
+        return new ImportDecision(Answers(name) with { KeepOthers = HasGroups && KeepOthers, UseBundledLoader = CanUseBundledLoader && UseBundledLoader, AsPatch = _looksLikePatch && !UpdatesExisting ? AddAsPatch : null }, UpdatesExisting ? _existing!.Id : null);
     }
+
+    private ImportChoices Answers(string name) => new(name,
+        Groups.ToDictionary(g => g.Id, g => (IReadOnlySet<string>)g.SelectedIds.ToHashSet()),
+        VoiceQuestions.Where(q => q.Error is null).ToDictionary(q => q.Id, q => q.NormalizedFolder));
+
+    // ---- the answers that are not picked ----
+
+    private KeepPlan _keep = KeepPlan.Nothing;
+
+    /// <summary>Also keep what is not picked, so that every profile can switch to it later.</summary>
+    [ObservableProperty]
+    private bool _keepOthers = true;
+
+    /// <summary>With everything ticked there is nothing to ask; it can be taken off later all the same.</summary>
+    public bool CanKeepOthers => HasGroups && _keep.ExtraSize > 0;
+    public string KeepOthersText => Trf($"以后可以在主窗口右边直接换，不用重新导入，每个方案可以用不同的。mod 库会多占 {Format.Size(_keep.ExtraSize)}，不会放进游戏。");
 
     /// <summary>Source and destination of every file with the answers given so far.</summary>
     public FileListViewModel CreateFileList()
@@ -449,7 +463,7 @@ public sealed partial class ImportViewModel : ObservableObject
             }
             else if (!IsIncluded(file.SourcePath))
             {
-                skipped.Add(new FileListRow(source, Tr("不安装：没有选中"), false, size));
+                skipped.Add(new FileListRow(source, KeepOthers && _keep.InLibrary.Contains(file.SourcePath) ? Tr("只存进 mod 库：没有选中，以后可以换") : Tr("不安装：没有选中"), false, size));
             }
             else if (_questionByPath.TryGetValue(file.SourcePath, out var question))
             {
@@ -515,7 +529,10 @@ public sealed partial class ImportViewModel : ObservableObject
             ? Tr("现在没有选中任何可以安装的内容。")
             : Trf($"{(UpdatesExisting ? Tr("更新后包含") : Tr("将导入"))} {Format.Kinds(installed)}，共 {Format.Size(installed.Sum(f => f.Size))}。");
         BlockReason = FindBlockReason();
+        _keep = HasGroups ? ModChoices.Plan(_analysis, Answers(Name)) : KeepPlan.Nothing;
 
+        OnPropertyChanged(nameof(CanKeepOthers));
+        OnPropertyChanged(nameof(KeepOthersText));
         OnPropertyChanged(nameof(InstallCount));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(BlockReason));

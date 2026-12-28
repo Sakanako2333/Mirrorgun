@@ -432,7 +432,7 @@ public class ResetTests : TestBase
         await Start();
         await Apply();
         Assert.All(W.Engine.Installed.Values, f => Assert.True(f.Separate));
-        await M.UpdateSettingsAsync(W.State.Settings with { KeepSeparateCopies = false });
+        await M.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
         Assert.EndsWith("a.pak", Assert.Single(W.State.Preview.Steps).Target.RelativePath);
         await Apply();
         Assert.Equal([false, true], W.Engine.Installed.OrderBy(i => i.Key.RelativePath.EndsWith(".bank")).Select(i => i.Value.Separate));
@@ -483,6 +483,28 @@ public class ResetTests : TestBase
         Assert.Null(W.State.UnreachableGameFolder);
         Assert.Contains(W.State.Notices, n => n.Contains(W.Game.RootPath) && n.Contains("还装着 mod"));
         Assert.Single(W.Engine.Installed);
+    }
+
+    [Fact]
+    public async Task A_moved_game_is_not_picked_while_another_window_is_at_work()
+    {
+        var a = W.Store.Seed("A", true, ("a.pak", "X/a"));
+        await Start();
+        await Apply();
+        W.Locator.Folders.Remove(W.Game.RootPath);
+        var moved = Second();
+        W.Locator.Folders[moved.RootPath] = moved;
+        W.Engines.Moves[W.Game.RootPath] = moved.RootPath;
+        W.Probe.FailAt = "engines.TryFollow";
+        W.Probe.MakeFailure = () => new DeploymentException("另一个管理器窗口正在改动游戏文件。");
+        Assert.Contains("另一个管理器窗口", (await Assert.ThrowsAsync<ManagerException>(() => M.SetGameFolderAsync(moved.RootPath))).Message);
+        // Otherwise the mods in the moved game would belong to nobody from here on.
+        Assert.Equal(W.Game.RootPath, W.Store.Settings.GameRoot);
+
+        W.Probe.FailAt = null;
+        await M.SetGameFolderAsync(moved.RootPath);
+        Assert.Equal(moved, W.State.Game);
+        Assert.True(W.Row(a).Applied);
     }
 
     [Fact]

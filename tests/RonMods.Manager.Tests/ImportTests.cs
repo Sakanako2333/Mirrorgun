@@ -50,7 +50,7 @@ public class ImportTests : TestBase
     public async Task Import_respects_the_enable_after_import_setting()
     {
         await Start();
-        await M.UpdateSettingsAsync(W.Store.Settings with { EnableAfterImport = false });
+        await M.UpdateSettingsAsync(s => s with { EnableAfterImport = false });
         var mod = await Import(W.Archive("a.zip", ("a.pak", "X/a")));
         Assert.False(W.Row(mod).Enabled);
     }

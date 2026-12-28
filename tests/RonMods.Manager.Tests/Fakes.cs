@@ -458,6 +458,16 @@ public sealed class FakeEngines(Probe probe) : IDeploymentEngineFactory
     }
 
     public string? LastLibrary;
+    /// <summary>Another window moved the library away from here.</summary>
+    public string? Left;
+    public bool LibraryLeft(string libraryRoot) => Left == libraryRoot;
+    public bool Held;
+    public IDisposable HoldGameFolders(CancellationToken ct)
+    {
+        probe.Hit("engines.Hold");
+        if (Held) throw new DeploymentException("另一个管理器窗口正在改动游戏文件。");
+        return new MemoryStream();
+    }
     /// <summary>Old folder -> new folder that the records may follow.</summary>
     public Dictionary<string, string> Moves { get; } = [];
     public bool HasInstalledFiles(string gameRoot) { probe.Hit("engines.HasInstalledFiles"); return ByRoot.TryGetValue(gameRoot, out var engine) && engine.Installed.Count > 0; }
@@ -490,6 +500,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     /// <summary>What is wrong on the disk besides a missing folder.</summary>
     public string? Problem;
     public bool IsOtherLibrary { get; set; }
+    public bool MoveUnfinished { get; set; }
     private bool _ready = true;
     private string? Diagnose() => Problem ?? ((_mods.Count > 0 && !Directory.Exists(Path.Combine(LibraryRoot, "mods"))) || (Loader is not null && !Directory.Exists(LibraryRoot))
         ? $"找不到 mod 库文件夹 {LibraryRoot}。请接好硬盘后点“刷新”。" : null);
@@ -509,6 +520,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     public void Load()
     {
         probe.Hit("store.Load");
+        MoveUnfinished = false;
         _ready = Diagnose() is null;
         if (_profiles.Count > 0) return;
         var profile = new Profile(Guid.NewGuid(), "默认", [], new HashSet<Guid>());

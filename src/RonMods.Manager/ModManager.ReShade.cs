@@ -203,15 +203,18 @@ public sealed partial class ModManager
             ? preview with { NextPreset = preset } : preview;
 
     /// <summary>The mods are in the game by now, so whatever goes wrong here is only a notice.</summary>
-    private static void ChoosePreset(Op op, IDeploymentEngine engine, Wanted wanted, bool newPresets)
+    /// <returns>True when the preset is the current one now.</returns>
+    private static bool ChoosePreset(Op op, IDeploymentEngine engine, Wanted wanted, bool newPresets)
     {
-        if (PresetOf(wanted) is not { } preset) return;
+        if (PresetOf(wanted) is not { } preset) return false;
         if (wanted.Files.Any(f => f.Kind == FileKind.ReShadeCore))
         {
-            if (engine.ChooseReShadePreset(preset) is { } warning) op.Notices.Add(warning);
+            if (engine.ChooseReShadePreset(preset) is not { } warning) return true;
+            op.Notices.Add(warning);
         }
         else if (newPresets && wanted.ReShade == ReShadeFound.ByHand)
             op.Notices.Add(Trf($"预设已经放进游戏的 {ReShadePaths.PresetsName} 文件夹。游戏里的 ReShade 不是管理器装的，管理器不会改它的设置，请进游戏按 Home 键，自己选这个预设。"));
+        return false;
     }
 
     private void AddReShadeNotices(List<string> notices, ReShadeStatus reShade, Wanted? wanted, DeploymentPreview? preview)

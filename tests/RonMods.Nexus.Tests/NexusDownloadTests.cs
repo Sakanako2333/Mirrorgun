@@ -41,6 +41,8 @@ public sealed class NexusDownloadTests : IDisposable, INexusLogins
 
     private sealed class Stream(byte[] first, Exception? end) : MemoryStream(first)
     {
+        // Otherwise the content would work out its length and announce it.
+        public override bool CanSeek => false;
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             var read = await base.ReadAsync(buffer, ct);
@@ -75,6 +77,9 @@ public sealed class NexusDownloadTests : IDisposable, INexusLogins
         Assert.Empty(Directory.Exists(_folder) ? Directory.GetFileSystemEntries(_folder) : []);
         return e;
     }
+
+    /// <param name="sizes">The part of the answer that tells the size, e.g. <c>,"size_kb":195</c>.</param>
+    private void Describe(string sizes) => _api.Answers["/v1/games/readyornot/mods/3063/files/777.json"] = () => Json($$"""{"file_name":"{{Name}}"{{sizes}}}""");
 
     private void Refuse(HttpStatusCode code) => _api.Answers["/v1/games/readyornot/mods/3063/files/777/download_link.json"] = () => new(code);
 
@@ -201,6 +206,73 @@ public sealed class NexusDownloadTests : IDisposable, INexusLogins
         // Nexus rounds the other number, so that one proves nothing.
         _api.Answers["/v1/games/readyornot/mods/3063/files/777.json"] = () => Json($$"""{"file_name":"{{Name}}","size_kb":190,"size_in_bytes":null}""");
         Assert.True(File.Exists(await Fetch()));
+    }
+
+    [Fact]
+    public async Task More_than_the_exact_size_is_stopped_and_not_called_a_full_disk()
+    {
+        // Announced: nothing is written, and the other server is asked too.
+        _files.Answers["one.example"] = _files.Answers["two.example"] = () => Bytes([.. Zip, 0]);
+        var steps = new Steps();
+        var e = await Assert.ThrowsAsync<NexusException>(() => Fetch(progress: steps));
+        Assert.Equal(NexusError.Offline, e.Error);
+        Assert.Contains("比 Nexus 标明的大", e.Message);
+        Assert.DoesNotContain("空间不够", e.Message);
+        Assert.All(steps.All, s => Assert.Equal(0, s.Done));
+        Assert.Equal(["one.example", "two.example"], _files.Asked.Select(r => r.RequestUri!.Host));
+        Assert.Empty(Directory.GetFileSystemEntries(_folder));
+        // Not announced: it is noticed on the way, so it does not start again. A server that never ends would run into the silence otherwise.
+        _files.Asked.Clear();
+        _files.Answers["one.example"] = () => Broken([.. Zip, 0], null);
+        Assert.Contains("比 Nexus 标明的大", (await Fails(NexusError.Offline)).Message);
+        Assert.Equal("one.example", _files.Asked.Single().RequestUri!.Host);
+    }
+
+    [Fact]
+    public async Task The_next_server_helps_when_the_first_announces_too_much()
+    {
+        _files.Answers["one.example"] = () => Bytes([.. Zip, 0]);
+        Assert.Equal(Zip, File.ReadAllBytes(await Fetch()));
+        Assert.Equal(["one.example", "two.example"], _files.Asked.Select(r => r.RequestUri!.Host));
+        Assert.Single(Directory.GetFiles(_folder, "*", SearchOption.AllDirectories));
+    }
+
+    [Theory]
+    [InlineData(195)] // 1024 bytes, rounded down
+    [InlineData(196)] // 1024 bytes, rounded up
+    [InlineData(200)] // 1000 bytes
+    public async Task A_rounded_size_lets_the_right_file_through_and_stops_a_far_bigger_one(int kb)
+    {
+        Describe($",\"size_kb\":{kb}");
+        Assert.Equal(Zip, File.ReadAllBytes(await Fetch()));
+        Directory.Delete(_folder, recursive: true);
+        var big = new byte[3 << 20];
+        foreach (var answer in new Func<HttpResponseMessage>[] { () => Bytes(big), () => Broken(big, null) })
+        {
+            _files.Answers["one.example"] = _files.Answers["two.example"] = answer;
+            Assert.Contains("比 Nexus 标明的大", (await Fails(NexusError.Offline)).Message);
+        }
+    }
+
+    [Fact]
+    public async Task Without_a_size_only_the_free_space_counts()
+    {
+        Describe("");
+        var big = new byte[3 << 20];
+        _files.Answers["one.example"] = () => Bytes(big);
+        Assert.Equal(big.Length, new FileInfo(await Fetch()).Length);
+    }
+
+    [Fact]
+    public async Task A_disk_that_is_smaller_than_the_limit_is_still_called_full()
+    {
+        // The rounded size fits, the file itself does not.
+        Describe(",\"size_kb\":190");
+        _free = Zip.Length - 1;
+        Assert.Contains("空间不够", (await Fails(NexusError.NotSaved)).Message);
+        _files.Answers["one.example"] = () => Broken(Zip, null);
+        Assert.Contains("空间不够", (await Fails(NexusError.NotSaved)).Message);
+        Assert.All(_files.Asked, r => Assert.Equal("one.example", r.RequestUri!.Host));
     }
 
     [Fact]

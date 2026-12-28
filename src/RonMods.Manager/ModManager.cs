@@ -152,7 +152,8 @@ public sealed partial class ModManager(
     private void LoadStores(List<string> notices)
     {
         store.LibraryMoved = engines.FollowMovedLibrary;
-        store.Load();
+        // A move that was interrupted is settled now: that rewrites records and deletes a folder, so no other window may be at work.
+        using (store.MoveUnfinished ? engines.HoldGameFolders(CancellationToken.None) : null) store.Load();
         notices.AddRange(store.LoadWarnings);
         LoadGroups(notices);
     }

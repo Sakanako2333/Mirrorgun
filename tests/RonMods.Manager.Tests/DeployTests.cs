@@ -47,6 +47,32 @@ public class DeployTests : TestBase
     }
 
     [Fact]
+    public async Task Cancelling_the_launch_after_the_changes_are_in_says_so()
+    {
+        var a = W.Store.Seed("A", true, ("a.pak", "X/a"));
+        await Start();
+        // The engine reports its last step when nothing can be undone any more.
+        async Task Launch()
+        {
+            using var cancel = new CancellationTokenSource();
+            await M.ApplyAndLaunchAsync(new Now(cancel.Cancel), cancel.Token);
+        }
+        await Assert.ThrowsAsync<LaunchCancelledException>(Launch);
+        Assert.Equal(0, W.Locator.Launched);
+        Assert.Single(W.Engine.Installed);
+        Assert.True(W.Row(a).Applied);
+        Assert.Equal(0, W.State.PendingChanges);
+
+        // Cancelled before anything was done, it is an ordinary cancellation.
+        await M.SetEnabledAsync([a.Id], false);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => M.ApplyAndLaunchAsync(null, new CancellationToken(true)));
+        Assert.IsNotType<LaunchCancelledException>(error);
+        Assert.Single(W.Engine.Installed);
+    }
+
+    private sealed class Now(Action act) : IProgress<OperationProgress> { public void Report(OperationProgress value) => act(); }
+
+    [Fact]
     public async Task Restore_all_empties_the_game_and_keeps_library_and_profile()
     {
         var a = W.Store.Seed("A", true, ("a.pak", "X/a"));
@@ -316,6 +342,29 @@ public class DeployTests : TestBase
     }
 
     [Fact]
+    public async Task Settings_saved_at_the_same_time_do_not_take_each_other_back()
+    {
+        await Start();
+        // The second one is asked for while the first is still on its way, as after closing the settings quickly.
+        using var writing = new ManualResetEventSlim();
+        using var asked = new ManualResetEventSlim();
+        W.Probe.OnHit = call =>
+        {
+            if (call != "store.SaveSettings" || writing.IsSet) return;
+            writing.Set();
+            Assert.True(asked.Wait(TimeSpan.FromSeconds(30)));
+        };
+        var first = M.UpdateSettingsAsync(s => s with { EnableAfterImport = false });
+        Assert.True(writing.Wait(TimeSpan.FromSeconds(30), Ct));
+        Assert.True(W.State.Settings.EnableAfterImport);
+        var second = M.UpdateSettingsAsync(s => s with { HighestPriorityFirst = true });
+        asked.Set();
+        await Task.WhenAll(first, second);
+        Assert.False(W.State.Settings.EnableAfterImport);
+        Assert.True(W.State.Settings.HighestPriorityFirst);
+    }
+
+    [Fact]
     public async Task Settings_update_cannot_change_what_other_operations_own()
     {
         W.Store.Seed("A", true, ("a.pak", "X/a"));
@@ -323,13 +372,13 @@ public class DeployTests : TestBase
         await Apply();
         var active = W.Store.Settings.ActiveProfileId;
 
-        await M.UpdateSettingsAsync(new AppSettings { EnableAfterImport = false, GameRoot = "/elsewhere", LastDeployedBuildId = "1" });
+        await M.UpdateSettingsAsync(_ => new AppSettings { EnableAfterImport = false, GameRoot = "/elsewhere", LastDeployedBuildId = "1" });
         Assert.False(W.State.Settings.EnableAfterImport);
         Assert.Equal(W.Game.RootPath, W.State.Settings.GameRoot);
         Assert.Equal("100", W.State.Settings.LastDeployedBuildId);
         Assert.Equal(active, W.State.Settings.ActiveProfileId);
 
-        var error = await Assert.ThrowsAsync<ManagerException>(() => M.UpdateSettingsAsync(W.Store.Settings with { LibraryRoot = Path.Combine(W.Root, "lib2") }));
+        var error = await Assert.ThrowsAsync<ManagerException>(() => M.UpdateSettingsAsync(s => s with { LibraryRoot = Path.Combine(W.Root, "lib2") }));
         Assert.Contains("移除所有 mod", error.Message);
         Assert.Null(W.Store.Settings.LibraryRoot);
     }

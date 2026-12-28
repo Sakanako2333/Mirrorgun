@@ -36,16 +36,21 @@ public sealed class ProgramUpdates : IProgramUpdates
         (_base, _publicKey, _programFolder, _current, _clock, _silence) = (address.TrimEnd('/'), publicKey, programFolder, current, clock, silence);
         JustInstalled = start.Installed;
         TakenBack = start.TakenBack;
-        Ready = Newer(_folder.ReadReady())?.ToRelease();
+        _ready = Newer(_folder.ReadReady())?.ToRelease();
         _found = Newer(_folder.ReadFound());
     }
 
     private ReleaseInfo? _found;
+    private ProgramRelease? _ready;
 
     internal static Version OwnVersion => typeof(ProgramUpdates).Assembly.GetName().Version is { } v ? new Version(v.Major, v.Minor, v.Build) : new Version(0, 0, 0);
 
     public string CurrentVersion => _current.ToString(3);
-    public ProgramRelease? Ready { get; private set; }
+    /// <summary>
+    /// Not one that did not start: it may still lie there because it could not be deleted, or another window tried it since
+    /// this one was opened. It would only be refused.
+    /// </summary>
+    public ProgramRelease? Ready => _ready is { } ready && _folder.Memory.Failed != ready.Version ? ready : null;
     public ProgramRelease? Available => _found is { } found && _folder.Memory.Failed != found.Version ? found.ToRelease() : null;
     public ProgramRelease? JustInstalled { get; }
     public string? TakenBack { get; }
@@ -87,9 +92,8 @@ public sealed class ProgramUpdates : IProgramUpdates
     public Task<ProgramRelease> DownloadAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => ReportingAsync(async () =>
     {
         if (_found is not { } info) throw Failed(Tr("还没有找到新版本"));
-        // One that did not start here before is tried again: the player wants it.
-        if (_folder.Memory is { Failed: not null } memory) _folder.Memory = memory with { Failed = null };
-        if (Newer(_folder.ReadReady()) is { } waiting && waiting.Sha256 == info.Sha256) return Ready = waiting.ToRelease();
+        TryAgain(info);
+        if (Newer(_folder.ReadReady()) is { } waiting && waiting.Sha256 == info.Sha256) return _ready = waiting.ToRelease();
         try
         {
             Directory.CreateDirectory(_folder.Incoming);
@@ -99,6 +103,12 @@ public sealed class ProgramUpdates : IProgramUpdates
         }
         finally { _folder.ClearIncoming(); }
     }, ct);
+
+    /// <summary>One that did not start here before is tried again: the player wants it. Asking for another one does not bring it back.</summary>
+    private void TryAgain(ReleaseInfo info)
+    {
+        if (_folder.Memory is var memory && memory.Failed == info.Version) _folder.Memory = memory with { Failed = null };
+    }
 
     private static async Task<T> ReportingAsync<T>(Func<Task<T>> work, CancellationToken ct)
     {
@@ -116,7 +126,7 @@ public sealed class ProgramUpdates : IProgramUpdates
     {
         if (_folder.ReadPackage(path) is not { } info) throw Failed(Tr("这个压缩包没有通过签名核对，不是正式发布的 Mirrorgun"));
         if (Newer(info) is null) return null;
-        if (_folder.Memory is { Failed: not null } memory) _folder.Memory = memory with { Failed = null };
+        TryAgain(info);
         try { return await TakeAsync(path, info, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { throw Failed(Trf($"保存更新文件时出错：{e.Message}"), e); }
         finally { _folder.ClearIncoming(); }
@@ -128,7 +138,7 @@ public sealed class ProgramUpdates : IProgramUpdates
         try { right = await Task.Run(() => _folder.Take(zip, info, ct), ct).ConfigureAwait(false); }
         catch (InvalidDataException) { right = false; }
         if (!right) throw Failed(Tr("更新文件和作者发布的不一致，已经丢掉"));
-        return Ready = info.ToRelease();
+        return _ready = info.ToRelease();
     }
 
     private async Task<byte[]> SmallAsync(string name, CancellationToken ct)

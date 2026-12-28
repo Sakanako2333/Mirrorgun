@@ -46,6 +46,12 @@ public interface IModStore
     /// </summary>
     void MoveLibrary(string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>
+    /// A move was interrupted. The next <see cref="Load"/> rewrites records or deletes one of the two folders, so no other window
+    /// may work in a game folder meanwhile (<see cref="IDeploymentEngineFactory.HoldGameFolders"/>).
+    /// </summary>
+    bool MoveUnfinished => false;
+
     /// <summary>Empty folder on the library drive to extract into; hand it to <see cref="AddMod"/> afterwards.</summary>
     string CreateStagingFolder();
 

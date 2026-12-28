@@ -441,6 +441,64 @@ public class MainViewModelTests
         await apply;
     });
 
+    [Fact]
+    public Task Closing_waits_for_what_shows_no_progress() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        var gate = new TaskCompletionSource();
+        manager.Before = (call, _) => call == "DeleteTag" ? gate.Task : Task.CompletedTask;
+        _shell.Confirm = true;
+        var delete = model.DeleteTagCommand.ExecuteAsync(model.Tags[0]);
+        Assert.Contains("DeleteTag", manager.Calls);
+        Assert.False(model.IsBusy);
+        Assert.False(model.CanCloseNow);
+        var close = model.PrepareCloseAsync();
+        await Headless.Settle();
+        Assert.False(close.IsCompleted);
+        gate.SetResult();
+        Assert.True(await close);
+        Assert.True(model.CanCloseNow);
+        await delete;
+    });
+
+    [Fact]
+    public Task Closing_also_waits_for_what_was_started_while_it_waited() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        var (saving, deleting) = (new TaskCompletionSource(), new TaskCompletionSource());
+        manager.Before = (call, _) => call switch { "UpdateSettings" => saving.Task, "DeleteTag" => deleting.Task, _ => Task.CompletedTask };
+        _shell.Confirm = true;
+        var theme = model.ToggleThemeCommand.ExecuteAsync(null);
+        // Light or dark counts as well.
+        Assert.False(model.CanCloseNow);
+        var close = model.PrepareCloseAsync();
+        var delete = model.DeleteTagCommand.ExecuteAsync(model.Tags[0]);
+        saving.SetResult();
+        await Headless.WaitFor(() => manager.Calls.Contains("DeleteTag"), "the tag being deleted");
+        await Headless.Settle();
+        Assert.False(close.IsCompleted);
+        deleting.SetResult();
+        Assert.True(await close);
+        Assert.True(model.CanCloseNow);
+        await theme;
+        await delete;
+    });
+
+    [Fact]
+    public Task Cancelling_the_launch_too_late_says_that_the_changes_are_in() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        _shell.Confirm = true;
+        manager.Before = (call, _) => call == "ApplyAndLaunch" ? Task.FromException(new LaunchCancelledException()) : Task.CompletedTask;
+        await model.LaunchCommand.ExecuteAsync(null);
+        Assert.Contains("ApplyAndLaunch", manager.Calls);
+        Assert.Contains("已经应用", model.ResultText);
+        Assert.Empty(_shell.Errors);
+        manager.Before = (call, _) => call == "ApplyAndLaunch" ? Task.FromException(new OperationCanceledException()) : Task.CompletedTask;
+        await model.LaunchCommand.ExecuteAsync(null);
+        Assert.Equal("已取消。", model.ResultText);
+    });
+
     // ---- remove, profiles, first run, notices ----
 
     [Fact]

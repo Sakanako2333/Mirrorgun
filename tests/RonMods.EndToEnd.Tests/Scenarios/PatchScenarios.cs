@@ -421,9 +421,9 @@ public sealed class PatchScenarios
         await ApplyAndLook(null);
         await world.EnableAsync(patch);
         await ApplyAndLook("ja");
-        await world.Manager.UpdateSettingsAsync(world.State.Settings with { KeepSeparateCopies = true });
+        await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = true });
         await ApplyAndLook("ja", shared: false);
-        await world.Manager.UpdateSettingsAsync(world.State.Settings with { KeepSeparateCopies = false });
+        await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
         await ApplyAndLook("ja");
 
         // The next patch takes the place of the files that are in the game right now.

@@ -228,6 +228,19 @@ public interface IDeploymentEngineFactory
     /// </summary>
     bool TryFollowMovedGame(string oldGameRoot, GameInstall newGame, string libraryRoot) => false;
 
+    /// <summary>
+    /// Until it is disposed no window changes the files of any game folder, and none puts originals into the library. Waits as long
+    /// as every run does. Not to be held while an engine of this window is to run: that needs the same lock.
+    /// </summary>
+    /// <exception cref="DeploymentException">Another window is at work.</exception>
+    IDisposable? HoldGameFolders(CancellationToken ct) => null;
+
+    /// <summary>
+    /// The last move of the library, by any window, left this folder. A window that still uses it has to read the settings again,
+    /// even when the folder looks complete: its marker may have been in use when the rest was deleted.
+    /// </summary>
+    bool LibraryLeft(string libraryRoot) => false;
+
     /// <summary>An interrupted run still needs the library where it is. Its folder must not be moved then.</summary>
     bool HasInterruptedRuns => false;
 

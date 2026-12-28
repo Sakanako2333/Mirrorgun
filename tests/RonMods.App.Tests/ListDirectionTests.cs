@@ -22,7 +22,7 @@ public class ListDirectionTests
     {
         var manager = new HookedManager(options);
         await manager.StartAsync(TestContext.Current.CancellationToken);
-        if (highestFirst) await manager.UpdateSettingsAsync(manager.State!.Settings with { HighestPriorityFirst = true });
+        if (highestFirst) await manager.UpdateSettingsAsync(s => s with { HighestPriorityFirst = true });
         var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
         await model.StartAsync();
         manager.Calls.Clear();
@@ -292,7 +292,7 @@ public class ListDirectionTests
     {
         var manager = new HookedManager(options);
         await manager.StartAsync(TestContext.Current.CancellationToken);
-        await manager.UpdateSettingsAsync(manager.State!.Settings with { HighestPriorityFirst = highestFirst });
+        await manager.UpdateSettingsAsync(s => s with { HighestPriorityFirst = highestFirst });
         var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();
         await Headless.WaitFor(() => window.Model.State is not null, "start");

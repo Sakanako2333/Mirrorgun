@@ -498,6 +498,7 @@
  "没有启动成功": "Could not launch",
  "改动已应用，游戏正在启动。": "The changes were applied. The game is starting.",
  "游戏正在启动。": "The game is starting.",
+ "已取消启动游戏。改动在取消之前已经应用好了。": "Starting the game was cancelled. The changes had already been applied before that.",
  "移除游戏里的所有 mod？\n本工具放进游戏目录的文件都会移出，被替换的原文件会放回去。mod 库保留。\n之后会切换到空方案“": "Remove all mods from the game?\nAll files that Mirrorgun put into the game folder are moved out, and the original files they replaced are put back. The mod library is kept.\nAfter that, Mirrorgun switches to the empty profile “",
  "”（名字被占用时叫“": "” (if the name is taken: “",
  " 2”），原来的方案不变，切回去就能重新启用。": " 2”). Your previous profile does not change; switch back to it to enable the mods again.",

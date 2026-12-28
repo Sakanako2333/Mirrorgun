@@ -148,6 +148,96 @@ public sealed class UpdateTests : IDisposable
         Assert.True(Swap(Greets).Install());
     }
 
+    /// <summary>What lies there can be read but not deleted, until this is disposed.</summary>
+    private static IDisposable Hold(string folder)
+    {
+        if (OperatingSystem.IsWindows()) return new Held([.. Directory.GetFiles(folder).Select(f => new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read))], null);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        return new Held([], folder);
+    }
+
+    private sealed class Held(FileStream[] files, string? folder) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var file in files) file.Dispose();
+            if (folder is not null && !OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact(DisplayName = "打不开的新版没能删掉时也不再提示，下次启动再删；用户自己要再试还是可以")]
+    public async Task A_failed_version_that_is_still_there_is_not_offered()
+    {
+        var release = Release("0.6.1");
+        Publish("0.6.1", release);
+        await FetchAsync();
+        var waiting = Path.Combine(Data, "update", "waiting");
+        using (Hold(waiting))
+        {
+            Assert.False(Swap((_, _) => null).Install());
+            Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
+            Assert.Null(Updates().Ready);
+            Assert.Equal(UpdateStart.Nothing, Swap(Greets).OnStart([]));
+            Assert.Null(Updates().Ready);
+            Assert.True(File.Exists(Path.Combine(waiting, "Mirrorgun.exe")));
+            // "Check for updates" takes what is there, and it goes on waiting after a start.
+            await FetchAsync();
+            Swap(Greets).OnStart([]);
+            Assert.Equal("0.6.1", Updates().Ready?.Version);
+            Assert.False(Swap((_, _) => null).Install("0.6.1"));
+        }
+        Assert.True(Directory.Exists(waiting));
+        Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
+        Assert.False(Directory.Exists(waiting));
+        Assert.Null(Updates().Ready);
+        // The same with the package dropped on the window.
+        var zip = Path.Combine(_root, "Mirrorgun-0.6.1.zip");
+        File.WriteAllBytes(zip, release.Zip);
+        await Updates().TakePackageAsync(zip, Ct);
+        Swap(Greets).OnStart([]);
+        Assert.Equal("0.6.1", Updates().Ready?.Version);
+        Assert.True(Swap(Greets).Install("0.6.1"));
+        Assert.Equal("program 0.6.1", File.ReadAllText(Exe));
+    }
+
+    [Fact(DisplayName = "一个窗口装新版没成功，另一个早就开着的窗口也不再提示它")]
+    public async Task A_window_that_is_open_drops_a_version_that_another_one_tried()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await FetchAsync();
+        var open = Updates();
+        Assert.Equal("0.6.1", open.Ready?.Version);
+        Assert.False(Swap((_, _) => null).Install("0.6.1"));
+        Assert.Null(open.Ready);
+        // The player can still ask for it there.
+        await open.CheckAsync(Ct);
+        await open.DownloadAsync(null, Ct);
+        Assert.Equal("0.6.1", open.Ready?.Version);
+    }
+
+    [Fact(DisplayName = "旧程序还没换回来、或者下载别的版本没成功时，也不会又提示打不开的那个")]
+    public async Task A_failed_version_is_not_offered_while_other_things_go_wrong()
+    {
+        Publish("0.6.1", Release("0.6.1"));
+        await FetchAsync();
+        using (Hold(Path.Combine(Data, "update", "waiting")))
+        {
+            Assert.False(Swap((program, _) => { File.Delete(program); Directory.CreateDirectory(program); File.WriteAllText(Path.Combine(program, "held"), ""); return null; }).Install());
+            Assert.Equal("0.6.1", Swap(Greets).OnStart([]).TakenBack);
+            Assert.Null(Updates().Ready);
+            Directory.Delete(Exe, true);
+            Swap(Greets).OnStart([]);
+            AssertOldProgram();
+            // Asking for 0.6.2 is not asking for 0.6.1 again.
+            Publish("0.6.2", Release("0.6.2"));
+            await Assert.ThrowsAsync<ManagerException>(FetchAsync);
+            Assert.Null(Updates().Ready);
+        }
+        Swap(Greets).OnStart([]);
+        await FetchAsync();
+        Assert.Equal("0.6.2", Updates().Ready?.Version);
+    }
+
     [Fact(DisplayName = "打不开的版本之后又有新的，照常提示")]
     public async Task The_next_version_is_offered_again()
     {

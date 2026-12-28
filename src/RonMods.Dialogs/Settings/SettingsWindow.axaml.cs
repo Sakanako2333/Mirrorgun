@@ -12,6 +12,7 @@ public sealed partial class SettingsWindow : DialogWindow, ISettingsHost
     private readonly SettingsViewModel? _model;
     private readonly IModManager? _manager;
     private readonly Func<Uri, Task<bool>>? _openPage;
+    private bool _closeWhenWritten;
 
     public SettingsWindow() => InitializeComponent();
 
@@ -29,6 +30,10 @@ public sealed partial class SettingsWindow : DialogWindow, ISettingsHost
         _model.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SettingsViewModel.IsRestoring)) ScrollTo(RestoreSection);
+            if (e.PropertyName != nameof(SettingsViewModel.IsBusy) || !_closeWhenWritten || _model.IsBusy) return;
+            _closeWhenWritten = false;
+            // What went wrong has to be read first.
+            if (!_model.HasFailed) Close();
         };
     }
 
@@ -43,7 +48,11 @@ public sealed partial class SettingsWindow : DialogWindow, ISettingsHost
     {
         base.OnClosing(e);
         // Only the player's own closing is held back, never a shutdown.
-        if ((_model is { IsRestoring: true } or { IsPuttingBack: true }) && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true;
+        if (e.CloseReason != WindowCloseReason.WindowClosing) return;
+        // What a restore did is told here.
+        if (_model is { IsRestoring: true } or { IsPuttingBack: true }) e.Cancel = true;
+        // Over in a moment, and the main window may be closed right after this one.
+        else if (_model is { IsWriting: true }) e.Cancel = _closeWhenWritten = true;
     }
 
     private static void ScrollTo(Control target) => Avalonia.Threading.Dispatcher.UIThread.Post(target.BringIntoView, Avalonia.Threading.DispatcherPriority.Background);

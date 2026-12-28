@@ -111,7 +111,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         Directory.CreateDirectory(_paths.DataRoot);
         using var storeLock = AcquireLock();
         if (_loaded && !_ready) Dispose(); // the staging lock was opened on a drive that has been away since
-        LoadLocked();
+        LoadLocked(OpenMove.Settle);
     }
 
     public string? LibraryProblem => !_loaded ? Tr("mod 库还没有读取。")
@@ -153,7 +153,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         LoadLocked();
     }
 
-    private void LoadLocked()
+    private void LoadLocked(OpenMove openMove = OpenMove.Leave)
     {
         var warnings = new List<string>();
 
@@ -196,7 +196,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             if (ReadLoader(kind, kind.EntryIn(libraryFile), warnings, ref libraryDirty) is { } recorded) loaders[kind] = recorded;
 
         var settingsDirty = false;
-        FollowMove(ref settings, settingsFile?.LibraryId, warnings, ref settingsDirty);
+        FollowMove(openMove, ref settings, settingsFile?.LibraryId, warnings, ref settingsDirty);
         LocateLibrary(ref settings, settingsFile?.LibraryId, mods.Count > 0 || loaders.Count > 0, warnings, ref settingsDirty);
         _parkedDone.Clear();
         if (_ready)
@@ -302,6 +302,8 @@ public sealed partial class ModStore : IModStore, IDisposable
                     : Trf($"无法创建 mod 库文件夹 {root}（{e.Message}）。请检查这个位置是否可写，或在设置里选择另一个文件夹。");
             }
         }
+        // Another window moved the library: our lock file would keep the old folder in use, and protects nothing in the new one.
+        if (_stagingLock is { } held && !SafeFolders.SamePath(Path.GetDirectoryName(held.Name)!, StagingRoot)) Dispose();
         var problem = Diagnose();
         _ready = problem is null;
         if (problem is not null) warnings.Add(problem);

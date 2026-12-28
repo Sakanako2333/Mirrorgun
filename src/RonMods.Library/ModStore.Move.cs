@@ -7,7 +7,8 @@ namespace RonMods.Library;
 
 /// <summary>
 /// library-move.json in the data folder, from before the first change until the new place is in the settings. Which of
-/// the two folders is the library follows from the markers: the new one only gets its name when it is complete.
+/// the two folders is the library follows from the markers: the new one only gets its name when it is complete. A copy
+/// becomes the library only when the settings name it: until then the old one is complete too, and other windows use it.
 /// </summary>
 internal sealed class LibraryMoveFile
 {
@@ -16,6 +17,8 @@ internal sealed class LibraryMoveFile
     [JsonPropertyName("to")] public string? To { get; set; }
     [JsonPropertyName("libraryId")] public Guid LibraryId { get; set; }
     [JsonPropertyName("copied")] public bool Copied { get; set; }
+    /// <summary>The old folder stays the library, and the copy is only there to be deleted.</summary>
+    [JsonPropertyName("back")] public bool Back { get; set; }
 }
 
 public sealed partial class ModStore
@@ -24,7 +27,19 @@ public sealed partial class ModStore
     private const string ProgramName = "Mirrorgun.exe";
     private LibraryMoveFile? _moveDone;
 
+    /// <summary>What reading everything does about library-move.json.</summary>
+    private enum OpenMove
+    {
+        /// <summary>Nothing: settling needs the lock of the engine runs, which only the callers of Load and MoveLibrary hold.</summary>
+        Leave,
+        /// <summary>It was interrupted.</summary>
+        Settle,
+        /// <summary>It is the move that is running right now.</summary>
+        GoOn,
+    }
+
     public LibraryMoved? LibraryMoved { get; set; }
+    public bool MoveUnfinished => File.Exists(DataFile(MoveName));
 
     /// <summary>Tests have one drive only.</summary>
     internal bool AlwaysCopy { get; set; }
@@ -68,7 +83,7 @@ public sealed partial class ModStore
         if (copy) RequireSpace(from, to);
         Dispose(); // the staging lock would keep the folder in its place
         var note = new LibraryMoveFile { Format = StoreFormat.Current, From = from, To = to, LibraryId = id, Copied = copy };
-        AtomicFile.Write(DataFile(MoveName), JsonSerializer.SerializeToUtf8Bytes(note, StoreJsonContext.Readable.LibraryMoveFile), null, Retry);
+        WriteMove(note);
         try
         {
             Fault?.Invoke("move:noted");
@@ -91,7 +106,9 @@ public sealed partial class ModStore
             if (e is OperationCanceledException or InvalidOperationException) throw;
             throw new IOException(Trf($"mod 库没有搬成，还在原来的位置 {from}：{e.Message} 可以关掉正在使用这些文件的程序后再试。"), e).ForPlayer();
         }
-        LoadLocked();
+        try { LoadLocked(OpenMove.GoOn); }
+        // An IOException makes the manager load again. If this window went on with a copy that the settings do not name, the next start would delete what it put there.
+        catch (UnauthorizedAccessException e) { throw new IOException(e.Message, e); }
     }
 
     private void RequireSpace(string from, string to)
@@ -150,6 +167,9 @@ public sealed partial class ModStore
 
     private static bool IsTemporary(string root, string path) => Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar)[0] is "staging" or "trash";
 
+    private void WriteMove(LibraryMoveFile move) =>
+        AtomicFile.Write(DataFile(MoveName), JsonSerializer.SerializeToUtf8Bytes(move, StoreJsonContext.Readable.LibraryMoveFile), null, Retry);
+
     private LibraryMoveFile? ReadMove()
     {
         try
@@ -164,22 +184,39 @@ public sealed partial class ModStore
     {
         try
         {
-            if (Directory.Exists(Unfinished(move.To!))) SafeFolders.DeleteChild(Unfinished(move.To!), Path.GetDirectoryName(move.To!)!);
+            if (Directory.Exists(Unfinished(move.To!)))
+            {
+                File.Delete(Path.Combine(Unfinished(move.To!), LibraryLocation.MarkerFileName));
+                SafeFolders.DeleteChild(Unfinished(move.To!), Path.GetDirectoryName(move.To!)!);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { /* wiped before the next copy */ }
         File.Delete(DataFile(MoveName));
     }
 
     /// <summary>
-    /// Before the library is looked for: goes on with an interrupted move, and notices when the player moved the
+    /// Before the library is looked for: goes on or back with an interrupted move, and notices when the player moved the
     /// program folder with the library in it.
     /// </summary>
-    private void FollowMove(ref AppSettings settings, Guid? recordedId, List<string> warnings, ref bool settingsDirty)
+    private void FollowMove(OpenMove openMove, ref AppSettings settings, Guid? recordedId, List<string> warnings, ref bool settingsDirty)
     {
         _moveDone = null;
         if (ReadMove() is { } move)
         {
-            if (LibraryLocation.ReadMarker(move.To!).Id == move.LibraryId)
+            if (openMove == OpenMove.Leave) return;
+            var named = settings.LibraryRoot ?? ReadPointer()?.Path;
+            if (openMove == OpenMove.Settle && (named is null || !SafeFolders.SamePath(named, move.To!)) && MayBe(move.To!, move.LibraryId)
+                && (move.Back || (move.Copied && MayBe(move.From!, move.LibraryId))))
+            {
+                if (settings.LibraryRoot is null)
+                {
+                    settings = settings with { LibraryRoot = LibraryLocation.Full(move.From!) };
+                    settingsDirty = true;
+                }
+                GoBack(move, warnings);
+                return;
+            }
+            if (!move.Back && LibraryLocation.ReadMarker(move.To!).Id == move.LibraryId)
             {
                 Follow(move.From!, move.To!, move.Copied, warnings);
                 settings = settings with { LibraryRoot = LibraryLocation.Full(move.To!), LibraryStaysAt = null };
@@ -211,11 +248,61 @@ public sealed partial class ModStore
         }
     }
 
-    private void Follow(string from, string to, bool copied, List<string> warnings)
+    /// <summary>Also when its marker cannot be read just now.</summary>
+    private static bool MayBe(string folder, Guid libraryId) => LibraryLocation.ReadMarker(folder) is { Exists: true } marker && (marker.Id is null || marker.Id == libraryId);
+
+    /// <summary>
+    /// The copy is complete, but the program ended before the settings named it. The old folder stays the library: another window
+    /// may have put originals or mods into it since. What cannot be done now is tried again by the next Load.
+    /// </summary>
+    private void GoBack(LibraryMoveFile move, List<string> warnings)
     {
-        try { LibraryMoved?.Invoke(from, to, copied); }
+        // From here on the copy is never taken for the library, not even while the drive with the old folder is away.
+        if (!move.Back)
+        {
+            move.Back = true;
+            WriteMove(move);
+        }
+        // Away now. The copy may be all that is left.
+        if (!MayBe(move.From!, move.LibraryId)) return;
+        // The files in the old folder are still the ones that the game shares.
+        if (!Follow(move.To!, move.From!, copied: false, warnings)) return;
+        Fault?.Invoke("move:back");
+        var (copy, aside) = (LibraryLocation.Full(move.To!), Unfinished(move.To!));
+        bool IsCopy() => LibraryLocation.ReadMarker(copy).Id == move.LibraryId;
+        try
+        {
+            // In one step the name is free for the next move, and what is left is known as unfinished.
+            if (IsCopy())
+            {
+                if (Directory.Exists(aside)) SafeFolders.DeleteChild(aside, Path.GetDirectoryName(copy)!);
+                MoveFolder(copy, aside);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { /* something in it is open */ }
+        Fault?.Invoke("move:aside");
+        try
+        {
+            if (IsCopy())
+            {
+                // Without its marker nothing takes the remains for a library.
+                File.Delete(Path.Combine(copy, LibraryLocation.MarkerFileName));
+                SafeFolders.DeleteChild(copy, Path.GetDirectoryName(copy)!);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { /* only remains, if the marker is gone */ }
+        if (!MayBe(copy, move.LibraryId)) ForgetMove(move);
+    }
+
+    private bool Follow(string from, string to, bool copied, List<string> warnings)
+    {
+        try
+        {
+            LibraryMoved?.Invoke(from, to, copied);
+            return true;
+        }
         // Installed files are then recognised by their content and only need another "apply".
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add(Trf($"mod 库换了位置，但安装记录没能一起更新（{e.Message}）。如果有 mod 显示“待更新”，点一次“应用”就好。")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add(Trf($"mod 库换了位置，但安装记录没能一起更新（{e.Message}）。如果有 mod 显示“待更新”，点一次“应用”就好。")); return false; }
     }
 
     /// <summary>The new place is in the settings now; the old folder is not needed any more.</summary>

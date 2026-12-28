@@ -29,7 +29,8 @@ public sealed partial class MainViewModel
         ShowTheme(_theme = IsDark ? Light : Dark);
         if (State is null) return;
         _savingTheme = true;
-        try { await GuardAsync(Tr("没有记住深浅色"), () => ChangeSettingsAsync(s => s with { Theme = _theme })); }
+        var theme = _theme;
+        try { await RunLightAsync(() => _manager.UpdateSettingsAsync(s => s with { Theme = theme }), Tr("没有记住深浅色")); }
         finally { _savingTheme = false; }
     }
 }

@@ -154,7 +154,7 @@ public sealed partial class SettingsViewModel
     internal Task RemoveToolAsync(InlineMessage message, string title, string question, Func<Task> remove) => RunAsync(message, async () =>
     {
         if (!await _host.ConfirmAsync(title, question, Tr("移除"))) return;
-        await remove();
+        await WriteAsync(remove);
         Load();
         message.Set(Tone.Success, _manager.State?.Preview.NeedsApply == true ? Tr("已移除。点“应用”后，游戏里的才会取出。") : Tr("已移除。"));
     });
@@ -167,7 +167,7 @@ public sealed partial class SettingsViewModel
     {
         if (!await _host.ConfirmAsync(Tr("清除保管的文件"),
             Trf($"要清除“{row.Name}”的 {Format.Files(row.Count)}吗？\n\n这是你改过的设置和 mod 生成的文件，清除后不能恢复。以后再装进游戏时，用的是原来的设置。"), Tr("清除"))) return;
-        await _manager.DeletePlayerFilesAsync(row.Folder, CancellationToken.None);
+        await WriteAsync(() => _manager.DeletePlayerFilesAsync(row.Folder, CancellationToken.None));
         Load();
         PlayerFilesMessage.Set(Tone.Success, Trf($"已清除“{row.Name}”的文件。"));
     });

@@ -212,7 +212,7 @@ public sealed partial class DemoManager : IModManager
         _unreachable = null;
     });
 
-    public Task UpdateSettingsAsync(AppSettings settings) => RunAsync(_options.QuickDelay, default, () => _settings = settings);
+    public Task UpdateSettingsAsync(Func<AppSettings, AppSettings> change) => RunAsync(_options.QuickDelay, default, () => _settings = change(_settings));
 
     // ---- import ---------------------------------------------------------------------------------------------
 

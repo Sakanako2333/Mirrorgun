@@ -100,7 +100,8 @@ public sealed class ProgramSwap
             try { File.Copy(Old, Program); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* next time */ }
         }
-        if (_folder.ReadReady() is { } ready && ready.Number <= _current) _folder.ClearReady();
+        // One that did not start is still there when it could not be deleted then, or the program ended before that.
+        if (_folder.ReadReady() is { } ready && (ready.Number <= _current || ready.Version == _folder.Memory.Failed)) _folder.ClearReady();
         if (_folder.ReadOldReady() is { } old && old.Number <= _current) _folder.ClearOldReady();
         _folder.ClearAbandoned();
     }

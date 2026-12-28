@@ -147,8 +147,8 @@ public sealed partial class ModManager
     {
         // Before applying: that may take UE4SS out of the game, and its log with it.
         await Task.WhenAny(KeepLogs(), Task.Delay(KeepWait, ct)).ConfigureAwait(false);
-        await ApplyCore(op, Tr("启动游戏"), seen, progress, ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        var applied = await ApplyCore(op, Tr("启动游戏"), seen, progress, ct).ConfigureAwait(false);
+        if (ct.IsCancellationRequested) throw applied ? new LaunchCancelledException() : new OperationCanceledException(ct);
         try
         {
             locator.Launch();
@@ -159,7 +159,8 @@ public sealed partial class ModManager
         }
     });
 
-    private async Task ApplyCore(Op op, string action, ManagerState? seen, IProgress<OperationProgress>? progress, CancellationToken ct)
+    /// <returns>True when something was changed in the game.</returns>
+    private async Task<bool> ApplyCore(Op op, string action, ManagerState? seen, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         // Its files would look missing, and every mod with them.
         RequireLibrary();
@@ -192,12 +193,13 @@ public sealed partial class ModManager
                 throw new PlanChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，所以这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
             }
         }
-        ChoosePreset(op, engine, wanted, newPresets);
+        var chosen = ChoosePreset(op, engine, wanted, newPresets);
         if (store.Settings.LastDeployedBuildId != _game.BuildId)
         {
             op.Mutated = true;
             RememberDeployedBuild(op);
         }
+        return files.NeedsApply || (chosen && preview.NextPreset is not null);
     }
 
     private void RememberDeployedBuild(Op op)
@@ -329,6 +331,8 @@ public sealed partial class ModManager
     {
         var install = (string.IsNullOrWhiteSpace(folder) ? null : locator.FromFolder(folder))
             ?? throw new ManagerException(Tr("这个文件夹里没有找到 Ready or Not，设置没有改动。请选择 Steam 库里的“Ready Or Not”文件夹（里面有 ReadyOrNot 子文件夹）。"));
+        // The records of a moved game must not follow it with a library that another window has moved away.
+        LookForLibrary(op);
         var old = _game?.RootPath ?? store.Settings.GameRoot;
         if (!string.IsNullOrWhiteSpace(old) && !SamePath(old, install.RootPath)) await LeaveGameFolder(op, old, install).ConfigureAwait(false);
         op.Mutated = true;
@@ -338,12 +342,11 @@ public sealed partial class ModManager
         return true;
     });
 
-    public Task UpdateSettingsAsync(AppSettings settings) => Enqueue(Tr("保存设置"), CancellationToken.None, async op =>
+    public Task UpdateSettingsAsync(Func<AppSettings, AppSettings> change) => Enqueue(Tr("保存设置"), CancellationToken.None, async op =>
     {
-        ArgumentNullException.ThrowIfNull(settings);
         var current = store.Settings;
         // These three are changed only through their own operations.
-        var next = settings with { GameRoot = current.GameRoot, ActiveProfileId = current.ActiveProfileId, LastDeployedBuildId = current.LastDeployedBuildId };
+        var next = change(current) with { GameRoot = current.GameRoot, ActiveProfileId = current.ActiveProfileId, LastDeployedBuildId = current.LastDeployedBuildId };
         var libraryMoves = !SamePath(next.LibraryRoot, current.LibraryRoot) && !SamePath(next.LibraryRoot, store.LibraryRoot);
         if (libraryMoves) await RequireLibraryCanChange(op).ConfigureAwait(false);
         SaveSettings(op, next);

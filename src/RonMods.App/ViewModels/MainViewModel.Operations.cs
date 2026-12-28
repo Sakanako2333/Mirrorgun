@@ -56,29 +56,33 @@ public sealed partial class MainViewModel
     // ---- closing the window ---------------------------------------------------------------------------------
 
     /// <summary>Nothing is running and nothing the player typed is waiting to be saved.</summary>
-    public bool CanCloseNow => !IsBusy && _lightCount == 0 && DirtyNotes().Count == 0;
+    public bool CanCloseNow => !_exclusive && !IsBusy && _lightCount == 0 && DirtyNotes().Count == 0;
 
     /// <summary>Finishes or cancels what is running and saves typed notes. False when the player wants to stay.</summary>
     public async Task<bool> PrepareCloseAsync()
     {
-        if (IsBusy)
+        // Again until nothing is left, because the player can go on typing and clicking while this waits.
+        while (true)
         {
-            var message = Tr("还有操作没有完成，现在关闭吗？\n会先取消这个操作并收拾好文件，然后关闭程序。");
-            if (!await _shell.ConfirmAsync(Tr("关闭程序"), message, Tr("取消操作并关闭"), destructive: false)) return false;
-            if (CanCancel()) Cancel();
-            if (_exclusive && _exclusiveDone is { } running) await running.Task;
-        }
-        await WaitForLightOpsAsync();
-        // Again until nothing is left, because the player can go on typing while this saves.
-        while (DirtyNotes() is { Count: > 0 } unsaved)
-        {
+            if (IsBusy)
+            {
+                var message = Tr("还有操作没有完成，现在关闭吗？\n会先取消这个操作并收拾好文件，然后关闭程序。");
+                if (!await _shell.ConfirmAsync(Tr("关闭程序"), message, Tr("取消操作并关闭"), destructive: false)) return false;
+                if (CanCancel()) Cancel();
+            }
+            // Also what shows no progress, like taking a tag off many mods: closing would leave it half done.
+            while (_exclusive && _exclusiveDone is { } running) await running.Task;
+            await WaitForLightOpsAsync();
+            var unsaved = DirtyNotes();
             var failed = false;
             foreach (var detail in unsaved) failed |= !await SaveLeftNotesAsync(detail);
-            if (!failed) continue;
-            var names = string.Join(Tr("、"), DirtyNotes().Select(d => $"“{d.Name}”"));
-            return await _shell.ConfirmAsync(Tr("备注没有保存"), Trf($"{names}的备注没有保存成功。现在关闭，刚才写的内容会丢失。"), Tr("仍然关闭"), destructive: true);
+            if (failed)
+            {
+                var names = string.Join(Tr("、"), DirtyNotes().Select(d => $"“{d.Name}”"));
+                return await _shell.ConfirmAsync(Tr("备注没有保存"), Trf($"{names}的备注没有保存成功。现在关闭，刚才写的内容会丢失。"), Tr("仍然关闭"), destructive: true);
+            }
+            if (!_exclusive && _lightCount == 0 && DirtyNotes().Count == 0) return true;
         }
-        return true;
     }
 
     /// <summary>Shows progress while <paramref name="work"/> runs. Returns true when it finished, false when it failed or was cancelled.</summary>
@@ -460,7 +464,13 @@ public sealed partial class MainViewModel
             }
             // Always a question before the next try, so that this can never go round by itself.
             else if (changed && !await _shell.ConfirmAsync(Tr("启动游戏"), Tr("游戏里的文件有变化，已经重新读取，现在没有要应用的改动。\n要启动游戏吗？"), Tr("启动游戏"), destructive: false)) return;
-            var outcome = await RunPlanAsync(pending ? Tr("正在应用改动，然后启动游戏…") : Tr("正在启动游戏…"), Tr("没有启动成功"), (progress, ct) => _manager.ApplyAndLaunchAsync(state, progress, ct));
+            var onlyApplied = false;
+            var outcome = await RunPlanAsync(pending ? Tr("正在应用改动，然后启动游戏…") : Tr("正在启动游戏…"), Tr("没有启动成功"), async (progress, ct) =>
+            {
+                try { await _manager.ApplyAndLaunchAsync(state, progress, ct); }
+                catch (LaunchCancelledException) { onlyApplied = true; throw; }
+            });
+            if (onlyApplied) ResultText = Tr("已取消启动游戏。改动在取消之前已经应用好了。");
             if (outcome == PlanOutcome.Done) ResultText = pending ? Tr("改动已应用，游戏正在启动。") : Tr("游戏正在启动。");
             if (outcome != PlanOutcome.Changed) return;
             changed = true;

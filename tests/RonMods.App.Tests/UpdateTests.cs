@@ -70,6 +70,18 @@ public class UpdateTests
     });
 
     [Fact]
+    public Task A_version_that_another_window_tried_in_vain_goes_with_the_click() => Headless.Run(async () =>
+    {
+        var updates = new FakeUpdates { Ready = new ProgramRelease("0.6.1", "") };
+        var (model, _, restarts) = await StartAsync(updates);
+        Assert.Equal("重启并更新", model.UpdateBanner!.Button);
+        updates.Ready = null;
+        model.RestartForUpdateCommand.Execute(null);
+        Assert.Null(model.UpdateBanner);
+        Assert.Empty(restarts);
+    });
+
+    [Fact]
     public Task A_version_that_is_already_there_only_needs_the_restart() => Headless.Run(async () =>
     {
         var release = new ProgramRelease("0.6.1", "");

@@ -34,7 +34,21 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
     public IDeploymentEngine Create(GameInstall game, string libraryRoot)
     {
         var id = GameId(game.RootPath);
-        return new DeploymentEngine(_fs, Path.Combine(_stateFolder, id), game, id, libraryRoot, MaxPathLength, Path.Combine(_stateFolder, Path.GetFileName(Ue4ssPaths.PlayerFilesFolder))) { LockWaitMs = LockWaitMs };
+        return new DeploymentEngine(_fs, Path.Combine(_stateFolder, id), game, id, libraryRoot, MaxPathLength, PlayerRoot) { LockWaitMs = LockWaitMs, LibraryMove = LastLibraryMove() };
+    }
+
+    private string PlayerRoot => Path.Combine(_stateFolder, Path.GetFileName(Ue4ssPaths.PlayerFilesFolder));
+
+    /// <summary>Every run in every game folder takes this lock too, for the player files they share.</summary>
+    public IDisposable? HoldGameFolders(CancellationToken ct) => RunLock.Take(_stateFolder, LockWaitMs, ct, PlayerRoot + ".lock");
+
+    public bool LibraryLeft(string libraryRoot) => LibraryMoves.Left(LastLibraryMove(), libraryRoot);
+
+    private string? LastLibraryMove()
+    {
+        try { return LibraryMoves.Last(_fs, _stateFolder); }
+        // Making an engine never fails because of a file; its runs read this one again.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     public bool HasInstalledFiles(string gameRoot)
@@ -62,6 +76,9 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
         var from = Path.TrimEndingDirectorySeparator(Path.GetFullPath(oldRoot)) + Path.DirectorySeparatorChar;
         var to = Path.TrimEndingDirectorySeparator(Path.GetFullPath(newRoot)) + Path.DirectorySeparatorChar;
         string Follow(string path) => path.StartsWith(from, StringComparison.OrdinalIgnoreCase) ? to + path[from.Length..] : path;
+        if (_fs.Stat(_stateFolder) is null) return;
+        // First: from here on no other window may work with the old folder any more.
+        LibraryMoves.Note(_fs, _stateFolder, oldRoot, newRoot);
         foreach (var folder in StateFolders)
         {
             var path = Path.Combine(folder, "manifest.json");
@@ -82,10 +99,15 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
     {
         var (oldId, newId) = (GameId(oldGameRoot), GameId(newGame.RootPath));
         var (oldFolder, newFolder) = (Path.Combine(_stateFolder, oldId), Path.Combine(_stateFolder, newId));
+        if (oldId == newId) return false;
+        // Another window may be moving the library, with the originals that get a new name here.
+        var seen = LastLibraryMove();
+        using var held = HoldGameFolders(CancellationToken.None);
         Manifest manifest;
         try
         {
-            if (oldId == newId || _fs.Stat(oldGameRoot) is not null || _fs.Stat(newGame.RootPath) is not { IsDirectory: true }) return false;
+            LibraryMoves.RequireStillAt(_fs, _stateFolder, libraryRoot, seen);
+            if (_fs.Stat(oldGameRoot) is not null || _fs.Stat(newGame.RootPath) is not { IsDirectory: true }) return false;
             if (_fs.Stat(Path.Combine(oldFolder, "journal.json")) is not null || _fs.Stat(Path.Combine(newFolder, "journal.json")) is not null) return false;
             (manifest, var status) = StateFiles.LoadManifest(_fs, Path.Combine(oldFolder, "manifest.json"));
             if (status != LoadStatus.Ok || manifest.Entries.Count == 0) return false;
@@ -144,6 +166,7 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
 ///
 /// On disk, per game folder (id = hash of its path):
 ///   &lt;state&gt;/&lt;id&gt;/manifest.json, journal.json, journal.progress, lock
+///   &lt;state root&gt;/player-files.lock, library-moved.&lt;n&gt;   for all game folders together, see RunLock.cs
 ///   &lt;library&gt;/originals/&lt;id&gt;/Game|LocalAppData/...   files of the game that one of ours replaced; put back on removal
 ///   &lt;library&gt;/originals/&lt;id&gt;/_superseded/&lt;run&gt;/... files that are neither ours to delete nor right to put back:
 ///                                                 a backup older than the game's current file, a file the player
@@ -168,6 +191,9 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     private Records? _records;
 
     public int LockWaitMs { get; init; }
+
+    /// <summary>The last move of the library when this engine was made, see <see cref="LibraryMoves"/>.</summary>
+    public string? LibraryMove { get; init; }
 
     /// <summary>The manifest as last read, with the state of its file then; another window may write a new one at any time.</summary>
     private sealed record Records(FileStat? File, string Version, Manifest Manifest, LoadStatus Status, IReadOnlySet<InstallTarget> Targets, IReadOnlyDictionary<InstallTarget, Guid> Owners);
@@ -258,10 +284,10 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     }
 
     public Task<DeploymentResult> ApplyAsync(IReadOnlyList<DesiredFile> desired, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() => RunApply(desired, progress, ct), ct));
+        Task.Run(() => LockedWithLibrary(() => RunApply(desired, progress, ct), ct));
 
     public Task<DeploymentResult> ApplyAsync(IReadOnlyList<DesiredFile> desired, string expectedRecords, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() =>
+        Task.Run(() => LockedWithLibrary(() =>
         {
             // Under the lock: nobody can write new records between this look and the run.
             if (ReadRecords(fresh: true).Version != expectedRecords)
@@ -315,17 +341,17 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     }
 
     public Task<DeploymentResult> RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() => Run(planner => planner.Build([], restoreOrphans: true), progress, ct), ct));
+        Task.Run(() => LockedWithLibrary(() => Run(planner => planner.Build([], restoreOrphans: true), progress, ct), ct));
 
     public Task<DeploymentResult> RemoveModAsync(Guid modId, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() => Run(planner => planner.BuildRemoval(modId), progress, ct), ct));
+        Task.Run(() => LockedWithLibrary(() => Run(planner => planner.BuildRemoval(modId), progress, ct), ct));
 
     public Task<DeploymentResult?> RecoverAsync(CancellationToken ct) => Task.Run(() => Locked(Recover, ct));
 
     private string SetAsideRoot => Path.Combine(Path.GetFullPath(_libraryRoot), "set-aside");
 
     public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() =>
+        Task.Run(() => LockedWithLibrary(() =>
         {
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..20];
             SetAsideManifest? made = null;
@@ -348,7 +374,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     });
 
     public Task<DeploymentResult> PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => Locked(() =>
+        Task.Run(() => LockedWithLibrary(() =>
         {
             var folder = Path.Combine(SetAsideRoot, setAsideId);
             var manifest = setAsideId.IndexOfAny(['/', '\\', ':']) >= 0 || setAsideId is "" or "." or ".." ? null : StateFiles.LoadSetAside(_fs, Path.Combine(folder, "manifest.json"));
@@ -447,45 +473,24 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         }
     }
 
+    /// <summary>For runs that read or fill the library: another window may have moved it since this engine was made, also during the wait for the lock.</summary>
+    private T LockedWithLibrary<T>(Func<T> action, CancellationToken ct) => Locked(() =>
+    {
+        Guarded(() => { LibraryMoves.RequireStillAt(_fs, Path.GetDirectoryName(_stateDir)!, _libraryRoot, LibraryMove); return true; });
+        return action();
+    }, ct);
+
     private T Locked<T>(Func<T> action, CancellationToken ct = default)
     {
-        FileStream? handle = null;
-        FileStream? shared = null;
-        for (var waited = 0; handle is null; waited += 100)
+        // player-files belongs to all game folders together.
+        using var held = RunLock.Take(_stateDir, LockWaitMs, ct, _playerRoot + ".lock", LockPath);
+        try
         {
-            try
-            {
-                Directory.CreateDirectory(_stateDir);
-                // player-files belongs to all game folders together.
-                shared = new FileStream(_playerRoot + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                handle = new FileStream(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException e)
-            {
-                shared?.Dispose();
-                shared = null;
-                if (waited >= LockWaitMs)
-                    throw new DeploymentException(Tr("另一个管理器窗口正在改动游戏文件。没有做任何改动，请等它完成，或关掉多余的窗口后再试。"), e);
-                // Always on a worker thread (Task.Run), so this does not freeze the window.
-                if (ct.WaitHandle.WaitOne(100)) throw new OperationCanceledException(ct);
-            }
-            catch (UnauthorizedAccessException e)
-            {
-                shared?.Dispose();
-                throw new DeploymentException(Trf($"没有权限写入管理器自己的数据文件夹 {_stateDir}。没有做任何改动。"), e);
-            }
+            return action();
         }
-        using (shared)
-        using (handle)
+        finally
         {
-            try
-            {
-                return action();
-            }
-            finally
-            {
-                _records = null;
-            }
+            _records = null;
         }
     }
 

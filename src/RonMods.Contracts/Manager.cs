@@ -198,6 +198,7 @@ public interface IModManager
     /// </summary>
     Task RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
     /// <summary>Applies pending changes, then starts the game.</summary>
+    /// <exception cref="LaunchCancelledException"/>
     Task ApplyAndLaunchAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
 
     /// <summary>
@@ -207,6 +208,7 @@ public interface IModManager
     /// <exception cref="PlanChangedException"/>
     Task ApplyAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) => ApplyAsync(progress, ct);
     /// <exception cref="PlanChangedException"/>
+    /// <exception cref="LaunchCancelledException"/>
     Task ApplyAndLaunchAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) => ApplyAndLaunchAsync(progress, ct);
 
     Task SwitchProfileAsync(Guid profileId);
@@ -216,7 +218,11 @@ public interface IModManager
 
     /// <exception cref="ManagerException">Not a Ready or Not folder, or mods are still installed in the old one.</exception>
     Task SetGameFolderAsync(string folder);
-    Task UpdateSettingsAsync(AppSettings settings);
+    /// <param name="change">
+    /// Gets the settings as they are when its turn comes, off the UI thread. A copy taken earlier would take back what
+    /// was still being saved then.
+    /// </param>
+    Task UpdateSettingsAsync(Func<AppSettings, AppSettings> change);
 
     /// <summary>Goes on with the library that is at the library folder now. Only after the player confirmed it.</summary>
     Task AdoptLibraryAsync() => throw new NotSupportedException();
@@ -350,5 +356,8 @@ public interface IModManager
 
 /// <summary>The situation changed since the user looked. <see cref="IModManager.State"/> is up to date again; show it and ask again.</summary>
 public sealed class PlanChangedException(string message) : Exception(message);
+
+/// <summary>Cancelled too late to undo anything: the changes are in the game, only the game was not started.</summary>
+public sealed class LaunchCancelledException : OperationCanceledException;
 
 public sealed class ManagerException(string message, Exception? inner = null) : Exception(message, inner);

@@ -48,7 +48,7 @@ internal sealed class World : IAsyncDisposable
         FileTools.Write(Path.Combine(outer, "neighbour", "not-yours.txt"), "A file next to the sandbox. Nobody may touch it."u8.ToArray());
         var world = new World(outer, GameSandbox.Create(Path.Combine(outer, "sandbox"), options));
         if (start) await world.StartAppAsync();
-        if (saveSpace) await world.Manager.UpdateSettingsAsync(world.State.Settings with { KeepSeparateCopies = false });
+        if (saveSpace) await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
         return world;
     }
 
@@ -71,7 +71,7 @@ internal sealed class World : IAsyncDisposable
         if (!_sharing && Environment.GetEnvironmentVariable("RONMODS_E2E_SAVE_SPACE") == "1")
         {
             _sharing = true;
-            await Manager.UpdateSettingsAsync(State.Settings with { KeepSeparateCopies = false });
+            await Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
             state = State;
         }
         return state;

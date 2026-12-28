@@ -16,7 +16,6 @@ public sealed partial class MainViewModel
 
     private bool _directionChosen;
     private bool _viewUnsaved, _savingView;
-    private Task _settingsTurn = Task.CompletedTask;
 
     public bool LowestPriorityFirst => !HighestPriorityFirst;
     public string DirectionText => HighestPriorityFirst ? Tr("靠上的生效") : Tr("靠下的生效");
@@ -75,8 +74,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>
-    /// Waits for the end of a long operation: moving the library changes the settings too, and saving the ones from
-    /// before would take that back.
+    /// Waits for the end of a long operation, which starts from a settled state and must not find new work behind it.
     /// </summary>
     private async Task SaveViewAsync()
     {
@@ -88,29 +86,13 @@ public sealed partial class MainViewModel
             while (_viewUnsaved && !_exclusive && !_disposed)
             {
                 _viewUnsaved = false;
-                await RunLightAsync(() => ChangeSettingsAsync(s => s with { HighestPriorityFirst = HighestPriorityFirst, ColumnWidths = Columns.ToSettings() }), Tr("没有记住列表的显示方式"));
+                var (highestFirst, widths) = (HighestPriorityFirst, Columns.ToSettings());
+                await RunLightAsync(() => _manager.UpdateSettingsAsync(s => s with { HighestPriorityFirst = highestFirst, ColumnWidths = widths }), Tr("没有记住列表的显示方式"));
             }
         }
         finally
         {
             _savingView = false;
-        }
-    }
-
-    /// <summary>One change after the other, each based on the result of the one before, so that none is lost.</summary>
-    private async Task ChangeSettingsAsync(Func<AppSettings, AppSettings> change)
-    {
-        var before = _settingsTurn;
-        var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _settingsTurn = turn.Task;
-        try
-        {
-            await before;
-            if ((_manager.State ?? State) is { } state) await _manager.UpdateSettingsAsync(change(state.Settings));
-        }
-        finally
-        {
-            turn.SetResult();
         }
     }
 }

@@ -61,7 +61,7 @@ internal sealed class HookedManager : IModManager
     public async Task RenameProfileAsync(Guid profileId, string name) { await Enter("RenameProfile"); await _inner.RenameProfileAsync(profileId, name); }
     public async Task DeleteProfileAsync(Guid profileId) { await Enter("DeleteProfile"); await _inner.DeleteProfileAsync(profileId); }
     public async Task SetGameFolderAsync(string folder) { await Enter("SetGameFolder"); await _inner.SetGameFolderAsync(folder); }
-    public async Task UpdateSettingsAsync(AppSettings settings) { await Enter("UpdateSettings"); await _inner.UpdateSettingsAsync(settings); }
+    public async Task UpdateSettingsAsync(Func<AppSettings, AppSettings> change) { await Enter("UpdateSettings"); await _inner.UpdateSettingsAsync(change); }
     public async Task<FullResetPlan> PlanFullResetAsync(CancellationToken ct) { await Enter("PlanFullReset", ct); return await _inner.PlanFullResetAsync(ct); }
     public async Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct)
     { await Enter("FullReset", ct); return await _inner.FullResetAsync(setAside, progress, ct); }

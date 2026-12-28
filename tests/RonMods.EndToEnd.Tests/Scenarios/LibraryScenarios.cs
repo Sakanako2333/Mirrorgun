@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace RonMods.EndToEnd.Tests;
 
 public sealed class LibraryScenarios
@@ -34,6 +36,215 @@ public sealed class LibraryScenarios
         Assert.False(world.State.Preview.NeedsApply);
         await world.Manager.RestoreAllAsync(null, World.Ct);
         world.AssertPristine("after restoring with the moved library");
+    }
+
+    /// <summary>One more window, for a program folder on another drive: then the library is copied and the old one deleted.</summary>
+    private static Composed Window(World world)
+    {
+        var window = Composition.Compose(world.Sandbox, new SandboxPaths(world.Sandbox, world.ProgramFolder));
+        window.Store.GetType().GetProperty("AlwaysCopy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window.Store, true);
+        return window;
+    }
+
+    private sealed class AtFirstReport(Action act) : IProgress<OperationProgress>
+    {
+        private Action? _act = act;
+        public void Report(OperationProgress value) => Interlocked.Exchange(ref _act, null)?.Invoke();
+    }
+
+    [Fact(DisplayName = "坏了的话：一个窗口在搬 mod 库，另一个窗口同时点“应用”，游戏原文件的备份跟着旧文件夹一起被删掉")]
+    public async Task Nothing_is_applied_in_another_window_while_the_library_moves()
+    {
+        await using var world = await World.CreateAsync();
+        await world.EnableAsync(await world.ImportAsync("flashlight", InstallScenarios.AllOptions), await world.ImportAsync("gunsounds-b"));
+        await world.CloseAppAsync();
+        world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
+        Directory.CreateDirectory(world.ProgramFolder);
+
+        await using (var mover = Window(world))
+        await using (var other = Window(world))
+        {
+            await World.Within(mover.Manager.StartAsync(World.Ct), "StartAsync of the window that moves");
+            await World.Within(other.Manager.StartAsync(World.Ct), "StartAsync of the other window");
+            Exception? refused = null;
+            var during = new AtFirstReport(() => refused = Record.ExceptionAsync(() => other.Manager.ApplyAsync(null, World.Ct)).GetAwaiter().GetResult());
+            await World.Within(mover.Manager.MoveLibraryAsync(during, World.Ct), "MoveLibraryAsync", 120);
+            Assert.Contains("另一个管理器窗口", Assert.IsType<ManagerException>(refused).Message);
+            world.AssertPristine("an apply that was refused because the library was moving");
+            Assert.True(TestRun.SamePath(Path.Combine(world.ProgramFolder, "Library"), mover.Manager.State!.LibraryRoot), mover.Manager.State.LibraryRoot);
+            Assert.False(Directory.Exists(world.Sandbox.LibraryRoot));
+
+            // The other window finds the new place by itself.
+            await World.Within(other.Manager.RefreshAsync(World.Ct), "RefreshAsync of the other window");
+            Assert.True(TestRun.SamePath(mover.Manager.State.LibraryRoot, other.Manager.State!.LibraryRoot), other.Manager.State.LibraryRoot);
+            await World.Within(other.Manager.ApplyAsync(null, World.Ct), "ApplyAsync of the other window", 120);
+            Assert.NotEmpty(world.Snapshot().DifferencesFrom(world.Baseline));
+            await World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync of the other window", 120);
+        }
+        world.AssertPristine("applying and restoring after the move");
+    }
+
+    [Fact(DisplayName = "坏了的话：mod 库在一个窗口里搬走以后，另一个还开着的窗口点还原，原文件放不回去")]
+    public async Task A_window_that_does_not_know_about_the_move_restores_nothing()
+    {
+        await using var world = await World.CreateAsync();
+        await InstallMix(world);
+        await world.CloseAppAsync();
+        world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
+        Directory.CreateDirectory(world.ProgramFolder);
+
+        await using (var mover = Window(world))
+        await using (var other = Window(world))
+        {
+            await World.Within(mover.Manager.StartAsync(World.Ct), "StartAsync of the window that moves");
+            await World.Within(other.Manager.StartAsync(World.Ct), "StartAsync of the other window");
+            await World.Within(mover.Manager.MoveLibraryAsync(null, World.Ct), "MoveLibraryAsync", 120);
+            var installed = world.Snapshot();
+            var refused = await Assert.ThrowsAsync<ManagerException>(() => World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync before the refresh", 120));
+            Assert.Contains("mod 库搬到了别的位置", refused.Message);
+            world.AssertUnchangedSince(installed, "a refused restore");
+            await World.Within(other.Manager.RefreshAsync(World.Ct), "RefreshAsync of the other window");
+            await World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync after the refresh", 120);
+        }
+        world.AssertPristine("restoring after the move");
+    }
+
+    private sealed class ProgramDied() : Exception("the program died");
+
+    /// <summary>A move to another drive that ends when the copy is complete, but the settings do not name it yet.</summary>
+    private static async Task DieWhileMoving(World world)
+    {
+        await using var mover = Window(world);
+        await World.Within(mover.Manager.StartAsync(World.Ct), "StartAsync of the window that moves");
+        Action<string> fault = step => { if (step == "move:moved") throw new ProgramDied(); };
+        mover.Store.GetType().GetProperty("Fault", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(mover.Store, fault);
+        await Assert.ThrowsAsync<ManagerException>(() => World.Within(mover.Manager.MoveLibraryAsync(null, World.Ct), "MoveLibraryAsync", 120));
+        Assert.True(File.Exists(Path.Combine(world.ProgramFolder!, "Library", "ronmods-library.json")));
+        Assert.True(File.Exists(Path.Combine(world.Sandbox.DataRoot, "library-move.json")));
+    }
+
+    [Fact(DisplayName = "坏了的话：搬 mod 库时程序意外退出，另一个窗口随后备份的游戏原文件在下次打开时被删掉")]
+    public async Task Originals_from_after_an_interrupted_move_are_kept()
+    {
+        await using var world = await World.CreateAsync();
+        await world.EnableAsync(await world.ImportAsync("gunsounds-b"));
+        await world.CloseAppAsync();
+        world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
+        Directory.CreateDirectory(world.ProgramFolder);
+        var beside = Path.Combine(world.ProgramFolder, "Library");
+
+        await using (var other = Window(world))
+        {
+            await World.Within(other.Manager.StartAsync(World.Ct), "StartAsync of the other window");
+            await DieWhileMoving(world);
+            await World.Within(other.Manager.ApplyAsync(null, World.Ct), "ApplyAsync of the other window", 120);
+            Assert.NotEmpty(world.Snapshot().DifferencesFrom(world.Baseline));
+        }
+        var installed = world.Snapshot();
+
+        await using (var next = Window(world))
+        {
+            await World.Within(next.Manager.StartAsync(World.Ct), "StartAsync after the crash");
+            Assert.True(TestRun.SamePath(world.Sandbox.LibraryRoot, next.Manager.State!.LibraryRoot), next.Manager.State.LibraryRoot);
+            Assert.False(Directory.Exists(beside));
+            Assert.False(next.Manager.State.Preview.NeedsApply, world.DescribeSteps(next.Manager.State.Preview));
+            world.AssertUnchangedSince(installed, "the start after an interrupted move");
+            await World.Within(next.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync after the crash", 120);
+            world.AssertPristine("restoring after an interrupted move");
+
+            await World.Within(next.Manager.MoveLibraryAsync(null, World.Ct), "MoveLibraryAsync once more", 120);
+            Assert.True(TestRun.SamePath(beside, next.Manager.State.LibraryRoot), next.Manager.State.LibraryRoot);
+            Assert.False(Directory.Exists(world.Sandbox.LibraryRoot));
+            Assert.Single(next.Manager.State.Mods);
+        }
+    }
+
+    [Fact(DisplayName = "坏了的话：上次搬 mod 库没有完成，另一个窗口正在改动游戏时打开管理器，记录和备份被同时改乱")]
+    public async Task An_interrupted_move_is_not_settled_while_another_window_is_at_work()
+    {
+        await using var world = await World.CreateAsync();
+        await InstallMix(world);
+        await world.CloseAppAsync();
+        world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
+        Directory.CreateDirectory(world.ProgramFolder);
+        await DieWhileMoving(world);
+        TreeSnapshot Own() => TreeSnapshot.Capture(("library", world.Sandbox.LibraryRoot), ("data", world.Sandbox.DataRoot), ("program", world.ProgramFolder));
+
+        await using (var other = Window(world))
+        await using (var next = Window(world))
+        {
+            var (own, installed) = (Own(), world.Snapshot());
+            using (other.Engines.HoldGameFolders(World.Ct))
+            {
+                var refused = await Assert.ThrowsAsync<ManagerException>(() => World.Within(next.Manager.StartAsync(World.Ct), "StartAsync while another window is at work"));
+                Assert.Contains("另一个管理器窗口", refused.Message);
+                Assert.Empty(Own().DifferencesFrom(own));
+                world.AssertUnchangedSince(installed, "a refused start");
+            }
+            await World.Within(next.Manager.StartAsync(World.Ct), "StartAsync once more");
+            Assert.True(TestRun.SamePath(world.Sandbox.LibraryRoot, next.Manager.State!.LibraryRoot), next.Manager.State.LibraryRoot);
+            Assert.False(Directory.Exists(Path.Combine(world.ProgramFolder, "Library")));
+            await World.Within(next.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync", 120);
+        }
+        world.AssertPristine("restoring after an interrupted move");
+    }
+
+    [Fact(DisplayName = "坏了的话：搬走 mod 库后旧文件夹没删干净，另一个窗口点了“刷新”还是不能用")]
+    public async Task A_refresh_finds_the_moved_library_although_the_old_folder_is_still_marked()
+    {
+        await using var world = await World.CreateAsync();
+        await world.EnableAsync(await world.ImportAsync("flashlight", InstallScenarios.AllOptions), await world.ImportAsync("gunsounds-b"));
+        await world.CloseAppAsync();
+        world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
+        Directory.CreateDirectory(world.ProgramFolder);
+
+        await using (var mover = Window(world))
+        await using (var other = Window(world))
+        {
+            await World.Within(mover.Manager.StartAsync(World.Ct), "StartAsync of the window that moves");
+            await World.Within(other.Manager.StartAsync(World.Ct), "StartAsync of the other window");
+            await World.Within(mover.Manager.MoveLibraryAsync(null, World.Ct), "MoveLibraryAsync", 120);
+            // As if something had held it while the rest was deleted.
+            Directory.CreateDirectory(world.Sandbox.LibraryRoot);
+            File.Copy(Path.Combine(mover.Manager.State!.LibraryRoot, "ronmods-library.json"), Path.Combine(world.Sandbox.LibraryRoot, "ronmods-library.json"));
+
+            var refused = await Assert.ThrowsAsync<ManagerException>(() => World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync before the refresh", 120));
+            Assert.Contains("请点“刷新”", refused.Message);
+            await World.Within(other.Manager.RefreshAsync(World.Ct), "RefreshAsync of the other window");
+            Assert.True(TestRun.SamePath(mover.Manager.State.LibraryRoot, other.Manager.State!.LibraryRoot), other.Manager.State.LibraryRoot);
+            await World.Within(other.Manager.ApplyAsync(null, World.Ct), "ApplyAsync of the other window", 120);
+            Assert.NotEmpty(world.Snapshot().DifferencesFrom(world.Baseline));
+            await World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync of the other window", 120);
+        }
+        world.AssertPristine("applying and restoring after the refresh");
+        Assert.Single(Directory.GetFileSystemEntries(world.Sandbox.LibraryRoot));
+    }
+
+    [Fact(DisplayName = "坏了的话：打开管理器时另一个窗口正在改动游戏，mod 库自动搬家就报错，或者以后不再搬")]
+    public async Task Moving_by_itself_waits_quietly_for_the_next_start()
+    {
+        await using var world = await World.CreateAsync();
+        await world.ImportAsync("flashlight");
+        await world.CloseAppAsync();
+        world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
+        Directory.CreateDirectory(world.ProgramFolder);
+        // Without a game nothing else at the start needs the lock.
+        var away = world.Sandbox.GameRoot + "-away";
+        Directory.Move(world.Sandbox.GameRoot, away);
+
+        await using (var other = Composition.Compose(world.Sandbox, new SandboxPaths(world.Sandbox)))
+        using (other.Engines.HoldGameFolders(World.Ct))
+        {
+            await world.OpenAppAsync();
+            Assert.Null(world.State.Game);
+            Assert.True(TestRun.SamePath(world.Sandbox.LibraryRoot, world.State.LibraryRoot), world.State.LibraryRoot);
+            Assert.Single(world.State.Mods);
+            Assert.DoesNotContain(world.State.Notices, n => n.Contains("窗口") || n.Contains("mod 库"));
+            await world.CloseAppAsync();
+        }
+        Directory.Move(away, world.Sandbox.GameRoot);
+        await world.StartAppAsync();
+        Assert.True(TestRun.SamePath(Path.Combine(world.ProgramFolder, "Library"), world.State.LibraryRoot), world.State.LibraryRoot);
     }
 
     [Fact(DisplayName = "坏了的话：更新了 mod，游戏里还是旧版本，或旧文件残留")]

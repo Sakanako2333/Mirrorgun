@@ -80,8 +80,9 @@ public sealed class NexusDownloads : INexusDownloads
             NexusException failure;
             try
             {
-                if (await FileFetch.SaveAsync(_files, servers[i], part, free, _silence, Report, ct).ConfigureAwait(false)) return;
-                throw Errors.NoSpace(file.Name, Math.Max(file.Size, free));
+                if (await FileFetch.SaveAsync(_files, servers[i], part, Math.Min(file.MaxSize ?? free, free), _silence, Report, ct).ConfigureAwait(false)) return;
+                if (file.MaxSize is not { } most || free < most) throw Errors.NoSpace(file.Name, Math.Max(file.Size, free));
+                failure = Errors.DownloadFailed(Tr("下载服务器给的文件比 Nexus 标明的大，不是同一个文件"));
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { failure = Errors.DownloadFailed(Tr("Nexus 的下载服务器太久没有回应")); }
             catch (HttpRequestException e) { failure = Errors.DownloadFailed(e.StatusCode is { } code ? Trf($"Nexus 的下载服务器没有给出这个文件（{(int)code}）") : Tr("现在连不上 Nexus 的下载服务器"), e); }
@@ -104,7 +105,11 @@ public sealed class NexusDownloads : INexusDownloads
     // ---- questions to Nexus ---------------------------------------------------------------------------------
 
     /// <param name="Size">For the progress and the free space; Nexus rounds it. 0 when unknown.</param>
-    private sealed record RemoteFile(string Name, long Size, long? ExactSize);
+    private sealed record RemoteFile(string Name, long Size, long? ExactSize)
+    {
+        /// <summary>More than this is another file. The rounded size gets some room, so that the right file is never refused; null when Nexus names no size.</summary>
+        public long? MaxSize => ExactSize ?? (Size > 0 ? Size + Size / 20 + (1 << 20) : null);
+    }
 
     private async Task<IReadOnlyList<Uri>> GetServersAsync(NxmLink link, NexusLogin login, CancellationToken ct)
     {
@@ -124,6 +129,7 @@ public sealed class NexusDownloads : INexusDownloads
         var root = answer.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw Errors.BadAnswer();
         var exact = Number(root, "size_in_bytes");
+        // Nobody says whether a KB is 1000 or 1024 bytes; the bigger one is safe for the free space and the limit.
         return new RemoteFile(NameOf(Text(root, "file_name"), link, server), exact ?? (Number(root, "size_kb") ?? 0) * 1024, exact);
     }
 

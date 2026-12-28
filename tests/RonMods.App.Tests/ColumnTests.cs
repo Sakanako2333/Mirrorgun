@@ -133,7 +133,7 @@ public class ColumnTests
     {
         var manager = new HookedManager();
         await manager.StartAsync(TestContext.Current.CancellationToken);
-        await manager.UpdateSettingsAsync(manager.State!.Settings with { ColumnWidths = saved });
+        await manager.UpdateSettingsAsync(s => s with { ColumnWidths = saved });
         manager.Calls.Clear();
         var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();

@@ -1,6 +1,7 @@
 {
  "游戏文件夹换了位置，但接管原来的部署记录时出错：{0}。游戏文件没有改动，可以重新打开管理器再试。": "The game folder has moved, but an error occurred while taking over the existing installation records: {0}. The game files were not changed. You can open Mirrorgun again to retry.",
  "另一个管理器窗口刚刚改动了游戏里的 mod，这边看到的状态已经过时。这次没有做任何改动，请刷新后再试。": "Another Mirrorgun window has just changed the mods in the game, so what you see here is out of date. Nothing was changed this time. Refresh, then try again.",
+ "另一个管理器窗口刚刚把 mod 库搬到了别的位置，这边看到的状态已经过时。这次没有做任何改动，请点“刷新”后再试。": "Another Mirrorgun window has just moved the mod library to another place, so what you see here is out of date. Nothing was changed this time. Click “Refresh”, then try again.",
  "找不到这批移走的文件的记录：{0}。没有做任何改动；文件如果还在那个文件夹里，可以手动复制回游戏文件夹。": "The record for this batch of files that were moved out cannot be found: {0}. Nothing was changed. If the files are still in that folder, you can copy them back to the game folder by hand.",
  "“{0}”不是一个脚本文件夹的名字。没有删除任何文件。": "“{0}” is not the name of a script folder. No files were deleted.",
  "{0} 是一个链接，或者不是文件夹，管理器不会顺着它删除文件。没有删除任何文件。": "{0} is a link or is not a folder. Mirrorgun does not delete files through it. No files were deleted.",

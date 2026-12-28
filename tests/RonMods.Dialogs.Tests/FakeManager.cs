@@ -84,11 +84,15 @@ internal sealed class FakeManager : IModManager
         return Task.CompletedTask;
     }
 
-    public Task UpdateSettingsAsync(AppSettings settings)
+    /// <summary>Saving takes until this is done.</summary>
+    public Task Saving { get; set; } = Task.CompletedTask;
+
+    public async Task UpdateSettingsAsync(Func<AppSettings, AppSettings> change)
     {
         Record("settings");
+        await Saving;
+        var settings = change(State!.Settings);
         Update(State! with { Settings = settings, LibraryRoot = settings.LibraryRoot is { } folder && folder != State.Settings.LibraryRoot ? UsedLibrary(folder) : State.LibraryRoot });
-        return Task.CompletedTask;
     }
 
     public Func<CancellationToken, Task<HealthReport>>? Health { get; set; }
@@ -101,13 +105,17 @@ internal sealed class FakeManager : IModManager
 
     public Exception? DownloadFailure { get; set; }
 
-    public Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    /// <summary>Downloading UE4SS takes until this is done.</summary>
+    public Task Downloading { get; set; } = Task.CompletedTask;
+
+    public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         Record("download ue4ss");
+        await Downloading;
         if (DownloadFailure is not null) throw DownloadFailure;
         var loader = SamplesUe4ss.Installed("4.0.0");
         Update(State! with { Ue4ss = State.Ue4ss with { Loader = loader } });
-        return Task.FromResult(loader);
+        return loader;
     }
 
     public Task RemoveUe4ssAsync()

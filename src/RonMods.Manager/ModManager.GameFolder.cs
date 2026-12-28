@@ -57,13 +57,17 @@ public sealed partial class ModManager
         else op.Notices.Add(Trf($"现在读不到游戏文件夹：{root}。如果游戏被移动或卸载了，请先把它放回原处，或者在设置里重新选择文件夹。"));
     }
 
-    private bool Follow(Op op, string old, GameInstall next)
+    /// <param name="picked">
+    /// The user chose the folder. Then nothing goes on without the answer (another window may be at work): the settings would
+    /// name the new folder, and nobody would look for the records of the old one again.
+    /// </param>
+    private bool Follow(Op op, string old, GameInstall next, bool picked = false)
     {
         try
         {
             if (!engines.TryFollowMovedGame(old, next, store.LibraryRoot)) return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && !(picked && ex is DeploymentException))
         {
             op.Notices.Add(Trf($"没能确认游戏是不是从 {old} 移到了 {next.RootPath}：{ex.Message}"));
             return false;
@@ -84,7 +88,7 @@ public sealed partial class ModManager
                 throw new ManagerException(Trf($"原来的游戏文件夹里还装着 mod，设置没有改动。请先点{(_game is null ? Tr("“刷新”，然后点") : string.Empty)}“移除所有 mod”，再更换游戏文件夹。"));
             return;
         }
-        if (!HasInstalledFiles(old) || Follow(op, old, next)) return;
+        if (!HasInstalledFiles(old) || Follow(op, old, next, picked: true)) return;
         op.Notices.Add(Trf($"原来的游戏文件夹 {old} 里还装着 mod，现在读不到它，所以没有取出来。以后想清理的话，请先接好硬盘，在设置里选回那个文件夹，再点“移除所有 mod”。"));
     }
 }

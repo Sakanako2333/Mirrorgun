@@ -7,7 +7,7 @@ public class LibraryTests : TestBase
     private string Away => W.Store.LibraryRoot + "-away";
     private void Disconnect() => Directory.Move(W.Store.LibraryRoot, Away);
     private void Connect() => Directory.Move(Away, W.Store.LibraryRoot);
-    private Task Choose(string folder) => M.UpdateSettingsAsync(W.State.Settings with { LibraryRoot = Path.Combine(W.Root, folder) });
+    private Task Choose(string folder) => M.UpdateSettingsAsync(s => s with { LibraryRoot = Path.Combine(W.Root, folder) });
 
     [Fact]
     public async Task The_store_decides_about_a_library_with_mods_and_its_real_path_is_used()
@@ -133,6 +133,36 @@ public class LibraryTests : TestBase
         var loads = W.Probe.Count("store.Load");
         await M.RefreshAsync(Ct);
         Assert.Equal(loads, W.Probe.Count("store.Load"));
+    }
+
+    [Fact]
+    public async Task A_library_that_another_window_moved_is_read_again_although_the_old_folder_looks_fine()
+    {
+        W.Store.Seed("A", true, ("a.pak", "X/a"));
+        await Start();
+        await M.RefreshAsync(Ct);
+        var (loads, made) = (W.Probe.Count("store.Load"), W.Probe.Count("engines.Create"));
+        W.Engines.Left = W.Store.LibraryRoot;
+        await M.RefreshAsync(Ct);
+        // The engine from before the move refuses to work, even if the settings name the same folder again.
+        Assert.Equal((loads + 1, made + 1), (W.Probe.Count("store.Load"), W.Probe.Count("engines.Create")));
+        await M.SetGameFolderAsync(W.State.Game!.RootPath);
+        Assert.Equal(loads + 2, W.Probe.Count("store.Load"));
+    }
+
+    [Fact]
+    public async Task Only_an_unfinished_move_makes_the_start_wait_for_other_windows()
+    {
+        W.Store.Seed("A", true, ("a.pak", "X/a"));
+        (W.Engines.Held, W.Store.MoveUnfinished) = (true, true);
+        var loads = W.Probe.Count("store.Load");
+        Assert.Contains("另一个管理器窗口", (await Assert.ThrowsAsync<ManagerException>(Start)).Message);
+        Assert.Equal(loads, W.Probe.Count("store.Load"));
+        W.Engines.Held = false;
+        await Start();
+        Assert.Equal((2, loads + 1), (W.Probe.Count("engines.Hold"), W.Probe.Count("store.Load")));
+        await Start();
+        Assert.Equal((2, loads + 2), (W.Probe.Count("engines.Hold"), W.Probe.Count("store.Load")));
     }
 
     [Fact]

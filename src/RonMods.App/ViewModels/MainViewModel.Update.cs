@@ -108,8 +108,10 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void RestartForUpdate()
     {
-        if (IsBusy || Updates?.Ready is null) return;
-        Restart();
+        if (IsBusy) return;
+        // Another window tried it meanwhile, and it did not start.
+        if (Updates?.Ready is null) ShowUpdateBanner();
+        else Restart();
     }
 
     private void Restart()
@@ -161,7 +163,7 @@ public sealed partial class MainViewModel
         if (!await _shell.ConfirmAsync(Tr("搬 mod 库"), message, Tr("搬过去"), destructive: false))
         {
             // Asked once; the menu still has it.
-            if (!asked) await _manager.UpdateSettingsAsync(state.Settings with { LibraryStaysAt = offer.From });
+            if (!asked) await _manager.UpdateSettingsAsync(s => s with { LibraryStaysAt = offer.From });
             return;
         }
         if (await RunBusyAsync(Tr("正在搬 mod 库…"), Tr("没有搬成功"), cancellable: true, (progress, ct) => _manager.MoveLibraryAsync(progress, ct)))

@@ -29,6 +29,7 @@
  "没能保存“{0}”：{1}": "“{0}” could not be saved: {1}",
  "正在向 Nexus 询问下载地址…": "Asking Nexus for the download address…",
  "下载到的文件不完整": "The downloaded file is incomplete",
+ "下载服务器给的文件比 Nexus 标明的大，不是同一个文件": "The download server offered a file bigger than Nexus describes, so it is not the same file",
  "Nexus 的下载服务器太久没有回应": "The Nexus download server took too long to respond",
  "Nexus 的下载服务器没有给出这个文件（{0}）": "The Nexus download server did not provide this file ({0})",
  "现在连不上 Nexus 的下载服务器": "Cannot connect to the Nexus download server now",

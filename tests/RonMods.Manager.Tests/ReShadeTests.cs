@@ -319,6 +319,23 @@ public class ReShadeTests : TestBase
         Assert.False(W.State.Preview.NeedsApply);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task A_launch_cancelled_after_choosing_the_preset_says_whether_that_worked(bool works)
+    {
+        var low = Look("Low");
+        var high = Look("High");
+        await Start();
+        await ImportSetup();
+        await Apply();
+        await M.SetOrderAsync([high.Id, low.Id]);
+        W.Engine.ChooseWarning = works ? null : "ReShade 的设置没有写进去。";
+        using var cancel = new CancellationTokenSource();
+        W.Probe.OnHit = call => { if (call == "engine.ChooseReShadePreset") cancel.Cancel(); };
+        var stopped = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => M.ApplyAndLaunchAsync(W.State, null, cancel.Token));
+        Assert.Equal(works, stopped is LaunchCancelledException);
+        Assert.Equal(0, W.Locator.Launched);
+    }
+
     [Fact]
     public async Task When_the_preset_cannot_be_chosen_the_game_starts_and_it_stays_to_be_applied()
     {

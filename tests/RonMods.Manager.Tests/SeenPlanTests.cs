@@ -103,7 +103,7 @@ public class SeenPlanTests : TestBase
         var state = await Start();
         Assert.Contains(state.Notices, n => n.Contains("退出游戏") && n.Contains("刷新"));
         await M.RefreshAsync(Ct);
-        await M.UpdateSettingsAsync(W.Store.Settings with { KeepSeparateCopies = false });
+        await M.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
         await M.SetGameFolderAsync(W.Game.RootPath);
         foreach (var write in new Func<Task>[] { Apply, ApplySeen, LaunchSeen, () => M.RestoreAllAsync(null, Ct), () => M.RemoveModAsync(a.Id, Ct), () => M.FullResetAsync([], null, Ct),
             () => M.PutBackAsync("x", null, Ct), () => M.TakeOverUe4ssAsync(null, Ct), () => M.SetScriptFoldersAsideAsync(a.Id, null, Ct), () => M.DeletePlayerFilesAsync("Foo", Ct) })

@@ -141,7 +141,7 @@ public sealed class OverwriteScenarios(ITestOutputHelper output)
         await LibraryScenarios.InstallMix(world);
         foreach (var copies in new[] { false, true, false })
         {
-            await world.Manager.UpdateSettingsAsync(world.State.Settings with { KeepSeparateCopies = copies });
+            await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = copies });
             Assert.True(world.State.PendingChanges > 0, $"KeepSeparateCopies = {copies} changed nothing for the installed paks.");
             await world.ApplyAsync();
         }

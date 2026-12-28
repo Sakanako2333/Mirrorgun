@@ -119,13 +119,130 @@ public class LibraryMoveTests : Sandbox
         Assert.Empty(next.LoadWarnings);
         Assert.Equal(mod.Id, Assert.Single(next.Mods).Id);
         Assert.True(IsComplete(next, next.Mods[0]));
-        if (step is "move:moved" or "move:saved") Assert.Equal(Beside, next.LibraryRoot);
+        // A copy is the library only when the settings name it; the old one may have been used by another window since.
+        if (step is "move:saved" || (step is "move:moved" && !copy)) Assert.Equal(Beside, next.LibraryRoot);
         else
         {
             Assert.Equal(LibraryDir, next.LibraryRoot);
+            Assert.False(next.MoveUnfinished);
+            Assert.Empty(Directory.GetDirectories(Program));
             next.MoveLibrary(next.MoveOffer!.To, null, TestContext.Current.CancellationToken);
         }
         AssertMoved(next, mod, time);
+    }
+
+    /// <summary>A copying move that ended when the copy was complete and noted, but not yet in the settings.</summary>
+    private ModPackage CopyWithoutSettings()
+    {
+        var (mod, _) = OldVersionWithAMod();
+        Published();
+        var store = Start(copy: true);
+        CrashAt(store, "write:temp-written:settings.json");
+        Assert.Throws<SimulatedCrash>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+        store.Dispose();
+        Assert.Equal([(LibraryDir, Beside, true)], _followed);
+        Assert.True(File.Exists(Path.Combine(Beside, "ronmods-library.json")));
+        return mod;
+    }
+
+    [Theory, InlineData(null), InlineData("move:back"), InlineData("move:aside")]
+    public void Going_back_keeps_what_came_into_the_old_library_since(string? interrupted)
+    {
+        CopyWithoutSettings();
+        File.WriteAllText(Path.Combine(LibraryDir, "originals", "1", "Game", "b.bank"), "put there by another window");
+        if (interrupted is not null)
+        {
+            var broken = Open(load: false);
+            broken.LibraryMoved = (_, _, _) => { };
+            CrashAt(broken, interrupted);
+            Assert.True(broken.MoveUnfinished);
+            Assert.Throws<SimulatedCrash>(broken.Load);
+            broken.Dispose();
+        }
+        var next = Start(copy: true);
+        Assert.Equal(LibraryDir, next.LibraryRoot);
+        Assert.Empty(next.LoadWarnings);
+        Assert.False(next.MoveUnfinished);
+        Assert.Empty(Directory.GetDirectories(Program));
+        if (interrupted != "move:aside") Assert.Equal((Beside, LibraryDir, false), _followed[^1]);
+        next.MoveLibrary(next.MoveOffer!.To, null, TestContext.Current.CancellationToken);
+        Assert.Equal("put there by another window", File.ReadAllText(Path.Combine(Beside, "originals", "1", "Game", "b.bank")));
+        Assert.False(Directory.Exists(LibraryDir));
+    }
+
+    [Fact]
+    public void A_copy_that_could_not_be_deleted_is_never_taken_for_the_library()
+    {
+        CopyWithoutSettings();
+        var broken = Open(load: false);
+        broken.LibraryMoved = (_, _, _) => throw new IOException("the records are in use");
+        broken.Load();
+        Assert.Equal(LibraryDir, broken.LibraryRoot);
+        Assert.True(broken.MoveUnfinished);
+        broken.Dispose();
+
+        // The drive with the old one is away: its copy is not a replacement, and is not deleted either.
+        Directory.Move(LibraryDir, LibraryDir + " away");
+        var alone = Start(copy: true);
+        Assert.Equal(LibraryDir, alone.LibraryRoot);
+        Assert.NotNull(alone.LibraryProblem);
+        Assert.True(File.Exists(Path.Combine(Beside, "ronmods-library.json")));
+        alone.Dispose();
+
+        Directory.Move(LibraryDir + " away", LibraryDir);
+        var next = Start(copy: true);
+        Assert.Null(next.LibraryProblem);
+        Assert.False(next.MoveUnfinished);
+        Assert.False(Directory.Exists(Beside));
+        Assert.True(IsComplete(next, Assert.Single(next.Mods)));
+    }
+
+    [Fact]
+    public void Without_the_old_folder_the_copy_is_the_library()
+    {
+        var mod = CopyWithoutSettings();
+        Directory.Delete(LibraryDir, recursive: true);
+        var next = Start(copy: true);
+        Assert.Equal(Beside, next.LibraryRoot);
+        Assert.Equal(mod.Id, Assert.Single(next.Mods).Id);
+        Assert.True(IsComplete(next, next.Mods[0]));
+    }
+
+    [Fact]
+    public void Settings_that_cannot_be_written_are_reported_so_that_everything_is_read_again()
+    {
+        OldVersionWithAMod();
+        Published();
+        var store = Start(copy: true);
+        store.Fault = s => { if (s == "io:swap:settings.json") throw new UnauthorizedAccessException("denied"); };
+        Assert.Throws<IOException>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+        store.Fault = null;
+        store.Load();
+        Assert.Equal(LibraryDir, store.LibraryRoot);
+        Assert.False(Directory.Exists(Beside));
+    }
+
+    [Fact]
+    public void A_window_that_finds_the_library_elsewhere_lets_go_of_the_old_folder()
+    {
+        OldVersionWithAMod();
+        Published();
+        var other = Start(copy: true);
+        var mover = Start(copy: true);
+        mover.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        // The marker was in use, so the old folder still looks like the library.
+        Directory.CreateDirectory(LibraryDir);
+        File.Copy(Path.Combine(Beside, "ronmods-library.json"), Path.Combine(LibraryDir, "ronmods-library.json"));
+        other.CreateStagingFolder();
+        var held = Assert.Single(Directory.GetFiles(Path.Combine(LibraryDir, "staging"), "*.lock"));
+        other.Load();
+        Assert.Equal(Beside, other.LibraryRoot);
+        Assert.False(File.Exists(held));
+        // Without a change of place it is kept: an import may be under way.
+        other.CreateStagingFolder();
+        held = Assert.Single(Directory.GetFiles(Path.Combine(Beside, "staging"), "*.lock"));
+        other.Load();
+        Assert.True(File.Exists(held));
     }
 
     [Fact]

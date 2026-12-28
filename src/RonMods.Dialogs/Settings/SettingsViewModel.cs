@@ -192,7 +192,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         var folder = await _host.PickFolderAsync(Tr("选择游戏文件夹（Ready Or Not）"), GameFolder);
         if (folder is null) return;
-        await _manager.SetGameFolderAsync(folder);
+        await WriteAsync(() => _manager.SetGameFolderAsync(folder));
         Load();
         GameMessage.Set(Tone.Success, Tr("已更改游戏文件夹。"));
     });
@@ -223,8 +223,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private Task ChangeLibraryAsync() => RunAsync(LibraryMessage, async () =>
     {
         var folder = await _host.PickFolderAsync(Tr("选择 mod 库文件夹"), LibraryFolder);
-        if (folder is null || _manager.State is not { } state) return;
-        await _manager.UpdateSettingsAsync(state.Settings with { LibraryRoot = folder });
+        if (folder is null || _manager.State is null) return;
+        await SaveAsync(s => s with { LibraryRoot = folder });
         Load();
         // The library never mixes with other things: in a folder that is in use it gets a folder of its own.
         LibraryMessage.Set(Tone.Success, SameFolder(folder, LibraryFolder)
@@ -246,7 +246,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private Task SaveEnableAfterImportAsync(bool value) => RunAsync(ImportMessage, async () =>
     {
-        if (_manager.State is { } state) await _manager.UpdateSettingsAsync(state.Settings with { EnableAfterImport = value });
+        if (_manager.State is not null) await SaveAsync(s => s with { EnableAfterImport = value });
     });
 
     public bool HasNexusLinks => _links is not null;
@@ -273,7 +273,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private Task SaveAutoUpdateAsync(bool value) => RunAsync(UpdateMessage, async () =>
     {
-        if (_manager.State is { } state) await _manager.UpdateSettingsAsync(state.Settings with { AutoUpdate = value });
+        if (_manager.State is not null) await SaveAsync(s => s with { AutoUpdate = value });
     });
 
     public InlineMessage UpdateMessage { get; } = new();
@@ -296,7 +296,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (!_loading && value is not null) _ = RunAsync(ThemeMessage, async () =>
         {
-            if (_manager.State is { } state) await _manager.UpdateSettingsAsync(state.Settings with { Theme = value.Code });
+            if (_manager.State is not null) await SaveAsync(s => s with { Theme = value.Code });
         });
     }
 
@@ -307,8 +307,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private Task SaveLanguageAsync(LanguageChoice choice) => RunAsync(LanguageMessage, async () =>
     {
-        if (_manager.State is not { } state) return;
-        await _manager.UpdateSettingsAsync(state.Settings with { Language = choice.Code });
+        if (_manager.State is null) return;
+        await SaveAsync(s => s with { Language = choice.Code });
         if ((choice.Code ?? FromSystem) == (IsEnglish ? EnglishCode : Chinese)) return;
         LanguageMessage.Set(Tone.Info, "重新打开 Mirrorgun 后生效。 / Restart Mirrorgun to change the language."); // zh only
     });
@@ -320,8 +320,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private Task SaveCopiesAsync(bool value) => RunAsync(CopiesMessage, async () =>
     {
-        if (_manager.State is not { } state) return;
-        await _manager.UpdateSettingsAsync(state.Settings with { KeepSeparateCopies = value });
+        if (_manager.State is null) return;
+        await SaveAsync(s => s with { KeepSeparateCopies = value });
         CopiesMessage.Set(Tone.Info, Tr("已保存。下次点“应用”时，游戏里的 mod 文件会按新的方式重新放一遍。"));
     });
 
@@ -431,6 +431,24 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!await _host.OpenFolderAsync(folder)) message.Set(Tone.Warning, Tr("没能打开这个文件夹，它可能还不存在，或已经被移走。"));
     }
 
+    /// <summary>
+    /// Something short is being written that must not be cut off: the window stays until it is done. A download can take
+    /// very long and does not hold it.
+    /// </summary>
+    public bool IsWriting { get; private set; }
+
+    /// <summary>The last thing done here did not work, and the window says why.</summary>
+    public bool HasFailed { get; private set; }
+
+    private async Task WriteAsync(Func<Task> write)
+    {
+        IsWriting = true;
+        try { await write(); }
+        finally { IsWriting = false; }
+    }
+
+    private Task SaveAsync(Func<AppSettings, AppSettings> change) => WriteAsync(() => _manager.UpdateSettingsAsync(change));
+
     private async Task RunAsync(InlineMessage message, Func<Task> action)
     {
         if (IsBusy)
@@ -439,6 +457,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
         IsBusy = true;
+        HasFailed = false;
         message.Clear();
         try
         {
@@ -446,11 +465,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (ManagerException e)
         {
+            HasFailed = true;
             Load();
             message.Set(Tone.Danger, e.Message);
         }
         catch (Exception e)
         {
+            HasFailed = true;
             // Commands have no caller that could handle this; an unhandled one would end the program.
             Load();
             message.Set(Tone.Danger, Trf($"出现了意外的问题，这次操作没有完成：{e.Message}"));

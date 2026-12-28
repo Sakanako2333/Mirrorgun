@@ -102,6 +102,58 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
     }
 
     [Fact]
+    public async Task Settings_close_when_the_last_change_is_saved()
+    {
+        var saving = new TaskCompletionSource();
+        var manager = new FakeManager { Saving = saving.Task };
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, manager); return true; }, async w =>
+        {
+            var model = (RonMods.Dialogs.Settings.SettingsViewModel)w.DataContext!;
+            model.AutoUpdate = !model.AutoUpdate;
+            await Press(w, PhysicalKey.Escape);
+            Assert.True(w.IsVisible);
+            saving.SetResult();
+            await Gallery.Settle();
+            Assert.False(w.IsVisible);
+        });
+    }
+
+    [Fact]
+    public async Task Settings_stay_open_when_the_last_change_could_not_be_saved()
+    {
+        var saving = new TaskCompletionSource();
+        var manager = new FakeManager { Saving = saving.Task };
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, manager); return true; }, async w =>
+        {
+            var model = (RonMods.Dialogs.Settings.SettingsViewModel)w.DataContext!;
+            model.AutoUpdate = !model.AutoUpdate;
+            await Press(w, PhysicalKey.Escape);
+            saving.SetException(new ManagerException("settings.json 被别的程序占用。"));
+            await Gallery.Settle();
+            Assert.True(w.IsVisible);
+            Assert.Contains("被别的程序占用", model.UpdateMessage.Text);
+            await Press(w, PhysicalKey.Escape);
+            Assert.False(w.IsVisible);
+        });
+    }
+
+    [Fact]
+    public async Task Settings_do_not_wait_for_a_download()
+    {
+        var download = new TaskCompletionSource();
+        var manager = new FakeManager { Downloading = download.Task };
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, manager); return true; }, async w =>
+        {
+            var model = (RonMods.Dialogs.Settings.SettingsViewModel)w.DataContext!;
+            model.DownloadUe4ssCommand.Execute(null);
+            Assert.True(model.IsBusy);
+            await Press(w, PhysicalKey.Escape);
+            Assert.False(w.IsVisible);
+        });
+        download.SetResult();
+    }
+
+    [Fact]
     public async Task Import_typing_changes_the_name()
     {
         var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple())), async w =>

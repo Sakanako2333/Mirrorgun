@@ -15,25 +15,38 @@ public sealed partial class ModManager
         if (store.LibraryProblem is { } problem) throw new ManagerException(problem + Tr("这次什么都没有改动。"));
     }
 
-    /// <summary>The store uses a library that is back only after reading it again.</summary>
+    /// <summary>The store uses a library that is back, or that another window has moved, only after reading it again.</summary>
     private void LookForLibrary(Op op)
     {
-        if (LibraryMissing) LoadStores(op.Notices);
+        var left = engines.LibraryLeft(store.LibraryRoot);
+        if (!left && !LibraryMissing) return;
+        LoadStores(op.Notices);
+        op.Mutated = true;
+        // The engine refuses to work since the move. It is made again even if the settings name the same folder.
+        if (left) _engineLibrary = null;
     }
 
     public Task MoveLibraryAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Enqueue(Tr("搬 mod 库"), ct, async op =>
     {
         RequireLibrary();
         RequireNotRunning(Tr("搬 mod 库"));
-        if (_needsRecovery || engines.HasInterruptedRuns) throw new ManagerException(Tr("上一次改动游戏目录还没有处理完，mod 库现在不能搬。请先点“刷新”。"));
+        if (_needsRecovery || engines.HasInterruptedRuns) throw InterruptedRun();
         if (store.MoveOffer is not { } offer) throw new ManagerException(Tr("现在不能把 mod 库搬到程序旁边：那里已经有别的文件，或者程序所在的文件夹不适合。文件没有动。"));
         await MoveLibraryTo(op, offer, progress, ct).ConfigureAwait(false);
     });
 
+    private static ManagerException InterruptedRun() => new(Tr("上一次改动游戏目录还没有处理完，mod 库现在不能搬。请先点“刷新”。"));
+
     private async Task MoveLibraryTo(Op op, LibraryMoveOffer offer, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        op.Mutated = true;
-        store.MoveLibrary(offer.To, progress, ct);
+        // Originals that another window puts into the library while it is copied would be deleted with the old folder.
+        using (engines.HoldGameFolders(ct))
+        {
+            // That window may have been stopped in the middle of its run since this was asked.
+            if (engines.HasInterruptedRuns) throw InterruptedRun();
+            op.Mutated = true;
+            store.MoveLibrary(offer.To, progress, ct);
+        }
         op.Notices.AddRange(store.LoadWarnings);
         LoadGroups(op.Notices);
         EnsureEngine(op.Notices);
@@ -49,6 +62,7 @@ public sealed partial class ModManager
     {
         if (store.MoveOffer is not { Kind: LibraryMoveKind.Automatic } offer || _needsRecovery || engines.HasInterruptedRuns || locator.IsGameRunning()) return;
         try { await MoveLibraryTo(op, offer, null, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is DeploymentException or ManagerException) { /* another window is changing a game folder; nothing was moved */ }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { op.Notices.Add(ex.Message); }
     }
 

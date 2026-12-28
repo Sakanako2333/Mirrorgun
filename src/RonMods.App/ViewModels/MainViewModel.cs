@@ -264,6 +264,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         ImportCommand.NotifyCanExecuteChanged();
         MigrateVortexCommand.NotifyCanExecuteChanged();
+        IgnoreVortexCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
         ReviewPendingCommand.NotifyCanExecuteChanged();
         LaunchCommand.NotifyCanExecuteChanged();

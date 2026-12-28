@@ -39,6 +39,44 @@ public class MainWindowTests
 
     private static string[] First(MainWindow window, int count) => window.Model.Rows.Take(count).Select(r => r.Name.Split(' ')[0]).ToArray();
 
+    /// <summary>With the mouse in the real window: a button that is never told that it can be pressed stays grey.</summary>
+    [Fact]
+    public Task The_lock_of_Vortex_can_be_opened_with_the_mouse() => Headless.Run(async () =>
+    {
+        var manager = new HookedManager { Adjust = s => s with { Environment = s.Environment with { Findings = [.. s.Environment.Findings, new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", ["vortex.deployment.json"])] } } };
+        var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        window.Show();
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        Button Named(string name) => window.Find<Button>(name)!;
+        foreach (var name in new[] { "MigrateButton", "CheckVortexButton", "IgnoreVortexButton" })
+            Assert.True(Named(name).IsEffectivelyVisible && Named(name).IsEffectivelyEnabled, name);
+        Assert.False(Named("ApplyButton").IsEffectivelyEnabled);
+
+        var button = Named("IgnoreVortexButton");
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await Headless.WaitFor(() => window.OwnedWindows.Count > 0, "the question");
+        window.OwnedWindows[0].Close();
+        await Headless.Settle();
+        window.Close();
+    });
+
+    [Fact]
+    public Task Every_command_tells_its_button_when_it_can_be_used() => Headless.Run(async () =>
+    {
+        using var model = new MainViewModel(new HookedManager(), new FakeShell());
+        var commands = typeof(MainViewModel).GetProperties().Where(p => typeof(System.Windows.Input.ICommand).IsAssignableFrom(p.PropertyType))
+            .Select(p => (p.Name, Command: (System.Windows.Input.ICommand)p.GetValue(model)!)).ToList();
+        var shown = commands.ToDictionary(c => c.Name, c => c.Command.CanExecute(null));
+        foreach (var (name, command) in commands) command.CanExecuteChanged += (_, _) => shown[name] = command.CanExecute(null);
+        void Check(string when) => Assert.Equal([], commands.Where(c => shown[c.Name] != c.Command.CanExecute(null)).Select(c => $"{c.Name} {when}"));
+        await model.StartAsync();
+        Check("after the start");
+        model.SelectOnly(model.Rows[0]);
+        Check("with a mod selected");
+    });
+
     [Fact]
     public Task Keyboard_alone_selects_toggles_and_moves_and_keeps_focus() => Headless.Run(async () =>
     {

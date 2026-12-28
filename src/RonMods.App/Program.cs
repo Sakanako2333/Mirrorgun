@@ -50,7 +50,7 @@ internal static class Program
         if (logins is null)
         {
             // A test build was here before and left the links with a program that cannot use them.
-            try { links.TurnOff(); }
+            try { links.GiveUpOwn(); }
             catch (ManagerException) { }
             return false;
         }

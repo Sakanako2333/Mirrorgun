@@ -58,6 +58,16 @@ public sealed class NexusLinks : INexusLinks
     });
 
     /// <summary>
+    /// For a build that cannot use the links: gives them back when they lead to this program, or to one that is gone. A testing build
+    /// in another folder keeps them.
+    /// </summary>
+    public void GiveUpOwn()
+    {
+        if (Read() is not { } memory || OpenCommand.Parse(memory.Command)?.Program is not { } program) return;
+        if (string.Equals(program, _program, StringComparison.OrdinalIgnoreCase) || !_exists(program)) TurnOff();
+    }
+
+    /// <summary>
     /// Once at every start. True when another program took the links since the last time; that is told once, and they are never
     /// taken back without being asked, or two programs would do so in turns.
     /// </summary>

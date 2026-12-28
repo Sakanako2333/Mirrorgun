@@ -59,6 +59,27 @@ public sealed class NexusLinksTests : IDisposable
     }
 
     [Fact]
+    public void An_ordinary_build_leaves_the_links_with_a_testing_build_elsewhere()
+    {
+        const string testing = @"E:\tmp\Mirrorgun-test\Mirrorgun-test.exe";
+        _keys.UserCommand = Vortex;
+        New(testing).TurnOn();
+        New().GiveUpOwn();
+        Assert.True(New(testing).IsOn);
+        // The testing build was deleted.
+        _missing.Add(testing);
+        New().GiveUpOwn();
+        Assert.Equal(Vortex, _keys.UserCommand);
+
+        // The testing build was here, and this one took its place.
+        New().TurnOn();
+        New().GiveUpOwn();
+        Assert.Equal(Vortex, _keys.UserCommand);
+        New().GiveUpOwn();
+        Assert.Equal(Vortex, _keys.UserCommand);
+    }
+
+    [Fact]
     public void Who_took_the_links_keeps_them_and_it_is_told_once()
     {
         New().TurnOn();

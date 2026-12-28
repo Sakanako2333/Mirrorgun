@@ -41,7 +41,7 @@ public sealed class SortTests
         Assert.Contains("另外 1 对", model.SideEffect);
         Assert.Contains("有 2 对", model.Result);
         Assert.Equal("按你选的。", model.Pairs[1].Reason);
-        Assert.Contains("“Better Taser”的 1 个文件", model.Pairs[1].Covered);
+        Assert.Contains("“Better Taser”的 1 个文件，它一共有 1 个", model.Pairs[1].Covered);
 
         SortDecision? decision = null;
         model.CloseRequested += d => decision = d;
@@ -54,10 +54,25 @@ public sealed class SortTests
     public void Changing_an_answer_back_replaces_it()
     {
         var model = new SortViewModel(Plan, Name);
+        var told = 0;
+        model.ConfirmCommand.CanExecuteChanged += (_, _) => told++;
         model.Pairs[2].SecondWins = true;
+        // Nothing but the pair itself changed, and the button has to hear of it.
+        Assert.Empty(model.SideEffect);
+        Assert.True(told > 0 && model.ConfirmCommand.CanExecute(null));
         model.Pairs[2].FirstWins = true;
         Assert.Equal([true, true, true], model.Pairs.Select(p => p.FirstWins));
         Assert.False(model.ConfirmCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void What_only_the_player_can_decide_comes_first_and_patches_last()
+    {
+        var model = new SortViewModel(SamplesSort.Plan, SamplesSort.Name);
+        Assert.Contains("看你喜欢", model.Pairs[0].Reason);
+        Assert.Contains("最少", model.Pairs[1].Reason);
+        Assert.Contains("等于没装", model.Pairs[2].Reason);
+        Assert.Contains("补丁", model.Pairs[3].Reason);
     }
 
     [Fact]

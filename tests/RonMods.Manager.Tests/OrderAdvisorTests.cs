@@ -47,6 +47,7 @@ public sealed class OrderAdvisorTests
         Assert.Equal([2, 3, 1, 4], Order(proposal));
         var pair = Assert.Single(proposal.Pairs);
         Assert.Equal((Id(3), Id(1), OrderReason.Hidden, 10, 200, true), (pair.Loser, pair.Winner, pair.Reason, pair.Shared, pair.LoserFiles, pair.Turned));
+        Assert.Equal(["X/0/0.uasset", "X/0/1.uasset", "X/0/2.uasset", "X/0/3.uasset", "X/0/4.uasset"], pair.Examples);
     }
 
     [Fact]

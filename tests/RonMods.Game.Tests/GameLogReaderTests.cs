@@ -297,6 +297,14 @@ public sealed class GameLogReaderTests : IDisposable
     }
 
     [Fact]
+    public void An_empty_log_is_not_kept()
+    {
+        Put(Path.GetRelativePath(_temp.Root, LogPath), []);
+        new GameLogReader(KeepFolder).Keep(Game);
+        Assert.Empty(Kept);
+    }
+
+    [Fact]
     public void Keeping_never_fails()
     {
         new GameLogReader(KeepFolder).Keep(Game);

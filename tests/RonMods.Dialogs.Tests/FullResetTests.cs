@@ -33,6 +33,32 @@ public class FullResetViewModelTests
     }
 
     [Fact]
+    public async Task Progress_is_shown_until_the_reset_is_cancelled()
+    {
+        IProgress<OperationProgress>? progress = null;
+        var manager = new FakeManager { Reset = async (_, reports, ct) => { progress = reports; await Task.Delay(Timeout.Infinite, ct); throw new InvalidOperationException(); } };
+        var model = await OpenAsync(manager);
+        var reset = model.ResetCommand.ExecuteAsync(null);
+        async Task ReportAsync(long done, Func<bool> shown)
+        {
+            progress!.Report(new OperationProgress("正在移除", done, 4));
+            for (var i = 0; i < 200 && !shown(); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        await ReportAsync(1, () => model.ProgressValue > 0);
+        Assert.Equal((25d, false), (model.ProgressValue, model.IsProgressUnknown));
+        Assert.Contains("正在移除", model.ProgressText);
+
+        model.CancelCommand.Execute(null);
+        await reset;
+        // Reports are queued: one that was on its way must not touch the result.
+        progress!.Report(new OperationProgress("正在移除", 4, 4));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal(25d, model.ProgressValue);
+        Assert.Equal(Tone.Warning, model.ResultTone);
+    }
+
+    [Fact]
     public async Task Missing_backups_are_mentioned_before_the_reset()
     {
         var manager = new FakeManager();

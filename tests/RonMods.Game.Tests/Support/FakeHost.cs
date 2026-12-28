@@ -28,6 +28,11 @@ internal sealed class FakeHost : HostSystem
 
     public int RegistryReads { get; private set; }
 
+    /// <summary>The test folders are in the real one.</summary>
+    public string Temporary { get; set; } = Path.Combine(Path.GetTempPath(), "not used by any test");
+
+    public override string TempFolder => Temporary;
+
     public override bool IsWindows => Windows;
 
     public override string LocalApplicationData => LocalData;

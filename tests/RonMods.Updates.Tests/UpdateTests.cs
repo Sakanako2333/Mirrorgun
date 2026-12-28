@@ -322,6 +322,24 @@ public sealed class UpdateTests : IDisposable
         Assert.False(Directory.Exists(old));
     }
 
+    [Fact(DisplayName = "更新成功后旧程序还没清掉时，要打开的是新的")]
+    public void An_old_program_that_is_only_left_over_is_not_started()
+    {
+        File.WriteAllText(Path.Combine(Folder, "Mirrorgun.old.exe"), "program 0.5.9");
+        Assert.Equal(Exe, Swap(Greets).Usable);
+    }
+
+    [Fact(DisplayName = "找到过的新版被撤下后，不再提示")]
+    public void What_was_found_is_forgotten_when_it_is_gone()
+    {
+        var folder = new UpdateFolder(Path.Combine(Data, "update"), PublicKey);
+        var release = Release("0.6.1");
+        folder.WriteFound((release.Json, release.Signature));
+        Assert.Equal("0.6.1", folder.ReadFound()!.Version);
+        folder.WriteFound(null);
+        Assert.Null(folder.ReadFound());
+    }
+
     [Fact(DisplayName = "两次改名之间断电，手动打开旧的那个就能恢复")]
     public void Power_cut_between_the_renames()
     {

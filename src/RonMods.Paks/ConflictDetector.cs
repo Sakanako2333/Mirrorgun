@@ -14,17 +14,20 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
         ArgumentNullException.ThrowIfNull(paks);
 
         var conflicts = new List<ModConflict>();
-        AddSameTargetConflicts(desired, conflicts);
+        var contents = new Dictionary<Guid, int>();
+        AddSameTargetConflicts(desired, conflicts, contents);
         paks = WithoutReplacedPaks(desired, paks);
-        AddSameAssetConflicts(_priority.Sort(paks), conflicts);
+        AddSameAssetConflicts(_priority.Sort(paks), conflicts, contents);
 
         var unreadable = new List<PakInfo>();
         foreach (var pak in paks)
         {
-            if (pak.Info.Status != PakReadStatus.Ok) unreadable.Add(pak.Info);
+            if (pak.Info.Status == PakReadStatus.Ok) continue;
+            unreadable.Add(pak.Info);
+            if (pak.ModId is { } id) contents.Remove(id);
         }
 
-        return new ConflictReport(conflicts, unreadable);
+        return new ConflictReport(conflicts, unreadable) { Contents = contents };
     }
 
     /// <summary>
@@ -43,7 +46,7 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
         return [.. paks.Where(p => p.ModId is null || !owners.TryGetValue(UnrealPakOrder.EnginePath(p.GameRelativePath), out var owner) || owner == p.ModId)];
     }
 
-    private static void AddSameTargetConflicts(IReadOnlyList<DesiredFile> desired, List<ModConflict> conflicts)
+    private static void AddSameTargetConflicts(IReadOnlyList<DesiredFile> desired, List<ModConflict> conflicts, Dictionary<Guid, int> contents)
     {
         var contested = ContestedFolders(desired);
         var byTarget = new Dictionary<InstallTarget, List<DesiredFile>>();
@@ -68,6 +71,9 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
 
         foreach (var (target, group) in order)
         {
+            // Paks count by what is in them.
+            if (group[0].Kind != FileKind.Pak)
+                foreach (var mod in group.Select(f => f.ModId).Distinct()) contents[mod] = contents.GetValueOrDefault(mod) + 1;
             if (group.Count < 2) continue;
             var participants = new ConflictParticipant[group.Count];
             for (var i = 0; i < participants.Length; i++) participants[i] = new ConflictParticipant(group[i].ModId, group[i].ModName, group[i].SourcePath);
@@ -95,7 +101,7 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
         return contested;
     }
 
-    private void AddSameAssetConflicts(IReadOnlyList<MountedPak> lowestFirst, List<ModConflict> conflicts)
+    private void AddSameAssetConflicts(IReadOnlyList<MountedPak> lowestFirst, List<ModConflict> conflicts, Dictionary<Guid, int> contents)
     {
         var assets = new List<Asset>();
         var index = new Dictionary<string, int>(AssetPathComparer.Instance);
@@ -105,6 +111,8 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
         {
             var info = lowestFirst[rank].Info;
             if (info.Status != PakReadStatus.Ok) continue;
+            var own = lowestFirst[rank].ModId;
+            var count = 0;
             foreach (var path in info.AssetPaths)
             {
                 if (AssetIdentity.IsIgnored(path)) continue;
@@ -114,6 +122,8 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
                     ref var asset = ref CollectionsMarshal.AsSpan(assets)[slot];
                     if (asset.LastRank != rank)
                     {
+                        // Several paks of one mod can have the same asset; it is still one.
+                        if (own is { } mod && lowestFirst[asset.LastRank].ModId != mod && asset.Ranks?.Exists(r => lowestFirst[r].ModId == mod) != true) count++;
                         (asset.Ranks ??= [asset.LastRank]).Add(rank);
                         asset.LastRank = rank;
                     }
@@ -128,8 +138,11 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
                 {
                     lookup[key] = assets.Count;
                     assets.Add(new Asset { Shown = path, ShownIsHeader = isHeader, LastRank = rank });
+                    count++;
                 }
             }
+
+            if (own is { } owner) contents[owner] = contents.GetValueOrDefault(owner) + count;
         }
 
         // One conflict per set of paks, however many assets the set shares.

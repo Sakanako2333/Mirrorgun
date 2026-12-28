@@ -67,7 +67,18 @@ public abstract class RandomWalk(ITestOutputHelper output)
                         log.Add("disable " + off.Name);
                         await world.DisableAsync(off);
                         break;
-                    case 5 or 6:
+                    case 5:
+                        var choices = world.Manager.PlanOrder([]).Pairs.Where(_ => random.Next(2) == 0)
+                            .Select(p => random.Next(2) == 0 ? new OrderChoice(p.Loser, p.Winner) : new OrderChoice(p.Winner, p.Loser)).ToList();
+                        log.Add($"sort with {choices.Count} answers");
+                        var order = world.State.ActiveProfile.Order;
+                        await world.Manager.SortAsync(world.Manager.PlanOrder(choices), choices);
+                        if (random.Next(3) > 0) break;
+                        log.Add("undo sorting");
+                        await world.Manager.UndoSortAsync();
+                        Assert.Equal(order, world.State.ActiveProfile.Order);
+                        break;
+                    case 6:
                         var last = Any();
                         log.Add("move to the end " + last.Name);
                         await world.OrderLastAsync(last);

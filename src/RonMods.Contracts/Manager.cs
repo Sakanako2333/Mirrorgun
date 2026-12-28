@@ -43,6 +43,9 @@ public sealed record ManagerState(
 
     public IReadOnlyList<GroupRow> Groups { get; init; } = [];
 
+    /// <summary>The order is still the one the last <see cref="IModManager.SortAsync"/> made in this session.</summary>
+    public bool CanUndoSort { get; init; }
+
     public Ue4ssStatus Ue4ss { get; init; } = Ue4ssStatus.None;
 
     public RonbankStatus Ronbank { get; init; } = RonbankStatus.None;
@@ -166,6 +169,16 @@ public interface IModManager
     Task SetEnabledAsync(IReadOnlyCollection<Guid> modIds, bool enabled);
     /// <param name="order">All mods, lowest priority first.</param>
     Task SetOrderAsync(IReadOnlyList<Guid> order);
+
+    /// <summary>What sorting would do to the active profile with these answers of the player. Quick, and changes nothing.</summary>
+    /// <param name="choices">When they contradict each other the first ones count.</param>
+    OrderProposal PlanOrder(IReadOnlyList<OrderChoice> choices) => throw new NotSupportedException();
+    /// <summary>Sorts as <paramref name="seen"/> says. Like any order it takes effect on apply.</summary>
+    /// <param name="choices">Those that <paramref name="seen"/> was made with.</param>
+    /// <exception cref="PlanChangedException">The mods changed meanwhile, so that the result would be another one. The order is as it was.</exception>
+    Task SortAsync(OrderProposal seen, IReadOnlyList<OrderChoice> choices) => throw new NotSupportedException();
+    /// <summary>Needs <see cref="ManagerState.CanUndoSort"/>.</summary>
+    Task UndoSortAsync() => throw new NotSupportedException();
     Task RenameModAsync(Guid modId, string name);
     Task SetNotesAsync(Guid modId, string? notes);
     /// <summary>

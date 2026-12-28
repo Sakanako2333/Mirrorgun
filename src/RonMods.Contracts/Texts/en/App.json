@@ -836,5 +836,11 @@
  "应用后生效。": "Takes effect after you apply.",
  "启用并应用后生效。": "Takes effect after you enable the mod and apply.",
  "{0} 个文件属于没有用的配置": "{0} {0|file|files} of configurations not in use",
- "存在 mod 库里，不会放进游戏": "Kept in the mod library, not put into the game"
+ "存在 mod 库里，不会放进游戏": "Kept in the mod library, not put into the game",
+ "自动排序…": "Sort automatically…",
+ "撤销自动排序": "Undo sorting",
+ "启用的 mod 之间没有靠顺序决定的覆盖，不用排序。": "None of the enabled mods cover each other in a way the order decides. There is nothing to sort.",
+ "顺序已经调整，点“应用”后在游戏里生效。想换回来，点上方的“{0}”，再选“撤销自动排序”。": "The order has changed. Click “Apply” to use it in the game. To go back, click “{0}” above and choose “Undo sorting”.",
+ "没有撤销成功": "Undo failed",
+ "已经换回排序之前的顺序。": "The order is back to what it was before sorting."
 }

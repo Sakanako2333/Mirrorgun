@@ -321,4 +321,23 @@ public sealed class ConflictDetectorTests
         Assert.All(report.Conflicts, c => Assert.True(c.Participants.Count >= 2 && c.Items.Count >= 1));
         Assert.True(clock.ElapsedMilliseconds < 1500, $"took {clock.ElapsedMilliseconds} ms");
     }
+
+    [Fact]
+    public void Contents_count_every_asset_and_every_fixed_place_of_a_mod_once()
+    {
+        var report = _detector.Detect(
+        [
+            Desired(1, FileKind.Pak, Make.Mods + "0001-A/a.pak"),
+            Desired(1, FileKind.FmodBank, GameFolders.Fmod + "/Weapons.bank"), Desired(2, FileKind.FmodBank, GameFolders.Fmod + "/Weapons.bank"), Desired(2, FileKind.FmodBank, GameFolders.Fmod + "/Music.bank"),
+        ],
+        [
+            Make.Pak(Make.Mods + "0001-A/a.pak", Make.Id(1), Gun + ".uasset", Gun + ".uexp", "ReadyOrNot/Content/One.uasset"),
+            Make.Pak(Make.Mods + "0001-A/a_1_P.pak", Make.Id(1), Gun + ".uasset", "ReadyOrNot/Content/Two.uasset"),
+            Make.Pak(Make.Mods + "0002-B/b.pak", Make.Id(2), Gun + ".uasset"),
+            Make.Pak(Make.Mods + "0003-C/c.pak", Make.Id(3), Gun + ".uasset") with { Info = new PakInfo("/c.pak", PakReadStatus.Damaged, 0, "", [], "x") },
+            Make.Pak(Make.Paks + "foreign.pak", null, Gun + ".uasset"),
+        ]);
+
+        Assert.Equal(new Dictionary<Guid, int> { [Make.Id(1)] = 4, [Make.Id(2)] = 3 }, report.Contents);
+    }
 }

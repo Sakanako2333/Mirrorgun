@@ -311,6 +311,9 @@
             <MenuItem Header="{l:Tr '下移'}" Command="{Binding MoveDownCommand}" InputGesture="Alt+Down" />
             <MenuItem Header="{l:Tr '移到最上面'}" Command="{Binding MoveToTopCommand}" InputGesture="Alt+Home" />
             <MenuItem Header="{l:Tr '移到最下面'}" Command="{Binding MoveToBottomCommand}" InputGesture="Alt+End" />
+            <Separator />
+            <MenuItem Name="SortItem" Header="{l:Tr '自动排序…'}" Command="{Binding SortCommand}" />
+            <MenuItem Name="UndoSortItem" Header="{l:Tr '撤销自动排序'}" Command="{Binding UndoSortCommand}" />
           </MenuFlyout>
         </Button.Flyout>
       </Button>

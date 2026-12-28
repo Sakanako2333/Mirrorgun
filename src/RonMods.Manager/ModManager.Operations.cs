@@ -85,6 +85,34 @@ public sealed partial class ModManager
         store.SaveProfile(profile);
     });
 
+    /// <summary>The last sorting in this session: which profile, the order before and the one it made.</summary>
+    private (Guid Profile, IReadOnlyList<Guid> Before, IReadOnlyList<Guid> After)? _sorted;
+
+    private bool CanUndoSort(Profile active) => _sorted is { } last && last.Profile == active.Id && last.After.SequenceEqual(active.Order);
+
+    public OrderProposal PlanOrder(IReadOnlyList<OrderChoice> choices) =>
+        OrderAdvisor.Propose(_state ?? throw new ManagerException(Tr("程序还没有完成启动，稍等一下再试。什么都没有改动。")), choices);
+
+    public Task SortAsync(OrderProposal seen, IReadOnlyList<OrderChoice> choices) => Enqueue(Tr("自动排序"), op =>
+    {
+        var now = OrderAdvisor.Propose(_state!, choices);
+        if (now.ProfileId != seen.ProfileId || !now.Before.SequenceEqual(seen.Before) || !now.Order.SequenceEqual(seen.Order))
+            throw new PlanChangedException(Tr("mod 列表在这期间有变化，顺序没有改动。请重新点“自动排序”。"));
+        var profile = Normalize(store.ActiveProfile with { Order = now.Order }, store.Mods.ToArray());
+        op.Mutated = true;
+        store.SaveProfile(profile);
+        _sorted = (profile.Id, now.Before, profile.Order);
+    });
+
+    public Task UndoSortAsync() => Enqueue(Tr("撤销自动排序"), op =>
+    {
+        var active = store.ActiveProfile;
+        if (_sorted is not { } last || !CanUndoSort(active)) throw new ManagerException(Tr("排序之后顺序又变过，不能撤销了。现在的顺序没有改动。"));
+        op.Mutated = true;
+        store.SaveProfile(active with { Order = last.Before });
+        _sorted = null;
+    });
+
     public Task RenameModAsync(Guid modId, string name) => Enqueue(Tr("重命名 mod"), op =>
     {
         var trimmed = (name ?? string.Empty).Trim();

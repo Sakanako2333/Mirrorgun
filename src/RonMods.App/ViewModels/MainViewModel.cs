@@ -283,6 +283,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         MoveDownCommand.NotifyCanExecuteChanged();
         MoveToTopCommand.NotifyCanExecuteChanged();
         MoveToBottomCommand.NotifyCanExecuteChanged();
+        SortCommand.NotifyCanExecuteChanged();
+        UndoSortCommand.NotifyCanExecuteChanged();
         NewProfileCommand.NotifyCanExecuteChanged();
         CopyProfileCommand.NotifyCanExecuteChanged();
         RenameProfileCommand.NotifyCanExecuteChanged();

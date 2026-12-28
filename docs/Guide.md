@@ -99,6 +99,14 @@ When two mods change the same file, the one with the higher priority wins. The l
 Select a mod to see on the right what it conflicts with and which one wins.
 Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
 
+Click “Lower one wins” next to the search box and choose “Sort automatically…”: the program finds the enabled mods that change the same files and lists them in pairs, so that you can choose which one wins. In each pair one is already selected, so that as little as possible is covered:
+- A patch covers the original mod.
+- A small mod covers a big one. The other way round you might not see the small one at all.
+- A mod that shares files with several others goes below them, so only that one is covered.
+- When both are about equal, it stays as it is. Choose the one you like.
+When you change one pair, others that depend on it change at once. Mods without shared files do not move. Only the order in the list changes; the game changes when you click “Apply”. You can go back with “Undo sorting” in the same menu, until you change the order again or restart the program.
+The program only looks at which files are the same. It cannot tell which mod looks better, and it does not find conflicts between mods that change different files.
+
 Drag the lines between the column headers to change the widths. Double-click a line to reset that column, or right-click the headers to reset all of them.
 
 ## Groups

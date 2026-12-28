@@ -54,6 +54,9 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
     // Not part of IDialogs, so the demo shows the real window too.
     public Task<ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan) => Dialogs.Dialogs.ShowModExportAsync(owner, mod, plan);
 
+    public Task<SortDecision?> ShowSortAsync(Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf) =>
+        Dialogs.Dialogs.ShowSortAsync(owner, plan, nameOf);
+
     public Task<Guid?> ShowHealthAsync() => Dialogs.Dialogs.ShowHealthAsync(owner, manager);
 
     public Task<bool> ShowAboutAsync(AboutInfo info) => Dialogs.Dialogs.ShowAboutAsync(owner, info, OpenPageAsync);

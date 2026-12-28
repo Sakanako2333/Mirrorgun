@@ -201,6 +201,7 @@ public sealed partial class ModManager
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
         {
             Groups = BuildGroups(byId, active),
+            CanUndoSort = CanUndoSort(active),
             Updates = CurrentUpdates(mods),
             SetAside = setAside,
             Ue4ss = new Ue4ssStatus(found?.Ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss),

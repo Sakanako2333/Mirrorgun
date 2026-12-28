@@ -42,6 +42,9 @@ internal sealed class HookedManager : IModManager
     { Replaced = replaceModId; await Enter("CommitImport", ct); return await ((IModManager)_inner).CommitImportAsync(session, choices, replaceModId, progress, ct); }
     public async Task SetEnabledAsync(IReadOnlyCollection<Guid> modIds, bool enabled) { await Enter("SetEnabled"); await _inner.SetEnabledAsync(modIds, enabled); }
     public async Task SetOrderAsync(IReadOnlyList<Guid> order) { await Enter("SetOrder"); await _inner.SetOrderAsync(order); }
+    public OrderProposal PlanOrder(IReadOnlyList<OrderChoice> choices) => _inner.PlanOrder(choices);
+    public async Task SortAsync(OrderProposal seen, IReadOnlyList<OrderChoice> choices) { await Enter("Sort"); await _inner.SortAsync(seen, choices); }
+    public async Task UndoSortAsync() { await Enter("UndoSort"); await _inner.UndoSortAsync(); }
     public async Task RenameModAsync(Guid modId, string name) { await Enter("RenameMod"); await _inner.RenameModAsync(modId, name); }
     public async Task SetNotesAsync(Guid modId, string? notes) { await Enter("SetNotes"); await _inner.SetNotesAsync(modId, notes); }
     public async Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) { await Enter("ChooseConfig"); await _inner.ChooseConfigAsync(modId, choiceId, optionIds); }
@@ -141,6 +144,9 @@ internal sealed class FakeShell : IShell
     public Task<string?> PickPackDestinationAsync(string suggestedName) { SuggestedPackName = suggestedName; return Task.FromResult(PackDestination); }
     /// <summary>Answer to the export window; null = cancelled.</summary>
     public Func<ModPackage, ModExportPlan, RonMods.Dialogs.ModExportDecision?> Export { get; set; } = (_, plan) => new(plan.CurrentLanguage);
+    /// <summary>Answer to the sort window; null = cancelled.</summary>
+    public Func<Func<IReadOnlyList<OrderChoice>, OrderProposal>, RonMods.Dialogs.SortDecision?> Sort { get; set; } = plan => new(plan([]), []);
+    public Task<RonMods.Dialogs.SortDecision?> ShowSortAsync(Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf) => Task.FromResult(Sort(plan));
     public string? ZipDestination { get; set; }
     public string? SuggestedZipName { get; private set; }
     public Task<RonMods.Dialogs.ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan) => Task.FromResult(Export(mod, plan));

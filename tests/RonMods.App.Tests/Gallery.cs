@@ -107,6 +107,7 @@ internal static class Gallery
             w.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
             await Headless.Settle();
         });
+        yield return new("reorder-menu-1000", Small, Light, instant, async w => { await Select(w, "HK416D"); await Open(w, "DirectionButton"); });
         yield return new("search-1000", Small, Dark, instant, w => { w.Model.SearchText = "ai"; return Task.CompletedTask; });
         yield return new("search-none-1000", Small, Both, instant, w => { w.Model.SearchText = "suppressor"; return Task.CompletedTask; });
         yield return new("filter-pending-1000", Small, Light, instant, w => { w.Model.Filter = ModFilter.NotApplied; return Task.CompletedTask; });

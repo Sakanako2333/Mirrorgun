@@ -433,5 +433,7 @@
  "至少要留一项，不然这个 mod 里就没有要装的文件了。什么都没有改动。不想用它时，停用它就可以。": "At least one has to stay, or the mod has no files left to install. Nothing was changed. If you do not want to use the mod, disable it.",
  "{0} 和 {1} 会装到游戏里的同一个位置，不能一起用。什么都没有改动，请只留一个。": "{0} and {1} would go to the same place in the game and cannot be used together. Nothing was changed. Please keep only one of them.",
  "mod 库里少了这个配置的文件 {0}，可能被杀毒软件隔离了。什么都没有改动。请找到原来的压缩包，重新导入一次。": "The file {0} of this configuration is missing from the mod library; antivirus software may have quarantined it. Nothing was changed. Please import the original archive again.",
- "“{0}”更新后，这些方案里原来选的配置对不上了，改成了这次导入时选的：{1}。切换到那个方案后，可以在 mod 的详情里重新选。": "After the update of “{0}”, the configuration chosen in these profiles no longer exists, so they now use the one chosen in this import: {1}. Switch to the profile to choose again in the details of the mod."
+ "“{0}”更新后，这些方案里原来选的配置对不上了，改成了这次导入时选的：{1}。切换到那个方案后，可以在 mod 的详情里重新选。": "After the update of “{0}”, the configuration chosen in these profiles no longer exists, so they now use the one chosen in this import: {1}. Switch to the profile to choose again in the details of the mod.",
+ "mod 列表在这期间有变化，顺序没有改动。请重新点“自动排序”。": "The mod list has changed in the meantime. The order was not changed. Please click “Sort automatically” again.",
+ "排序之后顺序又变过，不能撤销了。现在的顺序没有改动。": "The order has changed again since sorting, so it can no longer be undone. The current order was not changed."
 }

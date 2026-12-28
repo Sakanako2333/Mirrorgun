@@ -112,4 +112,79 @@ public sealed class OrderScenarios
         world.AssertApplied("after apply and launch");
         await world.RestoreAsync();
     }
+
+    [Fact(DisplayName = "坏了的话：自动排序里选了 A，应用后游戏里还是 B，或撤销后回不去")]
+    public async Task Sorting_brings_the_chosen_bank_into_the_game()
+    {
+        await using var world = await World.CreateAsync();
+        var a = await world.ImportAsync("gunsounds-a");
+        var b = await world.ImportAsync("gunsounds-b");
+        var hud = await world.ImportAsync("hud-a");
+        var hudB = await world.ImportAsync("hud-b");
+        await world.EnableAsync(a, b, hud, hudB);
+        await world.OrderLastAsync(a, b);
+        await world.ApplyAsync();
+        var bankA = world.Sandbox.Archive("gunsounds-a").Entry("Weapons.bank").Data;
+        var bankB = world.Sandbox.Archive("gunsounds-b").Entry("Weapons.bank").Data;
+        var before = world.State.ActiveProfile.Order;
+        Assert.Equal(2, world.Manager.PlanOrder([]).Pairs.Count);
+
+        OrderChoice[] choices = [new(b.Id, a.Id), new(hudB.Id, hud.Id)];
+        await world.Manager.SortAsync(world.Manager.PlanOrder(choices), choices);
+        Assert.True(world.Snapshot().Find(WeaponsKey)!.SameBytes(bankB), "Sorting alone must not touch the game.");
+        await world.ApplyAsync();
+        Assert.True(world.Snapshot().Find(WeaponsKey)!.SameBytes(bankA));
+        Assert.Contains(hudB.Name, world.Row(hud).Overrides);
+
+        await world.Manager.UndoSortAsync();
+        Assert.Equal(before, world.State.ActiveProfile.Order);
+        await world.ApplyAsync();
+        Assert.True(world.Snapshot().Find(WeaponsKey)!.SameBytes(bankB));
+        await world.RestoreAsync();
+        world.AssertNothingElseWasTouched();
+    }
+
+    /// <summary>Real paks that share files at random, against what the game would load: the list, the conflicts and the folders in the game have to say the same.</summary>
+    [Theory(DisplayName = "坏了的话：自动排序窗口里说 A 生效，游戏实际会读 B 的文件")]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task What_the_sorting_promises_is_what_the_game_loads(int seed)
+    {
+        await using var world = await World.CreateAsync(scenario: $"sort-{seed}");
+        var random = new SplitMix64((ulong)seed);
+        var contents = new Dictionary<Guid, HashSet<string>>();
+        for (var i = 0; i < 9; i++)
+        {
+            // Every size from a single texture to a big collection.
+            var assets = Enumerable.Range(0, 1 + random.Next(1 << (1 + i % 5))).Select(_ => $"ReadyOrNot/Content/Shared/A{random.Next(24):00}.uasset").Distinct().ToArray();
+            var mod = await world.ImportAsync(new ModArchive($"sort{i}", $"Pack {(char)('A' + i)}-{7000 + i}-1-0-17850000{i:00}.zip", "", [new ModArchiveCatalog.Builder($"sort{i}", seed).Pak($"pakchunk99-Pack{(char)('A' + i)}_P.pak", ModArchiveCatalog.RootMount, assets)]));
+            contents[mod.Id] = [.. assets];
+            await world.EnableAsync(mod);
+        }
+        var pairs = world.Manager.PlanOrder([]).Pairs;
+        Assert.NotEmpty(pairs);
+        // Exactly those that share something are asked about.
+        Assert.Equal(contents.Keys.SelectMany(a => contents.Keys.Where(b => a.CompareTo(b) < 0 && contents[a].Overlaps(contents[b]))).Count(), pairs.Count);
+        Assert.All(pairs, p => Assert.Equal((contents[p.Loser].Intersect(contents[p.Winner]).Count(), contents[p.Loser].Count), (p.Shared, p.LoserFiles)));
+
+        var choices = pairs.Where(_ => random.Next(3) == 0).Select(p => new OrderChoice(p.Winner, p.Loser)).ToList();
+        var proposal = world.Manager.PlanOrder(choices);
+        await world.Manager.SortAsync(proposal, choices);
+        await world.ApplyAsync();
+
+        // The engine takes a file from the pak whose path is last, see docs of PakPriority: here only the numbered folders differ.
+        var folder = world.Sandbox.GameFile(GameFolders.ManagedPaks);
+        var inGame = Directory.GetDirectories(folder).Order(StringComparer.OrdinalIgnoreCase).Select(d => world.State.Mods.Single(r => Path.GetFileName(d).EndsWith("-" + r.Mod.FolderName, StringComparison.Ordinal)).Mod.Id).ToList();
+        Assert.Equal(contents.Count, inGame.Count);
+        foreach (var pair in proposal.Pairs)
+            Assert.True(inGame.IndexOf(pair.Winner) > inGame.IndexOf(pair.Loser));
+        foreach (var choice in choices.Except(proposal.Unmet))
+            Assert.True(inGame.IndexOf(choice.Winner) > inGame.IndexOf(choice.Loser));
+        foreach (var conflict in world.State.Conflicts.Conflicts)
+            Assert.Equal(inGame.Last(id => conflict.Items.All(contents[id].Contains) && conflict.Participants.Any(p => p.ModId == id)), conflict.Participants[^1].ModId);
+        await world.RestoreAsync();
+        world.AssertNothingElseWasTouched();
+    }
 }

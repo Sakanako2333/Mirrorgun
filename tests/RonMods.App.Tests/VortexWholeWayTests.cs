@@ -23,6 +23,7 @@ public sealed class VortexWholeWayTests : IDisposable
     private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory();
     private readonly GameSandbox _sandbox;
     private readonly string _staging;
+    private readonly List<ModStore> _open = [];
 
     public VortexWholeWayTests()
     {
@@ -33,7 +34,18 @@ public sealed class VortexWholeWayTests : IDisposable
         foreach (var (path, bytes) in ScriptArchives.LoaderFiles("test", Ue4ssLayout.New)) FileTools.Write(_sandbox.GameFile(ScriptArchives.Win64 + path), bytes);
     }
 
-    public void Dispose() => FileTools.DeleteTree(_temp.FullName);
+    public void Dispose()
+    {
+        CloseStores();
+        FileTools.DeleteTree(_temp.FullName);
+    }
+
+    /// <summary>The library stays locked for as long as the program is open, and Windows deletes no file that is open.</summary>
+    private void CloseStores()
+    {
+        foreach (var store in _open) store.Dispose();
+        _open.Clear();
+    }
 
     public static TheoryData<string> Methods => [.. VortexDeployer.Methods];
 
@@ -96,7 +108,9 @@ public sealed class VortexWholeWayTests : IDisposable
             store.SaveSettings(store.Settings with { GameRoot = _sandbox.GameRoot });
         }
         var shell = new FakeShell();
-        var manager = Composition.CreateManager(paths);
+        CloseStores();
+        _open.Add(new ModStore(paths));
+        var manager = Composition.CreateManager(paths, store: _open[^1]);
         var model = new MainViewModel(manager, shell);
         await model.StartAsync();
         Assert.Equal(_sandbox.GameRoot, model.State!.Game!.RootPath);

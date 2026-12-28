@@ -72,6 +72,13 @@ public sealed class VortexMigrationTests : IDisposable
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(row.Mod.Id, Assert.Single(model.State.Mods).Mod.Id);
         Assert.Single(shell.Errors);
+
+        // Even if nothing can be imported, show the affected source instead of an empty-list hint.
+        File.Delete(pak);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(2, shell.Errors.Count);
+        Assert.Contains(Source, shell.Errors[^1].Message);
+        Assert.Contains("Example.pak", shell.Errors[^1].Message);
     });
 
     [Fact]
@@ -81,7 +88,7 @@ public sealed class VortexMigrationTests : IDisposable
         var second = Write("sub/b.pak", "second");
         var a = Write(Manifest, """{"files":[{"source":"A","relPath":"a.pak","target":""}]}""");
         var b = Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"b.pak"}]}""");
-        var package = Assert.Single(VortexMigration.Scan(Game, Report(a, a, b), Ct));
+        var package = Assert.Single(VortexMigration.Scan(Game, Report(a, a, b), Ct).Packages);
         Assert.Equal(2, package.Files.Count);
         File.WriteAllText(second, "changed while confirming");
         await Assert.ThrowsAsync<ManagerException>(() => VortexMigration.CopyAsync(package, _temp.FullName, Ct));
@@ -93,7 +100,6 @@ public sealed class VortexMigrationTests : IDisposable
     [InlineData("A", "../other", "a.pak")]
     [InlineData("A", "", "sub/../a.pak")]
     [InlineData("A", "", "C:\\a.pak")]
-    [InlineData("A", "", "missing.pak")]
     public void Rejects_invalid_records(string source, string target, string relPath)
     {
         Write("a.pak", "original");
@@ -109,11 +115,13 @@ public sealed class VortexMigrationTests : IDisposable
         var outside = Path.Combine(_temp.FullName, Manifest);
         File.WriteAllText(outside, """{"files":[]}""");
         Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(outside), Ct));
-        Assert.Empty(VortexMigration.Scan(Game, Report(), Ct));
+        Assert.Empty(VortexMigration.Scan(Game, Report(), Ct).Packages);
     }
 
-    [Fact]
-    public void Rejects_a_mismatched_staging_marker_and_non_links()
+    [Theory]
+    [InlineData("symlink_activator")]
+    [InlineData("symlink_activator_elevated")]
+    public void Rejects_a_mismatched_staging_marker_and_non_links(string method)
     {
         var staging = Directory.CreateDirectory(Path.Combine(_temp.FullName, "staging")).FullName;
         var marker = Path.Combine(staging, "__vortex_staging_folder");
@@ -121,11 +129,45 @@ public sealed class VortexMigrationTests : IDisposable
         Write("a.pak", "original");
         var manifest = Write(Manifest, JsonSerializer.Serialize(new
         {
-            deploymentMethod = "symlink_activator", stagingPath = staging, targetPath = GameRoot, instance = "mine",
+            deploymentMethod = method, stagingPath = staging, targetPath = GameRoot, instance = "mine",
             files = new[] { new { source = "A", relPath = "a.pak" } }
         }));
         Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
         File.WriteAllText(marker, """{"game":"readyornot","instance":"mine"}""");
+        using var record = JsonDocument.Parse(File.ReadAllText(manifest));
+        Assert.Equal(staging, VortexMigration.Staging(record.RootElement, manifest));
+        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
+    }
+
+    [Theory]
+    [InlineData("symlink_activator")]
+    [InlineData("symlink_activator_elevated")]
+    public async Task Copies_verified_links_using_the_staged_file_timestamp(string method)
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(_temp.FullName, "staging")).FullName;
+        File.WriteAllText(Path.Combine(staging, "__vortex_staging_folder"), """{"game":"readyornot","instance":"mine"}""");
+        var original = Path.Combine(Directory.CreateDirectory(Path.Combine(staging, "A")).FullName, "a.pak");
+        File.WriteAllText(original, "payload");
+        File.SetLastWriteTimeUtc(original, DateTime.UnixEpoch.AddDays(20000));
+        var time = new DateTimeOffset(File.GetLastWriteTimeUtc(original)).ToUnixTimeMilliseconds();
+        var manifest = Write(Manifest, JsonSerializer.Serialize(new
+        {
+            deploymentMethod = method, stagingPath = staging, targetPath = GameRoot, instance = "mine",
+            files = new[] { new { source = "A", target = "AAA-A", relPath = "a.pak", time } }
+        }));
+        var deployed = Path.Combine(Directory.CreateDirectory(Path.Combine(GameRoot, "AAA-A")).FullName, "a.pak");
+        try { File.CreateSymbolicLink(deployed, original); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException || (ex is IOException && (ex.HResult & 0xffff) == 1314))
+        {
+            Assert.Skip("这个系统不允许当前用户创建符号链接");
+        }
+        var scan = VortexMigration.Scan(Game, Report(manifest), Ct);
+        Assert.Empty(scan.Skipped);
+        var copy = await VortexMigration.CopyAsync(Assert.Single(scan.Packages), _temp.FullName, Ct);
+        Assert.Equal("payload", File.ReadAllText(Path.Combine(copy, "AAA-A", "a.pak")));
+        Assert.NotNull(new FileInfo(deployed).LinkTarget);
+        File.Delete(deployed);
+        File.CreateSymbolicLink(deployed, Write("wrong.pak", "different file"));
         Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
     }
 
@@ -135,6 +177,69 @@ public sealed class VortexMigrationTests : IDisposable
         Directory.CreateDirectory(Game.LocalAppDataPath);
         var manifest = Path.Combine(Game.LocalAppDataPath, Manifest);
         File.WriteAllText(manifest, """{"files":[{"source":"A","relPath":"Saved/SaveGames/player.sav"}]}""");
-        Assert.Empty(VortexMigration.Scan(Game, Report(manifest), Ct));
+        Assert.Empty(VortexMigration.Scan(Game, Report(manifest), Ct).Packages);
+    }
+
+    [Fact]
+    public void Sorts_pak_sources_by_deployed_path_and_keeps_other_sources_in_place()
+    {
+        Write("ZZZZ-last/z.PAK", "z");
+        Write("audio.bank", "audio");
+        Write("AAB-middle/m.pak", "m");
+        Write("aaa-first/f.pak", "f");
+        var path = Write(Manifest, """
+            {"files":[
+                {"source":"A","target":"ZZZZ-last","relPath":"z.PAK"},
+                {"source":"Sound","relPath":"audio.bank"},
+                {"source":"B","target":"AAB-middle","relPath":"m.pak"},
+                {"source":"C","target":"aaa-first","relPath":"f.pak"}
+            ]}
+            """);
+        var scan = VortexMigration.Scan(Game, Report(path), Ct);
+        Assert.Empty(scan.Skipped);
+        Assert.Equal(["C", "Sound", "B", "A"], scan.Packages.Select(p => p.Source));
+    }
+
+    [Fact]
+    public void Missing_files_skip_the_whole_source_across_manifests_only_once()
+    {
+        Write("a.pak", "first");
+        Write("b.pak", "second");
+        var a = Write(Manifest, """{"files":[{"source":"A","relPath":"a.pak"},{"source":"B","relPath":"b.pak"}]}""");
+        var b = Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"lost.bank"},{"source":"A","relPath":"missing.mp4"}]}""");
+        var scan = VortexMigration.Scan(Game, Report(a, b), Ct);
+        Assert.Equal("B", Assert.Single(scan.Packages).Source);
+        Assert.Contains("lost.bank", Assert.Single(scan.Skipped));
+        Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"lost.bank"},{"source":"A","relPath":"../a.pak"}]}""");
+        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(a, b), Ct));
+    }
+
+    [Theory]
+    [InlineData(-1000, true)]
+    [InlineData(-999, false)]
+    [InlineData(0, false)]
+    [InlineData(999, false)]
+    [InlineData(1000, true)]
+    public void Checks_both_sides_of_the_one_second_tolerance(int delta, bool changed)
+    {
+        Write("mod.pak", "mod");
+        var audio = Write("audio.bank", "audio");
+        File.SetLastWriteTimeUtc(audio, DateTime.UnixEpoch.AddDays(20000));
+        var time = new DateTimeOffset(File.GetLastWriteTimeUtc(audio)).ToUnixTimeMilliseconds() + delta;
+        var path = Write(Manifest, JsonSerializer.Serialize(new
+        {
+            files = new object[] { new { source = "A", relPath = "mod.pak" }, new { source = "A", relPath = "audio.bank", time } }
+        }));
+        var scan = VortexMigration.Scan(Game, Report(path), Ct);
+        if (changed)
+        {
+            Assert.Empty(scan.Packages);
+            Assert.Contains("audio.bank", Assert.Single(scan.Skipped));
+        }
+        else
+        {
+            Assert.Empty(scan.Skipped);
+            Assert.Equal(2, Assert.Single(scan.Packages).Files.Count);
+        }
     }
 }

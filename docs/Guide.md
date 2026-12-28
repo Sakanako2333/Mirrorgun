@@ -18,7 +18,7 @@ The interface is in Chinese on a Chinese Windows and in English on every other. 
 ## Migrate from Vortex
 
 1. Leave Vortex mods deployed. Open the arrow beside Import in Mirrorgun and select “Migrate from Vortex”. No extension is needed.
-2. Review the count and size and choose “Copy to library”. Files from the same source are grouped together. Review any prompts for scripts, tools or variants. New mods stay disabled. Existing mods are never replaced.
+2. Review the count and size and choose “Copy to library”. Files from the same source are grouped together. Mods with paks are imported in deployed path order, including Vortex order prefixes. If a file is missing, unreadable or differs from its recorded modification time by at least one second, the entire source is skipped with an explanation. Review any prompts for scripts, tools or variants. New mods stay disabled. Existing mods are never replaced.
 3. Check the imports and skipped items. Only files recorded as deployed can be copied. Inactive mods, overridden files, profiles and conflict rules are left out. Import the original archive separately for any missing files.
 4. When ready to switch, purge in Vortex. Press F5 in Mirrorgun, enable the mods you want, check their order and apply. Deploying from both managers can interfere with backups and restores.
 

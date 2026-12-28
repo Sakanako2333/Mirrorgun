@@ -9,6 +9,8 @@ internal static class VortexMigration
     internal sealed record Item(string Root, string Relative, long Size, DateTime Modified, string? LinkTarget);
     internal sealed record Package(string Source, IReadOnlyList<Item> Files);
 
+    internal sealed record ScanResult(IReadOnlyList<Package> Packages, IReadOnlyList<string> Skipped);
+
     private static string Invalid => Tr("部署记录无效或指向了不安全的路径，未复制文件。");
 
     // Both manifest fields and the location of the manifest itself are untrusted.
@@ -38,11 +40,12 @@ internal static class VortexMigration
         return CheckedPath(root, path[root.Length..]);
     }
 
-    private static string? Staging(JsonElement record, string manifest)
+    internal static string? Staging(JsonElement record, string manifest)
     {
         if (record.TryGetProperty("gameId", out var game) && game.GetString() != "readyornot")
             throw new InvalidDataException(Invalid);
-        if (!record.TryGetProperty("deploymentMethod", out var method) || method.GetString() != "symlink_activator") return null;
+        if (!record.TryGetProperty("deploymentMethod", out var method)
+            || method.GetString() is not ("symlink_activator" or "symlink_activator_elevated")) return null;
         var staging = CheckedAbsolute(record.GetProperty("stagingPath").GetString() ?? "");
         var target = record.GetProperty("targetPath").GetString();
         if (!string.Equals(Path.GetDirectoryName(manifest), target, StringComparison.OrdinalIgnoreCase))
@@ -58,9 +61,10 @@ internal static class VortexMigration
     private static bool Below(string root, string path, out string relative) =>
         SafePath.TryNormalize(Path.GetRelativePath(root, path), out relative, out _);
 
-    internal static List<Package> Scan(GameInstall game, EnvironmentReport report, CancellationToken ct)
+    internal static ScanResult Scan(GameInstall game, EnvironmentReport report, CancellationToken ct)
     {
         var groups = new Dictionary<string, Dictionary<string, Item>>(StringComparer.OrdinalIgnoreCase);
+        var skipped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var paths = report.Findings.Where(f => f.Kind == EnvironmentFindingKind.VortexManaged)
             .SelectMany(f => f.Paths).Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths)
@@ -92,8 +96,31 @@ internal static class VortexMigration
                     if (local && !(relative.StartsWith("Saved/Paks/", StringComparison.OrdinalIgnoreCase)
                         && relative.EndsWith(".pak", StringComparison.OrdinalIgnoreCase))) continue;
                     if (!groups.TryGetValue(key, out var files)) groups[key] = files = new(StringComparer.OrdinalIgnoreCase);
-                    var info = new FileInfo(CheckedPath(root, relative, linkTarget));
-                    files.TryAdd(relative, new(root, relative, info.Length, info.LastWriteTimeUtc, linkTarget));
+                    // Validate every record, including later files of a source that is already incomplete.
+                    // Unsafe paths and malformed records still invalidate the whole plan.
+                    double? time = null;
+                    if (file.TryGetProperty("time", out var recorded))
+                    {
+                        time = recorded.GetDouble();
+                        if (!double.IsFinite(time.Value)) throw new InvalidDataException(Invalid);
+                    }
+                    try
+                    {
+                        var info = new FileInfo(CheckedPath(root, relative, linkTarget));
+                        var size = info.Length;
+                        var modified = info.LastWriteTimeUtc;
+                        // Vortex records the target's mtime in milliseconds, not the creation time of the link.
+                        if (time is { } ms && Math.Abs((modified - DateTime.UnixEpoch).TotalMilliseconds - ms) >= 1000)
+                        {
+                            skipped.TryAdd(key, Trf($"{key}：{relative} 的修改时间与部署记录不符，可能已被替换。"));
+                            continue;
+                        }
+                        files.TryAdd(relative, new(root, relative, size, modified, linkTarget));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        skipped.TryAdd(key, Trf($"{key}：{relative} 不存在或无法读取。"));
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
@@ -102,7 +129,17 @@ internal static class VortexMigration
                 throw new ManagerException(Trf($"无法读取 Vortex 部署记录或其中的文件：{path}。请在 Vortex 中检查部署，再回来刷新。"), ex);
             }
         }
-        return groups.Select(g => new Package(g.Key, g.Value.Values.ToList())).ToList();
+        // Import appends to the profile. Keep non-pak sources in their original slots and order
+        // pak sources by the deployed path (including the game's AAA-, AAB-, ... prefixes).
+        var packages = groups.Where(g => !skipped.ContainsKey(g.Key))
+            .Select(g => new Package(g.Key, g.Value.Values.ToList())).ToList();
+        var ordered = packages.Select((package, index) => (package, index, path: package.Files
+                .Select(f => f.Relative).Where(p => p.EndsWith(".pak", StringComparison.OrdinalIgnoreCase))
+                .Min(StringComparer.OrdinalIgnoreCase)))
+            .Where(entry => entry.path != null).ToList();
+        var byPath = ordered.OrderBy(entry => entry.path, StringComparer.OrdinalIgnoreCase).ToList();
+        for (var i = 0; i < ordered.Count; i++) packages[ordered[i].index] = byPath[i].package;
+        return new(packages, skipped.Values.ToList());
     }
 
     /// <summary>Stage one source at a time. The normal folder importer handles analysis and code warnings.</summary>

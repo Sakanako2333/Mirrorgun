@@ -13,5 +13,8 @@
  "有 {0} 项未迁移": "{0} {0|item was|items were} not migrated",
  "部署记录无效或指向了不安全的路径，未复制文件。": "Invalid deployment record or unsafe path. No files were copied.",
  "无法读取 Vortex 部署记录或其中的文件：{0}。请在 Vortex 中检查部署，再回来刷新。": "Could not read the Vortex deployment record or a listed file ({0}). Check deployment in Vortex and refresh here.",
- "复制期间部署文件发生变化，请刷新后重试。": "The deployed files changed during the copy. Refresh and try again."
+ "复制期间部署文件发生变化，请刷新后重试。": "The deployed files changed during the copy. Refresh and try again.",
+ "{0}：{1} 的修改时间与部署记录不符，可能已被替换。": "{0}: The modification time of {1} differs from the deployment record. The file may have been replaced.",
+ "{0}：{1} 不存在或无法读取。": "{0}: {1} is missing or unreadable.",
+ "\n另有 {0} 个来源的文件缺失、无法读取或已被修改，将跳过这些来源。": "\nSkipping {0} other {0|source|sources} with missing, unreadable or modified files."
 }

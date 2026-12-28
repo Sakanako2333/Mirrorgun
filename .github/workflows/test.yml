@@ -29,7 +29,7 @@ env:
 
 jobs:
   suites:
-    name: ${{ matrix.suites }}
+    name: ${{ matrix.suites }}${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
@@ -37,10 +37,16 @@ jobs:
       matrix:
         suites:
           - Deployment
-          - EndToEnd
           - App Dialogs
           - Analysis Archives Game Groups Library
           - Manager Nexus Paks Updates
+        include:
+          # The one with 300 mods takes long and has a time limit. On its own, it alone is repeated when the computer was slow.
+          - suites: EndToEnd
+            args: -class- RonMods.EndToEnd.Tests.SizeScenario
+          - suites: EndToEnd
+            part: ' (300 mods)'
+            args: -class RonMods.EndToEnd.Tests.SizeScenario
     steps:
       - run: mkdir -p /c/t /c/b
       - uses: actions/checkout@v7
@@ -51,6 +57,8 @@ jobs:
         run: dotnet run --project tools/texts -- check
       - name: Suites
         timeout-minutes: 30
+        env:
+          TEST_ARGS: ${{ matrix.args }}
         run: tools/test.sh ${{ matrix.suites }}
       - name: Logs of the suites
         if: failure()

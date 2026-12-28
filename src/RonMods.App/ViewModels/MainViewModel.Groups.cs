@@ -17,7 +17,6 @@ public sealed partial class MainViewModel
 
     [ObservableProperty] private bool _hasGroups;
     [ObservableProperty] private GroupViewModel? _selectedGroup;
-    [ObservableProperty] private string _groupButtonText = string.Empty;
     [ObservableProperty] private string _groupButtonTip = string.Empty;
 
     public ObservableCollection<GroupViewModel> Groups { get; } = [];
@@ -56,11 +55,8 @@ public sealed partial class MainViewModel
         foreach (var group in Groups) group.Count(members[group].ToList(), canEdit);
     }
 
-    private void UpdateGroupButton()
-    {
-        GroupButtonText = SelectedGroup is { } group ? group.Name : Trf($"分组 {Texts.Count(Groups.Count)}");
+    private void UpdateGroupButton() =>
         GroupButtonTip = SelectedGroup is { } shown ? Trf($"正在看分组“{shown.Name}”") : Tr("整组启用或停用，也可以只看一个分组");
-    }
 
     private void SetSelectedGroup(GroupViewModel? group)
     {
@@ -116,7 +112,7 @@ public sealed partial class MainViewModel
         var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
         if (name is null) return;
         if (await GuardAsync(Tr("没有建成分组"), () => _manager.CreateGroupAsync(name.Trim(), ids)))
-            ResultText = Trf($"已建好分组“{name.Trim()}”，在列表上方的“分组”里可以一起启用或停用。{moved}");
+            ResultText = Trf($"已建好分组“{name.Trim()}”，在左边的“分组”里可以一起启用或停用。{moved}");
     });
 
     /// <summary>Adds the selected mods; a mod is in one group at most, so it leaves the one it was in.</summary>

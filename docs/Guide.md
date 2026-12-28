@@ -84,7 +84,7 @@ When you later update to a new full version, disable the old patch. Otherwise it
 
 ## Order and conflicts
 
-When two mods change the same file, the one with the higher priority wins. The list goes from low to high, so the lower one wins. With “Lowest priority first” at the top right of the list you can turn it around, and the upper one wins. That only changes how the list is shown, not which mod wins in the game.
+When two mods change the same file, the one with the higher priority wins. The list goes from low to high, so the lower one wins. With “Lower one wins” next to the search box you can turn it around, and the upper one wins. That only changes how the list is shown, not which mod wins in the game.
 Select a mod to see on the right what it conflicts with and which one wins.
 Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
 
@@ -92,13 +92,13 @@ Drag the lines between the column headers to change the widths. Double-click a l
 
 ## Groups
 
-Select some mods, right-click, and add them to a group. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
+Select some mods (click with Ctrl or Shift held down), right-click and add them to a group, or press the plus sign next to “Group” on the left. All groups are listed on the left of the window: the box switches the whole group, the name shows only its mods, and “…”, which appears under the mouse, renames, exports or dissolves it. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
 Others can drag this file into their Mirrorgun. Get the permission of the mod authors before you pass on their mods. Your notes are exported too.
 
 ## Tags
 
 Tags are words of your own for finding mods, for example “guns” or “co-op”. A mod can have several.
-Select one or more mods, right-click and choose “Tags”. The “Tags” button above the list filters by them. With several chosen, only mods that have all of them are shown. You can rename and delete tags there as well. The search box finds tags too.
+Select one or more mods, right-click and choose “Tags”. Click a tag on the left of the window to filter by it. With several chosen, only mods that have all of them are shown. “…”, which appears under the mouse, renames or deletes a tag. When the window is narrow and a mod is selected, the left side becomes a row of icons; each opens the same list. The search box finds tags too.
 Tags and groups are different things: a group switches and exports its mods together, and a mod can only be in one. Tags are only for finding. You can filter by a tag, select everything with Ctrl+A, right-click to make a group of it, and export that.
 Tags are for you alone and are never exported.
 
@@ -152,7 +152,7 @@ When the host uses mods, friends without them have to switch on “Join Modded S
 
 ## Health check
 
-When the game crashes or a mod has no effect, use “More → Health check…”. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
+When the game crashes or a mod has no effect, press “Health” at the bottom left. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
 When the logs contain a clue, the mods that may cause trouble are listed at the top, with what is wrong and what to try. “Likely” means that the log names a file of that mod; “possible” is only a guess because the time fits. When there is no clue, it says so.
 In co-op, it also tells you when the host has a different version of a mod than you, if the mod says so in the log.
 The game overwrites the UE4SS log every time it starts. So the program keeps a copy of the last one when you open it and before it starts the game: at most 5, in the `game` folder inside the log folder, and only on your computer. That way a crash can still be looked into after you started the game again. These copies are not changed in any way and may contain your user name; to send something to others, use “Copy report”.
@@ -179,7 +179,7 @@ If step 1 says that original files could not be put back, let Steam verify the g
 
 ## Dark and light
 
-Press the moon or sun at the top of the main window to switch. To follow Windows, choose “Same as Windows” under “Appearance” in the settings.
+Choose “More → Switch to light” or “Switch to dark”. To follow Windows, choose “Same as Windows” under “Appearance” in the settings.
 
 ## Updates of the program
 

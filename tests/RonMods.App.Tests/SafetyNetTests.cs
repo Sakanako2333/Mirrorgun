@@ -25,15 +25,16 @@ public class SafetyNetTests
     public Task Changed_game_files_come_first_with_their_files_and_two_ways_out() => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync(Changed);
-        var notice = model.TopNotice!;
+        var notice = model.Notices[0];
         Assert.True(AboutGameFiles(notice));
         Assert.Single(model.Notices, AboutGameFiles);
         Assert.Equal(["查看文件", "还原成原版…", "没问题"], notice.Links.Select(l => l.Text));
         Assert.Equal(@"ReadyOrNot\Content\Paks\pakchunk0-WindowsNoEditor.pak", notice.Files[0]);
 
+        // Something is wrong, so it does not wait behind the button.
+        Assert.True(model.ShowNoticesPanel && model.HasSeriousNotice);
         notice.Links[0].Command.Execute(null);
         Assert.True(notice.ShowFiles);
-        Assert.True(model.NoticesExpanded);
         model.CollapseNoticesCommand.Execute(null);
         Assert.False(notice.ShowFiles);
     });
@@ -49,7 +50,8 @@ public class SafetyNetTests
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.True(model.NoticesExpanded);
         links[0].Command.Execute(null);
-        Assert.False(model.NoticesExpanded);
+        Assert.False(model.Notices[0].ShowFiles);
+        Assert.True(model.NoticesExpanded);
     });
 
     [Fact]
@@ -71,7 +73,7 @@ public class SafetyNetTests
     public Task A_dismissed_notice_comes_back_when_other_files_change() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync(Changed);
-        model.TopNotice!.DismissCommand.Execute(null);
+        model.Notices[0].DismissCommand.Execute(null);
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(model.Notices, AboutGameFiles);
 

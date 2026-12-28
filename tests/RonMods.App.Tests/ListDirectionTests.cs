@@ -197,10 +197,10 @@ public class ListDirectionTests
         var (model, _) = await StartAsync(false);
         model.SelectOnly(model.Rows.First(r => r.Name.StartsWith("LSPD")));
         Assert.Contains("靠下的生效", model.OrderHint);
-        Assert.Equal("优先级从低到高", model.DirectionText);
+        Assert.Equal("靠下的生效", model.DirectionText);
         await model.ShowHighestFirstCommand.ExecuteAsync(null);
         Assert.Contains("靠上的生效", model.OrderHint);
-        Assert.Equal("优先级从高到低", model.DirectionText);
+        Assert.Equal("靠上的生效", model.DirectionText);
         Assert.Contains("靠上的生效", model.ListName);
         Assert.Contains("靠上的生效", model.Detail!.Conflicts[0].Advice);
         await model.ShowLowestFirstCommand.ExecuteAsync(null);
@@ -411,7 +411,7 @@ public class ListDirectionTests
     private static async Task Choose(MainWindow window, int item)
     {
         await Click(window, window.Find<Button>("DirectionButton")!);
-        var items = window.GetVisualDescendants().OfType<MenuItem>().ToList();
+        var items = window.GetVisualDescendants().OfType<MenuItem>().Where(i => i.ToggleType == MenuItemToggleType.Radio).ToList();
         Assert.Equal(2, items.Count);
         Assert.Equal([window.Model.LowestPriorityFirst, window.Model.HighestPriorityFirst], items.Select(i => i.IsChecked));
         await Click(window, items[item]);

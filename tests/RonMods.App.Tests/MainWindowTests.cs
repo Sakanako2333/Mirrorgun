@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -11,9 +12,9 @@ namespace RonMods.App.Tests;
 
 public class MainWindowTests
 {
-    private static async Task<MainWindow> OpenAsync(DemoOptions? options = null)
+    private static async Task<MainWindow> OpenAsync(DemoOptions? options = null, double width = 1000)
     {
-        var window = new MainWindow(new DemoManager(options ?? DemoOptions.Instant), new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        var window = new MainWindow(new DemoManager(options ?? DemoOptions.Instant), new DemoDialogs(), new DemoPageOpener()) { Width = width, Height = 640 };
         window.Show();
         await Headless.WaitFor(() => window.Model.State is not null, "start");
         return window;
@@ -30,7 +31,7 @@ public class MainWindowTests
 
     private static async Task Click(MainWindow window, int row, RawInputModifiers modifiers = RawInputModifiers.None)
     {
-        var point = Gallery.RowPoint(window, row).WithX(200);
+        var point = Gallery.OnName(window, row);
         window.MouseDown(point, MouseButton.Left, modifiers);
         window.MouseUp(point, MouseButton.Left, modifiers);
         await Headless.Settle();
@@ -196,40 +197,135 @@ public class MainWindowTests
         await Headless.Settle();
     }
 
-    private static IEnumerable<Button> GroupButtons(MainWindow window) =>
-        ((Control)((Flyout)window.Find<Button>("GroupsButton")!.Flyout!).Content!).GetVisualDescendants().OfType<Button>();
+    private static IEnumerable<Button> GroupButtons(MainWindow window) => window.Find<ContentControl>("GroupList")!.GetVisualDescendants().OfType<Button>();
+
+    private static Button Of(MainWindow window, GroupViewModel group, object command) =>
+        GroupButtons(window).First(b => b.DataContext == group && ReferenceEquals(b.Command, command));
 
     [Fact]
     public Task Group_list_switches_a_group_with_the_mouse_and_shows_only_its_mods() => Headless.Run(async () =>
     {
         var window = await OpenAsync();
-        await ClickOn(window, window.Find<Button>("GroupsButton")!);
         var group = window.Model.Groups[1];
-        await ClickOn(window, GroupButtons(window).First(b => b.DataContext == group && ReferenceEquals(b.Command, group.ToggleCommand)));
+        await ClickOn(window, Of(window, group, group.ToggleCommand));
         Assert.True(group.IsOn);
 
-        await ClickOn(window, GroupButtons(window).First(b => b.DataContext == group && ReferenceEquals(b.Command, group.ShowCommand)));
+        var name = (ToggleButton)Of(window, group, group.ShowCommand);
+        await ClickOn(window, name);
         Assert.Equal(4, window.Model.Rows.Count);
-        Assert.False(window.Find<Button>("GroupsButton")!.Flyout!.IsOpen);
+        Assert.True(name.IsChecked);
+        // Another group takes its place, and the same click again ends it.
+        await ClickOn(window, Of(window, window.Model.Groups[0], window.Model.Groups[0].ShowCommand));
+        Assert.False(name.IsChecked);
+        await ClickOn(window, Of(window, window.Model.Groups[0], window.Model.Groups[0].ShowCommand));
+        Assert.Equal(28, window.Model.Rows.Count);
         window.Close();
     });
 
     [Fact]
-    public Task Group_button_is_absent_without_groups_and_nothing_overlaps_with_thirty() => Headless.Run(async () =>
+    public Task The_plus_sign_makes_a_group_of_the_selection_only() => Headless.Run(async () =>
     {
-        var window = await OpenAsync(DemoOptions.Instant with { Groups = 0 });
-        Assert.False(window.Find<Button>("GroupsButton")!.IsVisible);
+        var window = await OpenAsync(DemoOptions.Instant with { Groups = 0 }, 1300);
+        var plus = GroupButtons(window).Single(b => ReferenceEquals(b.Command, window.Model.NewGroupCommand));
+        Assert.False(plus.IsEffectivelyEnabled);
+        await Click(window, 0);
+        await ClickOn(window, plus);
+        await Headless.WaitFor(() => window.OwnedWindows.Count == 1, "name of the group");
+        window.OwnedWindows[0].Close(true);
+        await Headless.WaitFor(() => window.Model.Groups.Count == 1, "group");
         window.Close();
+    });
 
-        window = await OpenAsync(DemoOptions.Instant with { Groups = 30, FillerMods = 900 });
-        window.Model.ToggleGroupFilter(window.Model.Groups[0]);
-        window.Model.ShowAllCommand.Execute(null);
+    // ---- who gets the width ----
+
+    [Fact]
+    public Task The_detail_panel_is_there_only_for_a_selection_and_closes_in_two_ways() => Headless.Run(async () =>
+    {
+        var window = await OpenAsync(width: 1300);
+        var (panel, list) = (window.Find<Border>("DetailPanel")!, List(window));
+        Assert.False(panel.IsVisible);
+        var whole = list.Bounds.Width;
+        await Click(window, 1);
+        Assert.True(panel.IsVisible);
+        Assert.True(list.Bounds.Width < whole - 300);
+
+        await ClickOn(window, panel.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("close") && b.IsEffectivelyVisible));
+        Assert.False(panel.IsVisible);
+        Assert.Equal(whole, list.Bounds.Width);
+        Assert.Equal(0, window.Model.SelectedCount);
+        Assert.True(list.ContainerFromIndex(1)!.IsFocused);
+
+        await Click(window, 2);
+        await Press(window, PhysicalKey.Escape);
+        Assert.False(panel.IsVisible);
+        window.Close();
+    });
+
+    [Fact]
+    public Task In_a_narrow_window_the_side_bar_steps_back_while_a_mod_is_looked_at() => Headless.Run(async () =>
+    {
+        var window = await OpenAsync();
+        var (lists, rail, profile) = (window.Find<Control>("SidebarLists")!, window.Find<Control>("RailButtons")!, window.Find<ComboBox>("ProfileBox")!);
+        Assert.True(lists.IsVisible && !rail.IsVisible);
+        var chosen = window.Model.SelectedProfile;
+        await Click(window, 1);
+        Assert.True(!lists.IsVisible && rail.IsVisible);
+        // The profile box moved along with its choice, and the mods still have a readable name and hint.
+        Assert.True(profile.IsEffectivelyVisible);
+        Assert.Same(chosen, profile.SelectedItem);
+        Assert.Same(chosen, window.Model.SelectedProfile);
+        var widths = window.Model.Columns.Measure(window.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width);
+        Assert.Equal((0, 0), (widths[(int)ListColumn.Type], widths[(int)ListColumn.Size]));
+        Assert.True(widths[(int)ListColumn.Name] >= 200 && widths[(int)ListColumn.Hint] >= 160);
+
+        // Its menus hold the same lists.
+        await ClickOn(window, window.Find<Button>("GroupsButton")!);
+        var group = window.Model.Groups[1];
+        var content = (Control)((Flyout)window.Find<Button>("GroupsButton")!.Flyout!).Content!;
+        await ClickOn(window, content.GetVisualDescendants().OfType<ToggleButton>().First(b => b.DataContext == group));
+        Assert.Same(group, window.Model.SelectedGroup);
+        Assert.False(window.Find<Button>("GroupsButton")!.Flyout!.IsOpen);
+
+        window.Width = 1300;
         await Headless.Settle();
-        var boxes = new Control[] { window.Find<ListBox>("FilterList")!, window.Find<Button>("GroupsButton")!, window.Find<Button>("TagsButton")! }
+        Assert.True(lists.IsVisible && !rail.IsVisible && profile.IsEffectivelyVisible);
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData(1000, false)]
+    [InlineData(1000, true)]
+    [InlineData(1180, true)]
+    public Task Nothing_in_the_toolbar_or_the_side_bar_overlaps(double width, bool selected) => Headless.Run(async () =>
+    {
+        var window = await OpenAsync(DemoOptions.Instant with { Groups = 30, FillerMods = 900 }, width);
+        if (selected) await Click(window, 0);
+        var line = new[] { "SearchBox", "DirectionButton", "NoticesButton", "ImportButton", "ImportMenuButton", "LaunchButton" }.Select(n => window.Find<Control>(n)!)
             .Select(c => (Left: c.TranslatePoint(default, window)!.Value.X, c.Bounds.Width)).ToList();
-        Assert.True(boxes[0].Left + boxes[0].Width <= boxes[1].Left);
-        Assert.True(boxes[1].Left + boxes[1].Width <= boxes[2].Left);
-        Assert.True(boxes[1].Width > 60);
+        Assert.All(line, c => Assert.True(c.Width > 20));
+        Assert.True(line[0].Width > 180);
+        for (var i = 1; i < line.Count; i++) Assert.True(line[i - 1].Left + line[i - 1].Width <= line[i].Left + 1.5, $"{i}");
+        Assert.True(line[^1].Left + line[^1].Width <= width - 15);
+        // Thirty groups scroll; the buttons below stay.
+        var side = window.Find<Border>("Sidebar")!;
+        var more = window.Find<Button>("MoreButton")!;
+        var corner = more.TranslatePoint(new Point(more.Bounds.Width, more.Bounds.Height), side)!.Value;
+        Assert.True(corner.X <= side.Bounds.Width && corner.Y <= side.Bounds.Height, $"{corner} in {side.Bounds.Size}");
+        window.Close();
+    });
+
+    [Fact]
+    public Task Notices_wait_behind_their_button() => Headless.Run(async () =>
+    {
+        var window = await OpenAsync();
+        var panel = window.Find<Border>("NoticesPanel")!;
+        Assert.Equal("2 条提示", window.Model.NoticesText);
+        Assert.False(panel.IsVisible);
+        await ClickOn(window, window.Find<ToggleButton>("NoticesButton")!);
+        Assert.True(panel.IsVisible);
+        window.Model.DismissAllNoticesCommand.Execute(null);
+        await Headless.Settle();
+        Assert.False(panel.IsVisible || window.Find<ToggleButton>("NoticesButton")!.IsVisible);
         window.Close();
     });
 

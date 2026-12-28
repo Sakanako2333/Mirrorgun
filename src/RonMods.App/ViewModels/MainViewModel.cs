@@ -41,6 +41,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _showNoMatches;
     [ObservableProperty] private bool _showList;
     [ObservableProperty] private bool _showResetFilter;
+    [ObservableProperty] private bool _showOrderHint;
     [ObservableProperty] private bool _showWorkspace;
     [ObservableProperty] private string _noMatchesText = string.Empty;
 
@@ -202,6 +203,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowList = hasGame && Rows.Count > 0;
         ShowWorkspace = ShowList || ShowNoMatches;
         ShowResetFilter = ShowList && IsFiltered;
+        ShowOrderHint = ShowWorkspace && (ShowResetFilter || ShowUnreachable);
         if (ShowNoMatches) NoMatchesText = DescribeNoMatches();
     }
 

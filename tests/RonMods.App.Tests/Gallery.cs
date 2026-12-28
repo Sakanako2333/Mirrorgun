@@ -39,12 +39,12 @@ internal static class Gallery
             w.Find<MenuItem>("TagMenu")!.IsSubMenuOpen = true;
             await Headless.Settle();
         }
-        yield return new("tag-list-1000", Small, Both, instant, w => Open(w, "TagsButton"));
-        yield return new("tag-list-1440", Large, Both, instant, w => { Tagged(w, "枪械", "常用"); return Open(w, "TagsButton"); });
+        yield return new("tag-list-1000", Small, Both, instant, async w => { await Select(w, "HK416D"); await Open(w, "TagsButton"); });
+        yield return new("tag-list-1440", Large, Both, instant, w => { Tagged(w, "枪械", "常用"); return Task.CompletedTask; });
         yield return new("tag-filter-1000", Small, Both, instant, w => { Tagged(w, "枪械", "常用"); return Select(w, "HK416D"); });
         yield return new("tag-filter-long-1000", Small, Light, instant, w => { w.Model.ToggleGroupFilter(w.Model.Groups[0]); Tagged(w, "夜战", "开黑"); return Task.CompletedTask; });
         yield return new("tag-nothing-1000", Small, Dark, instant, w => { Tagged(w, "地图", "夜战"); return Task.CompletedTask; });
-        yield return new("tag-none-1000", Small, Both, instant, w => Open(w, "TagsButton"), Adjust: s => s with { Mods = [.. s.Mods.Select(m => m with { Mod = m.Mod with { Tags = [] } })] });
+        yield return new("tag-none-1000", Small, Both, instant, Adjust: s => s with { Mods = [.. s.Mods.Select(m => m with { Mod = m.Mod with { Tags = [] } })] });
         yield return new("tag-menu-1000", Small, Both, instant, w => TagMenu(w, "HK416D"));
         yield return new("tag-menu-several-1000", Small, Light, instant, w => TagMenu(w, "HK416D", "Glock", "MP5SD6"));
         yield return new("tag-detail-1000", Small, Both, instant, w => Select(w, "FBI HRT"));
@@ -62,6 +62,8 @@ internal static class Gallery
         yield return new("view-turned-1000", Small, Both, instant, w => Turned(w, "LSPD SWAT"));
         yield return new("view-turned-1440", Large, Both, instant, w => Turned(w, "LSPD SWAT"));
         yield return new("view-turned-group-1000", Small, Light, instant, w => { w.Model.ToggleGroupFilter(w.Model.Groups[1]); return Turned(w, "HK416D"); });
+        yield return new("filter-menu-1000", Small, Dark, instant, async w => { await Select(w, "HK416D"); await Open(w, "FilterRailButton"); });
+        yield return new("selected-1180", new(1180, 760), Both, instant, w => Select(w, "LSPD SWAT"));
         yield return new("view-menu-1000", Small, Both, instant, w => Open(w, "DirectionButton"));
         yield return new("view-widths-1440", Large, Both, instant, w => { Widen(w, ListColumn.Name, 110); Widen(w, ListColumn.Type, -30); Widen(w, ListColumn.Status, 20); return Task.CompletedTask; });
         yield return new("view-narrowest-1000", Small, Both, instant, w =>
@@ -103,7 +105,7 @@ internal static class Gallery
         yield return new("search-1000", Small, Dark, instant, w => { w.Model.SearchText = "ai"; return Task.CompletedTask; });
         yield return new("search-none-1000", Small, Both, instant, w => { w.Model.SearchText = "suppressor"; return Task.CompletedTask; });
         yield return new("filter-pending-1000", Small, Light, instant, w => { w.Model.Filter = ModFilter.NotApplied; return Task.CompletedTask; });
-        yield return new("notices-1000", Small, Both, instant, w => { w.Model.ExpandNoticesCommand.Execute(null); return Task.CompletedTask; });
+        yield return new("notices-1000", Small, Both, instant, w => { w.Model.NoticesExpanded = true; return Task.CompletedTask; });
         yield return new("applied-1440", Large, Dark, instant, async w =>
         {
             w.Model.DismissAllNoticesCommand.Execute(null);
@@ -129,13 +131,12 @@ internal static class Gallery
         });
         yield return new("scale125-1000", Small, Light, instant, w => Select(w, "Tactical Gunfire"), 1.25);
         yield return new("scale150-1000", Small, Dark, instant, w => Select(w, "Tactical Gunfire"), 1.5);
-        yield return new("groups-open-1000", Small, Both, instant, w => Open(w, "GroupsButton"));
-        yield return new("groups-open-1440", Large, Both, instant, w => Open(w, "GroupsButton"));
-        yield return new("groups-one-1000", Small, Light, instant with { Groups = 1 }, w => Open(w, "GroupsButton"));
+        yield return new("groups-open-1000", Small, Both, instant, async w => { await Select(w, "HK416D"); await Open(w, "GroupsButton"); });
+        yield return new("groups-one-1000", Small, Light, instant with { Groups = 1 });
         yield return new("groups-30-1000", Small, Both, instant with { Groups = 30, FillerMods = 60 }, async w =>
         {
             w.Model.ToggleGroupFilter(w.Model.Groups[1]);
-            await Open(w, "GroupsButton");
+            await Headless.Settle();
         });
         yield return new("groups-none-1000", Small, Both, instant with { Groups = 0 });
         yield return new("group-shown-1000", Small, Both, instant, async w =>
@@ -221,7 +222,7 @@ internal static class Gallery
         yield return new("ronbank-missing-1000", Small, Both, Sounds(DemoTool.Missing), w => Quiet(w, "M110 狙击"));
         yield return new("ronbank-missing-1440", Large, Both, Sounds(DemoTool.Missing), w => Quiet(w, "M110 狙击"));
         yield return new("ronbank-both-1000", Small, Both, Sounds(DemoTool.Missing, DemoUe4ss.Missing), w => Quiet(w, "击杀提示"));
-        yield return new("ronbank-both-open-1000", Small, Dark, Sounds(DemoTool.Missing, DemoUe4ss.Missing), w => { w.Model.ExpandNoticesCommand.Execute(null); return Select(w, "M110 狙击"); });
+        yield return new("ronbank-both-open-1000", Small, Dark, Sounds(DemoTool.Missing, DemoUe4ss.Missing), w => { w.Model.NoticesExpanded = true; return Select(w, "M110 狙击"); });
         yield return new("ronbank-arrived-1000", Small, Light, Sounds(DemoTool.Missing), async w => { await w.Model.DownloadRonbankCommand.ExecuteAsync(null); await Select(w, "M110 狙击"); });
         yield return new("ronbank-installed-1000", Small, Light, Sounds(DemoTool.Installed), w => Select(w, "M110 狙击"));
         yield return new("ronbank-by-hand-1000", Small, Light, Sounds(DemoTool.ByHand), w => Select(w, "M110 狙击"));
@@ -232,7 +233,7 @@ internal static class Gallery
         yield return new("reshade-missing-1440", Large, Both, Pictures(DemoTool.Missing), w => Quiet(w, "电影感"));
         yield return new("reshade-three-1000", Small, Both, three, w => Quiet(w, "击杀提示"));
         yield return new("reshade-three-1440", Large, Light, three, w => Quiet(w, "击杀提示"));
-        yield return new("reshade-three-open-1000", Small, Both, three, w => { w.Model.ExpandNoticesCommand.Execute(null); return Select(w, "电影感"); });
+        yield return new("reshade-three-open-1000", Small, Both, three, w => { w.Model.NoticesExpanded = true; return Select(w, "电影感"); });
         yield return new("reshade-arrived-1000", Small, Light, Pictures(DemoTool.Missing), async w => { await w.Model.DownloadReShadeCommand.ExecuteAsync(null); await Select(w, "电影感"); });
         yield return new("reshade-installed-1000", Small, Both, Pictures(DemoTool.Installed), w => Select(w, "电影感"));
         yield return new("reshade-installed-1440", Large, Both, Pictures(DemoTool.Installed), w => Select(w, "电影感"));
@@ -273,13 +274,18 @@ internal static class Gallery
         yield return new("ue4ss-launch-1000", Small, Both, Scripts(DemoUe4ss.Missing), async w => { _ = w.Model.LaunchCommand.ExecuteAsync(null); await Headless.Settle(); }, Dialog: true);
         yield return new("many-1440", Large, Dark, instant with { FillerMods = 800 }, w => { w.Find<ListBox>("ModList")!.ScrollIntoView(500); return Task.CompletedTask; });
 
+        // Three times as large, to see whether the small parts sit where they should (filter "close-").
+        yield return new("close-list", Small, Both, instant, Scaling: 3);
+        yield return new("close-detail", Small, Both, instant, w => Select(w, "FBI HRT"), 3);
+        yield return new("close-notices", Small, Dark, instant, w => { w.Model.NoticesExpanded = true; return Select(w, "HK416D", "Glock"); }, 3);
+
         // Pictures for the download page (filter "page-"): sharper, and without the warnings of the demo.
         var page = new Size(1280, 800);
         Scene Page(string name, ThemeVariant[] themes, DemoOptions options, Func<MainWindow, Task> arrange) =>
             new("page-" + name, page, themes, options, w => { w.Model.DismissAllNoticesCommand.Execute(null); return arrange(w); }, 1.5);
         yield return Page("conflict", Dark, instant, w => Select(w, "LSPD SWAT"));
         yield return Page("update", Dark, instant, w => Select(w, "MK18"));
-        yield return Page("groups", Dark, instant, w => Open(w, "GroupsButton"));
+        yield return Page("groups", Dark, instant, w => { w.Model.ToggleGroupFilter(w.Model.Groups[1]); return Select(w, "HK416D"); });
         yield return Page("script", Light, Scripts(DemoUe4ss.Ready), w => Select(w, "弹道与"));
     }
 
@@ -300,6 +306,13 @@ internal static class Gallery
         return row.TranslatePoint(new Point(16, row.Bounds.Height / 2), window)!.Value;
     }
 
+    /// <summary>On the name of a row, wherever the list begins.</summary>
+    public static Point OnName(MainWindow window, int index)
+    {
+        var point = RowPoint(window, index);
+        return point.WithX(point.X + 110);
+    }
+
     internal static async Task Open(MainWindow window, string button)
     {
         var target = window.Find<Button>(button)!;
@@ -310,7 +323,7 @@ internal static class Gallery
 
     internal static async Task RightClick(MainWindow window, int row, bool openGroups)
     {
-        var point = RowPoint(window, row).WithX(200);
+        var point = OnName(window, row);
         window.MouseDown(point, MouseButton.Right);
         window.MouseUp(point, MouseButton.Right);
         await Headless.Settle();

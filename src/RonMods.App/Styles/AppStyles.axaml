@@ -3,24 +3,27 @@
   <Styles.Resources>
     <ResourceDictionary>
       <!-- Icons are drawn on a 24 x 24 grid. Vector shapes stay sharp at 125 % and 150 % scaling.
-           The flat ones start with two empty strokes that make them as high as they are wide: a stretched shape is
-           placed at the top of its box, so without them a dash would sit above the text next to it. -->
+           Those that are not square start with two empty strokes that make them so: a stretched shape is placed at the top
+           left of its box, so without them a tick or a dash would sit above the text next to it (PartsTests). -->
       <StreamGeometry x:Key="IconSearch">M10.5 3a7.5 7.5 0 0 1 5.96 12.05l4.25 4.24-1.42 1.42-4.24-4.25A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z</StreamGeometry>
-      <StreamGeometry x:Key="IconWarning">M12 2 1 21h22L12 2Zm0 4.2L19.53 19H4.47L12 6.2ZM11 10v5h2v-5h-2Zm0 6v2h2v-2h-2Z</StreamGeometry>
+      <StreamGeometry x:Key="IconWarning">M1 .5h0ZM23 22.5h0ZM12 2 1 21h22L12 2Zm0 4.2L19.53 19H4.47L12 6.2ZM11 10v5h2v-5h-2Zm0 6v2h2v-2h-2Z</StreamGeometry>
       <StreamGeometry x:Key="IconInfo">M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Zm-1 6h2v7h-2v-7Zm0-3h2v2h-2V7Z</StreamGeometry>
-      <StreamGeometry x:Key="IconCheck">M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z</StreamGeometry>
+      <StreamGeometry x:Key="IconCheck">M3 3h0ZM21 21h0ZM9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z</StreamGeometry>
       <StreamGeometry x:Key="IconPlus">M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z</StreamGeometry>
       <StreamGeometry x:Key="IconMinus">M5 5h0ZM19 19h0ZM5 11h14v2H5v-2Z</StreamGeometry>
-      <StreamGeometry x:Key="IconSwap">M7 4 3 8h3v8h2V8h3L7 4Zm10 16 4-4h-3V8h-2v8h-3l4 4Z</StreamGeometry>
+      <StreamGeometry x:Key="IconSwap">M3 3h0ZM21 21h0ZM7 4 3 8h3v8h2V8h3L7 4Zm10 16 4-4h-3V8h-2v8h-3l4 4Z</StreamGeometry>
       <StreamGeometry x:Key="IconClose">M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z</StreamGeometry>
       <StreamGeometry x:Key="IconChevronDown">M6 6h0ZM18 18h0ZM7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6 1.4-1.4Z</StreamGeometry>
-      <StreamGeometry x:Key="IconUpdate">M12 3 4.5 10.5l1.4 1.4L11 6.8V21h2V6.8l5.1 5.1 1.4-1.4L12 3Z</StreamGeometry>
-      <StreamGeometry x:Key="IconSun">M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM11 1h2v3.5h-2V1ZM11 19.5h2V23h-2v-3.5ZM1 11h3.5v2H1v-2ZM19.5 11H23v2h-3.5v-2ZM3.5 4.9 4.9 3.5 7.4 6 6 7.4 3.5 4.9ZM16.6 18 18 16.6l2.5 2.5-1.4 1.4-2.5-2.5ZM19.1 3.5l1.4 1.4L18 7.4 16.6 6l2.5-2.5ZM6 16.6 7.4 18l-2.5 2.5-1.4-1.4L6 16.6Z</StreamGeometry>
-      <StreamGeometry x:Key="IconMoon">M10 2.5A9.8 9.8 0 1 0 21.5 14 8.2 8.2 0 0 1 10 2.5Z</StreamGeometry>
-      <StreamGeometry x:Key="IconPlay">M8 5v14l11-7L8 5Z</StreamGeometry>
+      <StreamGeometry x:Key="IconList">M3 3h0ZM21 21h0ZM3 5h18v2H3V5Zm0 6h18v2H3v-2Zm0 6h18v2H3v-2Z</StreamGeometry>
+      <StreamGeometry x:Key="IconFolder">M3 3h0ZM21 21h0ZM3 5h7l2 2h9v12H3V5Zm2 2v10h14V9h-7.8l-2-2H5Z</StreamGeometry>
+      <StreamGeometry x:Key="IconTag">M3 3h9l9 9-9 9-9-9V3Zm2 2v6.2l7 7 6.2-6.2-7-7H5Zm3 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z</StreamGeometry>
+      <StreamGeometry x:Key="IconHealth">M3 3h0ZM21 21h0ZM3 11h4.3l3-7.2h1.4l4.2 12.4 1.9-5.2H21v2h-1.8l-2.5 6.8h-1.4L10.9 7.6 8.6 13H3v-2Z</StreamGeometry>
+      <StreamGeometry x:Key="IconSettings">M3 3h0ZM21 21h0ZM3 6h10.2a3 3 0 0 1 5.6 0H21v2h-2.2a3 3 0 0 1-5.6 0H3V6Zm13 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM3 16h2.2a3 3 0 0 1 5.6 0H21v2H10.8a3 3 0 0 1-5.6 0H3v-2Zm5 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z</StreamGeometry>
+      <StreamGeometry x:Key="IconUpdate">M3 3h0ZM21 21h0ZM12 3 4.5 10.5l1.4 1.4L11 6.8V21h2V6.8l5.1 5.1 1.4-1.4L12 3Z</StreamGeometry>
+      <StreamGeometry x:Key="IconPlay">M6 5h0ZM20 19h0ZM8 5v14l11-7L8 5Z</StreamGeometry>
       <StreamGeometry x:Key="IconMore">M4.5 4.5h0ZM19.5 19.5h0ZM6 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z</StreamGeometry>
-      <StreamGeometry x:Key="IconGrip">M9 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM9 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM9 16.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z</StreamGeometry>
-      <StreamGeometry x:Key="IconImport">M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4L11 12.2V3ZM4 18h16v2H4v-2Z</StreamGeometry>
+      <StreamGeometry x:Key="IconGrip">M4.5 4.5h0ZM19.5 19.5h0ZM9 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM9 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM9 16.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z</StreamGeometry>
+      <StreamGeometry x:Key="IconImport">M3.5 3h0ZM20.5 20h0ZM11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4L11 12.2V3ZM4 18h16v2H4v-2Z</StreamGeometry>
 
       <!-- A row of the mod list: 32 px, selection shown by a soft fill AND a bar at the left edge, keyboard focus by a frame. -->
       <ControlTheme x:Key="ModRowItem" TargetType="ListBoxItem">
@@ -57,35 +60,45 @@
         </Style>
       </ControlTheme>
 
-      <!-- One choice of the filter. The chosen one has a frame and heavier text, not just another colour. -->
-      <ControlTheme x:Key="FilterChipItem" TargetType="ListBoxItem">
+      <!-- One choice of the filter. The chosen one has heavier text and a ground, not just another colour. -->
+      <ControlTheme x:Key="NavFilterItem" TargetType="ListBoxItem">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
-        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Height" Value="28" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
           <ControlTemplate>
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusControl}">
-              <ContentPresenter Name="PART_ContentPresenter"
-                                Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}"
-                                Padding="{TemplateBinding Padding}" />
-            </Border>
+            <Panel>
+              <Border Background="{TemplateBinding Background}" CornerRadius="{DynamicResource RadiusControl}" Padding="8,0,0,0">
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" />
+              </Border>
+              <Border Name="focusFrame" BorderThickness="2" BorderBrush="{DynamicResource TextBrush}" CornerRadius="{DynamicResource RadiusControl}" IsVisible="False" IsHitTestVisible="False" />
+            </Panel>
           </ControlTemplate>
         </Setter>
-        <Style Selector="^:pointerover">
-          <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        </Style>
+        <Style Selector="^:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
         <Style Selector="^:selected">
-          <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+          <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <Style Selector="^:focus-visible /template/ Border#focusFrame"><Setter Property="IsVisible" Value="True" /></Style>
       </ControlTheme>
-
+      <!-- The name of a group or tag: fills its line, which draws the ground. -->
+      <ControlTheme x:Key="NavButton" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Panel Background="Transparent">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Margin="{TemplateBinding Padding}" />
+              <Border Name="focusFrame" BorderThickness="2" BorderBrush="{DynamicResource TextBrush}" CornerRadius="{DynamicResource RadiusControl}" IsVisible="False" IsHitTestVisible="False" />
+            </Panel>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:focus-visible /template/ Border#focusFrame"><Setter Property="IsVisible" Value="True" /></Style>
+      </ControlTheme>
       <!-- The check box of a row. The whole cell is the click target. -->
       <ControlTheme x:Key="RowCheckBox" TargetType="CheckBox">
         <Setter Property="Background" Value="Transparent" />
@@ -94,28 +107,21 @@
         <Setter Property="VerticalAlignment" Value="Stretch" />
         <Setter Property="Template">
           <ControlTemplate>
-            <Border Background="Transparent">
-              <Border Name="box" Width="18" Height="18" CornerRadius="3" BorderThickness="1.5"
-                      BorderBrush="{DynamicResource TextMutedBrush}" Background="Transparent"
-                      HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Path Name="tick" Data="{StaticResource IconCheck}" Fill="{DynamicResource OnAccentBrush}" Stretch="Uniform" Width="12" Height="12" IsVisible="False" />
-              </Border>
-            </Border>
+            <Panel Background="Transparent">
+              <Border Name="box" Width="18" Height="18" CornerRadius="3" BorderThickness="1.5" BorderBrush="{DynamicResource FieldLineBrush}" Background="Transparent"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Path Name="tick" Width="18" Height="18" Data="{StaticResource TickMark}" Stroke="{DynamicResource OnAccentBrush}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+            </Panel>
           </ControlTemplate>
         </Setter>
-        <Style Selector="^:pointerover /template/ Border#box">
-          <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
-        </Style>
+        <Style Selector="^:pointerover /template/ Border#box"><Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" /></Style>
         <Style Selector="^:checked /template/ Border#box">
           <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
           <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
-        <Style Selector="^:checked /template/ Path#tick">
-          <Setter Property="IsVisible" Value="True" />
-        </Style>
-        <Style Selector="^:disabled">
-          <Setter Property="Opacity" Value="0.5" />
-        </Style>
+        <Style Selector="^:checked /template/ Path#tick"><Setter Property="IsVisible" Value="True" /></Style>
+        <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
       </ControlTheme>
 
       <!-- The three-state switch of a group: a button that draws the box of a row, with a dash for "partly on". -->
@@ -126,16 +132,13 @@
         <Setter Property="VerticalAlignment" Value="Stretch" />
         <Setter Property="Template">
           <ControlTemplate>
-            <Border Background="Transparent">
-              <Border Name="box" Width="18" Height="18" CornerRadius="3" BorderThickness="1.5"
-                      BorderBrush="{DynamicResource TextMutedBrush}" Background="Transparent"
-                      HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Panel>
-                  <Path Name="tick" Data="{StaticResource IconCheck}" Fill="{DynamicResource OnAccentBrush}" Stretch="Uniform" Width="12" Height="12" IsVisible="False" />
-                  <Rectangle Name="dash" Width="9" Height="2.5" Fill="{DynamicResource AccentBrush}" IsVisible="False" />
-                </Panel>
-              </Border>
-            </Border>
+            <Panel Background="Transparent">
+              <Border Name="box" Width="18" Height="18" CornerRadius="3" BorderThickness="1.5" BorderBrush="{DynamicResource FieldLineBrush}" Background="Transparent"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Path Name="tick" Width="18" Height="18" Data="{StaticResource TickMark}" Stroke="{DynamicResource OnAccentBrush}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+              <Rectangle Name="dash" Width="8" Height="2" RadiusX="1" RadiusY="1" Fill="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+            </Panel>
           </ControlTemplate>
         </Setter>
         <Style Selector="^:pointerover /template/ Border#box"><Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" /></Style>
@@ -151,40 +154,97 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- ===== groups ===== -->
-  <Style Selector="FlyoutPresenter.grouplist">
-    <Setter Property="Padding" Value="0,4,0,0" />
+  <!-- ===== side bar ===== -->
+  <Style Selector="Border.sidebar">
+    <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+  </Style>
+  <Style Selector="FlyoutPresenter.navlist">
+    <Setter Property="Padding" Value="8" />
     <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="CornerRadius" Value="{DynamicResource RadiusPanel}" />
   </Style>
-  <Style Selector="Button.groups.active">
-    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-  </Style>
-  <Style Selector="Border.grouprow">
-    <Setter Property="BorderThickness" Value="3,0,0,0" />
-    <Setter Property="BorderBrush" Value="Transparent" />
+  <Style Selector="Border.navrow">
+    <Setter Property="Height" Value="28" />
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
   </Style>
-  <Style Selector="Border.grouprow:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
-  <Style Selector="Border.grouprow.selected">
-    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  <Style Selector="Border.navrow:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
+  <Style Selector="Border.navrow.selected"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
+  <Style Selector="Border.navrow.selected TextBlock.navname"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="TextBlock.navname">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
   </Style>
-  <Style Selector="Button.groupname">
-    <Setter Property="Background" Value="Transparent" />
+  <Style Selector="TextBlock.navcount">
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="FontSize" Value="{DynamicResource FontCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="Margin" Value="8,0,8,0" />
+  </Style>
+  <Style Selector="TextBlock.navlabel">
+    <Setter Property="Padding" Value="8,5,0,0" />
+  </Style>
+  <Style Selector="TextBlock.navhint">
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="8,2,8,4" />
+  </Style>
+  <Style Selector="Button.icon.navadd"><Setter Property="Padding" Value="7,5" /></Style>
+  <!-- Takes the place of the number while the mouse or the keyboard is on the line. -->
+  <Style Selector="Button.icon.navmore">
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="Border.navrow:pointerover Button.navmore, Border.navrow:focus-within Button.navmore"><Setter Property="Opacity" Value="1" /></Style>
+  <Style Selector="Border.navrow:pointerover TextBlock.navcount, Border.navrow:focus-within TextBlock.navcount"><Setter Property="Opacity" Value="0" /></Style>
+  <Style Selector="Button.icon.rail">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+  </Style>
+  <Style Selector="Button.icon.rail Path.icon, Border.rail Button.icon.foot Path.icon">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+  </Style>
+  <Style Selector="Button.icon.rail.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
+  <Style Selector="Button.icon.rail.active Path.icon"><Setter Property="Fill" Value="{DynamicResource AccentBrush}" /></Style>
+  <Style Selector="StackPanel.foot">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Margin" Value="8,4,8,8" />
+  </Style>
+  <Style Selector="Button.icon.foot">
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Border.rail StackPanel.foot">
+    <Setter Property="Orientation" Value="Vertical" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Spacing" Value="6" />
+  </Style>
+  <Style Selector="Border.rail Button.icon.foot">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+  </Style>
+  <Style Selector="Border.rail Button.icon.foot TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector="Border.rail StackPanel#RailButtons"><Setter Property="Margin" Value="0,12,0,0" /></Style>
+
+  <!-- ===== the button that says how many notices there are ===== -->
+  <Style Selector="ToggleButton.notices">
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
+  </Style>
+  <Style Selector="ToggleButton.notices /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.notices:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.notices:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.notices:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="Padding" Value="4,5" />
-    <Setter Property="HorizontalAlignment" Value="Stretch" />
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    <Setter Property="Cursor" Value="Hand" />
   </Style>
-  <Style Selector="Button.groupname:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.groupname:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
+  <Style Selector="ToggleButton.notices:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.notices:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
   </Style>
+  <Style Selector="ToggleButton.notices.serious /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" /></Style>
   <Style Selector="Border.tagchip">
     <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
@@ -192,6 +252,8 @@
     <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
     <Setter Property="Padding" Value="8,0,2,0" />
   </Style>
+  <!-- The same height with and without the mouse over its button, and that of the link beside it. -->
+  <Style Selector="Border.tagchip, Button.addtag"><Setter Property="Height" Value="24" /><Setter Property="MinHeight" Value="24" /></Style>
   <Style Selector="Border.tagchip TextBlock">
     <Setter Property="FontSize" Value="13" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -280,6 +342,7 @@
   <Style Selector="Path.icon.danger">
     <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
   </Style>
+  <Style Selector="ToggleButton.notices.serious Path.icon.warn"><Setter Property="Fill" Value="{DynamicResource DangerBrush}" /></Style>
   <Style Selector="Path.icon.onaccent">
     <Setter Property="Fill" Value="{DynamicResource OnAccentBrush}" />
   </Style>
@@ -291,6 +354,7 @@
 
   <!-- Square button that only carries an icon. -->
   <Style Selector="Button.icon">
+    <Setter Property="MinHeight" Value="0" />
     <Setter Property="Padding" Value="8" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -304,6 +368,7 @@
 
   <!-- Button that reads like a link inside a sentence or a notice. -->
   <Style Selector="Button.link, ToggleButton.link">
+    <Setter Property="MinHeight" Value="0" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="6,3" />
@@ -316,8 +381,14 @@
   </Style>
 
   <Style Selector="Button.small">
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeightSmall}" />
+    <Setter Property="Padding" Value="10,2" />
     <Setter Property="FontSize" Value="13" />
+  </Style>
+  <!-- As wide as the margin that pulls it back, so that its text begins where the text above begins. -->
+  <Style Selector="Button.link.small">
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="6,2" />
   </Style>
 
   <!-- The grip that starts a drag. Faded when ordering is switched off, so it does not invite a drag that cannot work. -->
@@ -368,12 +439,12 @@
   </Style>
 
   <Style Selector="Border.conflict">
-    <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
-    <Setter Property="BorderThickness" Value="2,0,0,0" />
-    <Setter Property="Padding" Value="10,2,0,2" />
+    <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
+    <Setter Property="Padding" Value="12,10" />
   </Style>
   <Style Selector="Border.conflict.wins">
-    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
   </Style>
   <Style Selector="Path.icon.accent"><Setter Property="Fill" Value="{DynamicResource AccentBrush}" /></Style>
   <Style Selector="TextBlock.cell.accent"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /></Style>

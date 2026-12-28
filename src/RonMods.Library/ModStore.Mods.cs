@@ -26,7 +26,7 @@ public sealed partial class ModStore
         return Path.Combine(LoaderKind.Of(mod.Id) is { } kind ? LoaderFolder(kind) : ModFolder(mod.FolderName), relative.Replace('/', Path.DirectorySeparatorChar));
     }
 
-    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable)
+    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(Tr("mod 需要一个名字。没有导入。"), nameof(name)).ForPlayer();
@@ -37,7 +37,7 @@ public sealed partial class ModStore
 
         var id = Guid.NewGuid();
         var folderName = FolderNames.Create(name, source, id, IsFolderNameTaken);
-        var stored = new StoredMod(new ModPackage(id, name.Trim(), folderName, version, source, DateTimeOffset.Now, checkedFiles, null), Guid.NewGuid());
+        var stored = new StoredMod(new ModPackage(id, name.Trim(), folderName, version, source, DateTimeOffset.Now, checkedFiles, null) { Choices = ModChoices.Usable(choices ?? [], checkedFiles) }, Guid.NewGuid());
         var target = ModFolder(folderName);
         var metaInStaging = Path.Combine(staging, StoreFormat.ModMetaFileName);
 
@@ -90,7 +90,7 @@ public sealed partial class ModStore
         return stored.Package;
     }
 
-    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files)
+    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         using var storeLock = Begin(LibraryName);
@@ -115,7 +115,7 @@ public sealed partial class ModStore
             SafeFolders.DeleteChild(parked, ReplacedRoot);
         }
 
-        var stored = new StoredMod(old.Package with { Version = version, Source = source, Files = checkedFiles, ImportedAt = DateTimeOffset.Now }, Guid.NewGuid()) { Extra = old.Extra };
+        var stored = new StoredMod(old.Package with { Version = version, Source = source, Files = checkedFiles, Choices = ModChoices.Usable(choices ?? [], checkedFiles), ImportedAt = DateTimeOffset.Now }, Guid.NewGuid()) { Extra = old.Extra };
 
         var mods = new List<StoredMod>(_mods) { [index] = stored };
         SwapIn(stored, staging, live, parked, "replace", () => WriteLibrary(mods), () => SetMods(mods));
@@ -191,6 +191,8 @@ public sealed partial class ModStore
         var index = _mods.FindIndex(m => m.Package.Id == mod.Id);
         if (index < 0) throw new ArgumentException(Tr("找不到这个 mod，可能已经被删除。没有保存。"), nameof(mod)).ForPlayer();
         var old = _mods[index];
+        // Which files are in use is the business of the profiles; a mod as one of them sees it must not become the one for all.
+        if (old.Package.Choices.Count > 0) mod = mod with { Files = old.Package.Files, Choices = old.Package.Choices };
         if (mod.FolderName != old.Package.FolderName) throw new ArgumentException(Tr("mod 在库里的文件夹名导入后不能更改。没有保存。"), nameof(mod)).ForPlayer();
         if (string.IsNullOrWhiteSpace(mod.Name)) throw new ArgumentException(Tr("mod 需要一个名字。没有保存。"), nameof(mod)).ForPlayer();
 
@@ -265,7 +267,7 @@ public sealed partial class ModStore
         Fault?.Invoke("remove:trashed");
 
         var mods = _mods.Where(m => m.Package.Id != id).ToList();
-        var profiles = _profiles.Select(p => p with { Order = [.. p.Order.Where(x => x != id)], Enabled = p.Enabled.Where(x => x != id).ToHashSet() }).ToList();
+        var profiles = _profiles.Select(p => p with { Order = [.. p.Order.Where(x => x != id)], Enabled = p.Enabled.Where(x => x != id).ToHashSet(), Choices = p.Choices.ContainsKey(id) ? p.Choices.Where(c => c.Key != id).ToDictionary() : p.Choices }).ToList();
         try
         {
             WriteLibrary(mods);
@@ -344,7 +346,7 @@ public sealed partial class ModStore
         {
             var file = result[n];
             if (file.Sha256 is not null) result[n] = file with { Sha256 = null };
-            if (!file.Selected) continue;
+            if (!file.InLibrary) continue;
             var segments = file.LibraryPath.Split('/');
             var current = staging;
             // A link anywhere on the way would let a listed path point outside the staging folder.

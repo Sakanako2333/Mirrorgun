@@ -47,7 +47,7 @@ public sealed partial class ModStore
                 : parent is not null && File.Exists(Path.Combine(parent, ProgramName)) ? LibraryMoveKind.Ask
                 : LibraryMoveKind.Possible;
             if (_settings.LibraryStaysAt is { } stays && SafeFolders.SamePath(stays, _libraryRoot)) kind = LibraryMoveKind.Possible;
-            return new LibraryMoveOffer(kind, _libraryRoot, to, same, _mods.Sum(m => m.Package.TotalSize));
+            return new LibraryMoveOffer(kind, _libraryRoot, to, same, _mods.Sum(m => m.Package.LibrarySize));
         }
     }
 

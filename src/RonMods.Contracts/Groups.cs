@@ -99,4 +99,6 @@ public sealed record ModExportPlan(string FileName, long Size, IReadOnlyList<str
     bool NeedsUe4ss, bool NeedsRonbank, bool LeftOutOnImport)
 {
     public bool NeedsReShade { get; init; }
+    /// <summary>The library has other answers to <see cref="ModPackage.Choices"/>; the zip only has the files in use.</summary>
+    public bool LeavesConfigsOut { get; init; }
 }

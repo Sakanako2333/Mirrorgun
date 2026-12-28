@@ -124,6 +124,13 @@ public sealed partial class DemoManager : IModManager
         if (_mods.TryGetValue(modId, out var mod)) _mods[modId] = mod with { Notes = notes };
     });
 
+    public Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) => RunAsync(_options.QuickDelay, default, () =>
+    {
+        if (!_mods.TryGetValue(modId, out var mod)) return;
+        var picks = mod.Choices.ToDictionary(c => c.Id, c => c.Id == choiceId ? optionIds.ToHashSet() : c.Picked);
+        _mods[modId] = mod.With(picks);
+    });
+
     public Task RemoveModAsync(Guid modId, CancellationToken ct) => RunAsync(_options.WorkDuration / 6, ct, () =>
     {
         if (!_mods.Remove(modId)) return;

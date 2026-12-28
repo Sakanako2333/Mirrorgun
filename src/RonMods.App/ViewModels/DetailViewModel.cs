@@ -116,6 +116,7 @@ public sealed partial class DetailViewModel : ObservableObject
 
     private readonly Func<Guid, string?, Task<bool>> _saveNotes;
     private readonly Func<Guid, Guid, Task> _moveBelow;
+    private readonly Func<Guid, string, IReadOnlyCollection<string>, Action, Task> _choose;
     private string _savedNotes = string.Empty;
     private Task<bool>? _savingNotes;
 
@@ -142,14 +143,20 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private bool _hasRonbank;
     [ObservableProperty] private ReShadeInfo? _reShade;
     [ObservableProperty] private bool _hasReShade;
+    /// <summary>Versions and parts that can be switched without importing the mod again.</summary>
+    [ObservableProperty] private IReadOnlyList<ConfigViewModel> _configs = [];
+    [ObservableProperty] private bool _hasConfigs;
+    [ObservableProperty] private string _configHint = string.Empty;
     /// <summary>The player wants to see every missing shader.</summary>
     [ObservableProperty] private bool _showAllShaders;
 
-    internal DetailViewModel(Guid modId, Func<Guid, string?, Task<bool>> saveNotes, Func<Guid, Guid, Task> moveBelow)
+    internal DetailViewModel(Guid modId, Func<Guid, string?, Task<bool>> saveNotes, Func<Guid, Guid, Task> moveBelow,
+        Func<Guid, string, IReadOnlyCollection<string>, Action, Task> choose)
     {
         ModId = modId;
         _saveNotes = saveNotes;
         _moveBelow = moveBelow;
+        _choose = choose;
     }
 
     public Guid ModId { get; }
@@ -220,6 +227,13 @@ public sealed partial class DetailViewModel : ObservableObject
         HasRonbank = Ronbank is not null;
         ReShade = ReShadeInfo.Of(row, state, enabled, highestFirst);
         HasReShade = ReShade is not null;
+
+        // The same boxes stay as long as the questions are the same, so that an open list does not close.
+        if (Configs.Count == mod.Choices.Count && Configs.Zip(mod.Choices).All(c => c.First.IsFor(c.Second)))
+            foreach (var (config, choice) in Configs.Zip(mod.Choices)) config.Update(choice);
+        else Configs = mod.Choices.Select(c => new ConfigViewModel(c, (id, picked, settled) => _choose(ModId, id, picked, settled))).ToList();
+        HasConfigs = Configs.Count > 0;
+        ConfigHint = !HasConfigs ? string.Empty : Trf($"只改方案“{state.ActiveProfile.Name}”，其他方案不变。{(enabled ? Tr("应用后生效。") : Tr("启用并应用后生效。"))}");
 
         var facts = BuildFacts(mod);
         if (!Facts.SequenceEqual(facts)) Facts = facts;
@@ -342,7 +356,11 @@ public sealed partial class DetailViewModel : ObservableObject
             result.Add(new DetailFile(Trf($"{Texts.Count(skipped.Count)} 个文件不会安装"), Texts.Size(skipped.Sum(f => f.Size)), Trf($"{kinds}：这一版不安装这类文件"), NameList(skipped.Select(f => f.LibraryPath)), false));
         }
 
-        var unselected = mod.Files.Except(lost).Except(bundled).Where(f => !f.Selected).ToList();
+        var kept = mod.Files.Where(f => f is { Selected: false, Kept: true }).ToList();
+        if (kept.Count > 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(kept.Count)} 个文件属于没有用的配置"), Texts.Size(kept.Sum(f => f.Size)), Tr("存在 mod 库里，不会放进游戏"), NameList(kept.Select(f => f.LibraryPath)), false));
+
+        var unselected = mod.Files.Except(lost).Except(bundled).Where(f => !f.InLibrary).ToList();
         if (unselected.Count > 0)
             result.Add(new DetailFile(Trf($"{Texts.Count(unselected.Count)} 个文件没有选用"), Texts.Size(unselected.Sum(f => f.Size)), Tr("导入时没有选这些文件"), NameList(unselected.Select(f => f.LibraryPath)), false));
 

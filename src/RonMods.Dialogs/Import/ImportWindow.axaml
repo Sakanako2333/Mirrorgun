@@ -164,6 +164,12 @@
           </ItemsControl.DataTemplates>
         </ItemsControl>
 
+        <!-- keep what is not picked -->
+        <StackPanel Name="KeepSection" Spacing="2" IsVisible="{Binding CanKeepOthers}">
+          <CheckBox Name="KeepBox" IsChecked="{Binding KeepOthers}" Content="{l:Tr '没选的也存进 mod 库'}" />
+          <TextBlock Classes="caption" Margin="28,0,0,0" Text="{Binding KeepOthersText}" TextWrapping="Wrap" />
+        </StackPanel>
+
         <!-- open questions: which character the loose voice files are for -->
         <ItemsControl Name="VoiceList" ItemsSource="{Binding VoiceQuestions}" IsVisible="{Binding HasVoiceQuestions}">
           <ItemsControl.ItemsPanel>

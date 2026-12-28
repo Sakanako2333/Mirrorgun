@@ -63,7 +63,7 @@ internal sealed partial record ImportMatch
 
         if (existing is not null && relation == ExistingRelation.SameMod)
         {
-            variants = variants.Select(v => AsInstalled(v, existing.Mod)).ToList();
+            variants = variants.Select(v => ChoiceMatch.AsBefore(v, existing.Mod) ?? AsInstalled(v, existing.Mod)).ToList();
             var stale = known.Where(k => k != existing && k.Enabled && Patched(k.Files, k.SaysPatch, known.Where(o => o != k).ToList()).Contains(existing)).ToList();
             if (stale.Count > 0)
             {

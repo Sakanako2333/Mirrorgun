@@ -30,6 +30,11 @@ internal static class Gallery
         yield return new("list-1000", Small, Both, instant);
         yield return new("conflict-order-1440", Large, Both, instant, w => Select(w, "LSPD SWAT"));
         yield return new("conflict-order-1000", Small, Both, instant, w => Select(w, "LSPD SWAT"));
+        // Versions and parts of one mod
+        yield return new("config-many-1440", Large, Both, instant, w => Select(w, "Ops-Core"));
+        yield return new("config-many-1000", Small, Light, instant, w => Select(w, "Ops-Core"));
+        yield return new("config-one-1000", Small, Both, instant, w => Select(w, "Ops-Core"),
+            Adjust: s => s with { Mods = [.. s.Mods.Select(m => m.Mod.Choices.Count == 0 ? m : m with { Mod = m.Mod with { Choices = [ConfigTests.One(m.Mod.Choices[0])] } })] });
         // Tags
         void Tagged(MainWindow w, params string[] names) { foreach (var name in names) w.Model.ToggleTagFilter(w.Model.Tags.First(t => IsCalled(t.Name, name))); }
         async Task TagMenu(MainWindow w, params string[] names)

@@ -114,7 +114,7 @@ public sealed partial class ModManager
             listing = listing with { RonbankDll = ronbank?.Entry, ReShadeDll = reShade?.Entry, ReShadePresets = presets.Keys.ToHashSet(StringComparer.Ordinal) };
             var analysis = WithFolderName(sources, listing, analyzer.Analyze(listing));
             if (only32Bit) analysis = Explain32Bit(analysis);
-            var library = store.Mods.ToArray();
+            var library = Library();
             var match = Compare(sources, analysis, library);
             if (MissingInPackage(match, presets, library) is { Length: > 0 } missing) match = match with { Analysis = match.Analysis with { Issues = [.. match.Analysis.Issues, .. missing] } };
             if (match.Existing is null && !hash.IsCompleted && library.Any(m => m.Source.Sha256 is not null))
@@ -174,9 +174,15 @@ public sealed partial class ModManager
             var needed = resolved.Where(Needed).ToArray();
             if (needed.Length == 0)
                 throw new ManagerException(Tr("按现在的选择，没有可以安装的文件，库没有改动。可以回到上一步换一种选择。"));
-            // Only installable files go into the library; the rest stays listed as left out, so that
-            // "Selected" always means "this file is in the library".
+            // Only installable files go into the library; the rest stays listed as left out.
             var files = resolved.Select(f => Needed(f) || !f.Selected ? f : f with { Selected = false }).ToList();
+            var plan = choices.KeepOthers ? ModChoices.Plan(analysis, choices) : KeepPlan.Nothing;
+            if (plan.Groups.Count > 0)
+            {
+                files = [.. files.Select(f => !f.Selected && f.Target is not null && plan.InLibrary.Contains(f.LibraryPath) ? f with { Kept = true } : f)];
+                needed = [.. files.Where(f => f.InLibrary)];
+            }
+            var questions = ModChoices.Of(plan, choices, Guid.NewGuid().ToString("N")[..8]);
 
             ModPackage? existing = null;
             if (toReplace(import) is { } target)
@@ -211,10 +217,11 @@ public sealed partial class ModManager
                 ct.ThrowIfCancellationRequested();
                 op.Mutated = true;
                 var mod = existing is null
-                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, store.Settings.EnableAfterImport)
-                    : store.ReplaceMod(existing.Id, staging, analysis.SuggestedVersion, source, files);
+                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, store.Settings.EnableAfterImport, questions)
+                    : store.ReplaceMod(existing.Id, staging, analysis.SuggestedVersion, source, files, questions);
                 handedOver = true;
                 import.Committed = true;
+                if (existing is not null) CarryChoices(op, existing, mod);
                 if (choices.UseBundledLoader && import.CanUseBundledLoader && MayKeepBundledLoader(analysis))
                     await KeepBundledLoader(op, import, source, progress, ct).ConfigureAwait(false);
                 return mod;

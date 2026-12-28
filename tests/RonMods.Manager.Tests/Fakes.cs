@@ -543,7 +543,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
 
     private string ModFolder(string folderName) => Path.Combine(LibraryRoot, "mods", folderName);
 
-    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable)
+    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null)
     {
         using var _ = probe.Exclusive();
         probe.Hit("store.AddMod");
@@ -551,7 +551,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         Directory.CreateDirectory(Path.Combine(LibraryRoot, "mods"));
         Directory.Move(stagingFolder, ModFolder(folderName));
         files = files.Select(f => WithHash(f, Path.Combine(ModFolder(folderName), f.LibraryPath))).ToArray();
-        var mod = new ModPackage(Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null);
+        var mod = new ModPackage(Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null) { Choices = choices ?? [] };
         _mods.Add(mod);
         for (var i = 0; i < _profiles.Count; i++)
         {
@@ -566,7 +566,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     private static ModFile WithHash(ModFile file, string path) => file is { Selected: true, Kind: FileKind.ReShadeShader or FileKind.ReShadePreset or FileKind.ReShadeCore }
         ? file with { Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) } : file;
 
-    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files)
+    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null)
     {
         using var _ = probe.Exclusive();
         probe.Hit("store.ReplaceMod");
@@ -574,7 +574,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         var folder = ModFolder(_mods[index].FolderName);
         Directory.Delete(folder, true);
         Directory.Move(stagingFolder, folder);
-        return _mods[index] = _mods[index] with { Version = version, Source = source, Files = files, ImportedAt = DateTimeOffset.UtcNow };
+        return _mods[index] = _mods[index] with { Version = version, Source = source, Files = files, Choices = choices ?? [], ImportedAt = DateTimeOffset.UtcNow };
     }
 
     public void UpdateMod(ModPackage mod)
@@ -681,6 +681,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         probe.Hit("store.CreateProfile");
         var source = _profiles.FirstOrDefault(p => p.Id == copyFrom);
         var profile = new Profile(Guid.NewGuid(), name, _mods.Select(m => m.Id).ToArray(), source?.Enabled.ToHashSet() ?? []);
+        if (source is not null) profile = profile with { Choices = source.Choices };
         _profiles.Add(profile);
         return profile;
     }

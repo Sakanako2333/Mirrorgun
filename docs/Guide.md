@@ -76,11 +76,22 @@ When an archive has something to do with a mod in your library, the import windo
   Mods that look for duplicate files, such as FaceDirector, therefore start normally. It does not matter where the patch is in the list.
 - Add as another mod: the two are not related, for example another file from the same Nexus page.
 
-If an archive contains several languages (such as VoiceCN and VoiceJP), only one is installed. The one you already use is selected.
+If an archive contains several languages (such as VoiceCN and VoiceJP), only one is installed. The one you already use is selected. The others are kept in the mod library and can be switched to later, see “Mods with several configurations”.
 Patches are different: every language is kept in the mod library, and the game gets the one that matches the voice pack you have enabled. Switch from the Chinese to the Japanese voice pack and the patch follows, without importing it again. To fix one language, pick it during the import.
 A pak whose name ends in “_P (1).pak”, because the browser downloaded it twice, goes into the game without the number. With it, the pak would lose every conflict.
 Patches imported with 0.5.0 contain only the language chosen then. Drop the patch in again and choose “Update”; from then on it switches by itself.
 When you later update to a new full version, disable the old patch. Otherwise it would cover the new version with old files. The program reminds you during the import.
+
+## Mods with several configurations
+
+Some archives contain several versions of which only one can be used; others are collections of which you may want only some parts. Choose what to use during the import. “Also keep what is not chosen” is ticked at first, so that you can switch later without importing again. The space it takes is shown below it; untick it if you do not want that.
+To switch, select the mod, choose under “Configuration” on the right, and press “Apply”. Configurations that are not in use stay in the mod library and are not put into the game.
+Every profile remembers its own choice; switching in one does not change the others. A profile in which you never switched uses the choice from the import.
+After an update of the mod, every profile goes on with its configuration. If the new version no longer has it, the one chosen in this import is used, and the program tells you which profiles that concerns.
+
+- Versions of script mods cannot be switched like this and are still chosen during the import. Script settings you changed are always kept, so after a switch they would cover the new ones.
+- Files that you download separately from one Nexus page are still separate mods.
+- Mods you imported before have no other configurations in the library. Drop the archive in again and choose “Update the existing mod”.
 
 ## Order and conflicts
 
@@ -105,13 +116,13 @@ Tags are for you alone and are never exported.
 ## Exporting one mod as a zip
 
 Right-click a mod and choose “Export as zip…”. The files are laid out like the game folder, with a short text on how to install them: the other person can unpack it into the `Ready Or Not` folder, or drag it into Mirrorgun.
-Your notes, script settings you changed, and parts you left out during the import are not included, so it is not exactly the author's archive. UE4SS, ronbank and ReShade are not included either.
+Your notes, script settings you changed, parts you left out during the import, and configurations not in use are not included, so it is not exactly the author's archive. UE4SS, ronbank and ReShade are not included either.
 When a patch has several languages, only one fits into the zip. To send several mods or all languages to a friend who uses Mirrorgun, export a group.
 Please get the author's permission before you pass on somebody else's mod.
 
 ## Profiles
 
-A profile is a whole set-up: which mods are enabled, and in which order. For example one for co-op and one for single player.
+A profile is a whole set-up: which mods are enabled, in which order, and with which configuration. For example one for co-op and one for single player.
 To send the whole set-up to a friend, press “…” next to the profile and choose “Export enabled mods…”. The mods that are enabled in this profile are saved in their order as one `.ronpack`; those that are off are not included. A friend who drags it into Mirrorgun gets a group with the same name.
 
 ## Checking for updates

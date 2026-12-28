@@ -426,5 +426,12 @@
  "mod 库里的 ReShade 刚才被移除或改动了，所以没有保存着色器。请再点一次“下载 ReShade”。": "The ReShade in the mod library was just removed or changed, so the shaders were not saved. Press “Download ReShade” once more.",
  "预设还要用到 {0} 个没有带的着色器，导入后在主界面点一下就能自动补齐。": "The presets use {0} more {0|shader|shaders} that {0|is|are} not included. After the import, one click in the main window gets {0|it|them}.",
  "公共着色器": "standard shaders",
- "在主界面点“下载 ReShade”，会一起补齐。": "Press “Download ReShade” in the main window; it fetches them as well."
+ "在主界面点“下载 ReShade”，会一起补齐。": "Press “Download ReShade” in the main window; it fetches them as well.",
+ "切换配置": "Switch configuration",
+ "“{0}”刚刚更新过，这个选项已经不在了。什么都没有改动，请重新选一次。": "“{0}” was just updated and this option is gone. Nothing was changed. Please choose again.",
+ "这里只能选一个。什么都没有改动。": "Only one can be chosen here. Nothing was changed.",
+ "至少要留一项，不然这个 mod 里就没有要装的文件了。什么都没有改动。不想用它时，停用它就可以。": "At least one has to stay, or the mod has no files left to install. Nothing was changed. If you do not want to use the mod, disable it.",
+ "{0} 和 {1} 会装到游戏里的同一个位置，不能一起用。什么都没有改动，请只留一个。": "{0} and {1} would go to the same place in the game and cannot be used together. Nothing was changed. Please keep only one of them.",
+ "mod 库里少了这个配置的文件 {0}，可能被杀毒软件隔离了。什么都没有改动。请找到原来的压缩包，重新导入一次。": "The file {0} of this configuration is missing from the mod library; antivirus software may have quarantined it. Nothing was changed. Please import the original archive again.",
+ "“{0}”更新后，这些方案里原来选的配置对不上了，改成了这次导入时选的：{1}。切换到那个方案后，可以在 mod 的详情里重新选。": "After the update of “{0}”, the configuration chosen in these profiles no longer exists, so they now use the one chosen in this import: {1}. Switch to the profile to choose again in the details of the mod."
 }

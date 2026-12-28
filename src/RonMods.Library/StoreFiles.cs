@@ -67,6 +67,8 @@ internal sealed class ModDto
     /// reason that a mod cannot be read. Older versions keep it as an unknown field.
     /// </summary>
     [JsonPropertyName("tags"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Tags { get; set; }
+    /// <summary>List of <see cref="ChoiceDto"/>; left out when there is nothing to choose. Any value passes, as with the tags.</summary>
+    [JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Choices { get; set; }
     [JsonPropertyName("source")] public SourceDto? Source { get; set; }
     // "parts" and "ue4ss" are there for people who open the file. They are worked out again on every save and never
     // read; as JsonElement any value typed in by hand passes without making the whole file unreadable.
@@ -115,6 +117,8 @@ internal sealed class FileDto
     [JsonPropertyName("part"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Part { get; set; }
     [JsonPropertyName("editable"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Editable { get; set; }
     // Read, but a value that makes no sense counts as absent.
+    /// <summary>In the library although not selected. Older versions keep it as an unknown field and see a file that was left out.</summary>
+    [JsonPropertyName("kept"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Kept { get; set; }
     [JsonPropertyName("generated"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Generated { get; set; }
     [JsonPropertyName("sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Sha256 { get; set; }
     /// <summary>"ronbank" for a file of ronbank in a mod; see <see cref="StoreFormat.ToDto(StoredMod)"/>.</summary>
@@ -126,6 +130,23 @@ internal sealed class FileDto
     [JsonPropertyName("languageGroup"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LanguageGroup { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+internal sealed class ChoiceDto
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("title")] public string? Title { get; set; }
+    /// <summary>True: any number of options, otherwise exactly one.</summary>
+    [JsonPropertyName("many")] public bool Many { get; set; }
+    [JsonPropertyName("options")] public List<OptionDto?>? Options { get; set; }
+}
+
+internal sealed class OptionDto
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("title")] public string? Title { get; set; }
+    [JsonPropertyName("picked")] public bool Picked { get; set; }
+    [JsonPropertyName("files")] public List<string?>? Files { get; set; }
 }
 
 /// <summary>What versions before 0.8.0 would lose when they save: the real kind, and a hash they do not keep for the kind they see.</summary>
@@ -147,6 +168,8 @@ internal sealed class ProfileDto
     [JsonPropertyName("name")] public string? Name { get; set; }
     [JsonPropertyName("order")] public List<Guid>? Order { get; set; }
     [JsonPropertyName("enabled")] public List<Guid>? Enabled { get; set; }
+    /// <summary>Per mod the picked options by choice; left out when there are none. An older version drops it, and the answers from the import count again.</summary>
+    [JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Choices { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never)]
@@ -160,6 +183,8 @@ internal sealed class ProfileDto
 [JsonSerializable(typeof(Ue4ssDto))]
 [JsonSerializable(typeof(ReShadeFileDto))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(List<ChoiceDto>))]
+[JsonSerializable(typeof(Dictionary<Guid, Dictionary<string, List<string>>>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]
 internal sealed partial class StoreJsonContext : JsonSerializerContext
@@ -231,7 +256,7 @@ internal static class StoreFormat
     public const string ModMetaFileName = "ronmods-mod.json";
 
     /// <summary>The files whose hash is kept: those a player may edit in the game folder, and shaders, which several mods bring in the same version.</summary>
-    public static bool IsHashed(ModFile file) => file.Selected && (file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader || IsReShade(file.Kind));
+    public static bool IsHashed(ModFile file) => file.InLibrary && (file.Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader || IsReShade(file.Kind));
 
     private static bool IsReShade(FileKind kind) => kind is FileKind.ReShadePreset or FileKind.ReShadeShader or FileKind.ReShadeCore;
 
@@ -297,6 +322,7 @@ internal static class StoreFormat
                 Selected = f.Selected,
                 Part = Element(PartName(f.Part)),
                 Editable = f.Editable ? True : null,
+                Kept = f is { Kept: true, Selected: false } ? True : null,
                 Generated = f.Generated ? True : null,
                 Sha256 = f.Sha256 is null || IsMarked(f) ? null : Element(f.Sha256),
                 Language = f.Language is null ? null : Element(f.Language.Language),
@@ -305,9 +331,49 @@ internal static class StoreFormat
             }).ToList(),
             Parts = JsonSerializer.SerializeToElement(
                 mod.InstallFiles.Select(f => f.Part).Distinct().Order().Select(PartName).ToArray(), StoreJsonContext.Readable.IReadOnlyListString),
+            Choices = mod.Choices.Count == 0 ? null : JsonSerializer.SerializeToElement(mod.Choices.Select(ToDto).ToList(), StoreJsonContext.Readable.ListChoiceDto),
             Ue4ss = mod.Ue4ss is { } ue4ss ? JsonSerializer.SerializeToElement(ToDto(ue4ss), StoreJsonContext.Readable.Ue4ssDto) : null,
             Extra = stored.Extra,
         };
+    }
+
+    private static ChoiceDto ToDto(ModChoice choice) => new()
+    {
+        Id = choice.Id,
+        Title = choice.Title,
+        Many = choice.Mode == SelectionMode.AnyNumber,
+        Options = [.. choice.Options.Select(o => new OptionDto { Id = o.Id, Title = o.Title, Picked = o.Picked, Files = [.. o.Files] })],
+    };
+
+    /// <summary>What can be used of whatever stands there. Without its choices a mod is still whole: it stays with what is selected.</summary>
+    private static IReadOnlyList<ModChoice> ReadChoices(JsonElement? json, IReadOnlyList<ModFile> files)
+    {
+        if (json is not { ValueKind: JsonValueKind.Array } list) return [];
+        try
+        {
+            var read = list.Deserialize(StoreJsonContext.Readable.ListChoiceDto)!;
+            return ModChoices.Usable(read.Where(c => c is not null).Select(c => new ModChoice(c.Id ?? "", c.Title ?? "", c.Many ? SelectionMode.AnyNumber : SelectionMode.ExactlyOne,
+                [.. (c.Options ?? []).OfType<OptionDto>().Select(o => new ModOption(o.Id ?? "", o.Title ?? "", [.. (o.Files ?? []).Select(f => f ?? "")], o.Picked))])), files);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return []; }
+    }
+
+    public static JsonElement? WriteChoices(Profile profile) => profile.Choices.Count == 0 ? null
+        : JsonSerializer.SerializeToElement(profile.Choices.ToDictionary(m => m.Key, m => m.Value.ToDictionary(c => c.Key, c => c.Value.Order(StringComparer.Ordinal).ToList())),
+            StoreJsonContext.Readable.DictionaryGuidDictionaryStringListString);
+
+    /// <summary>Broken answers cost only themselves: the ones from the import count.</summary>
+    public static IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> ReadChoices(JsonElement? json)
+    {
+        var result = new Dictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>>();
+        if (json is not { ValueKind: JsonValueKind.Object } all) return result;
+        try
+        {
+            foreach (var (mod, choices) in all.Deserialize(StoreJsonContext.Readable.DictionaryGuidDictionaryStringListString)!)
+                if (choices is { Count: > 0 }) result[mod] = choices.Where(c => c.Value is not null).ToDictionary(c => c.Key, c => (IReadOnlySet<string>)c.Value.OfType<string>().ToHashSet());
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { result.Clear(); }
+        return result;
     }
 
     private static bool IsLeftOutRonbank(ModFile file) => file is { Kind: FileKind.BankLoader, Selected: false, Target: null };
@@ -368,6 +434,7 @@ internal static class StoreFormat
             dto.ImportedAt,
             CopyMarks.Repair(files),
             dto.Notes) { Tags = ReadTags(dto.Tags) };
+        package = package with { Choices = ReadChoices(dto.Choices, package.Files) };
         return new StoredMod(package, dto.Revision) { Extra = dto.Extra, FileExtra = fileExtra.Count > 0 ? fileExtra : null };
     }
 
@@ -423,7 +490,7 @@ internal static class StoreFormat
     {
         if (FromDto(dto, out droppedFiles) is not { } stored || LoaderKind.Of(stored.Package.Id) is not null) return null;
         if (!stored.Package.Files.Any(IsInstalledLoader)) return stored;
-        return stored with { Package = stored.Package with { Files = [.. stored.Package.Files.Select(f => IsInstalledLoader(f) ? f with { Target = null, Selected = false, Sha256 = null } : f)] } };
+        return stored with { Package = stored.Package with { Files = [.. stored.Package.Files.Select(f => IsInstalledLoader(f) ? f with { Target = null, Selected = false, Kept = false, Sha256 = null } : f)] } };
     }
 
     /// <summary>The entry of our copy of a loader. Files that may not be part of it are dropped.</summary>
@@ -460,7 +527,7 @@ internal static class StoreFormat
             kind = marked;
             sha256 = mark.TryGetProperty("sha256", out var kept) ? kept : null;
         }
-        file = new ModFile(path, kind, target, dto.Size, dto.Selected) { Generated = dto.Generated is { ValueKind: JsonValueKind.True } };
+        file = new ModFile(path, kind, target, dto.Size, dto.Selected) { Generated = dto.Generated is { ValueKind: JsonValueKind.True }, Kept = !dto.Selected && target is not null && dto.Kept is { ValueKind: JsonValueKind.True } };
         if (IsHashed(file) && sha256 is { ValueKind: JsonValueKind.String } text && TextOf(text) is { Length: 64 } hash && hash.All(char.IsAsciiHexDigit))
             file = file with { Sha256 = hash.ToLowerInvariant() };
         if (dto.Language is { ValueKind: JsonValueKind.String } language && dto.LanguageGroup is { ValueKind: JsonValueKind.String } group)

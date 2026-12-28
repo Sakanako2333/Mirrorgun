@@ -168,6 +168,12 @@ public interface IModManager
     Task SetOrderAsync(IReadOnlyList<Guid> order);
     Task RenameModAsync(Guid modId, string name);
     Task SetNotesAsync(Guid modId, string? notes);
+    /// <summary>
+    /// Answers one of <see cref="ModPackage.Choices"/> again, for the active profile only. Like any switch, it takes effect on apply.
+    /// </summary>
+    /// <param name="optionIds">All options that are picked from now on; exactly one for <see cref="SelectionMode.ExactlyOne"/>.</param>
+    /// <exception cref="ManagerException">Nothing of the mod would be left, two files would get one place, or files are missing in the library.</exception>
+    Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) => throw new NotSupportedException();
     /// <summary>Takes the mod out of the game first, then out of the library.</summary>
     Task RemoveModAsync(Guid modId, CancellationToken ct);
 

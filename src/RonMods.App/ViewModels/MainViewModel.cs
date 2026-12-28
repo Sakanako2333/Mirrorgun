@@ -158,6 +158,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CanMoveLibrary = state.LibraryMove is not null;
         SyncTheme(state.Settings.Theme);
         SyncView(state.Settings);
+        SyncVortex(state);
         SyncNotices(state);
         SyncProfiles(state);
         UpdatePending(state);
@@ -262,6 +263,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (CanReorder != canReorder) CanReorder = canReorder;
 
         ImportCommand.NotifyCanExecuteChanged();
+        MigrateVortexCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
         ReviewPendingCommand.NotifyCanExecuteChanged();
         LaunchCommand.NotifyCanExecuteChanged();

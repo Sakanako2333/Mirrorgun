@@ -21,7 +21,8 @@ public sealed partial class ModManager(
     IUe4ssDownload? ue4ssDownload = null,
     IRonbankDownload? ronbankDownload = null,
     IGameLogs? logs = null,
-    IReShadeSetup? reShadeSetup = null) : IModManager
+    IReShadeSetup? reShadeSetup = null,
+    INexusDownloads? nexusDownloads = null) : IModManager
 {
     private readonly object _gate = new();
     private Task _tail = Task.CompletedTask;

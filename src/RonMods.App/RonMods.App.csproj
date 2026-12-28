@@ -6,6 +6,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../RonMods.Ui/Assets/Mirrorgun.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Only for tests with a personal key, never for a release: see NexusFeature.cs. -->
+    <DefineConstants Condition="'$(NexusTesting)' == 'true'">$(DefineConstants);NEXUS_TESTING</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RonMods.App.Tests" />

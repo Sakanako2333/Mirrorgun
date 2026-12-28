@@ -70,12 +70,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private readonly IModManager _manager;
     private readonly ISettingsHost _host;
+    private readonly INexusLinks? _links;
     private CancellationTokenSource? _restoring;
     private bool _loading;
     private string? _unreachable;
 
-    public SettingsViewModel(IModManager manager, ISettingsHost host)
+    /// <param name="links">Null = without the switch for downloads from Nexus.</param>
+    public SettingsViewModel(IModManager manager, ISettingsHost host, INexusLinks? links = null)
     {
+        _links = links;
         _manager = manager;
         _host = host;
         Ronbank = CreateRonbank();
@@ -245,6 +248,23 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (_manager.State is { } state) await _manager.UpdateSettingsAsync(state.Settings with { EnableAfterImport = value });
     });
+
+    public bool HasNexusLinks => _links is not null;
+
+    /// <summary>Windows remembers it and not the settings, because another program can change it.</summary>
+    [ObservableProperty]
+    private bool _takesNexusLinks;
+
+    partial void OnTakesNexusLinksChanged(bool value)
+    {
+        if (_loading || _links is not { } links) return;
+        _ = RunAsync(ImportMessage, () =>
+        {
+            if (value) links.TurnOn();
+            else links.TurnOff();
+            return Task.CompletedTask;
+        });
+    }
 
     partial void OnAutoUpdateChanged(bool value)
     {
@@ -461,6 +481,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             LibraryFolder = state?.LibraryRoot ?? string.Empty;
             EnableAfterImport = state?.Settings.EnableAfterImport ?? true;
             AutoUpdate = state?.Settings.AutoUpdate ?? true;
+            TakesNexusLinks = _links?.IsOn == true;
         }
         finally
         {

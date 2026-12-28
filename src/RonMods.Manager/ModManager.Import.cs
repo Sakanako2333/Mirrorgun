@@ -112,7 +112,7 @@ public sealed partial class ModManager
             var (reShade, only32Bit) = await FindReShade(readable, listing, ct).ConfigureAwait(false);
             var presets = await FindPresets(readable, listing, ct).ConfigureAwait(false);
             listing = listing with { RonbankDll = ronbank?.Entry, ReShadeDll = reShade?.Entry, ReShadePresets = presets.Keys.ToHashSet(StringComparer.Ordinal) };
-            var analysis = WithFolderName(sources, listing, analyzer.Analyze(listing));
+            var analysis = WithPage(sources, WithFolderName(sources, listing, analyzer.Analyze(listing)));
             if (only32Bit) analysis = Explain32Bit(analysis);
             var library = Library();
             var match = Compare(sources, analysis, library);
@@ -217,7 +217,7 @@ public sealed partial class ModManager
                 ct.ThrowIfCancellationRequested();
                 op.Mutated = true;
                 var mod = existing is null
-                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, store.Settings.EnableAfterImport, questions)
+                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport, questions)
                     : store.ReplaceMod(existing.Id, staging, analysis.SuggestedVersion, source, files, questions);
                 handedOver = true;
                 import.Committed = true;

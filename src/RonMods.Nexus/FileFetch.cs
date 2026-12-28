@@ -1,0 +1,34 @@
+using System.Net.Http.Headers;
+
+namespace RonMods.Nexus;
+
+/// <summary>Saves what an address sends. Every caller decides itself whether the result is the right file.</summary>
+internal static class FileFetch
+{
+    /// <param name="silence">How long the server may send nothing. There is no limit for the whole file: slow is better than never.</param>
+    /// <param name="report">Bytes so far, and the size the server announced or 0.</param>
+    /// <returns>False when it is bigger than <paramref name="maxBytes"/>; it is not read to the end then.</returns>
+    public static async Task<bool> SaveAsync(HttpClient http, Uri address, string target, long maxBytes, TimeSpan silence, Action<long, long>? report, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(silence);
+        using var request = new HttpRequestMessage(HttpMethod.Get, address);
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Mirrorgun", typeof(FileFetch).Assembly.GetName().Version?.ToString(3) ?? "0"));
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var total = response.Content.Headers.ContentLength ?? 0;
+        if (total > maxBytes) return false;
+        await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
+        await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+        var buffer = new byte[1 << 16];
+        for (long done = 0; ;)
+        {
+            limit.CancelAfter(silence);
+            var read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false);
+            if (read == 0) return true;
+            if ((done += read) > maxBytes) return false;
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            report?.Invoke(done, total);
+        }
+    }
+}

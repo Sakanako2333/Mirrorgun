@@ -14,7 +14,7 @@ internal sealed class NexusApi(HttpMessageHandler handler, TimeProvider clock, F
     // Many players cannot reach Nexus at all, often without an error: the answer has to come soon or not at all.
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan DefaultBlock = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan DefaultBlock = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LongestBlock = TimeSpan.FromDays(1);
 
     private readonly HttpClient _http = new(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
@@ -90,7 +90,7 @@ internal sealed class NexusApi(HttpMessageHandler handler, TimeProvider clock, F
     }
 
     /// <summary>The Nexus API policy asks every app to name itself with these two headers.</summary>
-    private static void Identify(HttpRequestHeaders headers)
+    internal static void Identify(HttpRequestHeaders headers)
     {
         var version = typeof(NexusApi).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
         headers.UserAgent.Add(new ProductInfoHeaderValue("Mirrorgun", version));
@@ -98,7 +98,9 @@ internal sealed class NexusApi(HttpMessageHandler handler, TimeProvider clock, F
         headers.Add("Application-Version", version);
     }
 
-    private TimeSpan? RetryAfter(HttpResponseMessage response)
+    private TimeSpan? RetryAfter(HttpResponseMessage response) => RetryAfter(response, clock);
+
+    internal static TimeSpan? RetryAfter(HttpResponseMessage response, TimeProvider clock)
     {
         var header = response.Headers.RetryAfter;
         var wait = header?.Delta ?? (header?.Date is { } date ? date - clock.GetUtcNow() : null);

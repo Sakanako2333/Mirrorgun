@@ -71,6 +71,10 @@
           <TextBlock Classes="section" Text="{l:Tr '导入'}" />
           <CheckBox Name="EnableAfterImportBox" Content="{l:Tr '导入后自动启用'}" IsChecked="{Binding EnableAfterImport}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
           <TextBlock Classes="caption" Text="{l:Tr '启用后还要点“应用”，mod 才会放进游戏。'}" TextWrapping="Wrap" />
+          <StackPanel Name="NexusLinksPanel" Spacing="4" Margin="0,4,0,0" IsVisible="{Binding HasNexusLinks}">
+            <CheckBox Name="NexusLinksBox" Content="{l:Tr '接收 Nexus 网页上的“Mod Manager Download”'}" IsChecked="{Binding TakesNexusLinks}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
+            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '在网页上点这个按钮后，由 Mirrorgun 下载，再打开导入窗口。其他游戏的下载照旧交给原来的程序。如果装了 Vortex：先打开这一项，再到 Vortex 的 Settings → Downloads 里关掉“Handle Nexus Links”，否则它启动时会把下载收回去。顺序不能反，反了其他游戏的下载就没有程序接收。'}" />
+          </StackPanel>
           <ContentControl Content="{Binding ImportMessage}" IsVisible="{Binding ImportMessage.HasText}" />
         </StackPanel>
 

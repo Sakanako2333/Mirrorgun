@@ -196,9 +196,13 @@ public sealed partial class MainViewModel
             Add(key, text, serious, NoticeAction.None);
         foreach (var (key, text, action, downloads) in ToolNotices(state))
             Add(key, text, false, action, downloads: downloads);
+        if (NexusLinksWereTaken)
+            Add("nexus-links", Tr("“Mod Manager Download”现在由另一个程序接收，点了不会再下载到这里。想改回来，在“设置”里重新打开；如果是 Vortex，打开以后再到它的 Settings → Downloads 里关掉“Handle Nexus Links”。"), false, NoticeAction.None);
         foreach (var text in _managerNotices)
             Add($"note|{text}", text, false, state.OtherLibraryFound && _libraryNotices.Contains(text) ? NoticeAction.OtherLibrary : NoticeAction.None);
-        foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Warning && f.Kind != EnvironmentFindingKind.GameFilesModified))
+        foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Warning && f.Kind != EnvironmentFindingKind.GameFilesModified
+            // The main page says it already, with what to do.
+            && !(IsVortexLocked && f.Kind == EnvironmentFindingKind.VortexManaged)))
             Add($"env|{finding.Kind}|{finding.Message}", finding.Message, false, NoticeAction.Environment);
         // A changed pak that only a new import repairs is told at the mod (ModRow.Blocked).
         var lost = state.Preview.Drifted.Where(d => d is { FixedByApply: false, Kind: not DriftKind.Changed }).Select(d => d.Target.RelativePath.Replace('/', '\\')).ToList();

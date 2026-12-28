@@ -45,7 +45,8 @@ public interface IDialogs
 
     /// <summary>Game folder, library folder, options, restore-everything. Saves through the manager itself.</summary>
     /// <param name="openPage">Opens the UE4SS download page in the browser, false when that failed. Null = the button is left out.</param>
-    Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null);
+    /// <param name="links">Null = this build does not download from Nexus, and there is no switch for it.</param>
+    Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null);
 
     /// <summary>
     /// Back to the original game, also when files were overwritten or put in by hand. Shows the plan, does it through

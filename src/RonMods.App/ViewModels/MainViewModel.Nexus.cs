@@ -126,7 +126,11 @@ public sealed partial class MainViewModel
             await _shell.ShowErrorAsync(Tr("没有打开下载页"), Tr("这个 mod 没有可以打开的 Nexus 页面。"));
             return;
         }
-        if (await _shell.OpenPageAsync(page)) ResultText = Tr("下载页已经在浏览器里打开。下载好后，把压缩包拖进这个窗口。");
+        var direct = page.Host == NexusPages.Host && TakesNexusLinks?.Invoke() == true;
+        // The page of one file then offers the download for managers instead of the one for the browser.
+        if (direct && page.Query.Contains("file_id=", StringComparison.Ordinal)) page = new Uri(page.AbsoluteUri + "&nmm=1");
+        if (await _shell.OpenPageAsync(page))
+            ResultText = direct ? Tr("下载页已经在浏览器里打开。用“Mod Manager Download”下载，文件会直接到这里来。") : Tr("下载页已经在浏览器里打开。下载好后，把压缩包拖进这个窗口。");
         else await _shell.ShowErrorAsync(Tr("没有打开下载页"), Trf($"没能打开浏览器。可以复制这个地址，自己在浏览器里打开：\n{page.AbsoluteUri}"));
     }
 

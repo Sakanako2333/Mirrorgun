@@ -184,11 +184,12 @@ public sealed partial class MainViewModel
     /// </summary>
     public Task ImportPathsAsync(IReadOnlyList<string> paths) => ExclusiveAsync(() => ImportCoreAsync(paths));
 
-    private async Task ImportCoreAsync(IReadOnlyList<string> paths)
+    /// <returns>True when all of it is in the library now.</returns>
+    private async Task<bool> ImportCoreAsync(IReadOnlyList<string> paths)
     {
-        if (!HasGame) return;
-        if (paths.Count == 0) return;
-        if (await TakeProgramPackageAsync(paths)) return;
+        if (!HasGame) return false;
+        if (paths.Count == 0) return false;
+        if (await TakeProgramPackageAsync(paths)) return false;
         IReadOnlyList<IReadOnlyList<string>> groups = [];
         var imported = new List<ModPackage>();
         var packs = new List<PackImportResult>();
@@ -265,6 +266,7 @@ public sealed partial class MainViewModel
         foreach (var tool in tools) ResultText = Append(ResultText, DescribeTool(tool));
         if (failures.Count > 0)
             await _shell.ShowErrorAsync(groups.Count == 1 ? Tr("没有导入成功") : Trf($"有 {failures.Count} 个没有导入"), string.Join("\n\n", failures));
+        return groups.Count > 0 && imported.Count + packs.Count + tools.Count == groups.Count;
     }
 
     /// <summary>Name of the tool that an archive is, and nothing else; null for a mod.</summary>
@@ -381,7 +383,7 @@ public sealed partial class MainViewModel
 
     // ---- apply, launch, restore -----------------------------------------------------------------------------
 
-    private bool CanApply() => CanEdit && HasPending;
+    private bool CanApply() => CanEdit && HasPending && !IsVortexLocked;
 
     /// <summary>
     /// Replacing a file that belongs to the game, or writing over a file that changed behind our back, is never done
@@ -445,6 +447,11 @@ public sealed partial class MainViewModel
         var changed = false;
         while (State is { Game: not null } state)
         {
+            if (IsVortexLocked && state.Preview.NeedsApply)
+            {
+                await _shell.ShowErrorAsync(Tr("没有启动游戏"), Tr("启动前要先应用改动，但 Vortex 装的 mod 还在游戏里，现在不能应用。\n请先在 Vortex 里清除部署（Purge）。想接着用 Vortex 的 mod 玩，请从 Vortex 或 Steam 启动游戏。"));
+                return;
+            }
             if (!await ConfirmBlockedAsync(state)) return;
             var pending = state.Preview.NeedsApply;
             if (pending && (changed || NeedsReview(state.Preview)))

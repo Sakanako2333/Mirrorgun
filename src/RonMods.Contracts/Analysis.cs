@@ -182,6 +182,9 @@ public sealed record ImportChoices(
     IReadOnlyDictionary<string, IReadOnlySet<string>> SelectedOptions,
     IReadOnlyDictionary<string, string> VoiceFolders)
 {
+    /// <summary>Keep a new mod off while another manager still has its files deployed.</summary>
+    public bool ImportDisabled { get; init; }
+
     /// <summary>Also keep the UE4SS from the archive. Ignored when the library or the game already has one, except for an archive that is only UE4SS.</summary>
     public bool UseBundledLoader { get; init; }
 

@@ -158,6 +158,7 @@ internal static class Gallery
         yield return new Scene("apply-records-only", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], Samples.Preview().Drifted))));
         yield return new Scene("apply-nothing", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []))));
         yield return new Scene("settings", () => new SettingsWindow(new FakeManager()));
+        yield return new Scene("settings-nexus", () => new SettingsWindow(new FakeManager(), null, new SwitchedOn()), w => ShowSection(w, "NexusLinksPanel"));
         yield return new Scene("settings-no-game", () => new SettingsWindow(new FakeManager(hasGame: false)),
             async w => { ((SettingsViewModel)w.DataContext!).DetectGameCommand.Execute(null); await Settle(); });
         yield return new Scene("settings-error", () => new SettingsWindow(new FakeManager()),
@@ -387,4 +388,11 @@ internal static class Gallery
 
     private static IBrush Brush(Window window, string key) =>
         Application.Current!.TryGetResource(key, window.ActualThemeVariant, out var value) && value is IBrush brush ? brush : Brushes.Gray;
+
+    private sealed class SwitchedOn : RonMods.Contracts.INexusLinks
+    {
+        public bool IsOn => true;
+        public void TurnOn() { }
+        public void TurnOff() { }
+    }
 }

@@ -9,14 +9,14 @@ using RonMods.Ui;
 namespace RonMods.App;
 
 /// <summary><see cref="IShell"/> on top of a real window.</summary>
-internal sealed class WindowShell(Window owner, IModManager manager, IDialogs dialogs, IPageOpener pages, string? logFolder = null) : IShell
+internal sealed class WindowShell(Window owner, IModManager manager, IDialogs dialogs, IPageOpener pages, string? logFolder = null, INexusLinks? links = null) : IShell
 {
     public Task<ImportDecision?> ShowImportAsync(IImportSession session) => dialogs.ShowImportAsync(owner, session);
     public Task<PackDecision?> ShowPackImportAsync(PackPreview pack, string groupName, bool enable, Func<string, string?> validateName) =>
         dialogs.ShowPackImportAsync(owner, pack, groupName, enable, validateName);
     public Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable) => dialogs.ShowNexusModAsync(owner, lookup, linkable);
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) => dialogs.ShowApplyPreviewAsync(owner, preview);
-    public Task ShowSettingsAsync() => dialogs.ShowSettingsAsync(owner, manager, OpenPageAsync);
+    public Task ShowSettingsAsync() => dialogs.ShowSettingsAsync(owner, manager, OpenPageAsync, links);
     public Task ShowFullResetAsync() => dialogs.ShowFullResetAsync(owner, manager);
     public Task ShowEnvironmentAsync(EnvironmentReport report) => dialogs.ShowEnvironmentAsync(owner, report);
 

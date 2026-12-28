@@ -51,7 +51,12 @@ public interface INexusClient
     Uri GetFilePage(int modId, long? fileId);
 }
 
-public enum NexusError { Offline, NotFound, RateLimited, Server }
+public enum NexusError
+{
+    Offline, NotFound, RateLimited, Server,
+    /// <summary>The rest only happens with downloads.</summary>
+    LoginNeeded, WrongAccount, LinkExpired, PremiumOnly, NotSaved,
+}
 
 /// <summary>Message is Chinese and can be shown as it is.</summary>
 public sealed class NexusException(NexusError error, string message, Exception? inner = null) : Exception(message, inner)

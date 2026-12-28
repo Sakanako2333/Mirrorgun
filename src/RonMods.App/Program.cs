@@ -4,6 +4,7 @@ using RonMods.App.Demo;
 using RonMods.Contracts;
 using RonMods.Game;
 using RonMods.Library;
+using RonMods.Nexus;
 using RonMods.Updates;
 
 namespace RonMods.App;
@@ -25,6 +26,8 @@ internal static class Program
         Language.Use(Environment.GetEnvironmentVariable("RONMODS_LANG") ?? ModStore.ReadLanguage(new AppPaths().DataRoot) ?? Language.FromSystem);
         var demo = args.Contains("--demo");
         var paths = new AppPaths();
+        // Before the update looks at this start: most of the time the link goes to another window or program.
+        if (!demo && PrepareNexus(args, paths)) return;
         // Only the published program replaces itself, and only after the player pressed the button.
         var swap = !demo && paths.ProgramFolder is { } folder ? new ProgramSwap(paths.DataRoot, folder) : null;
         var start = swap?.OnStart(args) ?? UpdateStart.Nothing;
@@ -37,6 +40,27 @@ internal static class Program
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { _log?.Write($"没能重新打开：{e.Message}"); } // zh only
     }
 
+    /// <summary>True when there is nothing left to do but to leave.</summary>
+    private static bool PrepareNexus(string[] args, AppPaths paths)
+    {
+        if (Environment.ProcessPath is not { } program) return false;
+        var links = new NexusLinks(paths.DataRoot, program);
+        var logins = NexusFeature.FindLogins();
+        if (NexusFeature.HandOver(args, links, logins, paths.DataRoot, LinkInbox.Send)) return true;
+        if (logins is null)
+        {
+            // A test build was here before and left the links with a program that cannot use them.
+            try { links.TurnOff(); }
+            catch (ManagerException) { }
+            return false;
+        }
+        _nexus = new NexusFeature(logins, links, new LinkInbox(paths.DataRoot));
+        _nexus.Inbox.Listen();
+        if (NexusFeature.LinkIn(args) is { } link) _nexus.Inbox.Take(link);
+        return false;
+    }
+
+    private static NexusFeature? _nexus;
     private static ProgramUpdates? _updates;
     private static ProgramSwap? _swap;
 
@@ -52,7 +76,7 @@ internal static class Program
         var paths = new AppPaths();
         ThemeChoice.Show(ModStore.ReadTheme(paths.DataRoot));
         _log = ActivityLog.Open(paths.DataRoot);
-        var window = new MainWindow(Composition.CreateManager(paths), new Dialogs.Dialogs(), null, _log, _updates);
+        var window = new MainWindow(Composition.CreateManager(paths, _nexus?.Logins), new Dialogs.Dialogs(), null, _log, _updates, _nexus);
         window.Opened += (_, _) => _swap?.SayHello();
         return window;
     }

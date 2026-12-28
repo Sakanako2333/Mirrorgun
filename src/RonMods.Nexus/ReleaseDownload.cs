@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using RonMods.Contracts;
 
@@ -57,26 +56,8 @@ internal sealed class ReleaseDownload
 
     private async Task DownloadAsync(string target, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(_silence);
-        using var request = new HttpRequestMessage(HttpMethod.Get, _file.Url);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Mirrorgun", typeof(ReleaseDownload).Assembly.GetName().Version?.ToString(3) ?? "0"));
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var total = response.Content.Headers.ContentLength ?? 0;
-        if (total > _file.MaxBytes) throw NotTheRightFile();
-        await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
-        await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-        var buffer = new byte[1 << 16];
-        for (long done = 0; ;)
-        {
-            limit.CancelAfter(_silence);
-            var read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false);
-            if (read == 0) return;
-            if ((done += read) > _file.MaxBytes) throw NotTheRightFile();
-            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            progress?.Report(new OperationProgress(Trf($"正在下载 {_file.Name}…"), done, Math.Max(total, done)));
-        }
+        if (!await FileFetch.SaveAsync(_http, new Uri(_file.Url), target, _file.MaxBytes, _silence,
+            (done, total) => progress?.Report(new OperationProgress(Trf($"正在下载 {_file.Name}…"), done, Math.Max(total, done))), ct).ConfigureAwait(false)) throw NotTheRightFile();
     }
 
     private async Task<bool> CopyFromBesideAsync(string target, CancellationToken ct)

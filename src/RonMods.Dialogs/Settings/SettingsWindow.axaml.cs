@@ -15,11 +15,11 @@ public sealed partial class SettingsWindow : DialogWindow, ISettingsHost
 
     public SettingsWindow() => InitializeComponent();
 
-    public SettingsWindow(IModManager manager, Func<Uri, Task<bool>>? openPage = null) : this()
+    public SettingsWindow(IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null) : this()
     {
         _openPage = openPage;
         _manager = manager;
-        _model = new SettingsViewModel(manager, this);
+        _model = new SettingsViewModel(manager, this, links);
         DataContext = _model;
         _model.CloseRequested += Close;
         // The restore area is far down; its progress and result must not appear out of sight.

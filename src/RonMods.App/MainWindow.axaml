@@ -339,6 +339,7 @@
             <Button.Flyout>
               <MenuFlyout Placement="BottomEdgeAlignedRight">
                 <MenuItem Header="{l:Tr '选择文件…'}" Command="{Binding ImportCommand}" InputGesture="Ctrl+I" />
+                <MenuItem Header="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" />
                 <MenuItem Header="{l:Tr '粘贴 Nexus 地址…'}" Command="{Binding PasteAddressCommand}" InputGesture="Ctrl+V" />
               </MenuFlyout>
             </Button.Flyout>
@@ -457,6 +458,22 @@
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
             <Button Name="RetryGameButton" Classes="primary" Content="{l:Tr '重试'}" Command="{Binding RefreshCommand}" />
             <Button Name="OtherGameButton" Content="{l:Tr '选择其他文件夹…'}" Command="{Binding PickGameFolderCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Mods from Vortex are in the game: move over, or stay there. Nothing is applied meanwhile -->
+      <Border Name="VortexPanel" DockPanel.Dock="Top" Classes="notice" Padding="16,12" Margin="0,0,0,10" IsVisible="{Binding IsVortexLocked}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Path Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,3,10,0" VerticalAlignment="Top" />
+          <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock Text="{l:Tr 'Vortex 装的 mod 还在游戏里，“应用”已锁住'}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock TextWrapping="Wrap" Text="{l:Tr '想改用 Mirrorgun：先迁移，再到 Vortex 里清除部署（Purge），回到这个窗口就会自动解锁。继续用 Vortex 的话，这里不用管。'}" />
+            <Button Name="IgnoreVortexButton" Classes="link small" Content="{l:Tr '已经卸载了 Vortex？'}" Command="{Binding IgnoreVortexCommand}" HorizontalAlignment="Left" Margin="-6,0,0,0" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
+            <Button Name="MigrateButton" Classes="primary" Content="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" />
+            <Button Name="CheckVortexButton" Content="{l:Tr '重新检查'}" Command="{Binding RefreshCommand}" ToolTip.Tip="{l:Tr '清除部署以后没有自动解锁，就点这里（F5）'}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -878,7 +895,7 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding ShowPendingBar}">
           <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
             <TextBlock Name="PendingLabel" Text="{Binding PendingText}" FontWeight="SemiBold" HorizontalAlignment="Right" MaxWidth="480" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PendingText}" />
-            <TextBlock Classes="caption" Text="{l:Tr '启动游戏时会自动应用'}" HorizontalAlignment="Right" />
+            <TextBlock Classes="caption" Text="{Binding PendingHint}" HorizontalAlignment="Right" />
           </StackPanel>
           <Button Name="ReviewButton" Content="{l:Tr '查看'}" Command="{Binding ReviewPendingCommand}" ToolTip.Tip="{l:Tr '看看应用时会改动哪些文件'}" />
           <Button Name="ApplyButton" Content="{l:Tr '应用'}" Command="{Binding ApplyCommand}" ToolTip.Tip="{l:Tr '把改动写入游戏目录'}" />

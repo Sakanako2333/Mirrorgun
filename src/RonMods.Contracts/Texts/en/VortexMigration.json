@@ -14,7 +14,10 @@
  "部署记录无效或指向了不安全的路径，未复制文件。": "Invalid deployment record or unsafe path. No files were copied.",
  "无法读取 Vortex 部署记录或其中的文件：{0}。请在 Vortex 中检查部署，再回来刷新。": "Could not read the Vortex deployment record or a listed file ({0}). Check deployment in Vortex and refresh here.",
  "复制期间部署文件发生变化，请刷新后重试。": "The deployed files changed during the copy. Refresh and try again.",
- "{0}：{1} 的修改时间与部署记录不符，可能已被替换。": "{0}: The modification time of {1} differs from the deployment record. The file may have been replaced.",
- "{0}：{1} 不存在或无法读取。": "{0}: {1} is missing or unreadable.",
- "\n另有 {0} 个来源的文件缺失、无法读取或已被修改，将跳过这些来源。": "\nSkipping {0} other {0|source|sources} with missing, unreadable or modified files."
+ "{0}：{1}": "{0}: {1}",
+ "它在游戏里的文件已经不是 Vortex 部署的那份，可能是 Steam 更新或验证了游戏。请在 Vortex 里重新部署后再迁移，或者用原压缩包导入。": "Its files in the game are no longer the ones Vortex deployed. Steam may have updated or verified the game. Deploy again in Vortex before you migrate, or import the original archive.",
+ "它的文件 {0} 已经不在游戏里。请在 Vortex 里重新部署后再迁移，或者用原压缩包导入。": "Its file {0} is no longer in the game. Deploy again in Vortex before you migrate, or import the original archive.",
+ "读不到它的文件 {0}：{1}": "Its file {0} cannot be read: {1}",
+ "没能复制它的文件：{0}": "Its files could not be copied: {0}",
+ "另有 {0} 个来源的文件不完整或被改过，会跳过，最后列出原因。": "{0} more {0|source has|sources have} missing or changed files and will be skipped. The reasons are listed at the end."
 }

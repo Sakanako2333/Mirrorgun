@@ -20,15 +20,17 @@ public sealed partial class MainViewModel
     /// <summary>Notices that are only true while the library cannot be read.</summary>
     private readonly HashSet<string> _libraryNotices = new(StringComparer.Ordinal);
 
-    [ObservableProperty] private NoticeViewModel? _topNotice;
-    [ObservableProperty] private bool _hasNotices;
-    [ObservableProperty] private bool _hasMoreNotices;
-    [ObservableProperty] private string _moreNoticesText = string.Empty;
-    [ObservableProperty] private bool _noticesExpanded;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowNoticesPanel))] private bool _hasNotices;
+    [ObservableProperty] private bool _hasSeriousNotice;
+    [ObservableProperty] private string _noticesText = string.Empty;
+    /// <summary>Opened by the player, and by news that should not wait behind a number.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowNoticesPanel))] private bool _noticesExpanded;
+
+    public bool ShowNoticesPanel => HasNotices && NoticesExpanded;
 
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
 
-    /// <summary>Everything worth telling that has not been dismissed. The window shows the first and offers the rest.</summary>
+    /// <summary>Everything worth telling that has not been dismissed. The window shows how many there are and opens them on demand.</summary>
     public ObservableCollection<NoticeViewModel> Notices { get; } = [];
 
     /// <summary>Bound to the profile box. Picking another profile switches to it; the box follows the manager, not the click.</summary>
@@ -213,12 +215,13 @@ public sealed partial class MainViewModel
         if (state.Conflicts.Unreadable.Count > 0)
             Add("unreadable", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 mod 有没有冲突查不出来。"), false, NoticeAction.None);
 
+        var news = wanted.Any(n => n.Urgent && Notices.All(old => old.Key != n.Key));
         ListSync.Apply(Notices, wanted);
-        TopNotice = Notices.Count > 0 ? Notices[0] : null;
         HasNotices = Notices.Count > 0;
-        HasMoreNotices = Notices.Count > 1;
-        MoreNoticesText = HasMoreNotices ? Trf($"共 {Notices.Count} 条") : string.Empty;
-        if (!HasMoreNotices && !Notices.Any(n => n.ShowFiles)) NoticesExpanded = false;
+        HasSeriousNotice = Notices.Any(n => n.Serious);
+        NoticesText = Trf($"{Texts.Count(Notices.Count)} 条提示");
+        if (news) NoticesExpanded = true;
+        else if (!HasNotices) NoticesExpanded = false;
     }
 
     private void DismissNotice(NoticeViewModel notice)
@@ -228,15 +231,14 @@ public sealed partial class MainViewModel
         if (State is { } state) SyncNotices(state);
     }
 
-    [RelayCommand]
-    private void ExpandNotices() => NoticesExpanded = true;
+    partial void OnNoticesExpandedChanged(bool value)
+    {
+        if (value) return;
+        foreach (var notice in Notices) notice.ShowFiles = false;
+    }
 
     [RelayCommand]
-    private void CollapseNotices()
-    {
-        foreach (var notice in Notices) notice.ShowFiles = false;
-        NoticesExpanded = false;
-    }
+    private void CollapseNotices() => NoticesExpanded = false;
 
     [RelayCommand]
     private void DismissAllNotices()
@@ -248,13 +250,9 @@ public sealed partial class MainViewModel
 
     private NoticeViewModel CreateNotice(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files, IReadOnlyList<HelperTool>? downloads)
     {
-        var notice = new NoticeViewModel(key, text, serious, DismissNotice, files);
-        var showFiles = new NoticeLink(Tr("查看文件"), Tr("看看是哪些文件"), new RelayCommand(() =>
-        {
-            notice.ShowFiles = !notice.ShowFiles;
-            if (notice.ShowFiles) NoticesExpanded = true;
-            else if (!HasMoreNotices) NoticesExpanded = false;
-        }));
+        // Mods that do not work until something is downloaded are worth interrupting for, too.
+        var notice = new NoticeViewModel(key, text, serious, DismissNotice, files) { Urgent = serious || action == NoticeAction.Download };
+        var showFiles = new NoticeLink(Tr("查看文件"), Tr("看看是哪些文件"), new RelayCommand(() => notice.ShowFiles = !notice.ShowFiles));
         notice.Links = action switch
         {
             NoticeAction.LostBackup => [showFiles],

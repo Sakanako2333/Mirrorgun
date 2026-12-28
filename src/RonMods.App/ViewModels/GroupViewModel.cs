@@ -4,11 +4,14 @@ using RonMods.Contracts;
 
 namespace RonMods.App.ViewModels;
 
-/// <summary>One line of the group list above the mods. Lives as long as the group does.</summary>
+/// <summary>One line of the group list beside the mods. Lives as long as the group does.</summary>
 public sealed partial class GroupViewModel : ObservableObject
 {
     [ObservableProperty] private string _name = string.Empty;
+    [ObservableProperty] private int _memberCount;
     [ObservableProperty] private string _countText = string.Empty;
+    /// <summary>What a click on the name does, after the counts for which the line has no room.</summary>
+    [ObservableProperty] private string _tip = string.Empty;
     [ObservableProperty] private bool _isOn;
     [ObservableProperty] private bool _isPartial;
     [ObservableProperty] private bool _canSwitch;
@@ -55,6 +58,7 @@ public sealed partial class GroupViewModel : ObservableObject
     internal void Count(IReadOnlyList<ModRowViewModel> members, bool canEdit)
     {
         Members = members;
+        MemberCount = members.Count;
         CanEdit = canEdit;
         var on = members.Count(m => m.IsEnabled);
         Switch = members.Count == 0 ? GroupSwitch.Empty : on == 0 ? GroupSwitch.Off : on == members.Count ? GroupSwitch.On : GroupSwitch.Partial;
@@ -67,6 +71,7 @@ public sealed partial class GroupViewModel : ObservableObject
             GroupSwitch.Off => Trf($"{Texts.Count(members.Count)} 个 mod，都没有启用"),
             _ => Trf($"{Texts.Count(members.Count)} 个 mod，启用了 {Texts.Count(on)} 个"),
         };
+        Tip = Trf($"{Name}\n{CountText}。点一下只看这一组，再点一下看全部");
         SwitchName = Trf($"{Name}，{CountText}");
         SwitchTip = Switch switch
         {

@@ -1,4 +1,8 @@
 {
+ "1.1.0": {
+  "zh": "新界面：方案、筛选、分组和标签都在左边栏。一个 mod 有几个版本或可选部分时，导入后也能在详情里切换，每个方案各记各的（以前导入的要重新拖一次压缩包）。新增自动排序：找出改了同样文件的 mod，一对一对由你选谁生效。更新后请不要再用旧版打开，旧版会丢掉各方案选好的配置。",
+  "en": "New window: profiles, filters, groups and tags are in a bar on the left. The versions and optional parts of a mod can be switched after the import, and every profile remembers its own (drag in the archives of mods you imported earlier once more). New: automatic sorting finds mods that change the same files and lets you choose which one wins. Do not go back to an older version afterwards: it would lose the configurations chosen in your profiles."
+ },
  "1.0.0": {
   "zh": "正式版。ReShade 预设缺的着色器可以一键补齐：Mirrorgun 会从作者的仓库下载要用的着色器包，核对后和预设一起装进游戏，停用时一起取出。ReShade 官方清单里的 511 个效果都支持。",
   "en": "The first full release. Shaders that a ReShade preset lacks can be fetched with one click: Mirrorgun downloads the packages it needs from the authors' repositories, checks them and installs them together with the preset. All 511 effects of ReShade's own list are supported."

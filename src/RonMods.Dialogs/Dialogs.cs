@@ -9,6 +9,7 @@ using RonMods.Dialogs.Findings;
 using RonMods.Dialogs.Health;
 using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Nexus;
+using RonMods.Dialogs.Order;
 using RonMods.Dialogs.Packs;
 using RonMods.Dialogs.Reset;
 using RonMods.Dialogs.Settings;
@@ -60,6 +61,10 @@ public sealed class Dialogs : IDialogs
     /// <summary>Before one mod is written as a zip. Not in <see cref="IDialogs"/>, so it is called directly.</summary>
     public static Task<ModExportDecision?> ShowModExportAsync(Window owner, ModPackage mod, ModExportPlan plan) =>
         Show<ModExportDecision?>(owner, new ModExportWindow(new ModExportViewModel(mod, plan)));
+
+    /// <param name="plan">What sorting would do with these answers.</param>
+    public static Task<SortDecision?> ShowSortAsync(Window owner, Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf) =>
+        Show<SortDecision?>(owner, new SortWindow(new SortViewModel(plan, nameOf)));
 
     /// <returns>True when the player wants to look for a new version of the program.</returns>
     public static Task<bool> ShowAboutAsync(Window owner, AboutInfo info, Func<Uri, Task<bool>> openPage) =>

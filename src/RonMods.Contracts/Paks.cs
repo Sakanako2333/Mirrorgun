@@ -39,7 +39,14 @@ public sealed record ModConflict(ConflictKind Kind, IReadOnlyList<ConflictPartic
 public sealed record ConflictParticipant(Guid? ModId, string DisplayName, string FilePath);
 
 /// <param name="Unreadable">Paks whose content could not be checked, so conflicts may be missing.</param>
-public sealed record ConflictReport(IReadOnlyList<ModConflict> Conflicts, IReadOnlyList<PakInfo> Unreadable);
+public sealed record ConflictReport(IReadOnlyList<ModConflict> Conflicts, IReadOnlyList<PakInfo> Unreadable)
+{
+    /// <summary>
+    /// How much each mod brings, counted like <see cref="ModConflict.Items"/>: an asset once, a file with a fixed place once, a script
+    /// folder that several mods have once. A mod with a pak that could not be read is missing.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, int> Contents { get; init; } = new Dictionary<Guid, int>();
+}
 
 public interface IConflictDetector
 {

@@ -21,7 +21,7 @@ public sealed partial class ModManager
     {
         RequireLibrary();
         var contents = await packs.ReadAsync(path, ct).ConfigureAwait(false);
-        var library = store.Mods.ToArray();
+        var library = Library();
         var enabled = store.ActiveProfile.Enabled;
         var rows = new List<PackModPreview>();
         for (var i = 0; i < contents.Mods.Count; i++)
@@ -63,7 +63,7 @@ public sealed partial class ModManager
             if (!SameList(contents, pack.Contents))
                 throw new ManagerException(Tr("这个分组文件在打开之后被改动过，没有导入任何内容。请重新打开它再试。"));
 
-            var before = store.Mods.ToArray();
+            var before = Library();
             var added = new List<ModPackage>();
             var members = new List<ModPackage>();
             var reused = new HashSet<Guid>();

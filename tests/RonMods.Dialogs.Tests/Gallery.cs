@@ -67,6 +67,8 @@ internal static class Gallery
             async w => { Model(w).ImportCommand.Execute(null); await Settle(); });
         yield return new Scene("import-add-as-new", () => Import(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")),
             async w => { Model(w).AddAsNew = true; await Settle(); });
+        yield return new Scene("import-keep-others", () => Import(Samples.TwoVersions()),
+            async w => { var g = (SingleChoiceGroupViewModel)Model(w).Groups[0]; g.SelectedOption = g.Options[0]; await Settle(); });
         yield return new Scene("import-stress", () => Import(Samples.Stress()));
         yield return new Scene("import-stress-small-screen", () => Import(Samples.Stress()), null, new Size(667, 427));
         yield return new Scene("import-none-and-exclusive", () => Import(Samples.OptionalAlternatives()),
@@ -134,6 +136,9 @@ internal static class Gallery
             ("by-hand", new(RonMods.Contracts.ReShadeFound.ByHand, null, 2, null)), ("other-tool", new(RonMods.Contracts.ReShadeFound.OtherTool, null, 2, null)),
         })
             yield return new Scene("settings-reshade-" + name, () => new SettingsWindow(SamplesReShade.Manager(status), _ => Task.FromResult(true)), w => ShowSection(w, "PlayerFilesSection"));
+        yield return new Scene("sort", () => new RonMods.Dialogs.Order.SortWindow(new(SamplesSort.Plan, SamplesSort.Name)));
+        yield return new Scene("sort-changed", () => new RonMods.Dialogs.Order.SortWindow(new(SortTests.Plan, SortTests.Name)), async w => { ((RonMods.Dialogs.Order.SortViewModel)w.DataContext!).Pairs[1].SecondWins = true; await Settle(); });
+        yield return new Scene("sort-small-screen", () => new RonMods.Dialogs.Order.SortWindow(new(SamplesSort.Plan, SamplesSort.Name)), null, new Size(500, 427));
         yield return new Scene("export-plain", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Gunfighter Sounds"), ExportAndAboutTests.Plain)));
         yield return new Scene("export-everything", () => new ModExportWindow(new ModExportViewModel(ExportAndAboutTests.Scripted(), ExportAndAboutTests.Everything with { CurrentLanguage = "zh" })));
         yield return new Scene("export-choose-language", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Teammate Voices"), ExportAndAboutTests.Plain with { Languages = ["zh", "ja"] })));

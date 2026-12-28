@@ -6,7 +6,8 @@
 
 - 压缩包拖进窗口就能导入，不用解压
 - 勾选启用，取消勾选停用；停用时还原被替换的游戏原文件
-- 提示哪些 mod 改了同一个文件，可以调整顺序
+- 提示哪些 mod 改了同一个文件，可以调整顺序，也可以自动排序，一对一对选谁生效
+- 一个 mod 有几个版本或可选部分时，导入后也能随时切换，每个方案各记各的
 - 游戏闪退或 mod 没效果时，体检会分析日志，指出可能有问题的 mod
 - 认得补丁包，中文、日文语音自动对应
 - 用标签整理和筛选 mod
@@ -33,7 +34,8 @@ A mod manager for the Steam version of Ready or Not, for Windows. The interface 
 
 - Drag archives into the window to import them
 - Turn mods on and off; original game files that were replaced are put back
-- See which mods change the same file, and change the order
+- See which mods change the same file, and change the order, or sort automatically and choose the winner of each pair
+- Switch between the versions and optional parts of a mod at any time after the import; every profile remembers its own
 - A health check reads the logs and points at mods that may cause trouble
 - Recognises patches, and follows the voice language you use
 - Sort and filter your mods with tags

@@ -66,7 +66,7 @@ public sealed partial class ModManager
             RequireLibrary();
             var group = FindGroup(groupId);
             var members = group.ModIds.ToHashSet();
-            var byId = store.Mods.ToDictionary(m => m.Id);
+            var byId = Library().ToDictionary(m => m.Id);
             var mods = Normalize(store.ActiveProfile, store.Mods).Order.Where(members.Contains).Select(id => byId[id]).ToArray();
             if (mods.Length == 0) throw new ManagerException(Trf($"分组“{group.Name}”里没有 mod，没有生成文件。请先把 mod 加入分组。"));
             var hollow = mods.Where(IsHollow).Select(m => $"“{m.Name}”").ToArray();
@@ -88,7 +88,7 @@ public sealed partial class ModManager
             RequireDestination(destination);
             RequireLibrary();
             var profile = Normalize(store.Profiles.FirstOrDefault(p => p.Id == profileId) ?? throw new ManagerException(Tr("找不到这个方案，它可能已经被删除。没有生成文件。")), store.Mods);
-            var byId = store.Mods.ToDictionary(m => m.Id);
+            var byId = Library(profile).ToDictionary(m => m.Id);
             var enabled = profile.Order.Where(profile.Enabled.Contains).Select(id => byId[id]).ToArray();
             if (enabled.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里没有启用的 mod，没有生成文件。"));
             var mods = enabled.Where(m => !IsHollow(m)).ToArray();
@@ -120,7 +120,7 @@ public sealed partial class ModManager
             mod.Ue4ss is not null,
             mod.NeedsRonbank,
             // Documents are never kept, and a UE4SS, ronbank or ReShade in the archive is no part of the mod. Neither is worth a word.
-            mod.Files.Any(f => !f.Selected && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade };
+            mod.Files.Any(f => !f.InLibrary && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade, LeavesConfigsOut = mod.Files.Any(f => f is { Selected: false, Kept: true }) };
     }
 
     public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -129,7 +129,7 @@ public sealed partial class ModManager
         {
             RequireDestination(destination);
             RequireLibrary();
-            var found = FindMod(modId);
+            var found = FindMod(modId).With(store.ActiveProfile.Choices.GetValueOrDefault(modId));
             RequireExportable(found);
             var languages = LanguagesToExport(found);
             var one = languages.Length == 0 ? null : languages.FirstOrDefault(l => l == language)

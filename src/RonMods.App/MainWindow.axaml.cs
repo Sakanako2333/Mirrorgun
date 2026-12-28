@@ -59,6 +59,7 @@ public sealed partial class MainWindow : Window
         InitializeDirection();
         InitializeGroups();
         InitializeTags();
+        InitializeLayout();
     }
 
     internal MainViewModel Model => _model;
@@ -180,6 +181,7 @@ public sealed partial class MainWindow : Window
             (KeyModifiers.None, Key.Space) => _model.ToggleSelectedCommand,
             (KeyModifiers.None, Key.Delete) => _model.RemoveSelectedCommand,
             (KeyModifiers.None, Key.F2) => _model.RenameSelectedCommand,
+            (KeyModifiers.None, Key.Escape) when _model.HasSelection => _model.ClearSelectionCommand,
             (KeyModifiers.Alt, Key.Up) => _model.MoveUpCommand,
             (KeyModifiers.Alt, Key.Down) => _model.MoveDownCommand,
             (KeyModifiers.Alt, Key.Home) => _model.MoveToTopCommand,

@@ -22,7 +22,7 @@ public sealed partial class ModManager
 
     private ModPackage[] EnabledInOrder()
     {
-        var mods = store.Mods.ToArray();
+        var mods = Library();
         var active = Normalize(store.ActiveProfile, mods);
         var byId = mods.ToDictionary(m => m.Id);
         return active.Order.Where(active.Enabled.Contains).Select(id => byId[id]).ToArray();
@@ -116,7 +116,7 @@ public sealed partial class ModManager
     {
         var separate = store.Settings.KeepSeparateCopies;
         var languages = new Dictionary<Guid, IReadOnlyList<string>>();
-        enabledInOrder = ImportMatch.OnlyLanguagesInUse(enabledInOrder, store.Mods, languages);
+        enabledInOrder = ImportMatch.OnlyLanguagesInUse(enabledInOrder, Library(), languages);
         var plan = OneOfEachEffect(PatchedPaks.LeaveOutReplaced(planner.Plan(enabledInOrder, store.GetSourcePath, layout), enabledInOrder));
         return plan with { Files = Mark(plan.Files), Overridden = Mark(plan.Overridden), All = Mark(plan.All), Languages = languages };
 

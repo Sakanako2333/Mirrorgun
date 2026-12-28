@@ -1,4 +1,5 @@
 using RonMods.Contracts;
+using RonMods.Manager;
 
 namespace RonMods.App.Demo;
 
@@ -114,6 +115,22 @@ public sealed partial class DemoManager : IModManager
         Replace(Active with { Order = order.ToList() });
     });
 
+    private (Guid Profile, IReadOnlyList<Guid> Before, IReadOnlyList<Guid> After)? _sorted;
+
+    public OrderProposal PlanOrder(IReadOnlyList<OrderChoice> choices) => OrderAdvisor.Propose(State!, choices);
+
+    public Task SortAsync(OrderProposal seen, IReadOnlyList<OrderChoice> choices) => RunAsync(_options.QuickDelay, default, () =>
+    {
+        _sorted = (Active.Id, seen.Before, seen.Order);
+        Replace(Active with { Order = seen.Order });
+    });
+
+    public Task UndoSortAsync() => RunAsync(_options.QuickDelay, default, () =>
+    {
+        if (_sorted is { } last) Replace(Active with { Order = last.Before });
+        _sorted = null;
+    });
+
     public Task RenameModAsync(Guid modId, string name) => RunAsync(_options.QuickDelay, default, () =>
     {
         if (_mods.TryGetValue(modId, out var mod)) _mods[modId] = mod with { Name = name };
@@ -122,6 +139,13 @@ public sealed partial class DemoManager : IModManager
     public Task SetNotesAsync(Guid modId, string? notes) => RunAsync(_options.QuickDelay, default, () =>
     {
         if (_mods.TryGetValue(modId, out var mod)) _mods[modId] = mod with { Notes = notes };
+    });
+
+    public Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) => RunAsync(_options.QuickDelay, default, () =>
+    {
+        if (!_mods.TryGetValue(modId, out var mod)) return;
+        var picks = mod.Choices.ToDictionary(c => c.Id, c => c.Id == choiceId ? optionIds.ToHashSet() : c.Picked);
+        _mods[modId] = mod.With(picks);
     });
 
     public Task RemoveModAsync(Guid modId, CancellationToken ct) => RunAsync(_options.WorkDuration / 6, ct, () =>
@@ -418,10 +442,11 @@ public sealed partial class DemoManager : IModManager
         var notices = _notices.ToList();
         _notices.Clear();
         return new ManagerState(_game, _settings with { GameRoot = _game?.RootPath, ActiveProfileId = _activeProfile }, @"D:\Mirrorgun\Library",
-            _profiles.ToList(), profile, rows, new ConflictReport(conflicts, []), new EnvironmentReport(findings, foreign),
+            _profiles.ToList(), profile, rows, new ConflictReport(conflicts, []) { Contents = _mods.Values.ToDictionary(m => m.Id, m => _traits.TryGetValue(m.Id, out var t) && t.Assets.Count > 0 ? t.Assets.Count + (int)(m.TotalSize / (8 << 20)) : m.InstallFiles.Count()) }, new EnvironmentReport(findings, foreign),
             new DeploymentPreview(_game is null ? [] : steps.Select(s => s.Deploy).ToList(), []) { NextPreset = _game is not null && PresetToUse(profile) is { } preset && preset != _chosenPreset ? preset : null }, notices)
         {
             Groups = _groups.Select(g => GroupRowOf(g, profile)).ToList(),
+            CanUndoSort = _sorted is { } last && last.Profile == profile.Id && last.After.SequenceEqual(profile.Order),
             Updates = new Dictionary<Guid, UpdateInfo>(_updates),
             SetAside = _setAside.ToList(),
             Ue4ss = Ue4ssStatusOf(profile),

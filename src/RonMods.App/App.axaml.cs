@@ -72,6 +72,9 @@ public sealed partial class App : Application
     [
         ("ButtonBackground", "RaisedBrush"), ("ButtonBackgroundPointerOver", "HoverBrush"), ("ButtonBackgroundPressed", "LineBrush"), ("ButtonBackgroundDisabled", "RaisedBrush"),
         ("ButtonBorderBrush", "LineBrush"), ("ButtonBorderBrushPointerOver", "LineBrush"), ("ButtonBorderBrushPressed", "LineBrush"), ("ButtonBorderBrushDisabled", "LineBrush"),
+        ("TextControlBorderBrush", "FieldLineBrush"), ("TextControlBorderBrushPointerOver", "TextMutedBrush"), ("TextControlBackground", "PanelBrush"), ("TextControlBackgroundPointerOver", "PanelBrush"), ("TextControlBackgroundFocused", "PanelBrush"),
+        ("TextControlPlaceholderForeground", "TextMutedBrush"), ("TextControlPlaceholderForegroundPointerOver", "TextMutedBrush"), ("TextControlPlaceholderForegroundFocused", "TextMutedBrush"),
+        ("ComboBoxBorderBrush", "FieldLineBrush"), ("ComboBoxBorderBrushPointerOver", "TextMutedBrush"), ("ComboBoxBackground", "PanelBrush"), ("ComboBoxBackgroundPointerOver", "PanelBrush"),
         ("ComboBoxBackgroundDisabled", "RaisedBrush"), ("ComboBoxBorderBrushDisabled", "LineBrush"), ("TextControlBackgroundDisabled", "RaisedBrush"), ("TextControlBorderBrushDisabled", "LineBrush"),
     ];
 

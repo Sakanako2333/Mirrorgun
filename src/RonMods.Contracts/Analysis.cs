@@ -188,6 +188,9 @@ public sealed record ImportChoices(
     /// <summary>Also keep the UE4SS from the archive. Ignored when the library or the game already has one, except for an archive that is only UE4SS.</summary>
     public bool UseBundledLoader { get; init; }
 
+    /// <summary>Also keep the files of the answers that were not picked, see <see cref="ModChoices.Plan"/>, so that every profile can pick others later.</summary>
+    public bool KeepOthers { get; init; }
+
     /// <summary>The player wants to keep a build of ronbank that nobody looked at (<see cref="RonbankCheck.IsKnown"/> is false).</summary>
     public bool TrustBankLoader { get; init; }
 

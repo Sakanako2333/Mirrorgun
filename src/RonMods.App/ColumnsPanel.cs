@@ -64,6 +64,8 @@ public sealed class ColumnsPanel : Panel
         var height = 0.0;
         foreach (var child in Children)
         {
+            // Out of sight is out of the way of the Tab key, too.
+            if (child is ColumnSplitter) child.Focusable = widths[Grid.GetColumn(child)] > 0;
             child.Measure(new Size(child is ColumnSplitter ? ColumnSplitter.HitWidth : widths[Grid.GetColumn(child)], availableSize.Height));
             height = Math.Max(height, child.DesiredSize.Height);
         }
@@ -77,6 +79,12 @@ public sealed class ColumnsPanel : Panel
         foreach (var child in Children)
         {
             var column = Grid.GetColumn(child);
+            if (widths[column] <= 0)
+            {
+                // Left out in a narrow list. Without room the text would be drawn over its neighbour.
+                child.Arrange(new Rect(-10_000, 0, child.DesiredSize.Width, finalSize.Height));
+                continue;
+            }
             var left = widths.Take(column).Sum();
             child.Arrange(child is ColumnSplitter
                 ? new Rect(left + widths[column] - Math.Floor(ColumnSplitter.HitWidth / 2), 0, ColumnSplitter.HitWidth, finalSize.Height)

@@ -51,8 +51,20 @@ internal static class DemoData
         [
             Pak("pakchunk99-FAST_Black_P.pak", 64),
             Pak("pakchunk99-FAST_RangerGreen_P.pak", 64),
-            Pak("pakchunk99-FAST_Tan_P.pak", 64, selected: false),
+            Pak("pakchunk99-FAST_Tan_P.pak", 64, selected: false) with { Kept = true },
         ]);
+        entries[^1] = entries[^1] with
+        {
+            Mod = entries[^1].Mod with
+            {
+                Choices = [new ModChoice("demo.g1", Tr("选择可选的部分"), SelectionMode.AnyNumber,
+                [
+                    new ModOption("demo.g1.o1", "FAST Black", ["pakchunk99-FAST_Black_P.pak"], true),
+                    new ModOption("demo.g1.o2", "FAST Ranger Green", ["pakchunk99-FAST_RangerGreen_P.pak"], true),
+                    new ModOption("demo.g1.o3", "FAST Tan", ["pakchunk99-FAST_Tan_P.pak"], false),
+                ])],
+            },
+        };
         Add(Tr("Forest House 林间别墅"), "Forest_House", "1.0.1", 1235, true, true,
         [
             Pak("pakchunk99-Mods_ForestHouse.pak", 3287),

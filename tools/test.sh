@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds and runs the test suites, several at a time: tools/test.sh [name...], e.g. "tools/test.sh Paks Manager". Without
 # names all of them except Online, which needs the internet. A suite that fails is run once more on its own, because a few
-# tests have a time limit that a busy computer misses; that is reported, not hidden. Works on macOS, Linux and Windows (Git Bash).
+# tests have a time limit that a busy computer misses; that is reported, not hidden. TEST_ARGS is passed on to the suites, e.g.
+# "-class RonMods.Paks.Tests.PakPriorityTests". Works on macOS, Linux and Windows (Git Bash).
 cd "$(dirname "$0")/.." || exit 1
 export PATH="$HOME/.dotnet:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1 NO_COLOR=1
 work="${RONMODS_BUILD:-${TMPDIR:-/tmp}/ronmods-build}/test"
@@ -17,7 +18,7 @@ done
 
 run() {
   from=$(date +%s)
-  dotnet run --no-build --project "tests/RonMods.$1.Tests" --artifacts-path "$work/out" -- -longRunning 60 > "$logs/$1.log" 2>&1; echo $? > "$logs/$1.exit"
+  dotnet run --no-build --project "tests/RonMods.$1.Tests" --artifacts-path "$work/out" -- -longRunning 60 $TEST_ARGS > "$logs/$1.log" 2>&1; echo $? > "$logs/$1.exit"
   echo "  $1 ran for $(($(date +%s) - from)) s"
 }
 said() { grep -aoE "Total: [0-9]+, Errors: [0-9]+, Failed: [0-9]+, Skipped: [0-9]+" "$logs/$1.log" | tail -1; }

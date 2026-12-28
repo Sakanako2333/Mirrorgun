@@ -41,8 +41,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo "$GITHUB_REPOSITORY" --dir /c/t/release
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*' --dir /c/t/release
           RONMODS_RELEASE='C:\t\release' tools/test.sh Updates
       - name: Real shader packages go into the game
         if: always()
-        run: RONMODS_SHADERS='C:\t\shaders' tools/test.sh EndToEnd
+        # Only this one: the others count on made-up packages.
+        run: RONMODS_SHADERS='C:\t\shaders' TEST_ARGS='-method RonMods.EndToEnd.Tests.ReShadeScenarios.The_real_packages_are_fetched' tools/test.sh EndToEnd

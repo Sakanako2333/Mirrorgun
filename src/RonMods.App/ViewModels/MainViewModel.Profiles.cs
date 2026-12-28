@@ -197,7 +197,7 @@ public sealed partial class MainViewModel
         foreach (var (key, text, action, downloads) in ToolNotices(state))
             Add(key, text, false, action, downloads: downloads);
         if (NexusLinksWereTaken)
-            Add("nexus-links", Tr("“Mod Manager Download”现在由另一个程序接收，点了不会再下载到这里。想改回来，在“更多 → 设置”里重新打开；如果是 Vortex，打开以后再到它的 Settings → Downloads 里关掉“Handle Nexus Links”。"), false, NoticeAction.None);
+            Add("nexus-links", Tr("“Mod Manager Download”现在由另一个程序接收，点了不会再下载到这里。想改回来，在“设置”里重新打开；如果是 Vortex，打开以后再到它的 Settings → Downloads 里关掉“Handle Nexus Links”。"), false, NoticeAction.None);
         foreach (var text in _managerNotices)
             Add($"note|{text}", text, false, state.OtherLibraryFound && _libraryNotices.Contains(text) ? NoticeAction.OtherLibrary : NoticeAction.None);
         foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Warning && f.Kind != EnvironmentFindingKind.GameFilesModified))

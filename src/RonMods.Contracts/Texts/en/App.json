@@ -811,7 +811,7 @@
  "没有下载": "Nothing was downloaded",
  "这个链接不是 Ready or Not 的单个 mod 文件，也没有找到能打开它的其他程序。什么都没有改动。": "This link is not a single mod file for Ready or Not, and no other program that can open it was found. Nothing was changed.",
  "下载的文件还在 {0}，想导入时把它拖进来。放一周没有用到会自动删除。": "The downloaded file is still at {0}. Drag it in when you want to import it. It is deleted after a week without use.",
- "“Mod Manager Download”现在由另一个程序接收，点了不会再下载到这里。想改回来，在“更多 → 设置”里重新打开；如果是 Vortex，打开以后再到它的 Settings → Downloads 里关掉“Handle Nexus Links”。": "Another program now receives “Mod Manager Download”, so it no longer downloads to Mirrorgun. To change that, turn it on again under “More → Settings”. If the program is Vortex, turn off “Handle Nexus Links” in its Settings → Downloads after that.",
+ "“Mod Manager Download”现在由另一个程序接收，点了不会再下载到这里。想改回来，在“设置”里重新打开；如果是 Vortex，打开以后再到它的 Settings → Downloads 里关掉“Handle Nexus Links”。": "Another program now receives “Mod Manager Download”, so it no longer downloads to Mirrorgun. To change that, turn it on again in the settings. If the program is Vortex, turn off “Handle Nexus Links” in its Settings → Downloads after that.",
  "把选中的 mod 编成一组": "Make a group of the selected mods",
  "把选中的 mod 编成一组。先在列表里选中 mod": "Make a group of the selected mods. Select mods in the list first",
  "还没有分组。选中几个 mod，再点加号，就能一起启用或停用。": "No groups yet. Select a few mods and click the plus sign to enable or disable them together.",

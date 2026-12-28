@@ -57,6 +57,13 @@ public sealed class OrderAdvisorTests
         Assert.Equal((Id(1), OrderReason.LessCovered, true), (pair.Winner, pair.Reason, pair.Turned));
     }
 
+    [Fact]
+    public void Twice_as_big_is_enough_to_go_below()
+    {
+        Assert.Equal(Id(1), Assert.Single(new List(10, 20).Share(4, 1, 2).Propose().Pairs).Winner);
+        Assert.Null(Assert.Single(new List(10, 19).Share(4, 1, 2).Propose().Pairs).Reason);
+    }
+
     [Theory]
     [InlineData(1, 1)]    // two whole Weapons.bank
     [InlineData(100, 150)]

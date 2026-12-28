@@ -66,6 +66,26 @@ public sealed class SortTests
     }
 
     [Fact]
+    public void An_answer_stays_when_another_pair_is_answered()
+    {
+        var model = new SortViewModel(Plan, Name);
+        SortDecision? decision = null;
+        model.CloseRequested += d => decision = d;
+        model.Pairs[0].SecondWins = true;
+        model.Pairs[1].SecondWins = true;
+        model.ConfirmCommand.Execute(null);
+        Assert.Equal([new OrderChoice(Id(3), Id(1)), new OrderChoice(Id(2), Id(1))], decision!.Choices);
+        Assert.Equal(["按你选的。", "按你选的。"], model.Pairs.Take(2).Select(p => p.Reason));
+    }
+
+    [Fact]
+    public void A_total_that_cannot_be_right_is_not_shown()
+    {
+        var model = new SortViewModel(choices => Plan(choices) with { Pairs = [.. Plan(choices).Pairs.Select(p => p with { Shared = 7, LoserFiles = 3 })] }, Name);
+        Assert.EndsWith("的 7 个文件。", model.Pairs[0].Covered);
+    }
+
+    [Fact]
     public void What_only_the_player_can_decide_comes_first_and_patches_last()
     {
         var model = new SortViewModel(SamplesSort.Plan, SamplesSort.Name);

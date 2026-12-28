@@ -36,7 +36,7 @@ def main():
     ask = ask.parse_args()
     has_tests = [d[8:-6] for d in os.listdir(f'{ROOT}/tests') if re.match(r'RonMods\.\w+\.Tests$', d)]
     parts = ask.parts or sorted(d[8:] for d in os.listdir(f'{ROOT}/src') if d[8:] in has_tests)
-    random.seed(ask.seed); print(f'seed {ask.seed}')
+    print(f'seed {ask.seed}', flush=True)
     work = tempfile.mkdtemp(prefix='mirrorgun-mutate-')
     lanes = queue.Queue()
     for lane in range(ask.jobs):
@@ -48,17 +48,18 @@ def main():
         run = lambda *a, limit: subprocess.run(['dotnet', *a], cwd=f'{work}/{lane}', env=env, capture_output=True, text=True, errors='replace', timeout=limit)
         project = [f'tests/RonMods.{name}.Tests', '--artifacts-path', f'{work}/out{lane}']
         if run('build', *project, '-v', 'q', limit=600).returncode: return 'does not compile', ''
-        try: done = run('run', '--no-build', '--project', *project, '--', '-stopOnFail', limit=600)
-        except subprocess.TimeoutExpired: return 'undecided', 'took more than 10 minutes'
+        try: done = run('run', '--no-build', '--project', *project, '--', '-stopOnFail', limit=300)
+        except subprocess.TimeoutExpired: return 'undecided', 'took more than 5 minutes'
         failed = re.search(r'^\W*(?:\[\d+m)?\s*(.+?) \[FAIL\]', done.stdout, re.M)
         return ('passed' if done.returncode == 0 else 'caught'), failed[1].split('.Tests.')[-1][:90] if failed else ''
 
     def part(name):
         project = name.split('/')[0]
-        files = [f'{ROOT}/src/RonMods.{name}'] if name.endswith('.cs') else [f'{d}/{f}' for d, _, fs in os.walk(f'{ROOT}/src/RonMods.{project}') for f in fs
+        files = [f'{ROOT}/src/RonMods.{name}'] if name.endswith('.cs') else [f'{d}/{f}' for d, _, fs in sorted(os.walk(f'{ROOT}/src/RonMods.{project}')) for f in sorted(fs)
             if f.endswith('.cs') and not re.search(r'[/\\](obj|bin|Demo)([/\\]|$)', d)]
         found = [(os.path.relpath(f, ROOT), *c) for f in files for c in changes(f)]
-        random.shuffle(found)
+        # Of its own, so that the same seed breaks the same lines whichever part is first.
+        random.Random(f'{ask.seed} {name}').shuffle(found)
         lane, done = lanes.get(), 0
         try:
             for file, number, old, new in found:

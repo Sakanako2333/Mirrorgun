@@ -15,7 +15,11 @@ for n in $names; do
   dotnet build "tests/RonMods.$n.Tests" --artifacts-path "$work/out" -v q > "$logs/$n.build.log" 2>&1 || { grep -E "error" "$logs/$n.build.log" | sort -u | head -20; echo "BUILD FAILED: $n"; exit 1; }
 done
 
-run() { dotnet run --no-build --project "tests/RonMods.$1.Tests" --artifacts-path "$work/out" > "$logs/$1.log" 2>&1; echo $? > "$logs/$1.exit"; }
+run() {
+  from=$(date +%s)
+  dotnet run --no-build --project "tests/RonMods.$1.Tests" --artifacts-path "$work/out" -- -longRunning 60 > "$logs/$1.log" 2>&1; echo $? > "$logs/$1.exit"
+  echo "  $1 ran for $(($(date +%s) - from)) s"
+}
 said() { grep -aoE "Total: [0-9]+, Errors: [0-9]+, Failed: [0-9]+, Skipped: [0-9]+" "$logs/$1.log" | tail -1; }
 running=0
 for n in $names; do

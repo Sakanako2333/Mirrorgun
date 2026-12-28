@@ -84,6 +84,34 @@ public sealed class LogTests : IDisposable
     }
 
     [Fact]
+    public void What_opens_a_Nexus_account_is_hidden()
+    {
+        const string secret = "s3cr3t-Value_1";
+        string[] texts =
+        [
+            $"nxm://readyornot/mods/1/files/2?key={secret}&expires={secret}&user_id={secret}",
+            $"（“nxm://readyornot/mods/1/files/2?expires=1&KEY={secret}”）",
+            $"GET https://cdn.example/a.zip?md5={secret}&expires=1&user_id={secret} failed",
+            $"http://127.0.0.1:1234/callback?code={secret}&state=x",
+            $"{{\"access_token\": \"{secret}\", \"refresh_token\":\"{secret}\"}}",
+            $"Authorization: Bearer {secret}",
+            $"apikey: {secret}",
+        ];
+        Assert.All(texts, text => Assert.DoesNotContain(secret, ActivityLog.Hide(text)));
+
+        var log = new ActivityLog(_folder);
+        foreach (var text in texts) log.Write(text);
+        log.Write(new NxmLink(1, 2, secret, 3, 4455667788).ToString() + new NexusLogin(secret, false, 4455667788));
+        CrashLog.Write(_folder, new InvalidOperationException(texts[0]));
+        Assert.Contains("readyornot/mods/1/files/2", Text());
+        Assert.DoesNotContain(secret, Text());
+        Assert.DoesNotContain("4455667788", Text());
+        // The address of a page is no secret and tells which mod it was.
+        const string page = "https://www.nexusmods.com/readyornot/mods/1?tab=files&file_id=2";
+        Assert.Equal(page, ActivityLog.Hide(page));
+    }
+
+    [Fact]
     public void A_folder_that_cannot_be_written_stops_nothing()
     {
         Directory.CreateDirectory(_folder);

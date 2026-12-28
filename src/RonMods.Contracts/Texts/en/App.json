@@ -584,7 +584,7 @@
  "有 mod 没有装进游戏": "Some mods are not installed in the game",
  "照常启动": "Launch anyway",
  "下载页已经在浏览器里打开。下载 {0}，不用解压，直接拖进这个窗口。": "The download page is open in the browser. Download {0} and drag it into this window without extracting it.",
- "没有下载成功": "Could not download",
+ "没有下载成功": "The download failed",
  "由管理器接管 UE4SS？\n游戏里现在的 UE4SS 会整套移到单独的文件夹，包括它的 Mods 文件夹和你自己放在里面的脚本 mod。不会删除，以后可以在设置里放回去。\n之后点“应用”，会装上 mod 库里的 {0}。自己放的脚本 mod 要继续用，请把它们的压缩包重新导入。": "Let Mirrorgun take over UE4SS?\nThe whole UE4SS that is in the game now is moved to a separate folder, including its Mods folder and the script mods you put in there yourself. Nothing is deleted, and you can put it back later in the settings.\nAfter that, click “Apply” to install {0} from the mod library. To keep using script mods you put in yourself, import their archives again.",
  "接管 UE4SS": "Take over UE4SS",
  "接管": "Take over",
@@ -831,5 +831,12 @@
  "从作者的 GitHub 仓库下载 {0} 个着色器包（约 {1}）：{2}。核对无误后存进 mod 库": "Downloads {0} shader {0|package|packages} (about {1}) from the authors' GitHub repositories: {2}. They are checked and kept in the mod library",
  "还缺 {0} 个着色器，用到它们的效果不会出现，其余效果照常。点“补齐着色器”就能自动下载：": "{0} {0|shader is|shaders are} missing. The effects that use them will not appear, the others work. Press “Get missing shaders” to download:",
  "还缺 {0} 个着色器，用到它们的效果不会出现，其余效果照常。其中 {1} 个点“补齐着色器”就能自动下载，别的要看作者的说明自己装：": "{0} {0|shader is|shaders are} missing. The effects that use them will not appear, the others work. “Get missing shaders” downloads {1} of them; for the rest, see the author's instructions:",
- "还缺 {0} 个着色器，其中 {1} 个会和 ReShade 一起下载：": "{0} {0|shader is|shaders are} missing. {1} of them will be downloaded together with ReShade:"
+ "还缺 {0} 个着色器，其中 {1} 个会和 ReShade 一起下载：": "{0} {0|shader is|shaders are} missing. {1} of them will be downloaded together with ReShade:",
+ "现在还不能下载": "Cannot download yet",
+ "现在读不到游戏文件夹。能读到以后，请到网页上再点一次“Mod Manager Download”。": "The game folder cannot be read now. When it can be read again, press “Mod Manager Download” on the web page once more.",
+ "先选择游戏文件夹，再到网页上点一次“Mod Manager Download”。": "Choose the game folder first, then press “Mod Manager Download” on the web page again.",
+ "没有下载": "Nothing was downloaded",
+ "这个链接不是 Ready or Not 的单个 mod 文件，也没有找到能打开它的其他程序。什么都没有改动。": "This link is not a single mod file for Ready or Not, and no other program that can open it was found. Nothing was changed.",
+ "下载的文件还在 {0}，想导入时把它拖进来。放一周没有用到会自动删除。": "The downloaded file is still at {0}. Drag it in when you want to import it. It is deleted after a week without use.",
+ "“Mod Manager Download”现在由另一个程序接收，点了不会再下载到这里。想改回来，在“更多 → 设置”里重新打开；如果是 Vortex，打开以后再到它的 Settings → Downloads 里关掉“Handle Nexus Links”。": "Another program now receives “Mod Manager Download”, so it no longer downloads to Mirrorgun. To change that, turn it on again under “More → Settings”. If the program is Vortex, turn off “Handle Nexus Links” in its Settings → Downloads after that."
 }

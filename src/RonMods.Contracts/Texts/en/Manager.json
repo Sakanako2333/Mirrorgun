@@ -426,5 +426,7 @@
  "mod 库里的 ReShade 刚才被移除或改动了，所以没有保存着色器。请再点一次“下载 ReShade”。": "The ReShade in the mod library was just removed or changed, so the shaders were not saved. Press “Download ReShade” once more.",
  "预设还要用到 {0} 个没有带的着色器，导入后在主界面点一下就能自动补齐。": "The presets use {0} more {0|shader|shaders} that {0|is|are} not included. After the import, one click in the main window gets {0|it|them}.",
  "公共着色器": "standard shaders",
- "在主界面点“下载 ReShade”，会一起补齐。": "Press “Download ReShade” in the main window; it fetches them as well."
+ "在主界面点“下载 ReShade”，会一起补齐。": "Press “Download ReShade” in the main window; it fetches them as well.",
+ "这个版本还不能从 Nexus 直接下载。请用浏览器下载，再把文件拖进来。": "This version cannot download from Nexus directly. Download in the browser, then drag the file in.",
+ "从 Nexus 下载": "Download from Nexus"
 }

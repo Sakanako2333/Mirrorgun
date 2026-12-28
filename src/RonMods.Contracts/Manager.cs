@@ -315,6 +315,16 @@ public interface IModManager
     Task LinkNexusAsync(Guid modId, string? address, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Checks all linked mods. Runs beside other operations, so a slow connection never blocks the app.</summary>
     Task CheckUpdatesAsync(CancellationToken ct) => throw new NotSupportedException();
+    // ---- "Mod Manager Download" on a Nexus page ----
+    /// <summary>Null for links of other games and of anything but one file.</summary>
+    NxmLink? ParseDownloadLink(string? text) => null;
+    /// <summary>
+    /// Runs beside other operations. Imported from the path it returns, the mod is linked to its page and file. The file stays
+    /// until <see cref="DiscardDownload"/>, or for a week.
+    /// </summary>
+    Task<string> DownloadFromNexusAsync(NxmLink link, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>The download is in the library now.</summary>
+    void DiscardDownload(string path) { }
     /// <summary>Files page of a linked mod, on the update when one is known. Null when the mod is not linked.</summary>
     Uri? GetNexusPage(Guid modId) => throw new NotSupportedException();
 }

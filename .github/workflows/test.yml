@@ -68,6 +68,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build the program
         run: tools/publish.sh
+      - name: The kind for tests with Nexus builds too
+        run: dotnet build src/RonMods.App --artifacts-path C:/b/nexus -p:NexusTesting=true -v q
       - name: Make a made-up game
         run: |
           dotnet run --project tests/RonMods.EndToEnd.Tests --artifacts-path C:/b/tests -- --sandbox 'C:\t\one' > /c/t/one.txt

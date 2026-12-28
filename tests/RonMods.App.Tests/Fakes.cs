@@ -105,6 +105,10 @@ internal sealed class HookedManager : IModManager
     public async Task<NexusLookup> LookupNexusAsync(string address, CancellationToken ct) { await Enter("LookupNexus", ct); return await _inner.LookupNexusAsync(address, ct); }
     public async Task LinkNexusAsync(Guid modId, string? address, CancellationToken ct) { await Enter("LinkNexus", ct); await _inner.LinkNexusAsync(modId, address, ct); }
     public async Task CheckUpdatesAsync(CancellationToken ct) { await Enter("CheckUpdates", ct); await _inner.CheckUpdatesAsync(ct); }
+    public NxmLink? ParseDownloadLink(string? text) => Nexus.NexusDownloads.Parse(text);
+    public async Task<string> DownloadFromNexusAsync(NxmLink link, IProgress<OperationProgress>? progress, CancellationToken ct) { await Enter($"DownloadFromNexus {link}", ct); return $"/downloads/Mod {link.FileId}.zip"; }
+    public List<string> Discarded { get; } = [];
+    public void DiscardDownload(string path) => Discarded.Add(path);
     public Uri? Page { get; set; }
     public Uri? GetNexusPage(Guid modId) => Page ?? _inner.GetNexusPage(modId);
 }

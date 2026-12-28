@@ -2,14 +2,15 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace RonMods.App;
 
 /// <summary>
 /// What the program did, for finding out later why something went wrong: &lt;DataRoot&gt;/logs/2026-12-23.txt. The player can
-/// send the file as it is, so the user name in paths is hidden. Logging never fails and never stops anything.
+/// send the file as it is, so the user name in paths and everything that opens a Nexus account is hidden. Logging never fails and never stops anything.
 /// </summary>
-internal sealed class ActivityLog(string folder, long maxBytes = 5 * 1024 * 1024, int maxFiles = 10)
+internal sealed partial class ActivityLog(string folder, long maxBytes = 5 * 1024 * 1024, int maxFiles = 10)
 {
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     private readonly Lock _gate = new();
@@ -48,9 +49,20 @@ internal sealed class ActivityLog(string folder, long maxBytes = 5 * 1024 * 1024
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { Debug.WriteLine(e); }
     }
 
-    internal static string Hide(string text) =>
-        Home.Length < 4 ? text
-        : text.Replace(Home, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase).Replace(Home.Replace('\\', '/'), "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Also for crash.txt.</summary>
+    internal static string Hide(string text)
+    {
+        text = Secrets().Replace(text, "$1…");
+        return Home.Length < 4 ? text
+            : text.Replace(Home, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase).Replace(Home.Replace('\\', '/'), "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// What follows in links and answers of Nexus: the key of a download, the account, tokens. Mostly such values are kept in
+    /// types that do not show them; this is for the text of errors and for whatever is added later.
+    /// </summary>
+    [GeneratedRegex("""((?:[?&](?:key|md5|expires|user_id|token|access_token|refresh_token|code|code_verifier)=)|(?:"(?:access_token|refresh_token|id_token)"\s*:\s*")|(?:\bBearer\s+)|(?:\bapikey\s*[:=]\s*))[^&\s"'<>”’）)]+""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Secrets();
 
     private string FileFor(DateTimeOffset now, int adding)
     {

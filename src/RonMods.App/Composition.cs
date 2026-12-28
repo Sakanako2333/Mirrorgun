@@ -14,7 +14,8 @@ namespace RonMods.App;
 /// <summary>The one place that knows the concrete modules.</summary>
 internal static class Composition
 {
-    public static IModManager CreateManager(IAppPaths paths)
+    /// <param name="logins">Null = nothing is downloaded from Nexus.</param>
+    public static IModManager CreateManager(IAppPaths paths, INexusLogins? logins = null)
     {
         var priority = new PakPriority();
         return new ModManager(
@@ -35,6 +36,7 @@ internal static class Composition
             new Ue4ssDownload(),
             ronbankDownload: new RonbankDownload(),
             reShadeSetup: new ReShadeSetup(),
-            logs: new GameLogReader(Path.Combine(paths.DataRoot, "logs", "game")));
+            logs: new GameLogReader(Path.Combine(paths.DataRoot, "logs", "game")),
+            nexusDownloads: logins is null ? null : new NexusDownloads(logins));
     }
 }

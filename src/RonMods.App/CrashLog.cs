@@ -8,10 +8,8 @@ internal static class CrashLog
         try
         {
             Directory.CreateDirectory(folder);
-            // The text may contain paths below the user's profile; the user name in them is nobody's business.
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var text = error.ToString() ?? string.Empty;
-            if (home.Length > 0) text = text.Replace(home, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+            // The player passes it on like the log.
+            var text = ActivityLog.Hide(error.ToString() ?? string.Empty);
             File.WriteAllText(Path.Combine(folder, "crash.txt"), $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}  {typeof(CrashLog).Assembly.GetName().Version}\n{text}\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

@@ -4,5 +4,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RonMods.Nexus.Tests" />
+    <InternalsVisibleTo Include="RonMods.App.Tests" />
   </ItemGroup>
 </Project>

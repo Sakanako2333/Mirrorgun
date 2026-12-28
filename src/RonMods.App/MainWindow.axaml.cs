@@ -17,6 +17,7 @@ public sealed partial class MainWindow : Window
     private readonly MainViewModel _model;
     private bool _closeAllowed;
     private bool _closing;
+    private readonly NexusFeature? _nexus;
 
     /// <summary>For the XAML previewer.</summary>
     public MainWindow() : this(new Demo.DemoManager(), new Demo.DemoDialogs(), new Demo.DemoPageOpener()) { }
@@ -25,7 +26,7 @@ public sealed partial class MainWindow : Window
 
     /// <param name="pages">Null = the player's browser. Tests and the demo pass their own, so they never open one.</param>
     /// <param name="log">Null = nothing is logged, as in the demo.</param>
-    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null)
+    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null, NexusFeature? nexus = null)
     {
         InitializeComponent();
         if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is { } screen)
@@ -33,9 +34,10 @@ public sealed partial class MainWindow : Window
         // Posted, never run in place: the manager may raise its events on any thread, and controls must not be
         // told about a value again while they are still setting it.
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
-        IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log?.Folder);
+        IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log?.Folder, nexus?.Links);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
-        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show };
+        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true };
+        _nexus = nexus;
         _model.RestartRequested += Close;
         _model.BringIntoViewRequested += BringIntoView;
         ActualThemeVariantChanged += (_, _) => _model.IsDark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
@@ -81,6 +83,7 @@ public sealed partial class MainWindow : Window
     {
         base.OnOpened(e);
         await _model.StartAsync();
+        _nexus?.Inbox.Open(link => Dispatcher.UIThread.Post(() => OpenLink(link)));
         // Ready for the keyboard, without a focus frame nobody asked for.
         if (_model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
     }
@@ -114,9 +117,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>The player clicked in the browser and has to see what comes of it.</summary>
+    private void OpenLink(string link)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        _ = _model.OpenLinkAsync(link);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        _nexus?.Inbox.Dispose();
         StopRowDrag();
         _model.Dispose();
     }

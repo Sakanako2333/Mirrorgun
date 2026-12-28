@@ -184,11 +184,12 @@ public sealed partial class MainViewModel
     /// </summary>
     public Task ImportPathsAsync(IReadOnlyList<string> paths) => ExclusiveAsync(() => ImportCoreAsync(paths));
 
-    private async Task ImportCoreAsync(IReadOnlyList<string> paths)
+    /// <returns>True when all of it is in the library now.</returns>
+    private async Task<bool> ImportCoreAsync(IReadOnlyList<string> paths)
     {
-        if (!HasGame) return;
-        if (paths.Count == 0) return;
-        if (await TakeProgramPackageAsync(paths)) return;
+        if (!HasGame) return false;
+        if (paths.Count == 0) return false;
+        if (await TakeProgramPackageAsync(paths)) return false;
         IReadOnlyList<IReadOnlyList<string>> groups = [];
         var imported = new List<ModPackage>();
         var packs = new List<PackImportResult>();
@@ -265,6 +266,7 @@ public sealed partial class MainViewModel
         foreach (var tool in tools) ResultText = Append(ResultText, DescribeTool(tool));
         if (failures.Count > 0)
             await _shell.ShowErrorAsync(groups.Count == 1 ? Tr("没有导入成功") : Trf($"有 {failures.Count} 个没有导入"), string.Join("\n\n", failures));
+        return groups.Count > 0 && imported.Count + packs.Count + tools.Count == groups.Count;
     }
 
     /// <summary>Name of the tool that an archive is, and nothing else; null for a mod.</summary>

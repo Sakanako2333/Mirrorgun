@@ -431,5 +431,7 @@
  "ReShade {0}，还差公共着色器": "ReShade {0}, standard shaders missing",
  "公共着色器没有装全，有些画面效果可能不会出现。": "Some of the standard shaders are missing, so some picture effects may not appear.",
  "点“下载 ReShade”补上，再应用一次。": "Press “Download ReShade” to add them, then apply again.",
- "\n库里还有 {0} 个补齐用的着色器包，预设需要时才装。": "\nThe library also has {0} shader {0|package|packages}, installed only while a preset needs them."
+ "\n库里还有 {0} 个补齐用的着色器包，预设需要时才装。": "\nThe library also has {0} shader {0|package|packages}, installed only while a preset needs them.",
+ "接收 Nexus 网页上的“Mod Manager Download”": "Receive “Mod Manager Download” from Nexus pages",
+ "在网页上点这个按钮后，由 Mirrorgun 下载，再打开导入窗口。其他游戏的下载照旧交给原来的程序。如果装了 Vortex：先打开这一项，再到 Vortex 的 Settings → Downloads 里关掉“Handle Nexus Links”，否则它启动时会把下载收回去。顺序不能反，反了其他游戏的下载就没有程序接收。": "When you press this button on a web page, Mirrorgun downloads the file and opens the import window. Downloads for other games still go to the program that had them. If you have Vortex: turn this on first, then turn off “Handle Nexus Links” in the Settings → Downloads of Vortex, or it takes the downloads back when it starts. Keep to this order, otherwise no program receives the downloads for other games."
 }

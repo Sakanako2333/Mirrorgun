@@ -18,5 +18,19 @@
  "{0}，{1} 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {2}，不用解压，直接拖进来。": "{0}. {1} was not downloaded and nothing was changed. You can try again, or download {2} yourself and drag it in without extracting it.",
  "{0}，{1} 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {2}，不用运行，直接拖进来。": "{0}. {1} was not downloaded and nothing was changed. You can try again, or download {2} yourself and drag it in without running it.",
  "ReShade 的公共着色器": "ReShade's standard shaders",
- "{0}，{1} 没有下载成功。": "{0}. {1} could not be downloaded."
+ "{0}，{1} 没有下载成功。": "{0}. {1} could not be downloaded.",
+ "还没有登录 Nexus，或者登录已经失效。请先登录，再到网页上点一次“Mod Manager Download”。": "You are not logged in to Nexus, or the login is no longer valid. Log in first, then press “Mod Manager Download” on the web page again.",
+ "这个下载链接属于另一个 Nexus 账号。请让浏览器和本程序登录同一个账号，再到网页上点一次“Mod Manager Download”。": "This download link belongs to another Nexus account. Log in to the same account in the browser and in Mirrorgun, then press “Mod Manager Download” on the web page again.",
+ "这个下载链接已经过期。请到网页上再点一次“Mod Manager Download”。": "This download link has expired. Press “Mod Manager Download” on the web page again.",
+ "只有 Nexus 的 Premium 会员能直接下载。请到网页上点“Mod Manager Download”。": "Only Premium members of Nexus can download directly. Press “Mod Manager Download” on the web page.",
+ "Nexus 上找不到这个文件，可能已被作者删除。请到网页上看看有没有别的版本。": "This file was not found on Nexus. The author may have deleted it. Look at the web page for another version.",
+ "{0}，没有下载成功，什么都没有改动。请到网页上再点一次“Mod Manager Download”，或者用浏览器下载后拖进来。": "{0}. The download failed and nothing was changed. Press “Mod Manager Download” on the web page again, or download the file in the browser and drag it in.",
+ "空间不够，没有下载“{0}”。至少需要 {1} MB，请先在存放临时文件的磁盘上腾出地方。": "There is not enough space, so “{0}” was not downloaded. At least {1} MB are needed. Free up space on the disk that holds temporary files first.",
+ "没能保存“{0}”：{1}": "“{0}” could not be saved: {1}",
+ "正在向 Nexus 询问下载地址…": "Asking Nexus for the download address…",
+ "下载到的文件不完整": "The downloaded file is incomplete",
+ "Nexus 的下载服务器太久没有回应": "The Nexus download server took too long to respond",
+ "Nexus 的下载服务器没有给出这个文件（{0}）": "The Nexus download server did not provide this file ({0})",
+ "现在连不上 Nexus 的下载服务器": "Cannot connect to the Nexus download server now",
+ "Windows 没有接受这个设置：{0}": "Windows did not accept this setting: {0}"
 }

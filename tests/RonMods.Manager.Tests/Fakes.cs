@@ -803,12 +803,31 @@ public sealed class World : IDisposable
         Game = new GameInstall(Path.Combine(Root, "game"), Path.Combine(Root, "localappdata"), "100", null);
         Locator.Folders[Game.RootPath] = Game;
         if (withGame) Locator.Detected = Game;
-        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this), Logs, new FakeReShadeSetup(this))
+        Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this), Logs, new FakeReShadeSetup(this), Downloads)
         {
+            DownloadsFolder = Path.Combine(Root, "nexus"),
             RonbankReleases = [new RonbankRelease("0.1.0", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(KnownRonbank))), "")],
             IsStandard = (path, _) => File.Exists(path),
             ReShadeReleases = [new ReShadeRelease("6.9.1", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.Latin1.GetBytes(KnownReShade))), "")],
         };
+    }
+
+    public INexusDownloads? Downloads => new FakeNexusDownloads(this);
+    public string NexusFileName { get; set; } = "Vests-111-1-0.zip";
+
+    private sealed class FakeNexusDownloads(World world) : INexusDownloads
+    {
+        public NxmLink? ParseLink(string? text) => text == "ours" ? new NxmLink(1, 2, null, null, null) : null;
+        public Task<string> FetchAsync(NxmLink link, string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        {
+            if (world.DownloadFailure is { } failure) throw failure;
+            var path = Path.Combine(folder, $"{link.ModId}-{link.FileId}", world.NexusFileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var made = world.Archive(world.NexusFileName, ("a.pak", "content"));
+            File.Move(made, path, overwrite: true);
+            world.Archives.Sources[path] = world.Archives.Sources[made];
+            return Task.FromResult(path);
+        }
     }
 
     /// <summary>What "GitHub" answers; null = the good file.</summary>

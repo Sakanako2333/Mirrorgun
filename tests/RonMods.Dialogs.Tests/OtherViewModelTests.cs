@@ -124,6 +124,34 @@ public class ApplyPreviewViewModelTests
 
 public class SettingsViewModelTests
 {
+    private sealed class Links : INexusLinks
+    {
+        public bool IsOn { get; set; }
+        public string? Problem { get; set; }
+        public void TurnOn() => IsOn = Problem is { } problem ? throw new ManagerException(problem) : true;
+        public void TurnOff() => IsOn = false;
+    }
+
+    [Fact]
+    public void Downloads_from_Nexus_are_switched_where_Windows_keeps_them()
+    {
+        Assert.False(new SettingsViewModel(new FakeManager(), new Host()).HasNexusLinks);
+        var links = new Links();
+        var model = new SettingsViewModel(new FakeManager(), new Host(), links);
+        Assert.True(model.HasNexusLinks);
+        Assert.False(model.TakesNexusLinks);
+        model.TakesNexusLinks = true;
+        Assert.True(links.IsOn);
+        Assert.True(new SettingsViewModel(new FakeManager(), new Host(), links).TakesNexusLinks);
+        model.TakesNexusLinks = false;
+        Assert.False(links.IsOn);
+
+        links.Problem = "Windows 没有接受";
+        model.TakesNexusLinks = true;
+        Assert.False(model.TakesNexusLinks);
+        Assert.Equal((Tone.Danger, "Windows 没有接受"), (model.ImportMessage.Tone, model.ImportMessage.Text));
+    }
+
     private sealed class Host : ISettingsHost
     {
         public string? Folder { get; init; }

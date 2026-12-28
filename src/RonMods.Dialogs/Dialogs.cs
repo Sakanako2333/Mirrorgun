@@ -32,8 +32,8 @@ public sealed class Dialogs : IDialogs
     public Task<bool> ShowApplyPreviewAsync(Window owner, DeploymentPreview preview) =>
         Show<bool>(owner, new ApplyPreviewWindow(new ApplyPreviewViewModel(preview)));
 
-    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null) =>
-        Show<object?>(owner, new SettingsWindow(manager, openPage));
+    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null) =>
+        Show<object?>(owner, new SettingsWindow(manager, openPage, links));
 
     public Task ShowFullResetAsync(Window owner, IModManager manager) => Show<object?>(owner, new FullResetWindow(new FullResetViewModel(manager)));
 

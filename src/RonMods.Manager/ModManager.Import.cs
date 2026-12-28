@@ -112,7 +112,7 @@ public sealed partial class ModManager
             var (reShade, only32Bit) = await FindReShade(readable, listing, ct).ConfigureAwait(false);
             var presets = await FindPresets(readable, listing, ct).ConfigureAwait(false);
             listing = listing with { RonbankDll = ronbank?.Entry, ReShadeDll = reShade?.Entry, ReShadePresets = presets.Keys.ToHashSet(StringComparer.Ordinal) };
-            var analysis = WithFolderName(sources, listing, analyzer.Analyze(listing));
+            var analysis = WithPage(sources, WithFolderName(sources, listing, analyzer.Analyze(listing)));
             if (only32Bit) analysis = Explain32Bit(analysis);
             var library = store.Mods.ToArray();
             var match = Compare(sources, analysis, library);

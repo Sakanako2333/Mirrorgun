@@ -47,4 +47,6 @@ The program is not digitally signed, so Windows may show a warning. It goes onli
 
 The source code is in this repository, see [SOURCE.md](SOURCE.md). It is licensed under the [GPL-3.0](LICENSE): you may use, change and share it, and changed versions you publish must come with their source under the same licence. For the components it uses, see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
 
+Migration from Vortex was contributed by [@SDCOM-0415](https://github.com/SDCOM-0415). Thank you!
+
 Most of the code and texts were written with generative AI (Claude), directed and tested by the author. This is an unofficial tool, not connected with VOID Interactive or Nexus Mods.

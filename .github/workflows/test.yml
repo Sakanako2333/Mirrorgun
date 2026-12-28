@@ -22,6 +22,8 @@ env:
   DOTNET_NOLOGO: 1
   # Short, because Windows ends paths at 260 characters.
   RONMODS_BUILD: C:/b
+  # The disks there are slow; a few tests have a time limit.
+  RONMODS_PATIENCE: 3
   TEMP: C:\t
   TMP: C:\t
 

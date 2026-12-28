@@ -50,8 +50,10 @@ public sealed class SizeScenario(ITestOutputHelper output)
         await World.Within(world.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync", 120);
         output.WriteLine($"restore: {clock.Elapsed.TotalSeconds:0.0} s");
         world.AssertPristine("300 mods");
-        Assert.True(toggles.Max() < 1, $"The slowest toggle took {toggles.Max():0.00} s.");
-        Assert.True(apply < 20, $"Apply took {apply:0.0} s.");
+        // RONMODS_PATIENCE=3: a computer with a slow disk, such as those of GitHub, gets three times as long.
+        var patience = int.TryParse(Environment.GetEnvironmentVariable("RONMODS_PATIENCE"), out var times) ? times : 1;
+        Assert.True(toggles.Max() < 1 * patience, $"The slowest toggle took {toggles.Max():0.00} s.");
+        Assert.True(apply < 20 * patience, $"Apply took {apply:0.0} s.");
     }
 
     private static string Character(int n) => $"SWATTest_{n:00}";

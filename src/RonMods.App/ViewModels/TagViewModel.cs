@@ -3,11 +3,12 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace RonMods.App.ViewModels;
 
-/// <summary>One line of the tag list above the mods. Lives as long as some mod has the tag.</summary>
+/// <summary>One line of the tag list beside the mods. Lives as long as some mod has the tag.</summary>
 public sealed partial class TagViewModel : ObservableObject
 {
     [ObservableProperty] private string _name;
-    [ObservableProperty] private string _countText = string.Empty;
+    [ObservableProperty] private int _count;
+    [ObservableProperty] private string _tip = string.Empty;
     /// <summary>The list shows only mods with this tag.</summary>
     [ObservableProperty] private bool _isSelected;
 
@@ -19,8 +20,6 @@ public sealed partial class TagViewModel : ObservableObject
         DeleteCommand = delete;
     }
 
-    public int Count { get; private set; }
-
     public IRelayCommand ShowCommand { get; }
     public IAsyncRelayCommand<TagViewModel> RenameCommand { get; }
     public IAsyncRelayCommand<TagViewModel> DeleteCommand { get; }
@@ -29,6 +28,6 @@ public sealed partial class TagViewModel : ObservableObject
     {
         Name = name;
         Count = count;
-        CountText = Trf($"{Texts.Count(count)} 个 mod");
+        Tip = Trf($"{name}\n{Texts.Count(count)} 个 mod。点一下只看它们；选几个标签时，只显示同时带有这些标签的 mod");
     }
 }

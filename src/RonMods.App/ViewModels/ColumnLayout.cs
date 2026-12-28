@@ -8,13 +8,17 @@ public enum ListColumn { Grip, Switch, Name, Type, Size, Status, Hint }
 /// <summary>
 /// Widths of the columns, shared by the captions and every row, so that they cannot drift apart. The list never
 /// scrolls sideways: the last column takes what is left, and when the window is too narrow for the chosen widths they
-/// are squeezed on screen only. In a wider window they are back.
+/// are squeezed on screen only. In a wider window they are back. In a narrow list, usually beside the detail panel, type and
+/// size are left out altogether: the panel says both, and what happens between the mods needs the room more.
 /// </summary>
 public sealed class ColumnLayout
 {
     private const double Grip = 24, Switch = 34, MinHint = 64, Widest = 4000;
     /// <summary>The name gives way down to this first, then the narrow columns shrink, and only then the name again.</summary>
     private const double ReadableName = 200;
+
+    /// <summary>A list narrower than this leaves the column out.</summary>
+    private const double RoomForType = 680, RoomForSize = 600;
 
     private static readonly ListColumn[] Resizable = [ListColumn.Name, ListColumn.Type, ListColumn.Size, ListColumn.Status];
 
@@ -53,7 +57,7 @@ public sealed class ColumnLayout
         var widths = new double[7];
         widths[(int)ListColumn.Grip] = Grip;
         widths[(int)ListColumn.Switch] = Switch;
-        foreach (var column in Resizable.Skip(1)) widths[(int)column] = _custom.TryGetValue(column, out var chosen) ? chosen : DefaultOf(column);
+        foreach (var column in Resizable.Skip(1)) widths[(int)column] = !IsShown(column, available) ? 0 : _custom.TryGetValue(column, out var chosen) ? chosen : DefaultOf(column);
         var narrow = widths[(int)ListColumn.Type] + widths[(int)ListColumn.Size] + widths[(int)ListColumn.Status];
         ref var name = ref widths[(int)ListColumn.Name];
         // As designed, the name and the hint share the rest three to two.
@@ -63,8 +67,9 @@ public sealed class ColumnLayout
         if (missing > 0) missing -= Shrink(ref name, ReadableName, missing);
         if (missing > 0)
         {
-            var slack = Resizable.Skip(1).Sum(c => widths[(int)c] - MinOf(c));
-            foreach (var column in Resizable.Skip(1))
+            var narrowed = Resizable.Skip(1).Where(c => IsShown(c, available)).ToList();
+            var slack = narrowed.Sum(c => widths[(int)c] - MinOf(c));
+            foreach (var column in narrowed)
             {
                 var spare = widths[(int)column] - MinOf(column);
                 if (slack > 0) missing -= Shrink(ref widths[(int)column], MinOf(column), Math.Ceiling(missing * spare / slack));
@@ -75,6 +80,14 @@ public sealed class ColumnLayout
         widths[(int)ListColumn.Hint] = Math.Max(MinHint, room - Resizable.Sum(c => widths[(int)c]));
         return widths;
     }
+
+    /// <summary>Whether a list as wide as <paramref name="available"/> has room for the column.</summary>
+    public static bool IsShown(ListColumn column, double available) => column switch
+    {
+        ListColumn.Type => available >= RoomForType,
+        ListColumn.Size => available >= RoomForSize,
+        _ => true,
+    };
 
     private static double Shrink(ref double width, double floor, double by)
     {
@@ -89,13 +102,13 @@ public sealed class ColumnLayout
     /// </summary>
     public void Resize(ListColumn column, double width, double available)
     {
-        if (!Resizable.Contains(column) || !double.IsFinite(width)) return;
+        if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(width)) return;
         var shown = Measure(available);
         var now = shown[(int)column];
         var most = now + Math.Max(0, shown[(int)ListColumn.Hint] - MinHint);
         width = Math.Clamp(Math.Round(width), MinOf(column), Math.Max(MinOf(column), Math.Floor(most)));
         if (width == now) return;
-        foreach (var other in Resizable)
+        foreach (var other in Resizable.Where(c => IsShown(c, available)))
         {
             var wanted = _custom.TryGetValue(other, out var chosen) ? chosen : other == ListColumn.Name ? double.NaN : DefaultOf(other);
             if (wanted != shown[(int)other]) _custom[other] = shown[(int)other];

@@ -35,7 +35,8 @@ public sealed partial class MainViewModel
     [ObservableProperty] private DetailViewModel? _detail;
     [ObservableProperty] private bool _showDetailSingle;
     [ObservableProperty] private bool _showDetailMulti;
-    [ObservableProperty] private bool _showDetailEmpty = true;
+    /// <summary>The panel is there only while something is selected; without it the list has the whole width.</summary>
+    [ObservableProperty] private bool _showDetail;
     [ObservableProperty] private string _multiTitle = string.Empty;
     [ObservableProperty] private string _multiInfo = string.Empty;
 
@@ -63,6 +64,7 @@ public sealed partial class MainViewModel
             }
             if (!SetProperty(ref _selectedFilter, value)) return;
             OnPropertyChanged(nameof(Filter));
+            OnPropertyChanged(nameof(IsFilterChosen));
             RefreshVisibleRows();
         }
     }
@@ -72,6 +74,8 @@ public sealed partial class MainViewModel
         get => _selectedFilter.Filter;
         set => SelectedFilter = Filters.FirstOrDefault(f => f.Filter == value) ?? Filters[0];
     }
+
+    public bool IsFilterChosen => Filter != ModFilter.All;
 
     public IReadOnlyList<ModRowViewModel> SelectedRows => _selectedRows;
 
@@ -172,6 +176,7 @@ public sealed partial class MainViewModel
             _selectedFilter = Filters[0];
             OnPropertyChanged(nameof(SelectedFilter));
             OnPropertyChanged(nameof(Filter));
+            OnPropertyChanged(nameof(IsFilterChosen));
         }
         Filters.Remove(option);
     }
@@ -258,8 +263,7 @@ public sealed partial class MainViewModel
         }
 
         foreach (var option in Filters) option.Count = _allRows.Count(r => InScope(r) && Matches(r, option.Filter, string.Empty));
-        // Inside a group every row would carry the same name.
-        foreach (var row in _allRows) row.ShowGroup = SelectedGroup is null && row.GroupName.Length > 0;
+        ShowGroupNames();
         CountGroups();
         IsFiltered = search.Length > 0 || filter != ModFilter.All || SelectedGroup is not null || HasTagFilter;
         UpdateOrderHint();
@@ -267,6 +271,14 @@ public sealed partial class MainViewModel
         UpdateStatus();
         UpdateSelectionState();
     }
+
+    // Inside a group every row would carry the same name, and beside the panel the names of the mods need the room.
+    private void ShowGroupNames()
+    {
+        foreach (var row in _allRows) row.ShowGroup = SelectedGroup is null && !ShowDetail && row.GroupName.Length > 0;
+    }
+
+    partial void OnShowDetailChanged(bool value) => ShowGroupNames();
 
     /// <summary>What the group and the tags leave of the list; the filters count within it.</summary>
     private bool InScope(ModRowViewModel row) => InSelectedGroup(row) && HasChosenTags(row);
@@ -331,6 +343,10 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>Closes the detail panel.</summary>
+    [RelayCommand]
+    private void ClearSelection() => Selection.Clear();
+
     private void SelectMods(IReadOnlyCollection<Guid> ids)
     {
         _syncingRows = true;
@@ -372,7 +388,7 @@ public sealed partial class MainViewModel
 
         ShowDetailSingle = Detail is not null;
         ShowDetailMulti = rows.Count > 1;
-        ShowDetailEmpty = !ShowDetailSingle && !ShowDetailMulti;
+        ShowDetail = ShowDetailSingle || ShowDetailMulti;
         if (rows.Count > 1)
         {
             MultiTitle = Trf($"选中了 {Texts.Count(rows.Count)} 个 mod");

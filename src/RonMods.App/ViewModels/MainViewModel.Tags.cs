@@ -17,7 +17,6 @@ public sealed partial class MainViewModel
 
     [ObservableProperty] private bool _hasTags;
     [ObservableProperty] private bool _hasTagFilter;
-    [ObservableProperty] private string _tagButtonText = string.Empty;
     [ObservableProperty] private string _tagButtonTip = string.Empty;
 
     /// <summary>Every tag that some mod has, by name.</summary>
@@ -68,7 +67,6 @@ public sealed partial class MainViewModel
         _tagFilterFits = _tagFilter.Count > 0 && fits;
         foreach (var tag in Tags) tag.IsSelected = _tagFilter.Contains(tag.Name);
         HasTagFilter = _tagFilter.Count > 0;
-        TagButtonText = HasTagFilter ? string.Join(" + ", ChosenTags()) : HasTags ? Trf($"标签 {Texts.Count(Tags.Count)}") : Tr("标签");
         TagButtonTip = HasTagFilter ? Trf($"正在看带标签{ChosenTagNames()}的 mod") : HasTags ? Tr("按标签找 mod") : Tr("给 mod 加上标签，以后可以按标签找");
     }
 

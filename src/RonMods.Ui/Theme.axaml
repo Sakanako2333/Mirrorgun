@@ -9,6 +9,133 @@
       <x:Double x:Key="FontTitle">20</x:Double>
       <CornerRadius x:Key="RadiusControl">4</CornerRadius>
       <CornerRadius x:Key="RadiusPanel">6</CornerRadius>
+      <!-- Everything that stands side by side in a row has one of two heights, whatever the font makes of its text. -->
+      <x:Double x:Key="ControlHeight">34</x:Double>
+      <x:Double x:Key="ControlHeightSmall">28</x:Double>
+
+      <!-- Drawn on the 18 x 18 grid of the box, so that it stays where it is put: a stretched shape would go to the top.
+           A little below the middle, where the eye expects it: measured to the pixel in the middle, the long arm makes it look too high. -->
+      <StreamGeometry x:Key="TickMark">M4.5,9.8 L7.6,12.9 L13.5,6.6</StreamGeometry>
+
+      <!-- ===== tick box, the same one in the list, the side bar and the dialogs ===== -->
+      <ControlTheme x:Key="AppCheckBox" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FieldLineBrush}" />
+        <Setter Property="Padding" Value="8,6,0,6" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="Transparent" CornerRadius="{DynamicResource RadiusControl}">
+              <Grid ColumnDefinitions="20,*">
+                <Grid Height="{TemplateBinding MinHeight}" MinHeight="18" VerticalAlignment="Top">
+                  <Border Name="box" Width="18" Height="18" CornerRadius="3" BorderThickness="1.5" BorderBrush="{TemplateBinding BorderBrush}" Background="Transparent"
+                          HorizontalAlignment="Left" VerticalAlignment="Center" />
+                  <Path Name="tick" Width="18" Height="18" Data="{StaticResource TickMark}" Stroke="{DynamicResource OnAccentBrush}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" />
+                </Grid>
+                <ContentPresenter Name="PART_ContentPresenter" Grid.Column="1" RecognizesAccessKey="True" TextElement.Foreground="{TemplateBinding Foreground}"
+                                  Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}"
+                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </Grid>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#box"><Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" /></Style>
+        <Style Selector="^:checked /template/ Border#box">
+          <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="^:checked /template/ Path#tick"><Setter Property="IsVisible" Value="True" /></Style>
+        <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="AppRadioButton" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FieldLineBrush}" />
+        <Setter Property="Padding" Value="8,6,0,6" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="Transparent" CornerRadius="{DynamicResource RadiusControl}">
+              <Grid ColumnDefinitions="20,*">
+                <Grid Height="{TemplateBinding MinHeight}" MinHeight="18" VerticalAlignment="Top">
+                  <Border Name="ring" Width="18" Height="18" CornerRadius="9" BorderThickness="1.5" BorderBrush="{TemplateBinding BorderBrush}" Background="Transparent"
+                          HorizontalAlignment="Left" VerticalAlignment="Center" />
+                  <Ellipse Name="dot" Width="8" Height="8" Margin="5,0,0,0" Fill="{DynamicResource OnAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" />
+                </Grid>
+                <ContentPresenter Name="PART_ContentPresenter" Grid.Column="1" RecognizesAccessKey="True" TextElement.Foreground="{TemplateBinding Foreground}"
+                                  Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}"
+                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </Grid>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#ring"><Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" /></Style>
+        <Style Selector="^:checked /template/ Border#ring">
+          <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="^:checked /template/ Ellipse#dot"><Setter Property="IsVisible" Value="True" /></Style>
+        <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
+      </ControlTheme>
+
+      <!-- ===== scroll bar: a thin thumb without arrows, always there when there is more to see ===== -->
+      <ControlTheme x:Key="ScrollThumb" TargetType="Thumb">
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="Transparent">
+              <Border Name="bar" Background="{DynamicResource TextMutedBrush}" Opacity="0.45" CornerRadius="3" Margin="3" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#bar"><Setter Property="Opacity" Value="0.8" /></Style>
+        <Style Selector="^:pressed /template/ Border#bar"><Setter Property="Opacity" Value="1" /></Style>
+      </ControlTheme>
+      <ControlTheme x:Key="ScrollPage" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template"><ControlTemplate><Border Background="Transparent" /></ControlTemplate></Setter>
+      </ControlTheme>
+      <ControlTheme x:Key="AppScrollBar" TargetType="ScrollBar">
+        <Setter Property="Background" Value="Transparent" />
+        <Style Selector="^:vertical">
+          <Setter Property="Width" Value="12" />
+          <Setter Property="Template">
+            <ControlTemplate>
+              <Border Background="Transparent">
+                <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                       Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}" DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}">
+                  <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}" /></Track.DecreaseButton>
+                  <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}" /></Track.IncreaseButton>
+                  <Thumb Theme="{StaticResource ScrollThumb}" MinHeight="32" />
+                </Track>
+              </Border>
+            </ControlTemplate>
+          </Setter>
+        </Style>
+        <Style Selector="^:horizontal">
+          <Setter Property="Height" Value="12" />
+          <Setter Property="Template">
+            <ControlTemplate>
+              <Border Background="Transparent">
+                <Track Name="PART_Track" Orientation="Horizontal" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                       Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}" DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}">
+                  <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}" /></Track.DecreaseButton>
+                  <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}" /></Track.IncreaseButton>
+                  <Thumb Theme="{StaticResource ScrollThumb}" MinWidth="32" />
+                </Track>
+              </Border>
+            </ControlTemplate>
+          </Setter>
+        </Style>
+      </ControlTheme>
       <!-- The colours of the author's X-Lab: black with lilac, and cool grey with teal. Where its text was too pale on a tinted
            ground (warnings in the light theme), a darker shade of the same hue. -->
       <ResourceDictionary.ThemeDictionaries>
@@ -18,6 +145,8 @@
           <SolidColorBrush x:Key="RaisedBrush" Color="#1E1E21" />
           <SolidColorBrush x:Key="HoverBrush" Color="#29282D" />
           <SolidColorBrush x:Key="LineBrush" Color="#333238" />
+          <!-- Edge of what is typed into or ticked: has to be found without its content, 3:1 on every ground -->
+          <SolidColorBrush x:Key="FieldLineBrush" Color="#74727E" />
           <SolidColorBrush x:Key="TextBrush" Color="#EDEBF5" />
           <SolidColorBrush x:Key="TextMutedBrush" Color="#A8ABB5" />
           <SolidColorBrush x:Key="AccentBrush" Color="#BFA8F0" />
@@ -34,6 +163,7 @@
           <SolidColorBrush x:Key="RaisedBrush" Color="#EFF4F4" />
           <SolidColorBrush x:Key="HoverBrush" Color="#DFE7E8" />
           <SolidColorBrush x:Key="LineBrush" Color="#CDD6D7" />
+          <SolidColorBrush x:Key="FieldLineBrush" Color="#737E82" />
           <SolidColorBrush x:Key="TextBrush" Color="#1F1C29" />
           <SolidColorBrush x:Key="TextMutedBrush" Color="#585D69" />
           <SolidColorBrush x:Key="AccentBrush" Color="#0D5C66" />
@@ -62,8 +192,40 @@
   <Style Selector="Border.panel"><Setter Property="Background" Value="{DynamicResource PanelBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource RadiusPanel}" /></Style>
   <Style Selector="Border.notice"><Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" /><Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" /><Setter Property="Padding" Value="12,8" /></Style>
   <Style Selector="Border.notice.danger"><Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" /></Style>
-  <Style Selector="Button"><Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" /><Setter Property="Padding" Value="12,7" /></Style>
-  <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <!-- Set here and not by type key: a dialog brings a Fluent theme of its own, whose themes would be found first. -->
+  <Style Selector="CheckBox"><Setter Property="Theme" Value="{StaticResource AppCheckBox}" /></Style>
+  <Style Selector="RadioButton"><Setter Property="Theme" Value="{StaticResource AppRadioButton}" /></Style>
+  <Style Selector="ScrollBar"><Setter Property="Theme" Value="{StaticResource AppScrollBar}" /></Style>
+
+  <Style Selector="Button, ToggleButton">
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
+    <Setter Property="Padding" Value="12,2" />
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="Padding" Value="10,2" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox[AcceptsReturn=True]"><Setter Property="VerticalContentAlignment" Value="Top" /><Setter Property="Padding" Value="10,7" /></Style>
+  <Style Selector="ComboBox">
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="Padding" Value="12,2,0,2" />
+  </Style>
+  <!-- As heavy as the arrow on the buttons that open a menu. With a state in the selector, because the template sets these itself. -->
+  <Style Selector="ComboBox:disabled /template/ PathIcon#DropDownGlyph, ComboBox:not(:disabled) /template/ PathIcon#DropDownGlyph">
+    <Setter Property="Data" Value="M6 6h0ZM18 18h0ZM7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6 1.4-1.4Z" />
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+  </Style>
+  <Style Selector="Button.primary"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" /><Setter Property="Opacity" Value="0.88" /></Style>
+  <!-- Fluent draws hovered and pressed buttons with neutral colours; these keep what the button means. -->
+  <Style Selector="Button.primary:not(:disabled) /template/ ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></Style>
   <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></Style>
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter, Button.danger:pressed /template/ ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></Style>
 </Styles>

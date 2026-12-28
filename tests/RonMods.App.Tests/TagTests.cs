@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -45,13 +46,12 @@ public class TagTests
     public Task Several_tags_show_only_the_mods_that_have_all_of_them() => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync();
-        Assert.Equal($"标签 {model.Tags.Count}", model.TagButtonText);
-        Assert.Equal("6 个 mod", Tag(model, "枪械").CountText);
+        Assert.Equal(6, Tag(model, "枪械").Count);
 
         model.ToggleTagFilter(Tag(model, "枪械"));
         Assert.Equal(6, model.Rows.Count);
         Assert.All(model.Rows, r => Assert.Contains("枪械", r.Row.Mod.Tags));
-        Assert.Equal("枪械", model.TagButtonText);
+        Assert.True(Tag(model, "枪械").IsSelected);
         Assert.Equal(6, model.Filters[0].Count);
         Assert.False(model.CanReorder);
         Assert.Contains("“枪械”", model.OrderHint);
@@ -136,7 +136,7 @@ public class TagTests
         _shell.PromptAnswer = " 新地图 ";
         await model.RenameTagCommand.ExecuteAsync(Tag(model, "地图"));
         Assert.Equal("地图", _shell.PromptInitial);
-        Assert.Equal("新地图", model.TagButtonText);
+        Assert.True(Tag(model, "新地图").IsSelected);
         Assert.Equal(2, model.Rows.Count);
         Assert.Empty(_shell.Confirms);
 
@@ -148,7 +148,7 @@ public class TagTests
         Assert.Equal(1, manager.Calls.Count(c => c == "RenameTag"));
         _shell.Confirm = true;
         await model.RenameTagCommand.ExecuteAsync(Tag(model, "新地图"));
-        Assert.Equal("夜战", model.TagButtonText);
+        Assert.True(Tag(model, "夜战").IsSelected);
         Assert.Equal(5, model.Rows.Count);
 
         _shell.Confirms.Clear();
@@ -188,7 +188,6 @@ public class TagTests
     {
         var (model, manager) = await StartAsync(noTags: true);
         Assert.False(model.HasTags);
-        Assert.Equal("标签", model.TagButtonText);
         Assert.False(model.NewTagCommand.CanExecute(null));
         Select(model, "HK416D");
         _shell.PromptAnswer = "  周五  开黑 ";
@@ -236,22 +235,17 @@ public class TagTests
         await Headless.Settle();
     }
 
-    private static IEnumerable<T> InTagList<T>(MainWindow window) where T : Control =>
-        ((Control)((Flyout)window.Find<Button>("TagsButton")!.Flyout!).Content!).GetVisualDescendants().OfType<T>();
+    private static IEnumerable<T> InTagList<T>(MainWindow window) where T : Control => window.Find<ContentControl>("TagList")!.GetVisualDescendants().OfType<T>();
 
     [Fact]
     public Task From_a_tag_to_a_group_that_can_be_exported() => Headless.Run(async () =>
     {
         var window = await OpenAsync();
-        await Click(window, window.Find<Button>("TagsButton")!);
         var tag = Tag(window.Model, "枪械");
-        var box = InTagList<CheckBox>(window).Single(b => b.DataContext == tag);
-        await Click(window, box);
-        Assert.True(box.IsChecked);
-        Assert.True(window.Find<Button>("TagsButton")!.Flyout!.IsOpen);
+        var line = InTagList<ToggleButton>(window).Single(b => b.DataContext == tag);
+        await Click(window, line);
+        Assert.True(line.IsChecked);
         Assert.Equal(6, window.Model.Rows.Count);
-        window.Find<Button>("TagsButton")!.Flyout!.Hide();
-        await Headless.Settle();
 
         window.Find<ListBox>("ModList")!.ContainerFromIndex(0)!.Focus();
         window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
@@ -290,23 +284,6 @@ public class TagTests
         await Headless.Settle();
         await Click(window, menu.Items.OfType<MenuItem>().Single(i => i.CommandParameter == Tag(window.Model, "地图")));
         await Headless.WaitFor(() => window.Model.Detail!.Tags is ["常用", "地图"], "tag added");
-        window.Close();
-    });
-
-    [Fact]
-    public Task Buttons_above_the_list_share_the_room_with_long_names() => Headless.Run(async () =>
-    {
-        var window = await OpenAsync(DemoOptions.Instant with { Groups = 30, FillerMods = 900 });
-        window.Model.ToggleGroupFilter(window.Model.Groups[0]);
-        foreach (var tag in window.Model.Tags.Where(t => t.Name.Length > 3 || t.Name is "夜战" or "常用").ToList()) window.Model.ToggleTagFilter(tag);
-        await Headless.Settle();
-        var boxes = new Control[] { window.Find<ListBox>("FilterList")!, window.Find<Button>("GroupsButton")!, window.Find<Button>("TagsButton")! }
-            .Select(c => (Left: c.TranslatePoint(default, window)!.Value.X, c.Bounds.Width)).ToList();
-        Assert.True(boxes[0].Left + boxes[0].Width <= boxes[1].Left);
-        Assert.True(boxes[1].Left + boxes[1].Width <= boxes[2].Left);
-        var direction = window.Find<Button>("DirectionButton")!;
-        Assert.True(boxes[2].Left + boxes[2].Width <= direction.TranslatePoint(new Point(direction.Bounds.Width, 0), window)!.Value.X + 0.5);
-        Assert.All(boxes.Skip(1), b => Assert.True(b.Width > 60));
         window.Close();
     });
 }

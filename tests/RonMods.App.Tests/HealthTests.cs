@@ -69,14 +69,12 @@ public class HealthTests
     });
 
     [Fact]
-    public Task The_menu_opens_the_report_and_a_suspect_leads_to_its_row() => Headless.Run(async () =>
+    public Task The_button_opens_the_report_and_a_suspect_leads_to_its_row() => Headless.Run(async () =>
     {
         var window = new MainWindow(new DemoManager(DemoOptions.Instant with { Ue4ss = DemoUe4ss.Missing, Unwell = true }), new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();
         await Headless.WaitFor(() => window.Model.State is not null, "start");
-        await Gallery.Open(window, "MoreButton");
-        var entry = Assert.IsType<MenuFlyout>(window.Find<Button>("MoreButton")!.Flyout).Items.OfType<MenuItem>().Single(i => (string?)i.Header == "游戏体检…");
-        entry.Command!.Execute(null);
+        window.Find<Button>("HealthButton")!.Command!.Execute(null);
         await Headless.WaitFor(() => window.OwnedWindows is [HealthWindow { DataContext: HealthViewModel { HasReport: true } }], "report");
         var health = (HealthWindow)window.OwnedWindows[0];
         var report = (HealthViewModel)health.DataContext!;

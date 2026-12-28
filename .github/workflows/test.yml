@@ -27,9 +27,18 @@ env:
 
 jobs:
   suites:
-    name: All suites
+    name: ${{ matrix.suites }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suites:
+          - Deployment
+          - EndToEnd
+          - App Dialogs
+          - Analysis Archives Game Groups Library
+          - Manager Nexus Paks Updates
     steps:
       - run: mkdir -p /c/t /c/b
       - uses: actions/checkout@v7
@@ -39,10 +48,11 @@ jobs:
       - name: Texts
         run: dotnet run --project tools/texts -- check
       - name: Suites
-        run: tools/test.sh
+        timeout-minutes: 30
+        run: tools/test.sh ${{ matrix.suites }}
       - name: Logs of the suites
         if: failure()
-        run: tail -n 60 C:/b/test/logs/*.log
+        run: tail -n 80 C:/b/test/logs/*.log
 
   program:
     name: The real program

@@ -260,6 +260,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (CanReorder != canReorder) CanReorder = canReorder;
 
         ImportCommand.NotifyCanExecuteChanged();
+        MigrateVortexCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
         ReviewPendingCommand.NotifyCanExecuteChanged();
         LaunchCommand.NotifyCanExecuteChanged();

@@ -211,7 +211,7 @@ public sealed partial class ModManager
                 ct.ThrowIfCancellationRequested();
                 op.Mutated = true;
                 var mod = existing is null
-                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, store.Settings.EnableAfterImport)
+                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport)
                     : store.ReplaceMod(existing.Id, staging, analysis.SuggestedVersion, source, files);
                 handedOver = true;
                 import.Committed = true;

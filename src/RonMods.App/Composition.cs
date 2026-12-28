@@ -15,7 +15,7 @@ namespace RonMods.App;
 internal static class Composition
 {
     /// <param name="logins">Null = nothing is downloaded from Nexus.</param>
-    public static IModManager CreateManager(IAppPaths paths, INexusLogins? logins = null)
+    public static IModManager CreateManager(IAppPaths paths, INexusLogins? logins = null, IModStore? store = null)
     {
         var priority = new PakPriority();
         return new ModManager(
@@ -27,7 +27,7 @@ internal static class Composition
             priority,
             new ConflictDetector(priority),
             new LoadOrderPlanner(priority),
-            new ModStore(paths),
+            store ?? new ModStore(paths),
             new DeploymentEngineFactory(Path.Combine(paths.DataRoot, "deploy")),
             new GroupStore(paths),
             new ModPackService(),

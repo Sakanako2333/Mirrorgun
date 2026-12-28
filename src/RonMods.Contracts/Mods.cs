@@ -244,4 +244,7 @@ public sealed record AppSettings
 
     /// <summary>The library folder the player wants to keep where it is; asked about once.</summary>
     public string? LibraryStaysAt { get; init; }
+
+    /// <summary>Names the records of Vortex that the player no longer cares about, e.g. after uninstalling it without a purge. A new deployment has others.</summary>
+    public string? IgnoredVortexRecords { get; init; }
 }

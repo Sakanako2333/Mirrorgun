@@ -204,6 +204,23 @@ public class NexusTests
         Assert.Equal(5, _shell.Errors.Count);
     });
 
+    /// <summary>Only while the links really come here; elsewhere the player would wait for a file that went to another program.</summary>
+    [Theory]
+    [InlineData(null, "?tab=files&file_id=34671", "拖进")]
+    [InlineData(false, "?tab=files&file_id=34671", "拖进")]
+    [InlineData(true, "?tab=files&file_id=34671&nmm=1", "Mod Manager Download")]
+    public Task The_page_offers_the_download_that_comes_here(bool? taken, string address, string told) => Headless.Run(async () =>
+    {
+        var manager = new HookedManager();
+        using var model = new MainViewModel(manager, _shell, isDirectory: _ => false) { TakesNexusLinks = taken is { } on ? () => on : null };
+        await model.StartAsync();
+        await model.AutoCheck;
+        Select(model, "MK18");
+        await model.OpenSelectedPageCommand.ExecuteAsync(null);
+        Assert.Equal("https://www.nexusmods.com/readyornot/mods/3467" + address, Assert.Single(_shell.Opened).AbsoluteUri);
+        Assert.Contains(told, model.ResultText);
+    });
+
     [Fact]
     public Task Browser_that_does_not_open_leaves_the_address_to_copy() => Headless.Run(async () =>
     {

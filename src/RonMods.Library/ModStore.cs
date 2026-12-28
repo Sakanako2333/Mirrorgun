@@ -179,6 +179,7 @@ public sealed partial class ModStore : IModStore, IDisposable
                 ColumnWidths = settingsFile.ColumnWidths,
                 AutoUpdate = settingsFile.AutoUpdate ?? true,
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
+                IgnoredVortexRecords = settingsFile.IgnoredVortexRecords,
             };
             if (settings.LibraryRoot is not null && !Path.IsPathFullyQualified(settings.LibraryRoot))
             {
@@ -785,6 +786,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             ColumnWidths = settings.ColumnWidths is { } widths ? new Dictionary<string, double>(widths) : null,
             AutoUpdate = settings.AutoUpdate,
             LibraryStaysAt = settings.LibraryStaysAt,
+            IgnoredVortexRecords = settings.IgnoredVortexRecords,
             LibraryId = _libraryId,
             Extra = _settingsExtra,
         };

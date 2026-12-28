@@ -850,5 +850,18 @@
  "顺序已经调整，点“应用”后在游戏里生效。想换回来，点上方的“{0}”，再选“撤销自动排序”。": "The order has changed. Click “Apply” to use it in the game. To go back, click “{0}” above and choose “Undo sorting”.",
  "没有撤销成功": "Undo failed",
  "已经换回排序之前的顺序。": "The order is back to what it was before sorting.",
-  "测试版用不了浏览器里的登录，要另外设置你的 Nexus 个人密钥：在 Nexus 账号设置的 API 页面复制它，存到 Windows 的用户环境变量 {0}，再到网页上点一次“Mod Manager Download”。": "This testing build cannot use the login of your browser. It needs your personal Nexus key: copy it from the API page of your Nexus account settings, save it in the Windows user environment variable {0}, then press “Mod Manager Download” on the web page again."
+  "测试版用不了浏览器里的登录，要另外设置你的 Nexus 个人密钥：在 Nexus 账号设置的 API 页面复制它，存到 Windows 的用户环境变量 {0}，再到网页上点一次“Mod Manager Download”。": "This testing build cannot use the login of your browser. It needs your personal Nexus key: copy it from the API page of your Nexus account settings, save it in the Windows user environment variable {0}, then press “Mod Manager Download” on the web page again.",
+  "在 Vortex 里清除部署后才能应用": "Purge in Vortex before you can apply",
+  "还能打开 Vortex 的话，请不要在这里解除：在 Vortex 里清除部署（Purge），回来就会自动解锁。\n\n只有已经卸载了 Vortex、没法清除时才需要解除。Vortex 装的文件会留在游戏里，可能和你启用的 mod 重复；被它替换的游戏原文件，要在 Steam 里验证游戏文件才能换回来。\n\nVortex 再次部署时会重新锁定。": "If you can still open Vortex, do not unlock here: purge in Vortex and come back, and it unlocks by itself.\n\nUnlocking is only for when Vortex is uninstalled and cannot purge any more. The files it installed stay in the game and may duplicate mods you enable. To get back game files it replaced, verify the game files in Steam.\n\nIt locks again when Vortex deploys again.",
+  "解除锁定": "Unlock",
+  "没有解除": "Not unlocked",
+  "已解除锁定，可以应用了。": "Unlocked. You can apply now.",
+  "没有启动游戏": "The game was not started",
+  "启动前要先应用改动，但 Vortex 装的 mod 还在游戏里，现在不能应用。\n请先在 Vortex 里清除部署（Purge）。想接着用 Vortex 的 mod 玩，请从 Vortex 或 Steam 启动游戏。": "The changes have to be applied before the start, but mods from Vortex are still in the game, so nothing can be applied now.\nPurge in Vortex first. To play with the mods from Vortex, start the game from Vortex or Steam.",
+  "Vortex 装的 mod 还在游戏里，“应用”已锁住": "Mods from Vortex are in the game, “Apply” is locked",
+  "想改用 Mirrorgun：先迁移，再到 Vortex 里清除部署（Purge），回到这个窗口就会自动解锁。继续用 Vortex 的话，这里不用管。": "To switch to Mirrorgun: migrate first, then purge in Vortex. It unlocks by itself when you come back to this window. If you stay with Vortex, there is nothing to do here.",
+  "已经卸载了 Vortex？": "Vortex is uninstalled?",
+  "重新检查": "Check again",
+  "清除部署以后没有自动解锁，就点这里（F5）": "Click here if it did not unlock by itself after the purge (F5)",
+  "下载页已经在浏览器里打开。用“Mod Manager Download”下载，文件会直接到这里来。": "The download page is open in the browser. Use “Mod Manager Download” there and the file comes straight here."
 }

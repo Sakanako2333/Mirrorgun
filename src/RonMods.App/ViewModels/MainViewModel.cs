@@ -158,6 +158,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CanMoveLibrary = state.LibraryMove is not null;
         SyncTheme(state.Settings.Theme);
         SyncView(state.Settings);
+        SyncVortex(state);
         SyncNotices(state);
         SyncProfiles(state);
         UpdatePending(state);

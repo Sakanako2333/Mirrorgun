@@ -24,6 +24,7 @@ internal sealed class SettingsFile
     [JsonPropertyName("theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Theme { get; set; }
     [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
+    [JsonPropertyName("ignoredVortexRecords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? IgnoredVortexRecords { get; set; }
     /// <summary>Id from the marker file of the library at <see cref="LibraryRoot"/> (or at the default place).</summary>
     [JsonPropertyName("libraryId")] public Guid? LibraryId { get; set; }
 

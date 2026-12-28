@@ -383,7 +383,7 @@ public sealed partial class MainViewModel
 
     // ---- apply, launch, restore -----------------------------------------------------------------------------
 
-    private bool CanApply() => CanEdit && HasPending;
+    private bool CanApply() => CanEdit && HasPending && !IsVortexLocked;
 
     /// <summary>
     /// Replacing a file that belongs to the game, or writing over a file that changed behind our back, is never done
@@ -447,6 +447,11 @@ public sealed partial class MainViewModel
         var changed = false;
         while (State is { Game: not null } state)
         {
+            if (IsVortexLocked && state.Preview.NeedsApply)
+            {
+                await _shell.ShowErrorAsync(Tr("没有启动游戏"), Tr("启动前要先应用改动，但 Vortex 装的 mod 还在游戏里，现在不能应用。\n请先在 Vortex 里清除部署（Purge）。想接着用 Vortex 的 mod 玩，请从 Vortex 或 Steam 启动游戏。"));
+                return;
+            }
             if (!await ConfirmBlockedAsync(state)) return;
             var pending = state.Preview.NeedsApply;
             if (pending && (changed || NeedsReview(state.Preview)))

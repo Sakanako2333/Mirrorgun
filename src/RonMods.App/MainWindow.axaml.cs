@@ -36,7 +36,7 @@ public sealed partial class MainWindow : Window
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
         IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log?.Folder, nexus?.Links);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
-        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true };
+        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true, TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn };
         _nexus = nexus;
         _model.RestartRequested += Close;
         _model.BringIntoViewRequested += BringIntoView;
@@ -55,6 +55,7 @@ public sealed partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnFilesDragged);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropOverlay.IsVisible = false);
         AddHandler(DragDrop.DropEvent, OnFilesDropped);
+        Activated += async (_, _) => await _model.LookForPurgeAsync();
         InitializeRowDrag();
         InitializeDirection();
         InitializeGroups();

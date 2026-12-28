@@ -8,6 +8,9 @@ public sealed partial class MainViewModel
     /// <summary>Another program receives the links now; told once.</summary>
     public bool NexusLinksWereTaken { get; init; }
 
+    /// <summary>Whether "Mod Manager Download" comes here right now. Null in ordinary builds.</summary>
+    public Func<bool>? TakesNexusLinks { get; init; }
+
     private readonly Queue<string> _links = new();
     private bool _takingLinks;
 

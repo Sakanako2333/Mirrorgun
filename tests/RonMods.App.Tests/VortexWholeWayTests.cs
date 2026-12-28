@@ -132,7 +132,9 @@ public sealed class VortexWholeWayTests : IDisposable
         Assert.Equal([], Look().DifferencesFrom(vanilla, compareFolders: false));
         Assert.Equal([], LookAtVortex().Where(IsMod).DifferencesFrom(staged));
 
-        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.True(model.IsVortexLocked);
+        await model.LookForPurgeAsync();
+        Assert.False(model.IsVortexLocked);
         Assert.DoesNotContain(model.State.Environment.Findings, f => f.Kind == EnvironmentFindingKind.VortexManaged);
         await Enable(manager, model);
         await model.ApplyCommand.ExecuteAsync(null);
@@ -161,6 +163,22 @@ public sealed class VortexWholeWayTests : IDisposable
         using var _ = model;
         await model.MigrateVortexCommand.ExecuteAsync(null);
         await Enable(manager, model);
+        // Locked, whatever way is tried.
+        Assert.True(model.HasPending || method.StartsWith("symlink", StringComparison.Ordinal));
+        Assert.False(model.ApplyCommand.CanExecute(null));
+        Assert.False(model.ReviewPendingCommand.CanExecute(null));
+        if (model.HasPending)
+        {
+            await model.LaunchCommand.ExecuteAsync(null);
+            Assert.Contains("Vortex", Assert.Single(shell.Errors).Message);
+            shell.Errors.Clear();
+        }
+        await model.LookForPurgeAsync();
+        Assert.True(model.IsVortexLocked);
+        Assert.Equal([], Look().DifferencesFrom(deployed));
+
+        await model.IgnoreVortexCommand.ExecuteAsync(null);
+        Assert.False(model.IsVortexLocked);
         // Nothing is written through a link.
         var links = method.StartsWith("symlink", StringComparison.Ordinal);
         Assert.Equal(!links, model.ApplyCommand.CanExecute(null));
@@ -179,6 +197,35 @@ public sealed class VortexWholeWayTests : IDisposable
 
         await model.RestoreAllCommand.ExecuteAsync(null);
         Assert.Equal([], Look().DifferencesFrom(vanilla, compareFolders: false));
+    });
+
+    [Fact]
+    public Task The_lock_stays_open_until_Vortex_deploys_again() => Headless.Run(async () =>
+    {
+        var vortex = Vortex("hardlink_activator");
+        vortex.Deploy();
+        var (model, _, shell) = await OpenAsync();
+        using (model)
+        {
+            Assert.True(model.IsVortexLocked);
+            Assert.DoesNotContain(model.Notices, n => n.Text.Contains("Vortex", StringComparison.Ordinal));
+            shell.Confirm = false;
+            await model.IgnoreVortexCommand.ExecuteAsync(null);
+            Assert.True(model.IsVortexLocked);
+            shell.Confirm = true;
+            await model.IgnoreVortexCommand.ExecuteAsync(null);
+            Assert.False(model.IsVortexLocked);
+            Assert.Contains(model.Notices, n => n.Text.Contains("Vortex", StringComparison.Ordinal));
+        }
+        (model, _, _) = await OpenAsync();
+        using (model)
+        {
+            Assert.False(model.IsVortexLocked);
+            vortex.Purge();
+            vortex.Deploy();
+            await model.RefreshCommand.ExecuteAsync(null);
+            Assert.True(model.IsVortexLocked);
+        }
     });
 
     private static bool IsMod(string key) => !key.EndsWith("__vortex_staging_folder", StringComparison.Ordinal) && !key.Contains("vortex.deployment", StringComparison.Ordinal);

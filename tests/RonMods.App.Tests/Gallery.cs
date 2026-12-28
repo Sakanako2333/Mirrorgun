@@ -193,6 +193,10 @@ internal static class Gallery
             w.Model.Notices[0].Links[0].Command.Execute(null);
             return Task.CompletedTask;
         });
+        static Contracts.ManagerState WithVortex(Contracts.ManagerState s) => s with { Environment = s.Environment with { Findings = [.. s.Environment.Findings, new(Contracts.EnvironmentFindingKind.VortexManaged, Contracts.IssueSeverity.Warning, "", ["vortex.deployment.json"])] } };
+        yield return new("vortex-1000", Small, Both, instant, Adjust: WithVortex);
+        yield return new("vortex-1440", Large, Both, instant, w => Select(w, "LSPD SWAT"), Adjust: WithVortex);
+        yield return new("vortex-empty-1000", Small, Light, instant, Adjust: s => WithVortex(s) with { Mods = [] });
         yield return new("unreachable-1000", Small, Both, instant with { GameUnreachable = true }, w => Select(w, "HK416D"));
         yield return new("unreachable-1440", Large, Dark, instant with { GameUnreachable = true }, w => { w.Model.DismissAllNoticesCommand.Execute(null); return Task.CompletedTask; });
         yield return new("reset-menu-1000", Small, Dark, instant, w => Open(w, "MoreButton"));

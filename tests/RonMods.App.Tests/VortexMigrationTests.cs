@@ -37,6 +37,49 @@ public sealed class VortexMigrationTests : IDisposable
         new([new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", paths)], []);
 
     [Fact]
+    public void Missing_files_skip_the_whole_source_across_manifests_only_once()
+    {
+        Write("a.pak", "first");
+        Write("b.pak", "second");
+        var a = Write(Manifest, """{"files":[{"source":"A","relPath":"a.pak"},{"source":"B","relPath":"b.pak"}]}""");
+        var b = Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"lost.bank"},{"source":"A","relPath":"missing.mp4"}]}""");
+        var scan = VortexMigration.Scan(Game, Report(a, b), Ct);
+        Assert.Equal("B", Assert.Single(scan.Packages).Source);
+        Assert.Contains("lost.bank", Assert.Single(scan.Unusable).Reason);
+        Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"lost.bank"},{"source":"A","relPath":"../a.pak"}]}""");
+        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(a, b), Ct));
+    }
+
+    [Theory]
+    [InlineData(-1000, true)]
+    [InlineData(-999, false)]
+    [InlineData(0, false)]
+    [InlineData(999, false)]
+    [InlineData(1000, true)]
+    public void Checks_both_sides_of_the_one_second_tolerance(int delta, bool changed)
+    {
+        Write("mod.pak", "mod");
+        var audio = Write("audio.bank", "audio");
+        File.SetLastWriteTimeUtc(audio, DateTime.UnixEpoch.AddDays(20000));
+        var time = new DateTimeOffset(File.GetLastWriteTimeUtc(audio)).ToUnixTimeMilliseconds() + delta;
+        var path = Write(Manifest, JsonSerializer.Serialize(new
+        {
+            files = new object[] { new { source = "A", relPath = "mod.pak" }, new { source = "A", relPath = "audio.bank", time } }
+        }));
+        var scan = VortexMigration.Scan(Game, Report(path), Ct);
+        if (changed)
+        {
+            Assert.Empty(scan.Packages);
+            Assert.Equal("A", Assert.Single(scan.Unusable).Source);
+        }
+        else
+        {
+            Assert.Empty(scan.Unusable);
+            Assert.Equal(2, Assert.Single(scan.Packages).Files.Count);
+        }
+    }
+
+    [Fact]
     public Task Import_copies_only_deployed_files_and_leaves_existing_mods_alone() => Headless.Run(async () =>
     {
         var paths = new Paths(Root);

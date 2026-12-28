@@ -196,6 +196,7 @@ public sealed record AppSettings
     public Guid? ActiveProfileId { get; init; }
     /// <summary>Steam build id seen at the last successful deploy; used to warn after a game update.</summary>
     public string? LastDeployedBuildId { get; init; }
+    public bool VortexCompatibility { get; init; }
     public bool EnableAfterImport { get; init; } = true;
 
     /// <summary>

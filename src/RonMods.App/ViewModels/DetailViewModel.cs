@@ -38,6 +38,13 @@ public sealed partial class ConflictViewModel : ObservableObject
         MoveBelowWinnerCommand = new AsyncRelayCommand(() => WinnerId is { } id ? moveBelow(id) : Task.CompletedTask, () => CanMoveBelowWinner);
     }
 
+    internal void ShowShared(bool sortable)
+    {
+        Advice = Tr("冲突结果根据暂存文件估算，实际覆盖关系请在 Vortex 中确认。");
+        CanMoveBelowWinner &= sortable;
+        MoveBelowWinnerCommand.NotifyCanExecuteChanged();
+    }
+
     public string Key { get; }
     public Guid? WinnerId { get; private set; }
     public IAsyncRelayCommand MoveBelowWinnerCommand { get; }
@@ -182,6 +189,7 @@ public sealed partial class DetailViewModel : ObservableObject
     internal void Update(ManagerState state, ModRow row, bool enabled, RowStatus status, string? group, bool highestFirst = false)
     {
         var mod = row.Mod;
+        External = false;
         Name = mod.Name;
         Summary = $"{Texts.Kinds(mod)} · {Texts.Size(mod.TotalSize)}";
         var skipped = enabled ? state.Preview.Skipped.Where(s => s.ModId == mod.Id).ToList() : [];
@@ -256,13 +264,35 @@ public sealed partial class DetailViewModel : ObservableObject
         ConflictsHeader = target.Count == 0 ? string.Empty : wanted.All(c => c.Kind == ConflictKind.Patch) ? Tr("补丁") : Trf($"冲突（{target.Count}）");
     }
 
+    [ObservableProperty] private bool _external;
+
+    internal void UpdateShared(ModPackage mod, VortexMod? external, UpdateInfo? update, Func<Guid, bool> sortable)
+    {
+        External = mod.Files.Count == 0;
+        foreach (var conflict in Conflicts)
+            conflict.ShowShared(external?.Sortable == true && conflict.WinnerId is Guid id && sortable(id));
+        if (external != null)
+        {
+            HasScript = HasRonbank = HasReShade = false;
+            Files = mod.Files.GroupBy(f => f.Kind).Select(g => new DetailFile(
+                Trf($"{Texts.Count(g.Count())} 个{Texts.Kind(g.Key)}文件"), Texts.Size(g.Sum(f => f.Size)),
+                Tr("Vortex 暂存文件"), NameList(g.Select(f => f.LibraryPath)), true)).ToList();
+        }
+        StateLine = external?.Status ?? Tr("尚未安装，勾选后安装。");
+        if (External) Summary = mod.Version ?? Tr("模组");
+        var facts = BuildFacts(mod).ToList();
+        if (!string.IsNullOrWhiteSpace(external?.Author)) facts.Insert(0, new(Tr("作者"), external.Author));
+        Facts = facts;
+        Nexus = NexusInfo.Of(mod, update);
+    }
+
     internal static IReadOnlyList<DetailFact> BuildFacts(ModPackage mod)
     {
         var facts = new List<DetailFact>();
         var version = mod.Version ?? mod.Source.NexusVersion;
         if (!string.IsNullOrWhiteSpace(version)) facts.Add(new DetailFact(Tr("版本"), version));
         if (!string.IsNullOrWhiteSpace(mod.Source.OriginalFileName)) facts.Add(new DetailFact(Tr("来源文件"), mod.Source.OriginalFileName));
-        facts.Add(new DetailFact(Tr("导入时间"), mod.ImportedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
+        if (mod.ImportedAt != default) facts.Add(new DetailFact(Tr("导入时间"), mod.ImportedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
         return facts;
     }
 

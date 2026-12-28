@@ -168,6 +168,6 @@ internal sealed class FakeShell : IShell
     public Task<string?> PromptAsync(string title, string label, string initial, string confirmText, Func<string, string?> validate)
     { PromptInitial = initial; PromptRule = validate; return Task.FromResult(PromptAnswer); }
     public Task ShowErrorAsync(string title, string message) { Errors.Add((title, message)); return Task.CompletedTask; }
-    public Task<IReadOnlyList<string>> PickImportFilesAsync() => Task.FromResult(Picked);
+    public Task<IReadOnlyList<string>> PickImportFilesAsync(bool vortex = false) => Task.FromResult(Picked);
     public Task<string?> PickGameFolderAsync() => Task.FromResult(GameFolder);
 }

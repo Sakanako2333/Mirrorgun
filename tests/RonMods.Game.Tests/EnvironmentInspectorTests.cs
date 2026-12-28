@@ -251,6 +251,9 @@ public sealed class EnvironmentInspectorTests : IDisposable
 
         var finding = Assert.Single(report.Findings);
         Assert.Equal(EnvironmentFindingKind.VortexManaged, finding.Kind);
+        Assert.Contains("Mirrorgun-Bridge.zip", finding.Message);
+        Assert.Contains(Language.IsEnglish ? "Enable Vortex compatibility" : "启用 Vortex 兼容", finding.Message);
+        Assert.Contains("Purge", finding.Message);
         Assert.Equal(IssueSeverity.Warning, finding.Severity);
         Assert.Equal(
             new[] { inPaks, inMods, inBinaries, inSaves, inRoot }.Order(StringComparer.Ordinal),

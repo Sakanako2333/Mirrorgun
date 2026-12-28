@@ -112,7 +112,7 @@ public sealed partial class MainViewModel
             if (rows.Count == 0) return;
             var label = rows.Count == 1 ? Trf($"给“{rows[0].Name}”加的标签") : Trf($"给选中的 {Texts.Count(rows.Count)} 个 mod 加的标签");
             if (await _shell.PromptAsync(Tr("新建标签"), label, string.Empty, Tr("加上"), ValidateTag) is not { } text || ModTags.Clean(text) is not { } tag) return;
-            if (await GuardAsync(Tr("没有加上标签"), () => _manager.AddTagAsync(rows.Select(r => r.Id).ToList(), tag))) ResultText = SaidTagged(rows, tag);
+            if (await GuardAsync(Tr("没有加上标签"), () => UsingVortex ? _catalog!.AddTagAsync(rows.Select(r => r.Id).ToList(), tag) : _manager.AddTagAsync(rows.Select(r => r.Id).ToList(), tag))) ResultText = SaidTagged(rows, tag);
         });
     }
 
@@ -127,7 +127,7 @@ public sealed partial class MainViewModel
             return;
         }
         var (rows, name) = (_selectedRows.Where(r => !HasTag(r, tag.Name)).ToList(), tag.Name);
-        if (rows.Count > 0 && await RunLightAsync(() => _manager.AddTagAsync(rows.Select(r => r.Id).ToList(), name), Tr("没有加上标签"))) ResultText = SaidTagged(rows, name);
+        if (rows.Count > 0 && await RunLightAsync(() => UsingVortex ? _catalog!.AddTagAsync(rows.Select(r => r.Id).ToList(), name) : _manager.AddTagAsync(rows.Select(r => r.Id).ToList(), name), Tr("没有加上标签"))) ResultText = SaidTagged(rows, name);
     }
 
     [RelayCommand(CanExecute = nameof(CanChangeSelected))]
@@ -135,14 +135,14 @@ public sealed partial class MainViewModel
     {
         if (tag is null) return;
         var rows = _selectedRows.Where(r => HasTag(r, tag)).ToList();
-        if (rows.Count > 0 && await RunLightAsync(() => _manager.RemoveTagAsync(rows.Select(r => r.Id).ToList(), tag), Tr("没有去掉标签")))
+        if (rows.Count > 0 && await RunLightAsync(() => UsingVortex ? _catalog!.RemoveTagAsync(rows.Select(r => r.Id).ToList(), tag) : _manager.RemoveTagAsync(rows.Select(r => r.Id).ToList(), tag), Tr("没有去掉标签")))
             ResultText = rows.Count == 1 ? Trf($"已从“{rows[0].Name}”去掉标签“{tag}”。") : Trf($"已从 {Texts.Count(rows.Count)} 个 mod 去掉标签“{tag}”。");
     }
 
     private static string SaidTagged(List<ModRowViewModel> rows, string tag) =>
         rows.Count == 1 ? Trf($"已给“{rows[0].Name}”加上标签“{tag}”。") : Trf($"已给 {Texts.Count(rows.Count)} 个 mod 加上标签“{tag}”。");
 
-    private bool CanChangeTag(TagViewModel? tag) => CanEdit;
+    private bool CanChangeTag(TagViewModel? tag) => CanManage;
 
     [RelayCommand(CanExecute = nameof(CanChangeTag))]
     private Task RenameTagAsync(TagViewModel? tag)
@@ -160,7 +160,7 @@ public sealed partial class MainViewModel
                 if (!await _shell.ConfirmAsync(Tr("合并标签"), message, Tr("合并"), destructive: false)) return;
             }
             _renamingTag = (old, name);
-            try { await GuardAsync(Tr("没有重命名成功"), () => _manager.RenameTagAsync(old, name)); }
+            try { await GuardAsync(Tr("没有重命名成功"), () => UsingVortex ? _catalog!.RenameTagAsync(old, name) : _manager.RenameTagAsync(old, name)); }
             finally { _renamingTag = null; }
         });
     }
@@ -175,7 +175,7 @@ public sealed partial class MainViewModel
             var name = tag.Name;
             var message = Trf($"删除标签“{name}”？\n会从 {Texts.Count(tag.Count)} 个 mod 上去掉它。mod 不会被删除，启用状态、顺序和分组也不变。");
             if (!await _shell.ConfirmAsync(Tr("删除标签"), message, Tr("删除"), destructive: true)) return;
-            if (await GuardAsync(Tr("没有删除成功"), () => _manager.DeleteTagAsync(name))) ResultText = Trf($"已删除标签“{name}”，mod 都还在。");
+            if (await GuardAsync(Tr("没有删除成功"), () => UsingVortex ? _catalog!.DeleteTagAsync(name) : _manager.DeleteTagAsync(name))) ResultText = Trf($"已删除标签“{name}”，mod 都还在。");
         });
     }
 

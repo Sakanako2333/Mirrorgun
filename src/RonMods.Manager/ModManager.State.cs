@@ -195,6 +195,7 @@ public sealed partial class ModManager
         return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
         {
+            CanDelegateDeployment = managed is { Count: 0 } && environment is not null && !libraryMissing,
             Groups = BuildGroups(byId, active),
             Updates = CurrentUpdates(mods),
             SetAside = setAside,

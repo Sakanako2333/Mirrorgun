@@ -56,7 +56,8 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+      <TextBlock Grid.Column="0" Text="{Binding VortexProfile}" Classes="section" VerticalAlignment="Center" MaxWidth="240" TextTrimming="CharacterEllipsis" IsVisible="{Binding UsingVortex}" />
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" IsVisible="{Binding !UsingVortex}">
         <TextBlock Name="ProfileLabel" Text="{l:Tr '方案'}" Classes="muted" VerticalAlignment="Center" />
         <ComboBox Name="ProfileBox"
                   ItemsSource="{Binding Profiles}"
@@ -115,7 +116,7 @@
               <TextBlock Text="{l:Tr '导入…'}" />
             </StackPanel>
           </Button>
-          <Button Name="ImportMenuButton" IsEnabled="{Binding CanEdit}" CornerRadius="0,4,4,0" Margin="-1,0,0,0" Padding="8,7" VerticalAlignment="Stretch"
+          <Button Name="ImportMenuButton" IsVisible="{Binding !UsingVortex}" IsEnabled="{Binding CanEdit}" CornerRadius="0,4,4,0" Margin="-1,0,0,0" Padding="8,7" VerticalAlignment="Stretch"
                   AutomationProperties.Name="{l:Tr '其他导入方式'}" ToolTip.Tip="{l:Tr '其他导入方式'}">
             <Path Classes="icon strong" Data="{StaticResource IconChevronDown}" Width="10" Height="10" />
             <Button.Flyout>
@@ -152,7 +153,9 @@
             </MenuFlyout>
           </Button.Flyout>
         </Button>
-        <Button Name="LaunchButton" Classes="primary" Command="{Binding LaunchCommand}"
+        <Button Classes="primary" Content="{l:Tr '启动游戏'}" Command="{Binding LaunchCommand}" IsVisible="{Binding UsingVortex}"
+                ToolTip.Tip="{l:Tr '通过 Steam 启动游戏。请先确认 Vortex 已完成部署。'}" />
+        <Button Name="LaunchButton" IsVisible="{Binding !UsingVortex}" Classes="primary" Command="{Binding LaunchCommand}"
                 ToolTip.Tip="{l:Tr '先应用还没应用的改动，再通过 Steam 启动游戏'}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Path Classes="icon onaccent" Data="{StaticResource IconPlay}" Width="12" Height="12" />
@@ -263,13 +266,19 @@
         <TextBlock Classes="caption" Text="{l:Tr '选好之前不会改动任何文件。'}" />
       </StackPanel>
 
+      <StackPanel IsVisible="{Binding ShowDisconnected}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
+        <TextBlock Classes="title" Text="{l:Tr '未连接到 Vortex'}" />
+        <TextBlock TextWrapping="Wrap" Classes="muted" Text="{Binding VortexHint}" />
+        <Button Content="{l:Tr '刷新'}" Command="{Binding RefreshCommand}" />
+      </StackPanel>
+
       <!-- No mods yet -->
       <StackPanel IsVisible="{Binding ShowNoMods}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
         <TextBlock Classes="title" Text="{l:Tr '还没有 mod'}" />
         <TextBlock TextWrapping="Wrap" Classes="muted"
                    Text="{l:Tr '把下载好的压缩包（zip、7z、rar）或 pak 文件拖进这个窗口，也可以点下面的按钮来选。'}" />
         <Button Name="EmptyImportButton" Classes="primary" Content="{l:Tr '导入 mod…'}" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
-        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '导入只是放进 mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
+        <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !UsingVortex}" Text="{l:Tr '导入只是放进 mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
       </StackPanel>
 
       <!-- The game folder is known, but cannot be read. The list below stays, for looking only -->
@@ -584,8 +593,8 @@
               <WrapPanel ItemSpacing="6" LineSpacing="8">
                 <Button Classes="small" Content="{l:Tr '启用'}" Command="{Binding EnableSelectedCommand}" />
                 <Button Classes="small" Content="{l:Tr '停用'}" Command="{Binding DisableSelectedCommand}" />
-                <Button Classes="small" Name="MultiGroupButton" Content="{l:Tr '分组'}" IsEnabled="{Binding CanEdit}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
-                <Button Classes="small" Name="MultiTagButton" Content="{l:Tr '标签'}" IsEnabled="{Binding CanEdit}" Click="OnTagMenuClick" ToolTip.Tip="{l:Tr '加上或去掉标签'}" />
+                <Button Classes="small" Name="MultiGroupButton" Content="{l:Tr '分组'}" IsEnabled="{Binding CanManage}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
+                <Button Classes="small" Name="MultiTagButton" Content="{l:Tr '标签'}" IsEnabled="{Binding CanManage}" Click="OnTagMenuClick" ToolTip.Tip="{l:Tr '加上或去掉标签'}" />
                 <Button Classes="small danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
               </WrapPanel>
               <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '空格键：一起启用或停用。Delete 键：移除。'}" />
@@ -620,7 +629,7 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                       <Button Name="DetailTagButton" Classes="link small" Content="{l:Tr '加标签'}" Margin="-6,0,0,0" VerticalAlignment="Bottom" Click="OnTagMenuClick"
-                              IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}" />
+                              IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanManage}" />
                     </WrapPanel>
                   </StackPanel>
 
@@ -707,7 +716,7 @@
                     </ItemsControl>
                   </StackPanel>
 
-                  <StackPanel Spacing="8">
+                  <StackPanel Spacing="8" IsVisible="{Binding !External}">
                     <TextBlock Classes="label" Text="{l:Tr '文件和去向'}" />
                     <ItemsControl ItemsSource="{Binding Files}">
                       <ItemsControl.ItemsPanel>
@@ -780,7 +789,7 @@
                     </ItemsControl>
                   </StackPanel>
 
-                  <StackPanel Spacing="8">
+                  <StackPanel Spacing="8" IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanManage}">
                     <TextBlock Name="NotesLabel" Classes="label" Text="{l:Tr '备注'}" />
                     <TextBox Name="NotesBox" Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140"
                              PlaceholderText="{l:Tr '写给自己看的，离开输入框时自动保存'}"
@@ -793,7 +802,7 @@
               <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Button Classes="small" Content="{l:Tr '重命名…'}" Command="{Binding RenameSelectedCommand}" />
-                  <Button Name="DetailGroupButton" Classes="small" Content="{l:Tr '分组'}" IsEnabled="{Binding CanEdit}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
+                  <Button Name="DetailGroupButton" Classes="small" Content="{l:Tr '分组'}" IsEnabled="{Binding CanManage}" Click="OnGroupMenuClick" ToolTip.Tip="{l:Tr '加入分组、新建分组或移出分组'}" />
                   <Button Classes="small danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
                 </StackPanel>
               </Border>

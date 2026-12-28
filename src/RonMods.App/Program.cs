@@ -52,7 +52,7 @@ internal static class Program
         var paths = new AppPaths();
         ThemeChoice.Show(ModStore.ReadTheme(paths.DataRoot));
         _log = ActivityLog.Open(paths.DataRoot);
-        var window = new MainWindow(Composition.CreateManager(paths), new Dialogs.Dialogs(), null, _log, _updates);
+        var window = new MainWindow(Composition.CreateManager(paths), new Dialogs.Dialogs(), null, _log, _updates, VortexClient.Local(), new GameLocator(paths).Launch);
         window.Opened += (_, _) => _swap?.SayHello();
         return window;
     }

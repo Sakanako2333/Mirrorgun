@@ -78,7 +78,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
 
             InspectModIoOutsideTheGame(hasLocal);
             ReportModIo();
-            InspectVortex(hasGame, hasLocal);
+            InspectVortex(hasGame, hasLocal, settings.VortexCompatibility);
             ReportLibraryDrive(libraryRoot, settings);
             ReportGameUpdate(settings);
             ReportUnreadable();
@@ -270,7 +270,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
                 _modIoFolders);
         }
 
-        private void InspectVortex(bool hasGame, bool hasLocal)
+        private void InspectVortex(bool hasGame, bool hasLocal, bool compatible)
         {
             // Vortex writes its manifest into every folder it deploys to. The ones below Paks, VO_MOD and Saved\Paks
             // were already collected while those folders were scanned.
@@ -291,10 +291,9 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             }
 
             if (_vortexManifests.Count == 0) return;
-            Add(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning,
-                Tr("游戏文件夹里有 Vortex 的部署记录，说明 Vortex 也在管理这个游戏的 mod。"
-                + "两个管理器替换同一个文件时，各自的备份和还原会互相打乱，可能没法还原回原版。"
-                + "建议只用其中一个：继续用 Vortex，就不要在这里启用 mod；改用本管理器，就先在 Vortex 里把已部署的 mod 清除（Purge）。"),
+            Add(EnvironmentFindingKind.VortexManaged, compatible ? IssueSeverity.Info : IssueSeverity.Warning,
+                compatible ? Tr("已启用 Vortex 兼容。请保持 Vortex 运行，并选择 Ready or Not。") :
+                Tr("检测到 Vortex 部署记录。可在“更多 → 设置 → 导入”中勾选“启用 Vortex 兼容”，在主列表中查看和管理两边的模组。请先安装 Mirrorgun-Bridge.zip 扩展并重启 Vortex。启用兼容无需清除部署。若要独立部署，请先在 Vortex 中清除部署（Purge）。"),
                 _vortexManifests.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }
 

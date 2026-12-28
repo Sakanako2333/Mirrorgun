@@ -52,8 +52,8 @@ public sealed partial class MainViewModel
     {
         if (Groups.Count == 0) return;
         var members = _allRows.Where(r => _groupByMod.ContainsKey(r.Id)).ToLookup(r => _groupByMod[r.Id]);
-        var canEdit = HasGame && !_exclusive;
-        foreach (var group in Groups) group.Count(members[group].ToList(), canEdit);
+        var canEdit = CanManage;
+        foreach (var group in Groups) group.Count(members[group].ToList(), canEdit, !UsingVortex);
     }
 
     private void UpdateGroupButton()
@@ -82,7 +82,7 @@ public sealed partial class MainViewModel
 
     private Task ToggleGroupAsync(GroupViewModel group)
     {
-        if (!CanEdit) return Task.CompletedTask;
+        if (!CanManage) return Task.CompletedTask;
         var enable = group.Switch != GroupSwitch.On;
         return SetEnabledAsync(group.Members.Select(m => m.Id).ToList(), enable, _ => _manager.SetGroupEnabledAsync(group.Id, enable));
     }
@@ -115,7 +115,7 @@ public sealed partial class MainViewModel
         var moved = CountMoved(ids, null);
         var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
         if (name is null) return;
-        if (await GuardAsync(Tr("没有建成分组"), () => _manager.CreateGroupAsync(name.Trim(), ids)))
+        if (await GuardAsync(Tr("没有建成分组"), () => UsingVortex ? _catalog!.CreateGroupAsync(name.Trim(), ids) : _manager.CreateGroupAsync(name.Trim(), ids)))
             ResultText = Trf($"已建好分组“{name.Trim()}”，在列表上方的“分组”里可以一起启用或停用。{moved}");
     });
 
@@ -127,7 +127,7 @@ public sealed partial class MainViewModel
         var ids = _selectedRows.Where(r => !ReferenceEquals(GroupOf(r), group)).Select(r => r.Id).ToList();
         if (ids.Count == 0) return;
         var moved = CountMoved(ids, group);
-        if (await RunLightAsync(() => _manager.AddToGroupAsync(group.Id, ids), Tr("没有加入分组")))
+        if (await RunLightAsync(() => UsingVortex ? _catalog!.AddToGroupAsync(group.Id, ids) : _manager.AddToGroupAsync(group.Id, ids), Tr("没有加入分组")))
             ResultText = Trf($"已把 {Texts.Count(ids.Count)} 个 mod 加入分组“{group.Name}”。{moved}");
     }
 
@@ -137,13 +137,13 @@ public sealed partial class MainViewModel
         return moved > 0 ? Trf($"其中 {Texts.Count(moved)} 个是从别的分组移过来的。") : string.Empty;
     }
 
-    private bool CanRemoveFromGroup() => CanEdit && _selectedRows.Any(r => _groupByMod.ContainsKey(r.Id));
+    private bool CanRemoveFromGroup() => CanManage && _selectedRows.Any(r => _groupByMod.ContainsKey(r.Id));
 
     [RelayCommand(CanExecute = nameof(CanRemoveFromGroup))]
     private async Task RemoveFromGroupAsync()
     {
         var ids = _selectedRows.Where(r => _groupByMod.ContainsKey(r.Id)).Select(r => r.Id).ToList();
-        if (ids.Count > 0 && await RunLightAsync(() => _manager.RemoveFromGroupAsync(ids), Tr("没有移出分组")))
+        if (ids.Count > 0 && await RunLightAsync(() => UsingVortex ? _catalog!.RemoveFromGroupAsync(ids) : _manager.RemoveFromGroupAsync(ids), Tr("没有移出分组")))
             ResultText = Trf($"已把 {Texts.Count(ids.Count)} 个 mod 移出分组。mod 都还在，启用状态没有变。");
     }
 
@@ -154,7 +154,7 @@ public sealed partial class MainViewModel
         {
             var name = await _shell.PromptAsync(Tr("重命名分组"), Tr("分组名称"), group.Name, Tr("重命名"), text => ValidateGroupName(text, group.Id));
             if (name is null || name.Trim() == group.Name) return;
-            await GuardAsync(Tr("没有重命名成功"), () => _manager.RenameGroupAsync(group.Id, name.Trim()));
+            await GuardAsync(Tr("没有重命名成功"), () => UsingVortex ? _catalog!.RenameGroupAsync(group.Id, name.Trim()) : _manager.RenameGroupAsync(group.Id, name.Trim()));
         });
     }
 
@@ -166,7 +166,7 @@ public sealed partial class MainViewModel
             var message = Trf($"解散分组“{group.Name}”？\n里面的 mod 都会保留，启用状态和顺序也不变，只是不再编在一起。");
             if (!await _shell.ConfirmAsync(Tr("解散分组"), message, Tr("解散"), destructive: false)) return;
             var name = group.Name;
-            if (await GuardAsync(Tr("没有解散成功"), () => _manager.DeleteGroupAsync(group.Id))) ResultText = Trf($"已解散分组“{name}”，mod 都还在。");
+            if (await GuardAsync(Tr("没有解散成功"), () => UsingVortex ? _catalog!.DeleteGroupAsync(group.Id) : _manager.DeleteGroupAsync(group.Id))) ResultText = Trf($"已解散分组“{name}”，mod 都还在。");
         });
     }
 

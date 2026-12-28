@@ -39,6 +39,8 @@ public sealed record ManagerState(
     DeploymentPreview Preview,
     IReadOnlyList<string> Notices)
 {
+    public bool CanDelegateDeployment { get; init; }
+
     public int PendingChanges => Preview.Steps.Count;
 
     public IReadOnlyList<GroupRow> Groups { get; init; } = [];
@@ -314,6 +316,8 @@ public interface IModManager
     /// <param name="address">Null removes the link.</param>
     Task LinkNexusAsync(Guid modId, string? address, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Checks all linked mods. Runs beside other operations, so a slow connection never blocks the app.</summary>
+    Task<IReadOnlyList<UpdateInfo>> CheckExternalUpdatesAsync(IReadOnlyList<ModPackage> mods, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<UpdateInfo>>([]);
     Task CheckUpdatesAsync(CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Files page of a linked mod, on the update when one is known. Null when the mod is not linked.</summary>
     Uri? GetNexusPage(Guid modId) => throw new NotSupportedException();

@@ -158,10 +158,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncTheme(state.Settings.Theme);
         SyncView(state.Settings);
         SyncNotices(state);
+        ConfigureVortex(state);
         SyncProfiles(state);
         UpdatePending(state);
-        SyncGroups(state);
-        SyncTags(state);
+
+        VortexDisconnected = UsingVortex && _snapshot == null;
         SyncRows(state);
     }
 
@@ -175,7 +176,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var mods = CountChanging(state);
         var drifted = state.Preview.Drifted.Count(d => d.FixedByApply);
-        HasPending = state.Preview.NeedsApply;
+        HasPending = !UsingVortex && state.Preview.NeedsApply;
         PendingText = !HasPending
             ? string.Empty
             : !state.Preview.HasChanges
@@ -197,7 +198,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowStartFailed = state is null && StartError is not null;
         ShowGameMissing = state is { Game: null, UnreachableGameFolder: null };
         var hasGame = state is not null && !ShowGameMissing;
-        ShowNoMods = HasGame && _allRows.Count == 0;
+        ShowDisconnected = VortexDisconnected && _allRows.Count == 0;
+        ShowNoMods = HasGame && _allRows.Count == 0 && !VortexDisconnected;
         ShowNoMatches = hasGame && _allRows.Count > 0 && Rows.Count == 0;
         ShowList = hasGame && Rows.Count > 0;
         ShowWorkspace = ShowList || ShowNoMatches;
@@ -224,6 +226,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return Filter == ModFilter.All ? Trf($"没有找到带“{search}”的 mod。") : Trf($"“{SelectedFilter.Label}”里没有找到带“{search}”的 mod。");
         return Filter switch
         {
+            ModFilter.Disabled => Tr("这个方案里没有已停用的 mod。"),
             ModFilter.Enabled => Tr("这个方案里还没有启用任何 mod。"),
             ModFilter.Conflicts => Tr("已启用的 mod 之间没有冲突。"),
             ModFilter.NotApplied => Tr("启用的 mod 都已经应用到游戏。"),
@@ -249,16 +252,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateCommands()
     {
-        var canEdit = HasGame && !_exclusive;
+        var canEdit = HasGame && !_exclusive && !UsingVortex;
         if (CanEdit != canEdit)
         {
             CanEdit = canEdit;
             foreach (var row in _allRows) row.CanEdit = canEdit;
-            CountGroups();
         }
-        var canReorder = canEdit && !IsFiltered;
+        CanManage = canEdit || (CanChangeVortex && _snapshot?.Protocol >= 3);
+        CountGroups();
+        var canReorder = CanManage && !IsFiltered && (!UsingVortex || _external.Values.Count(m => m.Sortable) > 1);
         if (CanReorder != canReorder) CanReorder = canReorder;
 
+        if (UsingVortex)
+            foreach (var row in _allRows) row.CanEdit = CanChangeVortex;
         ImportCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
         ReviewPendingCommand.NotifyCanExecuteChanged();

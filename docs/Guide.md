@@ -15,6 +15,19 @@ Unpack archives with a password first, for example with 7-Zip, and drag in the f
 
 The interface is in Chinese on a Chinese Windows and in English on every other. You can change it in the settings under “Language / 语言”.
 
+## Vortex compatibility mode
+
+Off by default. The game folder check points to this option when it detects a Vortex deployment.
+
+1. Install the bundled `Mirrorgun-Bridge.zip` (0.3.0) on the Vortex Extensions page, enable it and restart Vortex. Use the same Windows account. Select Ready or Not and your profile in Vortex.
+2. In Mirrorgun, choose More → Settings → Import → Enable Vortex compatibility. Keep Vortex running. Both libraries appear in one list. Checkboxes reflect the active Vortex profile. Local-only mods appear disabled. Checking one offers to export a copy for installation in Vortex.
+3. Install from either program. Import or drop zip, 7z, rar and pak files in Mirrorgun. Toggle with checkboxes, Space or the context menu. The list refreshes every four seconds or on F5. Handle prompts, conflict rules and deployment in Vortex. Finish manual deployment before launching.
+4. Select a mod for available version, author and Nexus details. Use More → Check for mod updates. Older extensions rely on standard Nexus archive names for IDs and versions.
+5. Rename, edit notes, link or unlink Nexus pages from the details panel. Removing an installed mod uninstalls it from all Vortex profiles while preserving any separate local copy. Removing a local-only mod deletes it from the local library.
+6. Groups and tags are saved in Mirrorgun compatibility mode. Group toggles affect the active Vortex profile. Clear filters to drag mods supported by the game extension. File types, sizes and possible conflicts come from staging files. F5 rescans them. Check actual deployment in Vortex and load order in the game.
+
+The combined list is read-only while Mirrorgun has deployed files. Turn off compatibility and undo deployment in the original manager before switching. Disabling compatibility restores the local view without uninstalling Vortex mods. Deploy with only one manager.
+
 ## What can be installed
 
 | Installed | Only reported, not installed |

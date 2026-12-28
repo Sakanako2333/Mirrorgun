@@ -39,6 +39,7 @@ public sealed partial class MainWindow
 
         // A selected row drags the whole selection; any other row becomes the selection first.
         if (!_model.SelectedRows.Contains(row)) _model.SelectOnly(row);
+        if (!_model.CanMoveSelection) return;
         grip.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer);
         _dragPointer = e.Pointer;
         _dragStart = _dragPosition = e.GetPosition(ModList);

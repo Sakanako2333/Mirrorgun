@@ -11,6 +11,11 @@ dotnet publish src/RonMods.App -c Release -r win-x64 --self-contained --artifact
   -p:DebugType=none -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans -o "$work/out"
 mkdir -p "$out"
 cp "$work/out/Mirrorgun.exe" "$out/"
+if command -v zip >/dev/null 2>&1; then
+  zip -qj "$out/Mirrorgun-Bridge.zip" tools/vortex/index.js tools/vortex/info.json
+else
+  powershell.exe -NoProfile -Command "Compress-Archive -Path tools/vortex/index.js,tools/vortex/info.json -DestinationPath '$out/Mirrorgun-Bridge.zip' -Force"
+fi
 [ -f docs/使用说明.md ] && cp docs/使用说明.md "$out/使用说明.txt"
 [ -f docs/Guide.md ] && cp docs/Guide.md "$out/Guide.txt"
 file "$out/Mirrorgun.exe" 2>/dev/null || true

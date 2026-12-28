@@ -5,6 +5,8 @@ namespace RonMods.Analysis;
 /// <summary>Decides, file by file, what the content of a mod archive is and where it goes. Reads nothing from disk.</summary>
 public sealed class PackageAnalyzer : IPackageAnalyzer
 {
+    public static ModSource ReadSource(string name) => SourceNames.Parse(name).Source;
+
     public PackageAnalysis Analyze(PackageListing listing)
     {
         ArgumentNullException.ThrowIfNull(listing);

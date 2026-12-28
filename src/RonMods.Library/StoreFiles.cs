@@ -15,6 +15,7 @@ internal sealed class SettingsFile
     [JsonPropertyName("libraryRoot")] public string? LibraryRoot { get; set; }
     [JsonPropertyName("activeProfileId")] public Guid? ActiveProfileId { get; set; }
     [JsonPropertyName("lastDeployedBuildId")] public string? LastDeployedBuildId { get; set; }
+    [JsonPropertyName("vortexCompatibility")] public bool VortexCompatibility { get; set; }
     [JsonPropertyName("enableAfterImport")] public bool EnableAfterImport { get; set; } = true;
     /// <summary>Nullable so that a file written before this setting existed reads as the default, true.</summary>
     [JsonPropertyName("keepSeparateCopies")] public bool? KeepSeparateCopies { get; set; }

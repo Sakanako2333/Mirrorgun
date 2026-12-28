@@ -25,7 +25,7 @@ public sealed partial class GroupViewModel : ObservableObject
         ToggleCommand = new AsyncRelayCommand(() => toggle(this), () => CanSwitch);
         ShowCommand = new RelayCommand(() => show(this));
         RenameCommand = new AsyncRelayCommand(() => rename(this), () => CanEdit);
-        ExportCommand = new AsyncRelayCommand(() => export(this), () => CanSwitch);
+        ExportCommand = new AsyncRelayCommand(() => export(this), () => CanSwitch && _allowExport);
         DissolveCommand = new AsyncRelayCommand(() => dissolve(this), () => CanEdit);
     }
 
@@ -52,8 +52,10 @@ public sealed partial class GroupViewModel : ObservableObject
     }
 
     /// <summary>Counted from the rows on screen, so that it is right while a click is still on its way to the manager.</summary>
-    internal void Count(IReadOnlyList<ModRowViewModel> members, bool canEdit)
+    private bool _allowExport;
+    internal void Count(IReadOnlyList<ModRowViewModel> members, bool canEdit, bool allowExport = true)
     {
+        _allowExport = allowExport;
         Members = members;
         CanEdit = canEdit;
         var on = members.Count(m => m.IsEnabled);

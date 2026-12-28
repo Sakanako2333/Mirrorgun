@@ -175,8 +175,10 @@ public sealed partial class MainViewModel
 
     private bool CanImport() => CanEdit;
 
-    [RelayCommand(CanExecute = nameof(CanImport))]
-    private Task ImportAsync() => ExclusiveAsync(async () => await ImportCoreAsync(await _shell.PickImportFilesAsync()));
+    private bool CanImportRows() => CanEdit || CanChangeVortex;
+
+    [RelayCommand(CanExecute = nameof(CanImportRows))]
+    private Task ImportAsync() => ExclusiveAsync(async () => await ImportCoreAsync(await _shell.PickImportFilesAsync(UsingVortex)));
 
     /// <summary>
     /// Imports dropped or picked paths one mod after another. A mod that cannot be read is reported at the end and
@@ -188,6 +190,11 @@ public sealed partial class MainViewModel
     {
         if (!HasGame) return;
         if (paths.Count == 0) return;
+        if (UsingVortex)
+        {
+            await ImportVortexAsync(paths);
+            return;
+        }
         if (await TakeProgramPackageAsync(paths)) return;
         IReadOnlyList<IReadOnlyList<string>> groups = [];
         var imported = new List<ModPackage>();
@@ -317,7 +324,7 @@ public sealed partial class MainViewModel
         var rows = _selectedRows.ToList();
         if (rows.Count == 0) return;
         var what = rows.Count == 1 ? Trf($"移除“{rows[0].Name}”？") : Trf($"移除选中的 {rows.Count} 个 mod？");
-        var consequence = Tr("文件会先从游戏目录移出，再从 mod 库里删除。删除后不能恢复，以后要用得重新导入。");
+        var consequence = UsingVortex ? Tr("已安装的模组将从 Vortex 的所有配置中卸载，保留独立的本地副本。仅在本地的模组将从本地库永久删除。") : Tr("文件会先从游戏目录移出，再从 mod 库里删除。删除后不能恢复，以后要用得重新导入。");
         if (!await _shell.ConfirmAsync(Tr("移除 mod"), $"{what}\n{consequence}", Tr("移除"), destructive: true)) return;
 
         var failures = new List<string>();
@@ -331,7 +338,8 @@ public sealed partial class MainViewModel
                 ReportBusy(Trf($"正在移除 {rows[i].Name}"), i, rows.Count);
                 try
                 {
-                    await _manager.RemoveModAsync(rows[i].Id, ct);
+                    if (_external.ContainsKey(rows[i].Id)) await EditVortexAsync(rows[i].Id, "remove");
+                    else await _manager.RemoveModAsync(rows[i].Id, ct);
                     removed++;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -349,7 +357,7 @@ public sealed partial class MainViewModel
             await _shell.ShowErrorAsync(rows.Count == 1 ? Tr("没有移除成功") : Trf($"有 {failures.Count} 个没有移除"), string.Join("\n\n", failures));
     });
 
-    private bool CanRenameSelected() => CanEdit && _selectedRows.Count == 1;
+    private bool CanRenameSelected() => CanManage && _selectedRows.Count == 1;
 
     [RelayCommand(CanExecute = nameof(CanRenameSelected))]
     private Task RenameSelectedAsync() => ExclusiveAsync(async () =>
@@ -359,7 +367,7 @@ public sealed partial class MainViewModel
         var name = await _shell.PromptAsync(Tr("重命名 mod"), Tr("名称"), row.Name, Tr("重命名"), text =>
             string.IsNullOrWhiteSpace(text) ? Tr("名称不能为空。") : text.Trim().Length > 80 ? Tr("名称太长了，最多 80 个字。") : null);
         if (name is null || name.Trim() == row.Name) return;
-        await GuardAsync(Tr("没有重命名成功"), () => _manager.RenameModAsync(row.Id, name.Trim()));
+        await GuardAsync(Tr("没有重命名成功"), () => _external.ContainsKey(row.Id) ? EditVortexAsync(row.Id, "rename", name.Trim()) : _manager.RenameModAsync(row.Id, name.Trim()));
     });
 
     /// <summary>A short manager call inside an exclusive command.</summary>
@@ -437,11 +445,16 @@ public sealed partial class MainViewModel
         return PlanOutcome.Changed;
     }
 
-    private bool CanLaunch() => CanEdit;
+    private bool CanLaunch() => CanEdit || (CanChangeVortex && LaunchViaSteam != null);
 
     [RelayCommand(CanExecute = nameof(CanLaunch))]
     private Task LaunchAsync() => ExclusiveAsync(async () =>
     {
+        if (UsingVortex)
+        {
+            LaunchViaSteam?.Invoke();
+            return;
+        }
         var changed = false;
         while (State is { Game: not null } state)
         {
@@ -492,6 +505,7 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanUseWindow))]
     private Task RefreshAsync() => ExclusiveAsync(async () =>
     {
+        if (UsingVortex) await ReadVortexAsync();
         var read = await RunBusyAsync(Tr("正在重新读取…"), Tr("没有读取成功"), cancellable: false, async (_, ct) => ApplyState(await _manager.RefreshAsync(ct)));
         if (read && ShowUnreachable) ResultText = Tr("还是读不到游戏文件夹。");
     });
@@ -501,6 +515,7 @@ public sealed partial class MainViewModel
     {
         await _shell.ShowSettingsAsync();
         SyncFromManager();
+        if (UsingVortex) await ReadVortexAsync();
     });
 
     [RelayCommand(CanExecute = nameof(CanImport))]

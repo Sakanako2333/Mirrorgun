@@ -8,7 +8,9 @@ public sealed partial class MainViewModel
 {
     public const string ZipExtension = ".zip";
 
-    [RelayCommand(CanExecute = nameof(CanRenameSelected))]
+    private bool CanExportMod() => CanEdit && CanRenameSelected();
+
+    [RelayCommand(CanExecute = nameof(CanExportMod))]
     private Task ExportSelectedAsync() => ExclusiveAsync(async () =>
     {
         if (_selectedRows is not [var row]) return;

@@ -27,7 +27,7 @@ public interface IShell
     Task ShowErrorAsync(string title, string message);
 
     /// <summary>Archives, folders are not offered here; empty when cancelled.</summary>
-    Task<IReadOnlyList<string>> PickImportFilesAsync();
+    Task<IReadOnlyList<string>> PickImportFilesAsync(bool vortex = false);
 
     /// <summary>Null when cancelled.</summary>
     Task<string?> PickGameFolderAsync();

@@ -25,7 +25,8 @@ public sealed partial class MainViewModel
 
     // ---- updates --------------------------------------------------------------------------------------------
 
-    private static IEnumerable<ModPackage> Linked(ManagerState state) => state.Mods.Select(m => m.Mod).Where(m => m.Source.NexusModId is not null);
+    private IEnumerable<ModPackage> Linked(ManagerState state) =>
+        (UsingVortex ? _allRows.Select(r => r.Row.Mod) : state.Mods.Select(m => m.Mod)).Where(m => m.Source.NexusModId is > 0);
 
     /// <summary>At most once a day while the last results are known; without them there is nothing to show, so it runs.</summary>
     private bool IsCheckDue() => State is { } state && Linked(state).Any(m =>
@@ -44,7 +45,16 @@ public sealed partial class MainViewModel
             IsCheckingUpdates = true;
             try
             {
-                await _manager.CheckUpdatesAsync(cts.Token);
+                if (UsingVortex && State is { } state)
+                {
+                    var asked = Linked(state).ToDictionary(m => m.Id);
+                    var updates = await _manager.CheckExternalUpdatesAsync(asked.Values.ToArray(), cts.Token);
+                    if (UsingVortex)
+                        foreach (var info in updates)
+                            if (_rowsById.TryGetValue(info.ModId, out var row) && asked.TryGetValue(info.ModId, out var original)
+                                && original.Source == row.Row.Mod.Source) _externalUpdates[info.ModId] = info;
+                }
+                else await _manager.CheckUpdatesAsync(cts.Token);
                 return null;
             }
             catch (OperationCanceledException)
@@ -112,7 +122,7 @@ public sealed partial class MainViewModel
             (0, _) => Trf($"{Texts.Count(maybe)} 个 mod 可能有新版。"),
             _ => Trf($"{Texts.Count(sure)} 个 mod 有更新，{Texts.Count(maybe)} 个可能有新版。"),
         };
-        var incomplete = Linked(state).Any(m => !state.Updates.TryGetValue(m.Id, out var info) || info.CheckedAt < started - FreshResult);
+        var incomplete = Linked(state).Any(m => !(UsingVortex ? _externalUpdates : state.Updates).TryGetValue(m.Id, out var info) || info.CheckedAt < started - FreshResult);
         return incomplete ? Trf($"{found}有些 mod 这次没有查到，看到的是以前的结果。") : found;
     }
 
@@ -138,7 +148,15 @@ public sealed partial class MainViewModel
         if (_selectedRows.Count != 1) return;
         try
         {
-            await OpenPageAsync(_manager.GetNexusPage(_selectedRows[0].Id));
+            var mod = _selectedRows[0].Row.Mod;
+            if (UsingVortex && mod.Source.NexusModId is > 0 and var id)
+            {
+                var file = _externalUpdates.GetValueOrDefault(mod.Id)?.Candidate?.FileId ?? mod.Source.NexusFileId;
+                var url = FormattableString.Invariant($"https://www.nexusmods.com/readyornot/mods/{id}?tab=files");
+                if (file is > 0) url += FormattableString.Invariant($"&file_id={file}");
+                await OpenPageAsync(new Uri(url));
+            }
+            else await OpenPageAsync(_manager.GetNexusPage(mod.Id));
         }
         catch (Exception ex)
         {
@@ -200,7 +218,16 @@ public sealed partial class MainViewModel
 
     private async Task LinkCoreAsync(Guid mod, string address)
     {
-        if (!await RunBusyAsync(Tr("正在查询 Nexus…"), Tr("没有关联成功"), cancellable: true, (_, ct) => _manager.LinkNexusAsync(mod, address, ct))) return;
+        if (!await RunBusyAsync(Tr("正在查询 Nexus…"), Tr("没有关联成功"), cancellable: true, async (_, ct) =>
+        {
+            if (_external.ContainsKey(mod))
+            {
+                var lookup = await _manager.LookupNexusAsync(address, ct);
+                if (!lookup.Mod.Available) throw new ManagerException(Trf($"“{lookup.Mod.Name}”的 Nexus 页面已经被隐藏或删除，没有关联。"));
+                await EditVortexAsync(mod, "link", lookup.Link);
+            }
+            else await _manager.LinkNexusAsync(mod, address, ct);
+        })) return;
         SelectMods([mod]);
         ResultText = Tr("已关联 Nexus 页面，以后会检查它的更新。");
         // Tells at once whether the installed file is current. Quiet, because linking itself has worked.
@@ -221,6 +248,6 @@ public sealed partial class MainViewModel
         var row = _selectedRows[0];
         var message = Trf($"取消“{row.Name}”和 Nexus 页面的关联？\n以后不再检查它的更新。mod 和它的文件都不变。");
         if (!await _shell.ConfirmAsync(Tr("取消关联"), message, Tr("取消关联"), destructive: false)) return;
-        await GuardAsync(Tr("没有取消成功"), () => _manager.LinkNexusAsync(row.Id, null, CancellationToken.None));
+        await GuardAsync(Tr("没有取消成功"), () => _external.ContainsKey(row.Id) ? EditVortexAsync(row.Id, "link") : _manager.LinkNexusAsync(row.Id, null, CancellationToken.None));
     });
 }

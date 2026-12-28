@@ -112,6 +112,9 @@ public sealed partial class ModManager
         }).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<UpdateInfo>> CheckExternalUpdatesAsync(IReadOnlyList<ModPackage> mods, CancellationToken ct) =>
+        Outside(Tr("检查更新"), ct, () => nexus.CheckUpdatesAsync(mods, ct));
+
     public async Task CheckUpdatesAsync(CancellationToken ct)
     {
         var context = SynchronizationContext.Current;

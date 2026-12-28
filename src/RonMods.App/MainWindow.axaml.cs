@@ -25,7 +25,7 @@ public sealed partial class MainWindow : Window
 
     /// <param name="pages">Null = the player's browser. Tests and the demo pass their own, so they never open one.</param>
     /// <param name="log">Null = nothing is logged, as in the demo.</param>
-    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null)
+    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null, VortexClient? vortex = null, Action? launchViaSteam = null)
     {
         InitializeComponent();
         if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is { } screen)
@@ -35,7 +35,7 @@ public sealed partial class MainWindow : Window
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
         IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log?.Folder);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
-        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show };
+        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, Vortex = vortex, LaunchViaSteam = launchViaSteam, ShowTheme = ThemeChoice.Show };
         _model.RestartRequested += Close;
         _model.BringIntoViewRequested += BringIntoView;
         ActualThemeVariantChanged += (_, _) => _model.IsDark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
@@ -57,7 +57,10 @@ public sealed partial class MainWindow : Window
         InitializeDirection();
         InitializeGroups();
         InitializeTags();
+        _vortexTimer.Tick += async (_, _) => await _model.PollVortexAsync();
     }
+
+    private readonly DispatcherTimer _vortexTimer = new() { Interval = TimeSpan.FromSeconds(4) };
 
     internal MainViewModel Model => _model;
 
@@ -81,6 +84,11 @@ public sealed partial class MainWindow : Window
     {
         base.OnOpened(e);
         await _model.StartAsync();
+        if (_model.Vortex != null && IsVisible)
+        {
+            _vortexTimer.Start();
+            await _model.PollVortexAsync();
+        }
         // Ready for the keyboard, without a focus frame nobody asked for.
         if (_model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
     }
@@ -88,6 +96,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
+        if (_model.WaitingForVortex && e.CloseReason != WindowCloseReason.OSShutdown) { e.Cancel = true; return; }
         // Windows is shutting down: there is no time to ask, and the deployment engine recovers on the next start.
         if (_closeAllowed || e.CloseReason == WindowCloseReason.OSShutdown || _model.CanCloseNow) return;
         e.Cancel = true;
@@ -118,6 +127,7 @@ public sealed partial class MainWindow : Window
     {
         base.OnClosed(e);
         StopRowDrag();
+        _vortexTimer.Stop();
         _model.Dispose();
     }
 
@@ -211,10 +221,10 @@ public sealed partial class MainWindow : Window
             e.DragEffects = DragDropEffects.None;
             return;
         }
-        var ready = _model.CanEdit;
+        var ready = _model.ImportCommand.CanExecute(null);
         e.DragEffects = ready ? DragDropEffects.Copy : DragDropEffects.None;
         (DropTitle.Text, DropHint.Text) = ready
-            ? (Tr("松开鼠标，导入这些文件"), Tr("每个压缩包算一个 mod。一起拖进来的几个 pak 会合成一个 mod，想分开就一个一个拖。"))
+            ? _model.UsingVortex ? (Tr("添加到 Vortex…"), _model.VortexHint) : (Tr("松开鼠标，导入这些文件"), Tr("每个压缩包算一个 mod。一起拖进来的几个 pak 会合成一个 mod，想分开就一个一个拖。"))
             : _model.State is not null && !_model.HasGame
                 ? (Tr("现在还不能导入"), _model.ShowUnreachable ? Tr("现在读不到游戏文件夹。能读到以后，再把文件拖进来。") : Tr("先选择游戏文件夹，再把文件拖进来。"))
                 : (Tr("现在还不能导入"), Tr("等当前的操作完成后，再把文件拖进来。"));
@@ -225,7 +235,7 @@ public sealed partial class MainWindow : Window
     {
         DropOverlay.IsVisible = false;
         e.Handled = true;
-        if (!_model.CanEdit) return;
+        if (!_model.ImportCommand.CanExecute(null)) return;
         var paths = (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         // Explorer waits until this handler returns, so the import starts afterwards.
         if (paths.Count > 0) Dispatcher.UIThread.Post(() => _ = _model.ImportPathsAsync(paths));

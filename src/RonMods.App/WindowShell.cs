@@ -30,13 +30,15 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
 
     public Task ShowErrorAsync(string title, string message) => dialogs.ShowErrorAsync(owner, title, message);
 
-    public async Task<IReadOnlyList<string>> PickImportFilesAsync()
+    public async Task<IReadOnlyList<string>> PickImportFilesAsync(bool vortex = false)
     {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = Tr("选择要导入的 mod"),
             AllowMultiple = true,
-            FileTypeFilter =
+            FileTypeFilter = vortex
+                ? [new FilePickerFileType("Vortex") { Patterns = ["*.zip", "*.7z", "*.rar", "*.pak"] }]
+                :
             [
                 new FilePickerFileType(Tr("压缩包、mod 文件和分组文件")) { Patterns = ["*.zip", "*.7z", "*.rar", "*" + MainViewModel.PackExtension, "*.pak", "*.bank", "*.mp4", "*.ogg", "*.csv", "*.sav", ImportGrouping.ReShadeSetupPattern] },
                 FilePickerFileTypes.All,

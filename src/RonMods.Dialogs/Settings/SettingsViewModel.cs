@@ -98,6 +98,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _enableAfterImport;
 
     [ObservableProperty]
+    private bool _vortexCompatibility;
+
+    partial void OnVortexCompatibilityChanged(bool value)
+    {
+        if (!_loading) _ = RunAsync(ImportMessage, async () =>
+        {
+            if (_manager.State is { } state)
+                await _manager.UpdateSettingsAsync(state.Settings with { VortexCompatibility = value });
+        });
+    }
+
+    [ObservableProperty]
     private bool _autoUpdate;
 
     [ObservableProperty]
@@ -459,6 +471,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             LoadUe4ss(state);
             LoadTools(state);
             LibraryFolder = state?.LibraryRoot ?? string.Empty;
+            VortexCompatibility = state?.Settings.VortexCompatibility ?? false;
             EnableAfterImport = state?.Settings.EnableAfterImport ?? true;
             AutoUpdate = state?.Settings.AutoUpdate ?? true;
         }

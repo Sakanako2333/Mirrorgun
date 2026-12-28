@@ -124,6 +124,18 @@ public sealed partial class ModRowViewModel : ObservableObject
         Show(enabled, status);
     }
 
+    internal void ShowVortex(VortexMod? mod)
+    {
+        if (Row.Mod.Files.Count == 0)
+        {
+            KindsText = Tr("模组");
+            SizeText = mod?.Size is > 0 ? Texts.Size(mod.Size.Value) : "—";
+        }
+        StatusText = mod?.Status ?? Tr("已停用");
+        StatusTip = mod == null ? Tr("尚未安装，勾选后安装。") : Tr("启用状态来自 Vortex 当前配置，部署由 Vortex 管理。");
+        SearchText = $"{Row.Mod.Name}\n{Row.Mod.Source.OriginalFileName}\n{mod?.Id}\n{mod?.Author}\n{Row.Mod.Source.NexusModId}\n{Row.Mod.Version}\n{Row.Mod.Notes}\n{string.Join(' ', Row.Mod.Tags)}";
+    }
+
     internal void Show(bool enabled, RowStatus status)
     {
         SetProperty(ref _isEnabled, enabled, nameof(IsEnabled));

@@ -95,6 +95,10 @@ public sealed partial class MainViewModel
 
     private void SyncRows(ManagerState state)
     {
+        _sharedState = UsingVortex ? ProjectVortex(state) : null;
+        state = _sharedState ?? state;
+        SyncGroups(state);
+        SyncTags(state);
         // Paks this app did not install take part in conflicts too, but a row only names other mods.
         var foreignWinners = new Dictionary<Guid, List<string>>();
         var foreignLosers = new Dictionary<Guid, List<string>>();
@@ -132,14 +136,15 @@ public sealed partial class MainViewModel
             var (text, tip, conflict) = ConflictHint(
                 [.. row.OverriddenBy, .. foreignWinners.GetValueOrDefault(id) ?? []], [.. row.Overrides, .. foreignLosers.GetValueOrDefault(id) ?? []]);
             if (conflict == RowConflict.None && (row.PatchedBy.Count > 0 || row.Patches.Count > 0)) (text, tip) = PatchHint(row);
-            var status = HasGame ? StatusOf(row, enabled, stepsByMod) : RowStatus.Unknown;
+            var status = HasGame && !UsingVortex ? StatusOf(row, enabled, stepsByMod) : RowStatus.Unknown;
             var skipped = skippedByMod[id].ToList();
             // Left out on purpose: importing it again, the usual way out of a block, would change nothing.
             var leftOut = status == RowStatus.Blocked && row.Blocked?.Reason == BlockReason.NothingToInstall;
             if (leftOut || (status == RowStatus.Applied && skipped.Count > 0 && row.Mod.InstallFiles.All(f => skipped.Any(s => s.Target == f.Target)))) status = RowStatus.Skipped;
             vm.Update(row, enabled, status, text, tip, conflict,
-                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()), ToolHint(row, state, enabled));
-            vm.CanEdit = canEdit;
+                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()), UsingVortex ? null : ToolHint(row, state, enabled));
+            if (UsingVortex) vm.ShowVortex(_external.GetValueOrDefault(id));
+            vm.CanEdit = UsingVortex ? CanChangeVortex : canEdit;
             all.Add(vm);
         }
         foreach (var gone in _rowsById.Keys.Where(id => !seen.Contains(id)).ToList()) _rowsById.Remove(gone);
@@ -230,6 +235,7 @@ public sealed partial class MainViewModel
         var passes = filter switch
         {
             ModFilter.Enabled => row.IsEnabled,
+            ModFilter.Disabled => !row.IsEnabled,
             ModFilter.Conflicts => row.HasConflict,
             ModFilter.NotApplied => row.IsPending || row.IsBlocked,
             ModFilter.Updates => row.HasUpdate,
@@ -260,7 +266,6 @@ public sealed partial class MainViewModel
         foreach (var option in Filters) option.Count = _allRows.Count(r => InScope(r) && Matches(r, option.Filter, string.Empty));
         // Inside a group every row would carry the same name.
         foreach (var row in _allRows) row.ShowGroup = SelectedGroup is null && row.GroupName.Length > 0;
-        CountGroups();
         IsFiltered = search.Length > 0 || filter != ModFilter.All || SelectedGroup is not null || HasTagFilter;
         UpdateOrderHint();
         UpdateContentFlags();
@@ -271,7 +276,7 @@ public sealed partial class MainViewModel
     /// <summary>What the group and the tags leave of the list; the filters count within it.</summary>
     private bool InScope(ModRowViewModel row) => InSelectedGroup(row) && HasChosenTags(row);
 
-    private void UpdateOrderHint() => OrderHint = ShowUnreachable ? Tr("现在读不到游戏文件夹，只能查看，不能启用、停用或调整顺序。")
+    private void UpdateOrderHint() => OrderHint = UsingVortex ? VortexHint : ShowUnreachable ? Tr("现在读不到游戏文件夹，只能查看，不能启用、停用或调整顺序。")
         : !IsFiltered ? OrderExplanation
         : HasTagFilter ? _tagFilter.Count == 1
             ? Trf($"只显示带标签{ChosenTagNames()}的 mod，这时不能调整顺序。") : Trf($"只显示同时带标签{ChosenTagNames()}的 mod，这时不能调整顺序。")
@@ -360,7 +365,10 @@ public sealed partial class MainViewModel
         {
             var row = rows[0];
             var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBehindAsync);
-            detail.Update(state, row.Row, row.IsEnabled, row.Status, GroupOf(row)?.Name, HighestPriorityFirst);
+            detail.Update(_sharedState ?? state, row.Row, row.IsEnabled, row.Status, GroupOf(row)?.Name, HighestPriorityFirst);
+            if (UsingVortex)
+                detail.UpdateShared(row.Row.Mod, _external.GetValueOrDefault(row.Id), _externalUpdates.GetValueOrDefault(row.Id),
+                    id => !IsFiltered && _external.GetValueOrDefault(id)?.Sortable == true);
             Detail = detail;
         }
         else
@@ -424,7 +432,7 @@ public sealed partial class MainViewModel
 
     private void RequestEnabled(ModRowViewModel row, bool enabled)
     {
-        if (CanEdit) _ = SetEnabledAsync([row.Id], enabled);
+        if (CanEdit || CanChangeVortex) _ = SetEnabledAsync([row.Id], enabled);
     }
 
     /// <param name="call">What to ask the manager for; the default switches exactly the mods that change.</param>
@@ -433,6 +441,7 @@ public sealed partial class MainViewModel
         var changing = ids.Where(id => _rowsById.TryGetValue(id, out var row) && row.IsEnabled != enabled).ToList();
         if (changing.Count == 0) return Task.CompletedTask;
 
+        if (UsingVortex) return ChangeVortexEnabledAsync(changing, enabled);
         var seq = ++_seq;
         foreach (var id in changing) _enabledOverrides[id] = (enabled, seq);
         RenderOverrides();
@@ -444,9 +453,9 @@ public sealed partial class MainViewModel
         });
     }
 
-    private bool CanEnableSelected() => CanEdit && _selectedRows.Any(r => !r.IsEnabled);
-    private bool CanDisableSelected() => CanEdit && _selectedRows.Any(r => r.IsEnabled);
-    private bool CanChangeSelected() => CanEdit && _selectedRows.Count > 0;
+    private bool CanEnableSelected() => (CanEdit || CanChangeVortex) && _selectedRows.Any(r => !r.IsEnabled);
+    private bool CanDisableSelected() => (CanEdit || CanChangeVortex) && _selectedRows.Any(r => r.IsEnabled);
+    private bool CanChangeSelected() => CanManage && _selectedRows.Count > 0;
 
     [RelayCommand(CanExecute = nameof(CanEnableSelected))]
     private Task EnableSelectedAsync() => SetEnabledAsync(_selectedRows.Select(r => r.Id).ToList(), true);
@@ -455,7 +464,9 @@ public sealed partial class MainViewModel
     private Task DisableSelectedAsync() => SetEnabledAsync(_selectedRows.Select(r => r.Id).ToList(), false);
 
     /// <summary>Space bar: enables everything selected when anything in it is off, otherwise turns all of it off.</summary>
-    [RelayCommand(CanExecute = nameof(CanChangeSelected))]
+    private bool CanToggleRows() => CanChangeSelected() || (CanChangeVortex && _selectedRows.Count > 0);
+
+    [RelayCommand(CanExecute = nameof(CanToggleRows))]
     private Task ToggleSelectedAsync() => SetEnabledAsync(_selectedRows.Select(r => r.Id).ToList(), _selectedRows.Any(r => !r.IsEnabled));
 
     // ---- order ----------------------------------------------------------------------------------------------
@@ -464,6 +475,15 @@ public sealed partial class MainViewModel
 
     private Task SetOrderAsync(List<Guid> order)
     {
+        if (UsingVortex)
+        {
+            if (!CanReorder || _snapshot == null) return Task.CompletedTask;
+            var previous = _snapshot.Mods.Where(m => m.Sortable).Select(m => m.Id).ToArray();
+            var next = order.Select(id => _external.GetValueOrDefault(id)).Where(m => m?.Sortable == true).Select(m => m!.Id).ToArray();
+            if (previous.SequenceEqual(next)) return Task.CompletedTask;
+            return ExclusiveAsync(() => VortexOperationAsync(async profile =>
+                _snapshot = await Vortex!.OrderAsync(profile, previous, next)));
+        }
         if (!CanEdit || CurrentOrder().SequenceEqual(order)) return Task.CompletedTask;
         var seq = ++_seq;
         _orderOverride = (order, seq);
@@ -479,28 +499,31 @@ public sealed partial class MainViewModel
 
     private Task MoveSelectedAsync(Func<IReadOnlyList<Guid>, IReadOnlySet<Guid>, List<Guid>> move)
     {
-        if (!CanReorder || _selectedRows.Count == 0) return Task.CompletedTask;
+        if (!CanMoveSelection) return Task.CompletedTask;
         var first = _selectedRows[0];
         var task = SetOrderAsync(MovedOnScreen(order => move(order, SelectedIds())));
         BringIntoViewRequested?.Invoke(first);
         return task;
     }
 
+    private bool Sortable(ModRowViewModel row) => !UsingVortex || _external.GetValueOrDefault(row.Id)?.Sortable == true;
+    internal bool CanMoveSelection => CanReorder && _selectedRows.Count > 0 && _selectedRows.All(Sortable);
+
     private bool CanMoveUp()
     {
-        if (!CanReorder || _selectedRows.Count == 0) return false;
+        if (!CanMoveSelection) return false;
         var selected = _selectedRows.ToHashSet();
         for (var i = 1; i < Rows.Count; i++)
-            if (selected.Contains(Rows[i]) && !selected.Contains(Rows[i - 1])) return true;
+            if (selected.Contains(Rows[i]) && Sortable(Rows[i - 1]) && !selected.Contains(Rows[i - 1])) return true;
         return false;
     }
 
     private bool CanMoveDown()
     {
-        if (!CanReorder || _selectedRows.Count == 0) return false;
+        if (!CanMoveSelection) return false;
         var selected = _selectedRows.ToHashSet();
         for (var i = 0; i < Rows.Count - 1; i++)
-            if (selected.Contains(Rows[i]) && !selected.Contains(Rows[i + 1])) return true;
+            if (selected.Contains(Rows[i]) && Sortable(Rows[i + 1]) && !selected.Contains(Rows[i + 1])) return true;
         return false;
     }
 
@@ -519,7 +542,7 @@ public sealed partial class MainViewModel
     /// <summary>Drop of the selected rows into the gap before row <paramref name="insertIndex"/> (Count = after the last row).</summary>
     public Task MoveSelectionToAsync(int insertIndex)
     {
-        if (!CanReorder || _selectedRows.Count == 0) return Task.CompletedTask;
+        if (!CanMoveSelection) return Task.CompletedTask;
         return SetOrderAsync(MovedOnScreen(order => OrderMoves.To(order, SelectedIds(), insertIndex)));
     }
 
@@ -534,7 +557,7 @@ public sealed partial class MainViewModel
     /// call. A mod that was removed meanwhile has no notes to keep.
     /// </summary>
     private Task<bool> SaveNotesAsync(Guid mod, string? notes) =>
-        _rowsById.ContainsKey(mod) ? RunLightAsync(() => _manager.SetNotesAsync(mod, notes), Tr("备注没有保存成功")) : Task.FromResult(true);
+        _rowsById.ContainsKey(mod) ? RunLightAsync(() => _external.ContainsKey(mod) ? EditVortexAsync(mod, "notes", notes ?? "") : _manager.SetNotesAsync(mod, notes), Tr("备注没有保存成功")) : Task.FromResult(true);
 
     private async Task<bool> SaveLeftNotesAsync(DetailViewModel detail)
     {

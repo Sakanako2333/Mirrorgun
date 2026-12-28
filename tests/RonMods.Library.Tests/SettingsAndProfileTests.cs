@@ -9,7 +9,8 @@ public class SettingsAndProfileTests : Sandbox
     public void Settings_are_saved_and_the_previous_version_is_kept_beside_them()
     {
         var store = Open();
-        store.SaveSettings(store.Settings with { GameRoot = Game("one"), EnableAfterImport = false });
+        Assert.False(store.Settings.VortexCompatibility);
+        store.SaveSettings(store.Settings with { GameRoot = Game("one"), EnableAfterImport = false, VortexCompatibility = true });
         store.SaveSettings(store.Settings with { LastDeployedBuildId = "build-777" });
         Assert.Contains("build-777", File.ReadAllText(Data("settings.json")));
         Assert.DoesNotContain("build-777", File.ReadAllText(Data("settings.json.bak")));

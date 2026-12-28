@@ -66,6 +66,12 @@ GitHub runs them on Windows after every push (`.github/workflows/test.yml`), sta
 
 The tests use temporary folders and do not need the game. Two sets of test data are left out here, because they list files of other authors' mods and a private game folder.
 
+## Vortex compatibility
+
+The optional Vortex extension in `tools/vortex` runs inside Vortex. The main mod list communicates over a local named pipe. The extension publishes the pipe identifier and a session secret in `%LOCALAPPDATA%\Mirrorgun\vortex.pipe`. It reads the active Ready or Not profile, invokes Vortex's archive installer and changes mod state via its profile actions. Bridge 0.3 uses Vortex actions for metadata and the Ready or Not sortable load order, and the remove-mod event for uninstall. It never edits Vortex's database directly. The app scans staging files read-only. Groups and tags are stored separately in %LOCALAPPDATA%\Mirrorgun\vortex-library.json. The standalone library and deployment engine remain separate.
+
+To run the Windows integration test with Node.js, copy `tools/vortex/index.js` and `tests/RonMods.App.Tests/vortex-fixture.js` into one temporary directory. Set `MIRRORGUN_VORTEX_FIXTURE` to the full path to the copied fixture, then run `dotnet run --project tests/RonMods.App.Tests -- -class RonMods.App.Tests.VortexTests`. The fixture substitutes an in-memory Vortex API. It exercises the real client, pipe, extension and window without a game installation. Set `MIRRORGUN_LIVE_READ=1` to also compare the headless main list with a live Ready or Not profile without modifying it.
+
 ## AI disclosure
 
 Most of the code was written with generative AI (Claude), directed and tested by the author.

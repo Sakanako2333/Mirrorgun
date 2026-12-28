@@ -4,7 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace RonMods.App.ViewModels;
 
-public enum ModFilter { All, Enabled, Conflicts, NotApplied, Updates }
+public enum ModFilter { All, Enabled, Conflicts, NotApplied, Updates, Disabled }
 
 /// <summary>One choice of the filter above the list, with the number of mods it would show.</summary>
 public sealed partial class FilterOptionViewModel(ModFilter filter, string label) : ObservableObject

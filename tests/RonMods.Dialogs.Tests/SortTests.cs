@@ -1,0 +1,73 @@
+using RonMods.Contracts;
+using RonMods.Dialogs.Order;
+
+namespace RonMods.Dialogs.Tests;
+
+public sealed class SortTests
+{
+    private static Guid Id(int n) => new(n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>Three mods with the same file, 1 lowest; an answer moves the winner right above the loser.</summary>
+    internal static OrderProposal Plan(IReadOnlyList<OrderChoice> choices)
+    {
+        Guid[] before = [Id(1), Id(2), Id(3)];
+        var order = before.ToList();
+        var unmet = new List<OrderChoice>();
+        foreach (var choice in choices.Reverse())
+            if (order.IndexOf(choice.Winner) < order.IndexOf(choice.Loser)) { order.Remove(choice.Winner); order.Insert(order.IndexOf(choice.Loser) + 1, choice.Winner); }
+        unmet.AddRange(choices.Where(c => order.IndexOf(c.Winner) < order.IndexOf(c.Loser)));
+        OrderPair Pair(int a, int b)
+        {
+            var turned = order.IndexOf(Id(a)) > order.IndexOf(Id(b));
+            var (loser, winner) = turned ? (Id(b), Id(a)) : (Id(a), Id(b));
+            return new(loser, winner, choices.Contains(new(loser, winner)) ? OrderReason.Chosen : null, 1, 1, turned, ["Weapons.bank"]);
+        }
+        return new OrderProposal(Id(9), before, order, [Pair(1, 2), Pair(1, 3), Pair(2, 3)]) { Unmet = unmet };
+    }
+
+    internal static string Name(Guid id) => id == Id(1) ? "Weapon SFX Remastered in Ready Or Not" : id == Id(2) ? "Immersive Audio" : "Better Taser";
+
+    [Fact]
+    public void An_answer_shows_at_once_what_it_means_for_the_other_pairs()
+    {
+        var model = new SortViewModel(Plan, Name);
+        Assert.False(model.ConfirmCommand.CanExecute(null));
+        Assert.All(model.Pairs, p => Assert.True(p.FirstWins));
+        Assert.Contains("一样", model.Result);
+
+        // 1 above 3 puts it above 2 as well.
+        model.Pairs[1].SecondWins = true;
+        Assert.Equal([true, true, false], model.Pairs.Select(p => p.SecondWins));
+        Assert.Contains("另外 1 对", model.SideEffect);
+        Assert.Contains("有 2 对", model.Result);
+        Assert.Equal("按你选的。", model.Pairs[1].Reason);
+        Assert.Contains("“Better Taser”的 1 个文件", model.Pairs[1].Covered);
+
+        SortDecision? decision = null;
+        model.CloseRequested += d => decision = d;
+        model.ConfirmCommand.Execute(null);
+        Assert.Equal([new OrderChoice(Id(3), Id(1))], decision!.Choices);
+        Assert.Equal([Id(2), Id(3), Id(1)], decision.Proposal.Order);
+    }
+
+    [Fact]
+    public void Changing_an_answer_back_replaces_it()
+    {
+        var model = new SortViewModel(Plan, Name);
+        model.Pairs[2].SecondWins = true;
+        model.Pairs[2].FirstWins = true;
+        Assert.Equal([true, true, true], model.Pairs.Select(p => p.FirstWins));
+        Assert.False(model.ConfirmCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Cancelling_gives_nothing()
+    {
+        var model = new SortViewModel(Plan, Name);
+        var (closed, decision) = (false, (SortDecision?)new SortDecision(Plan([]), []));
+        model.CloseRequested += d => (closed, decision) = (true, d);
+        model.CancelCommand.Execute(null);
+        Assert.True(closed);
+        Assert.Null(decision);
+    }
+}

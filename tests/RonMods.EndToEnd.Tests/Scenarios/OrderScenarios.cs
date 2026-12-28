@@ -112,4 +112,35 @@ public sealed class OrderScenarios
         world.AssertApplied("after apply and launch");
         await world.RestoreAsync();
     }
+
+    [Fact(DisplayName = "坏了的话：自动排序里选了 A，应用后游戏里还是 B，或撤销后回不去")]
+    public async Task Sorting_brings_the_chosen_bank_into_the_game()
+    {
+        await using var world = await World.CreateAsync();
+        var a = await world.ImportAsync("gunsounds-a");
+        var b = await world.ImportAsync("gunsounds-b");
+        var hud = await world.ImportAsync("hud-a");
+        var hudB = await world.ImportAsync("hud-b");
+        await world.EnableAsync(a, b, hud, hudB);
+        await world.OrderLastAsync(a, b);
+        await world.ApplyAsync();
+        var bankA = world.Sandbox.Archive("gunsounds-a").Entry("Weapons.bank").Data;
+        var bankB = world.Sandbox.Archive("gunsounds-b").Entry("Weapons.bank").Data;
+        var before = world.State.ActiveProfile.Order;
+        Assert.Equal(2, world.Manager.PlanOrder([]).Pairs.Count);
+
+        OrderChoice[] choices = [new(b.Id, a.Id), new(hudB.Id, hud.Id)];
+        await world.Manager.SortAsync(world.Manager.PlanOrder(choices), choices);
+        Assert.True(world.Snapshot().Find(WeaponsKey)!.SameBytes(bankB), "Sorting alone must not touch the game.");
+        await world.ApplyAsync();
+        Assert.True(world.Snapshot().Find(WeaponsKey)!.SameBytes(bankA));
+        Assert.Contains(hudB.Name, world.Row(hud).Overrides);
+
+        await world.Manager.UndoSortAsync();
+        Assert.Equal(before, world.State.ActiveProfile.Order);
+        await world.ApplyAsync();
+        Assert.True(world.Snapshot().Find(WeaponsKey)!.SameBytes(bankB));
+        await world.RestoreAsync();
+        world.AssertNothingElseWasTouched();
+    }
 }

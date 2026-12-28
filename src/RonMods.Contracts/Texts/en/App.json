@@ -831,5 +831,11 @@
  "从作者的 GitHub 仓库下载 {0} 个着色器包（约 {1}）：{2}。核对无误后存进 mod 库": "Downloads {0} shader {0|package|packages} (about {1}) from the authors' GitHub repositories: {2}. They are checked and kept in the mod library",
  "还缺 {0} 个着色器，用到它们的效果不会出现，其余效果照常。点“补齐着色器”就能自动下载：": "{0} {0|shader is|shaders are} missing. The effects that use them will not appear, the others work. Press “Get missing shaders” to download:",
  "还缺 {0} 个着色器，用到它们的效果不会出现，其余效果照常。其中 {1} 个点“补齐着色器”就能自动下载，别的要看作者的说明自己装：": "{0} {0|shader is|shaders are} missing. The effects that use them will not appear, the others work. “Get missing shaders” downloads {1} of them; for the rest, see the author's instructions:",
- "还缺 {0} 个着色器，其中 {1} 个会和 ReShade 一起下载：": "{0} {0|shader is|shaders are} missing. {1} of them will be downloaded together with ReShade:"
+ "还缺 {0} 个着色器，其中 {1} 个会和 ReShade 一起下载：": "{0} {0|shader is|shaders are} missing. {1} of them will be downloaded together with ReShade:",
+ "自动排序…": "Sort automatically…",
+ "撤销自动排序": "Undo sorting",
+ "启用的 mod 之间没有靠顺序决定的覆盖，不用排序。": "None of the enabled mods cover each other in a way the order decides. There is nothing to sort.",
+ "顺序已经调整，点“应用”后在游戏里生效。想换回来，可以在“调整顺序”里撤销。": "The order has changed. Click “Apply” to use it in the game. You can undo it under “Reorder”.",
+ "没有撤销成功": "Undo failed",
+ "已经换回排序之前的顺序。": "The order is back to what it was before sorting."
 }

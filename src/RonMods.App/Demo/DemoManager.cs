@@ -1,4 +1,5 @@
 using RonMods.Contracts;
+using RonMods.Manager;
 
 namespace RonMods.App.Demo;
 
@@ -112,6 +113,22 @@ public sealed partial class DemoManager : IModManager
         if (order.Count != _mods.Count || order.Distinct().Count() != order.Count || !order.All(_mods.ContainsKey))
             throw new ManagerException(Tr("新的顺序和 mod 库对不上，顺序没有改动。请刷新后再试。"));
         Replace(Active with { Order = order.ToList() });
+    });
+
+    private (Guid Profile, IReadOnlyList<Guid> Before, IReadOnlyList<Guid> After)? _sorted;
+
+    public OrderProposal PlanOrder(IReadOnlyList<OrderChoice> choices) => OrderAdvisor.Propose(State!, choices);
+
+    public Task SortAsync(OrderProposal seen, IReadOnlyList<OrderChoice> choices) => RunAsync(_options.QuickDelay, default, () =>
+    {
+        _sorted = (Active.Id, seen.Before, seen.Order);
+        Replace(Active with { Order = seen.Order });
+    });
+
+    public Task UndoSortAsync() => RunAsync(_options.QuickDelay, default, () =>
+    {
+        if (_sorted is { } last) Replace(Active with { Order = last.Before });
+        _sorted = null;
     });
 
     public Task RenameModAsync(Guid modId, string name) => RunAsync(_options.QuickDelay, default, () =>
@@ -418,10 +435,11 @@ public sealed partial class DemoManager : IModManager
         var notices = _notices.ToList();
         _notices.Clear();
         return new ManagerState(_game, _settings with { GameRoot = _game?.RootPath, ActiveProfileId = _activeProfile }, @"D:\Mirrorgun\Library",
-            _profiles.ToList(), profile, rows, new ConflictReport(conflicts, []), new EnvironmentReport(findings, foreign),
+            _profiles.ToList(), profile, rows, new ConflictReport(conflicts, []) { Contents = _mods.Values.ToDictionary(m => m.Id, m => _traits.TryGetValue(m.Id, out var t) && t.Assets.Count > 0 ? t.Assets.Count + (int)(m.TotalSize / (8 << 20)) : m.InstallFiles.Count()) }, new EnvironmentReport(findings, foreign),
             new DeploymentPreview(_game is null ? [] : steps.Select(s => s.Deploy).ToList(), []) { NextPreset = _game is not null && PresetToUse(profile) is { } preset && preset != _chosenPreset ? preset : null }, notices)
         {
             Groups = _groups.Select(g => GroupRowOf(g, profile)).ToList(),
+            CanUndoSort = _sorted is { } last && last.Profile == profile.Id && last.After.SequenceEqual(profile.Order),
             Updates = new Dictionary<Guid, UpdateInfo>(_updates),
             SetAside = _setAside.ToList(),
             Ue4ss = Ue4ssStatusOf(profile),

@@ -1,0 +1,55 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Order"
+                x:Class="RonMods.Dialogs.Order.SortWindow"
+                x:DataType="vm:SortViewModel"
+                Title="{l:Tr '自动排序'}"
+                Width="640" SizeToContent="Height" MinHeight="200" MaxHeight="600" CanResize="False">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <TextBlock Name="MessageText" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="22" Margin="24,20,24,12" />
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl Name="PairList" ItemsSource="{Binding Pairs}" Margin="24,0,24,16">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:SortPairViewModel">
+            <Border Classes="panel" Padding="14,8,14,10">
+              <StackPanel>
+                <Grid ColumnDefinitions="*,Auto">
+                  <RadioButton Classes="first" GroupName="{Binding Group}" IsChecked="{Binding FirstWins}" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding First}">
+                    <TextBlock Text="{Binding First}" TextTrimming="CharacterEllipsis" />
+                  </RadioButton>
+                  <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Now}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                </Grid>
+                <RadioButton Classes="second" GroupName="{Binding Group}" IsChecked="{Binding SecondWins}" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding Second}">
+                  <TextBlock Text="{Binding Second}" TextTrimming="CharacterEllipsis" />
+                </RadioButton>
+                <TextBlock Classes="caption" Text="{Binding Reason}" TextWrapping="Wrap" Margin="28,2,0,0" />
+                <TextBlock Classes="caption" Text="{Binding Covered}" TextWrapping="Wrap" Margin="28,2,0,0">
+                  <ToolTip.Tip>
+                    <ItemsControl ItemsSource="{Binding Files}" />
+                  </ToolTip.Tip>
+                </TextBlock>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <Border Grid.Row="2" Classes="footer">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+          <TextBlock Name="SideEffectText" Classes="caption" Text="{Binding SideEffect}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                     IsVisible="{Binding SideEffect, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Name="ResultText" Classes="caption" Text="{Binding Result}" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Name="ConfirmButton" Classes="primary" Content="{l:Tr '调整顺序'}" Command="{Binding ConfirmCommand}" />
+          <Button Name="CancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</s:DialogWindow>

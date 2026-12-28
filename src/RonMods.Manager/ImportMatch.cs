@@ -99,6 +99,22 @@ internal sealed partial record ImportMatch
         return Patched(self.Files, self.SaysPatch, candidates).Count > 0;
     }
 
+    /// <summary>Whether <paramref name="mod"/> is a patch for just this other one, by what the player said, its name or its files.</summary>
+    public static bool IsPatchOf(ModPackage mod, ModPackage other)
+    {
+        if (mod.Source.IsPatch == false || other.Source.IsPatch == true) return false;
+        static Known Of(ModPackage m) => KnownOf(m, true, m.Source.OriginalFileName is { Length: > 0 } original ? [m.Name.Trim(), original] : [m.Name.Trim()]);
+        var (self, whole) = (Of(mod), Of(other));
+        if (whole.SaysPatch) return false;
+        var samePage = mod.Source.NexusModId is { } page && other.Source.NexusModId == page;
+        var says = self.SaysPatch || mod.Source.IsPatch == true;
+        if (!says && !samePage) return false;
+        if (Patched(self.Files, says, [whole]).Count > 0) return true;
+        // Its paks can have names of their own: then the page or the name has to say what it is for.
+        var name = WithoutVersion(other.Name);
+        return says && (samePage || (name.Length >= 5 && WithoutVersion(mod.Name).Contains(name, StringComparison.Ordinal)));
+    }
+
     private static string Names(IEnumerable<Known> mods) => string.Join(Tr("、"), mods.Select(m => Trf($"“{m.Mod.Name}”")));
 
     /// <summary>Everybody brings the same few hundred shaders, so they say nothing about which mod it is.</summary>

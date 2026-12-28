@@ -1,7 +1,7 @@
 name: Tests
 
+# The author tests on a PC of their own before a push. Here run the pull requests of others, the weekly check, and what is started by hand.
 on:
-  push:
   pull_request:
   workflow_dispatch:
   workflow_call:

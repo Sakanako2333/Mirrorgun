@@ -60,7 +60,7 @@ The program is written to `dist/Mirrorgun-<version>-win-x64/Mirrorgun.exe`. On W
 
 `tools/test.sh` builds and runs all of them, several at a time. `tools/test.sh Paks Manager` runs only some. Every folder in `tests` is a program of its own.
 
-GitHub runs them on Windows after every push (`.github/workflows/test.yml`), starts the real program there, and lets it import, apply and restore with a made-up game. `tests/RonMods.Online.Tests` needs the internet: it checks that the downloads the program offers are unchanged, and that Nexus and its most downloaded mods are still understood. It runs once a week (`weekly.yml`), or by hand with `tools/test.sh Online`.
+GitHub runs them on Windows for every pull request (`.github/workflows/test.yml`), starts the real program there, and lets it import, apply and restore with a made-up game. `tests/RonMods.Online.Tests` needs the internet: it checks that the downloads the program offers are unchanged, and that Nexus and its most downloaded mods are still understood. It runs once a week (`weekly.yml`), or by hand with `tools/test.sh Online`.
 
 `tools/mutate.py` breaks the program in small ways, in copies, and tells which of the changes no test noticed.
 

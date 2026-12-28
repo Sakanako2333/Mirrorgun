@@ -11,6 +11,7 @@
 - 游戏闪退或 mod 没效果时，体检会分析日志，指出可能有问题的 mod
 - 认得补丁包，中文、日文语音自动对应
 - 用标签整理和筛选 mod
+- 以前用 Vortex 的，可以把它装进游戏的 mod 一次迁移过来，保留先后顺序
 - 分组可以导出成一个文件，分享给朋友；单个 mod 可以导出成 zip
 - 支持需要 UE4SS 的脚本 mod、需要 ronbank 的声音 mod 和 ReShade 的画面预设，缺的工具和着色器点一下就能下载
 - 有新版时会提醒，点一下就能更新，只换程序本身，不动 mod 和设置
@@ -21,6 +22,8 @@ mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前�
 程序没有数字签名，Windows 可能弹出安全提示。它只为三件事联网：在 Nexus Mods 上查 mod 有没有新版；从 GitHub 查找和下载程序自己的新版；你点按钮时下载 UE4SS、ronbank 或 ReShade（来自 reshade.me 和 GitHub）。不登录，不收集使用数据。
 
 源码在这个仓库里，结构、编译和测试方法见 [SOURCE.md](SOURCE.md)（英文）。许可是 [GPL-3.0](LICENSE)：可以使用、修改和再发布，发布改过的版本时要公开源码，并沿用同样的许可。用到的第三方组件见 [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt)。
+
+从 Vortex 迁移的功能由 [@SDCOM-0415](https://github.com/SDCOM-0415) 贡献，谢谢！
 
 大部分代码和文字由生成式 AI（Claude）编写，功能由作者决定并测试。这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。
 
@@ -39,6 +42,7 @@ A mod manager for the Steam version of Ready or Not, for Windows. The interface 
 - A health check reads the logs and points at mods that may cause trouble
 - Recognises patches, and follows the voice language you use
 - Sort and filter your mods with tags
+- Coming from Vortex? Move the mods it has deployed over in one go, in the same load order
 - Export a group of mods as one file for a friend, or one mod as a zip
 - Supports script mods that need UE4SS, sound mods that need ronbank, and presets for ReShade; missing tools and shaders come with one click
 - Tells you about new versions and updates with one click. Only the program is replaced, not your mods or settings

@@ -1,4 +1,8 @@
 {
+ "1.2.0": {
+  "zh": "可以从 Vortex 迁移：把它装进游戏的 mod 一次复制到 mod 库，保留先后顺序，不改动 Vortex 的文件。Vortex 装的 mod 还在游戏里时，“应用”会锁住，免得两边互相打乱文件；在 Vortex 里清除部署后自动解锁。",
+  "en": "You can move over from Vortex: the mods it has deployed are copied into the library in one go, in the same load order, and the files of Vortex are not changed. While mods from Vortex are in the game, “Apply” is locked so that the two do not spoil each other's files. It unlocks by itself after a purge in Vortex."
+ },
  "1.1.0": {
   "zh": "新界面：方案、筛选、分组和标签都在左边栏。一个 mod 有几个版本或可选部分时，导入后也能在详情里切换，每个方案各记各的（以前导入的要重新拖一次压缩包）。新增自动排序：找出改了同样文件的 mod，一对一对由你选谁生效。更新后请不要再用旧版打开，旧版会丢掉各方案选好的配置。",
   "en": "New window: profiles, filters, groups and tags are in a bar on the left. The versions and optional parts of a mod can be switched after the import, and every profile remembers its own (drag in the archives of mods you imported earlier once more). New: automatic sorting finds mods that change the same files and lets you choose which one wins. Do not go back to an older version afterwards: it would lose the configurations chosen in your profiles."

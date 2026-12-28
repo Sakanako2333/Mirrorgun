@@ -29,6 +29,41 @@ public sealed class RealFileSystemTests : IDisposable
         Assert.Throws<UnauthorizedAccessException>(() => StateFiles.LoadJournal(_fs, path));
     }
 
+    /// <summary>On some computers Windows gives such files a new time, and the engine would take them for changed by somebody else.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(16)]
+    [InlineData(4096)]
+    [InlineData(4097)]
+    public void A_rename_keeps_the_time_of_a_file_with_two_names(int size)
+    {
+        var (library, game) = (Path.Combine(_root, "library.pak"), Path.Combine(_root, "game.pak"));
+        File.WriteAllBytes(library, new byte[size]);
+        var time = new DateTime(2026, 11, 28, 14, 10, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(library, time);
+        var fs = new RealFileSystem { RetryLocks = false, Durable = OperatingSystem.IsWindows() };
+        fs.HardLink(library, game);
+        fs.Rename(game, game + ".old");
+        Assert.Equal((time, time), (File.GetLastWriteTimeUtc(game + ".old"), File.GetLastWriteTimeUtc(library)));
+    }
+
+    [Fact]
+    public void Only_a_file_with_the_same_content_gets_its_time_back()
+    {
+        var path = Path.Combine(_root, "small.pak");
+        File.WriteAllText(path, "ours");
+        File.SetLastWriteTimeUtc(path, new DateTime(2026, 11, 28, 14, 10, 0, DateTimeKind.Utc));
+        var before = _fs.Stat(path)!;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        _fs.KeepTime(path, before, "ours"u8.ToArray());
+        Assert.Equal(before, _fs.Stat(path));
+
+        File.WriteAllText(path, "game"); // as long, and written by somebody else
+        _fs.KeepTime(path, before, "ours"u8.ToArray());
+        Assert.NotEqual(before.MtimeTicks, _fs.Stat(path)!.MtimeTicks);
+        Assert.Equal("game", File.ReadAllText(path));
+    }
+
     [Fact]
     public void A_file_that_cannot_be_opened_for_writing_may_be_in_use()
     {

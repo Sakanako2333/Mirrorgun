@@ -197,13 +197,39 @@ internal sealed class RealFileSystem : IFileSystem
     {
         if (OperatingSystem.IsWindows())
         {
+            var before = Durable ? SmallFile(from) : null;
             // No MOVEFILE_COPY_ALLOWED: a move across volumes must fail so the caller can do a verified copy.
             if (!Native.MoveFileExW(Native.Long(from), Native.Long(to), Durable ? Native.MoveFileWriteThrough : 0))
                 throw Native.FromWin32(Marshal.GetLastPInvokeError(), to);
+            if (before is { } file) KeepTime(to, file.Stat, file.Content);
             return;
         }
         if (Stat(to) is not null) throw new IOException($"The file exists: {to}", unchecked((int)0x80070050));
         if (Native.rename(from, to) != 0) throw Native.FromErrno(Marshal.GetLastPInvokeError(), to);
+    }
+
+    /// <summary>
+    /// Some computers (seen with Windows 11 26H2 and Acronis) give a file a new time when it is renamed. It was so for files of up
+    /// to 4096 bytes with a second name, renamed with "write through". The time tells whether somebody changed the file.
+    /// </summary>
+    private const int SmallFileSize = 4096;
+
+    private (FileStat Stat, byte[] Content)? SmallFile(string path)
+    {
+        if (Stat(path) is not { IsDirectory: false, IsLink: false, Size: > 0 and <= SmallFileSize } stat) return null;
+        try { return (stat, File.ReadAllBytes(path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Only while the content is the same: a real change keeps its new time and is noticed. Without success the new time stays, which is the safe side.</summary>
+    internal void KeepTime(string path, FileStat before, byte[] content)
+    {
+        try
+        {
+            if (Stat(path) is { IsDirectory: false } now && now.MtimeTicks != before.MtimeTicks && now.Size == before.Size && File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
+                File.SetLastWriteTimeUtc(path, new DateTime(before.MtimeTicks, DateTimeKind.Utc));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public void Delete(string path) => Retrying(() => DeleteOnce(path));

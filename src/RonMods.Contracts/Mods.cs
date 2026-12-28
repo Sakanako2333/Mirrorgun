@@ -86,11 +86,19 @@ public static class FileKindExtensions
 /// ManagedPaks/&lt;file name or sub path&gt;; the per-mod ordered folder is inserted by <see cref="ILoadOrderPlanner"/>.
 /// </param>
 /// <param name="Selected">
-/// True = the file is in the library. False = it was left out on import (another variant, an optional part, or not
-/// installable) and is only remembered by name; it does not exist on disk.
+/// True = the file is in the library and in use. False = it was left out on import (another variant, an optional part, or not
+/// installable) and is only remembered by name; it does not exist on disk, unless <see cref="Kept"/> is set.
 /// </param>
 public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? Target, long Size, bool Selected)
 {
+    /// <summary>
+    /// Only when not <see cref="Selected"/>: the file is in the library all the same, for another answer to one of <see cref="ModPackage.Choices"/>.
+    /// Whoever does not know about this takes the file for one that was left out, which is safe.
+    /// </summary>
+    public bool Kept { get; init; }
+
+    public bool InLibrary => Selected || Kept;
+
     /// <summary>Not in the archive but written by the manager on import, e.g. an empty enabled.txt.</summary>
     public bool Generated { get; init; }
 
@@ -165,7 +173,13 @@ public sealed record ModPackage(
     /// </summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>Questions of the import that can be answered again. Empty for most mods.</summary>
+    public IReadOnlyList<ModChoice> Choices { get; init; } = [];
+
+    /// <summary>Of the files in use.</summary>
     public long TotalSize => Files.Where(f => f.Selected).Sum(f => f.Size);
+    /// <summary>With the files that wait for another answer to <see cref="Choices"/>.</summary>
+    public long LibrarySize => Files.Where(f => f.InLibrary).Sum(f => f.Size);
     /// <summary>What has to be in the game while the mod is on. All of it or nothing.</summary>
     public IEnumerable<ModFile> InstallFiles => Files.Where(f => f.Selected && f.Target is not null && f.Kind.CanDeploy());
 
@@ -185,7 +199,16 @@ public sealed record ModPackage(
 /// <summary>A named set of enabled mods with their order.</summary>
 /// <param name="Order">All known mods, first = loaded first = lowest priority. Later entries win conflicts.</param>
 /// <param name="Enabled">Subset of <paramref name="Order"/>.</param>
-public sealed record Profile(Guid Id, string Name, IReadOnlyList<Guid> Order, IReadOnlySet<Guid> Enabled);
+public sealed record Profile(Guid Id, string Name, IReadOnlyList<Guid> Order, IReadOnlySet<Guid> Enabled)
+{
+    private static readonly IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> NoChoices = new Dictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>>();
+
+    /// <summary>
+    /// The answers of this profile to <see cref="ModPackage.Choices"/>: per mod the picked options by choice. A mod or choice that is
+    /// missing has the answer from the import. For <see cref="ModChoices.With"/>.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> Choices { get; init; } = NoChoices;
+}
 
 public sealed record AppSettings
 {

@@ -19,7 +19,7 @@ public sealed partial class MainViewModel
     private Task _settingsTurn = Task.CompletedTask;
 
     public bool LowestPriorityFirst => !HighestPriorityFirst;
-    public string DirectionText => HighestPriorityFirst ? Tr("优先级从高到低") : Tr("优先级从低到高");
+    public string DirectionText => HighestPriorityFirst ? Tr("靠上的生效") : Tr("靠下的生效");
     public string ListName => HighestPriorityFirst ? Tr("mod 列表，优先级从高到低，靠上的生效") : Tr("mod 列表，优先级从低到高，靠下的生效");
 
     public ColumnLayout Columns { get; } = new();

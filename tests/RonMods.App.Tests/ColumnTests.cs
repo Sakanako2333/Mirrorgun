@@ -10,7 +10,7 @@ namespace RonMods.App.Tests;
 
 public class ColumnTests
 {
-    private const double Room = 640;
+    private const double Room = 738;
 
     private static double[] Widths(IReadOnlyDictionary<string, double>? saved, double room = Room)
     {
@@ -90,7 +90,7 @@ public class ColumnTests
         {
             var widths = layout.Measure(room);
             Assert.Equal(room, widths.Sum(), 0.001);
-            Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(widths, c) >= ColumnLayout.MinOf(c), $"{room} {c}: {At(widths, c)}"));
+            Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(widths, c) >= (ColumnLayout.IsShown(c, room) ? ColumnLayout.MinOf(c) : 0), $"{room} {c}: {At(widths, c)}"));
         }
         Assert.Equal(wide, layout.Measure(1100));
         Assert.Equal(500, layout.ToSettings()!["name"]);
@@ -101,13 +101,30 @@ public class ColumnTests
     {
         var layout = new ColumnLayout();
         layout.Load(new Dictionary<string, double> { ["name"] = 500, ["type"] = 160, ["size"] = 90, ["status"] = 130 });
-        var before = layout.Measure(560);
-        layout.Resize(ListColumn.Type, At(before, ListColumn.Type) - 10, 560);
-        var after = layout.Measure(560);
+        var before = layout.Measure(690);
+        layout.Resize(ListColumn.Type, At(before, ListColumn.Type) - 10, 690);
+        var after = layout.Measure(690);
         Assert.Equal(At(before, ListColumn.Name), At(after, ListColumn.Name));
         Assert.Equal(At(before, ListColumn.Size), At(after, ListColumn.Size));
         Assert.Equal(At(before, ListColumn.Status), At(after, ListColumn.Status));
         Assert.Equal(At(before, ListColumn.Type) - 10, At(after, ListColumn.Type));
+    }
+
+    [Fact]
+    public void A_narrow_list_leaves_type_and_size_out_and_keeps_their_widths()
+    {
+        var layout = new ColumnLayout();
+        layout.Load(new Dictionary<string, double> { ["type"] = 90, ["size"] = 80 });
+        Assert.Equal((90, 80), (At(layout.Measure(700), ListColumn.Type), At(layout.Measure(700), ListColumn.Size)));
+        Assert.Equal((0, 80), (At(layout.Measure(640), ListColumn.Type), At(layout.Measure(640), ListColumn.Size)));
+        var narrow = layout.Measure(560);
+        Assert.Equal((0, 0), (At(narrow, ListColumn.Type), At(narrow, ListColumn.Size)));
+        Assert.Equal(560, narrow.Sum());
+
+        // Another separator moves meanwhile: what is not on screen is neither changed nor pinned to nothing.
+        layout.Resize(ListColumn.Status, 100, 560);
+        layout.Resize(ListColumn.Type, 200, 560);
+        Assert.Equal((90, 80, 100), (layout.ToSettings()!["type"], layout.ToSettings()!["size"], layout.ToSettings()!["status"]));
     }
 
     // ---- in the window ----

@@ -38,6 +38,10 @@ public interface IShell
     /// <summary>What exporting one mod as a zip means, and which language goes into it; null when cancelled.</summary>
     Task<ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan);
 
+    /// <summary>Which of two mods with the same files wins, for all of them; null when cancelled.</summary>
+    /// <param name="plan">What sorting would do with these answers.</param>
+    Task<SortDecision?> ShowSortAsync(Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf);
+
     /// <summary>Where to save the zip of one mod; null when cancelled.</summary>
     Task<string?> PickZipDestinationAsync(string suggestedName);
 

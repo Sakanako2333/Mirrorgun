@@ -6,7 +6,7 @@ namespace RonMods.App.ViewModels;
 
 public enum ModFilter { All, Enabled, Conflicts, NotApplied, Updates }
 
-/// <summary>One choice of the filter above the list, with the number of mods it would show.</summary>
+/// <summary>One choice of the filter beside the list, with the number of mods it would show.</summary>
 public sealed partial class FilterOptionViewModel(ModFilter filter, string label) : ObservableObject
 {
     [ObservableProperty] private int _count;
@@ -34,7 +34,7 @@ public sealed record UpdateBanner(string Key, string Title, string Notes, string
 /// <summary>Something the player can do about a notice.</summary>
 public sealed record NoticeLink(string Text, string Tip, ICommand Command);
 
-/// <summary>A quiet line above the list. <see cref="Key"/> identifies it so a dismissed notice stays dismissed.</summary>
+/// <summary>A line above the list, once the notices are opened. <see cref="Key"/> identifies it so a dismissed notice stays dismissed.</summary>
 public sealed partial class NoticeViewModel : ObservableObject
 {
     private const int MaxFiles = 100;
@@ -55,6 +55,8 @@ public sealed partial class NoticeViewModel : ObservableObject
     public string Text { get; }
     /// <summary>Something is wrong, as opposed to something worth knowing.</summary>
     public bool Serious { get; }
+    /// <summary>Opens the notices when it is new.</summary>
+    public bool Urgent { get; internal init; }
     public IReadOnlyList<string> Files { get; }
     public IReadOnlyList<NoticeLink> Links { get; internal set; } = [];
     public IRelayCommand DismissCommand { get; }

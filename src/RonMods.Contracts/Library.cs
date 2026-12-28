@@ -53,10 +53,10 @@ public interface IModStore
     /// Moves the staged files into the library and adds the mod to the end of every profile's order; enabled only in
     /// the active profile and only when <paramref name="enable"/> is set.
     /// </summary>
-    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable);
+    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null);
 
     /// <summary>Same id, order and enabled state; new files. The old files are removed only after the new ones are in place.</summary>
-    ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files);
+    ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null);
 
     void UpdateMod(ModPackage mod);
     void RemoveMod(Guid id);

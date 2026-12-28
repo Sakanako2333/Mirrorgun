@@ -40,6 +40,8 @@ internal static class RealRun
         Console.WriteLine($"mods: {window.Model.State!.Mods.Count}, steps: {window.Model.State.PendingChanges}, conflicts: {window.Model.State.Conflicts.Conflicts.Count}");
         foreach (var m in window.Model.State.Mods) Console.WriteLine($"  {(m.Enabled ? "on " : "off")} {m.Mod.Name}  {string.Join(",", m.Mod.InstallFiles.Select(f => f.Kind).Distinct())}  overridden by [{string.Join(", ", m.OverriddenBy)}]");
 
+        if (!await SortAsync(window, pictures)) return false;
+
         await Drive(window, window.Model.ReviewPendingCommand.ExecuteAsync(null), pictures, "04-apply");
         Shot(window, pictures, "05-applied");
         var applied = window.Model.State.Preview.NeedsApply == false && window.Model.State.Mods.All(m => m.Applied || m.Blocked is not null);
@@ -65,6 +67,33 @@ internal static class RealRun
         Console.WriteLine(left.Count == 0 ? "restored: identical" : "NOT RESTORED:\n  " + string.Join("\n  ", left));
         window.Close();
         return applied && left.Count == 0;
+    }
+
+    /// <summary>Lets the other mod of the first pair win, with the mouse and the keyboard, and looks for it in the list.</summary>
+    private static async Task<bool> SortAsync(MainWindow window, string pictures)
+    {
+        var sorting = window.Model.SortCommand.ExecuteAsync(null);
+        await Headless.WaitFor(() => window.OwnedWindows.Count > 0 || sorting.IsCompleted, "the sort window");
+        if (window.OwnedWindows.LastOrDefault() is not Dialogs.Order.SortWindow { DataContext: Dialogs.Order.SortViewModel model } dialog)
+        {
+            Console.WriteLine("NOT SORTED: no window, although the archives have mods with the same files");
+            return false;
+        }
+        await Headless.Settle();
+        var pair = model.Pairs[0];
+        var (winner, loser) = pair.FirstWins ? (pair.Second, pair.First) : (pair.First, pair.Second);
+        var other = dialog.GetVisualDescendants().OfType<RadioButton>().First(b => b.IsChecked == false && b.DataContext == pair);
+        var at = other.TranslatePoint(new Point(12, other.Bounds.Height / 2), dialog)!.Value;
+        dialog.MouseDown(at, MouseButton.Left);
+        dialog.MouseUp(at, MouseButton.Left);
+        await Headless.Settle();
+        Shot(dialog, pictures, "03-sort");
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Drive(window, sorting, pictures, "03-sorted");
+        int Place(string name) => window.Model.State!.Mods.ToList().FindIndex(m => m.Mod.Name == name);
+        var sorted = Place(winner) > Place(loser) && window.Model.State!.CanUndoSort;
+        Console.WriteLine($"{(sorted ? "sorted" : "NOT SORTED")}: {winner} over {loser}");
+        return sorted;
     }
 
     /// <summary>Answers every dialog until the operation is over.</summary>

@@ -40,6 +40,27 @@ public class ImportViewModelTests
     }
 
     [Fact]
+    public void What_is_not_picked_is_kept_unless_the_player_does_not_want_it()
+    {
+        var model = new ImportViewModel(Samples.Collection());
+        var group = (MultiChoiceGroupViewModel)model.Groups[0];
+        // Nothing is left out, so there is nothing to ask; it can still be taken out later.
+        Assert.False(model.CanKeepOthers);
+        Assert.True(model.BuildDecision().Choices.KeepOthers);
+
+        group.Toggle(group.Options[0]);
+        Assert.True(model.CanKeepOthers);
+        Assert.Contains("不会放进游戏", model.KeepOthersText);
+        Assert.Contains(model.CreateFileList().Rows, r => r.Outcome.Contains("只存进 mod 库"));
+
+        model.KeepOthers = false;
+        Assert.False(model.BuildDecision().Choices.KeepOthers);
+        Assert.DoesNotContain(model.CreateFileList().Rows, r => r.Outcome.Contains("只存进 mod 库"));
+
+        Assert.False(new ImportViewModel(Samples.Simple()).BuildDecision().Choices.KeepOthers);
+    }
+
+    [Fact]
     public void Two_defaults_for_an_either_or_question_are_not_taken_as_an_answer()
     {
         var analysis = Samples.TwoVersions();

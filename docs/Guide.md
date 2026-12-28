@@ -76,42 +76,61 @@ When an archive has something to do with a mod in your library, the import windo
   Mods that look for duplicate files, such as FaceDirector, therefore start normally. It does not matter where the patch is in the list.
 - Add as another mod: the two are not related, for example another file from the same Nexus page.
 
-If an archive contains several languages (such as VoiceCN and VoiceJP), only one is installed. The one you already use is selected.
+If an archive contains several languages (such as VoiceCN and VoiceJP), only one is installed. The one you already use is selected. The others are kept in the mod library and can be switched to later, see “Mods with several configurations”.
 Patches are different: every language is kept in the mod library, and the game gets the one that matches the voice pack you have enabled. Switch from the Chinese to the Japanese voice pack and the patch follows, without importing it again. To fix one language, pick it during the import.
 A pak whose name ends in “_P (1).pak”, because the browser downloaded it twice, goes into the game without the number. With it, the pak would lose every conflict.
 Patches imported with 0.5.0 contain only the language chosen then. Drop the patch in again and choose “Update”; from then on it switches by itself.
 When you later update to a new full version, disable the old patch. Otherwise it would cover the new version with old files. The program reminds you during the import.
 
+## Mods with several configurations
+
+Some archives contain several versions of which only one can be used; others are collections of which you may want only some parts. Choose what to use during the import. “Also keep what is not chosen” is ticked at first, so that you can switch later without importing again. The space it takes is shown below it; untick it if you do not want that.
+To switch, select the mod, choose under “Configuration” on the right, and press “Apply”. Configurations that are not in use stay in the mod library and are not put into the game.
+Every profile remembers its own choice; switching in one does not change the others. A profile in which you never switched uses the choice from the import.
+After an update of the mod, every profile goes on with its configuration. If the new version no longer has it, the one chosen in this import is used, and the program tells you which profiles that concerns.
+
+- Versions of script mods cannot be switched like this and are still chosen during the import. Script settings you changed are always kept, so after a switch they would cover the new ones.
+- Files that you download separately from one Nexus page are still separate mods.
+- Mods you imported before have no other configurations in the library. Drop the archive in again and choose “Update the existing mod”.
+
 ## Order and conflicts
 
-When two mods change the same file, the one with the higher priority wins. The list goes from low to high, so the lower one wins. With “Lowest priority first” at the top right of the list you can turn it around, and the upper one wins. That only changes how the list is shown, not which mod wins in the game.
+When two mods change the same file, the one with the higher priority wins. The list goes from low to high, so the lower one wins. With “Lower one wins” next to the search box you can turn it around, and the upper one wins. That only changes how the list is shown, not which mod wins in the game.
 Select a mod to see on the right what it conflicts with and which one wins.
 Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
+
+Click “Lower one wins” next to the search box and choose “Sort automatically…”: the program finds the enabled mods that change the same files and lists them in pairs, so that you can choose which one wins. In each pair one is already selected, so that as little as possible is covered:
+- A patch covers the original mod.
+- A small mod covers a big one. The other way round you might not see the small one at all.
+- A mod that shares files with several others goes below them, so only that one is covered.
+- When both are about equal, it stays as it is. Choose the one you like.
+When you change one pair, others that depend on it change at once. Mods without shared files do not move. Only the order in the list changes; the game changes when you click “Apply”. You can go back with “Undo sorting” in the same menu, until you change the order again or restart the program.
+The program only looks at which files are the same. It cannot tell which mod looks better, and it does not find conflicts between mods that change different files.
 
 Drag the lines between the column headers to change the widths. Double-click a line to reset that column, or right-click the headers to reset all of them.
 
 ## Groups
 
-Select some mods, right-click, and add them to a group. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
+Select some mods (click with Ctrl or Shift held down), right-click and add them to a group, or press the plus sign next to “Group” on the left. All groups are listed on the left of the window: the box switches the whole group, the name shows only its mods, and “…”, which appears under the mouse, renames, exports or dissolves it. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
 Others can drag this file into their Mirrorgun. Get the permission of the mod authors before you pass on their mods. Your notes are exported too.
 
 ## Tags
 
 Tags are words of your own for finding mods, for example “guns” or “co-op”. A mod can have several.
-Select one or more mods, right-click and choose “Tags”. The “Tags” button above the list filters by them. With several chosen, only mods that have all of them are shown. You can rename and delete tags there as well. The search box finds tags too.
+Select one or more mods, right-click and choose “Tags”. Click a tag on the left of the window to filter by it. With several chosen, only mods that have all of them are shown. “…”, which appears under the mouse, renames or deletes a tag. When the window is narrow and a mod is selected, the left side becomes a row of icons; each opens the same list. The search box finds tags too.
 Tags and groups are different things: a group switches and exports its mods together, and a mod can only be in one. Tags are only for finding. You can filter by a tag, select everything with Ctrl+A, right-click to make a group of it, and export that.
 Tags are for you alone and are never exported.
 
 ## Exporting one mod as a zip
 
 Right-click a mod and choose “Export as zip…”. The files are laid out like the game folder, with a short text on how to install them: the other person can unpack it into the `Ready Or Not` folder, or drag it into Mirrorgun.
-Your notes, script settings you changed, and parts you left out during the import are not included, so it is not exactly the author's archive. UE4SS, ronbank and ReShade are not included either.
+Your notes, script settings you changed, parts you left out during the import, and configurations not in use are not included, so it is not exactly the author's archive. UE4SS, ronbank and ReShade are not included either.
 When a patch has several languages, only one fits into the zip. To send several mods or all languages to a friend who uses Mirrorgun, export a group.
 Please get the author's permission before you pass on somebody else's mod.
 
 ## Profiles
 
-A profile is a whole set-up: which mods are enabled, and in which order. For example one for co-op and one for single player.
+A profile is a whole set-up: which mods are enabled, in which order, and with which configuration. For example one for co-op and one for single player.
 To send the whole set-up to a friend, press “…” next to the profile and choose “Export enabled mods…”. The mods that are enabled in this profile are saved in their order as one `.ronpack`; those that are off are not included. A friend who drags it into Mirrorgun gets a group with the same name.
 
 ## Checking for updates
@@ -152,7 +171,7 @@ When the host uses mods, friends without them have to switch on “Join Modded S
 
 ## Health check
 
-When the game crashes or a mod has no effect, use “More → Health check…”. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
+When the game crashes or a mod has no effect, press “Health” at the bottom left. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
 When the logs contain a clue, the mods that may cause trouble are listed at the top, with what is wrong and what to try. “Likely” means that the log names a file of that mod; “possible” is only a guess because the time fits. When there is no clue, it says so.
 In co-op, it also tells you when the host has a different version of a mod than you, if the mod says so in the log.
 The game overwrites the UE4SS log every time it starts. So the program keeps a copy of the last one when you open it and before it starts the game: at most 5, in the `game` folder inside the log folder, and only on your computer. That way a crash can still be looked into after you started the game again. These copies are not changed in any way and may contain your user name; to send something to others, use “Copy report”.
@@ -179,7 +198,7 @@ If step 1 says that original files could not be put back, let Steam verify the g
 
 ## Dark and light
 
-Press the moon or sun at the top of the main window to switch. To follow Windows, choose “Same as Windows” under “Appearance” in the settings.
+Choose “More → Switch to light” or “Switch to dark”. To follow Windows, choose “Same as Windows” under “Appearance” in the settings.
 
 ## Updates of the program
 

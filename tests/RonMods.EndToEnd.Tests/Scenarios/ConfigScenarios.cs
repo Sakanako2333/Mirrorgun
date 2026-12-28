@@ -47,6 +47,91 @@ public sealed class ConfigScenarios
         foreach (var entry in expected) Assert.Equal(entry.Data, File.ReadAllBytes(paks.Single(p => Path.GetFileName(p) == entry.FileName)));
     }
 
+    [Fact(DisplayName = "坏了的话：开着两个窗口时，后操作的那个盖掉了另一个窗口刚换的配置或刚排的顺序")]
+    public async Task A_second_window_never_overwrites_what_the_first_just_changed()
+    {
+        await using var world = await World.CreateAsync(scenario: "config-windows");
+        var archive = Vest();
+        var mod = await DropAsync(world, archive, "With Bomb");
+        var a = await world.ImportAsync("gunsounds-a");
+        var b = await world.ImportAsync("gunsounds-b");
+        await world.EnableAsync(mod, a, b);
+        await world.OrderLastAsync(a, b);
+        await using var other = Composition.Compose(world.Sandbox, new SandboxPaths(world.Sandbox));
+        var seen = await other.Manager.StartAsync(World.Ct);
+        ManagerState? now = null;
+        other.Manager.StateChanged += (_, state) => now = state;
+        ModPackage InOther() => now!.Mods.Single(r => r.Mod.Id == mod.Id).Mod;
+        var choice = seen.Mods.Single(r => r.Mod.Id == mod.Id).Mod.Choices.Single();
+        string OptionId(string title) => choice.Options.Single(o => o.Title == title).Id;
+
+        // The other window still shows the old list. It is refused, reads again, and then has what the first one did.
+        await ChooseAsync(world, mod, "Without Bomb");
+        await Assert.ThrowsAsync<ManagerException>(() => other.Manager.SetEnabledAsync([a.Id], false));
+        Assert.Equal("Without Bomb", InOther().Choices.Single().Options.Single(o => o.Picked).Title);
+        Assert.Contains(a.Id, now!.ActiveProfile.Enabled);
+
+        // The first window sorts. Neither a configuration nor a sorting from the old list goes over it.
+        OrderChoice[] choices = [new(b.Id, a.Id)];
+        await world.Manager.SortAsync(world.Manager.PlanOrder(choices), choices);
+        var sorted = world.State.ActiveProfile.Order;
+        await Assert.ThrowsAsync<ManagerException>(() => other.Manager.ChooseConfigAsync(mod.Id, choice.Id, [OptionId("With Bomb")]));
+        Assert.Equal(sorted, now!.ActiveProfile.Order);
+        await world.Manager.UndoSortAsync();
+        var undone = world.State.ActiveProfile.Order;
+        OrderChoice[] opposite = [new(a.Id, b.Id)];
+        await Assert.ThrowsAsync<ManagerException>(() => other.Manager.SortAsync(other.Manager.PlanOrder(opposite), opposite));
+        Assert.Equal(undone, now!.ActiveProfile.Order);
+
+        // Having read again it may go on, and now the first window is the one that is refused. Its undo goes over nothing either.
+        await world.Manager.SortAsync(world.Manager.PlanOrder(choices), choices);
+        await Assert.ThrowsAsync<ManagerException>(() => other.Manager.SetEnabledAsync([a.Id], false));
+        await other.Manager.ChooseConfigAsync(mod.Id, choice.Id, [OptionId("With Bomb")]);
+        await Assert.ThrowsAsync<ManagerException>(world.Manager.UndoSortAsync);
+        Assert.Equal("With Bomb", Picked(world, mod));
+        Assert.Equal(sorted, world.State.ActiveProfile.Order);
+
+        await world.RestartAppAsync();
+        Assert.Equal("With Bomb", Picked(world, mod));
+        Assert.Equal(sorted, world.State.ActiveProfile.Order);
+        await world.ApplyAsync();
+        AssertInGame(world, archive.Entries[0], archive.Entries[2]);
+        await world.RestoreAsync();
+        world.AssertNothingElseWasTouched();
+    }
+
+    [Fact(DisplayName = "坏了的话：两个窗口同时不停地操作，方案文件坏了或丢了改动")]
+    public async Task Two_windows_at_the_same_time_lose_nothing_they_reported_as_done()
+    {
+        await using var world = await World.CreateAsync(scenario: "config-race");
+        var mod = await DropAsync(world, Vest(), "With Bomb");
+        var menu = await world.ImportAsync("menu");
+        await world.EnableAsync(menu);
+        await using var other = Composition.Compose(world.Sandbox, new SandboxPaths(world.Sandbox));
+        var choice = (await other.Manager.StartAsync(World.Ct)).Mods.Single(r => r.Mod.Id == mod.Id).Mod.Choices.Single();
+        string? option = null;
+        bool? enabled = null;
+        async Task<int> Repeat(Func<int, Task> change)
+        {
+            var refused = 0;
+            // An even number: both end with something else than they started with, or a lost change would not show.
+            for (var i = 0; i < 24; i++)
+                while (true)
+                    try { await change(i); break; }
+                    catch (ManagerException) { if (++refused > 2000) throw; }
+            return refused;
+        }
+        // Each window changes something of its own in the same file and repeats what was refused, like a player would.
+        await World.Within(Task.WhenAll(
+            Task.Run(() => Repeat(async i => { var id = choice.Options[i % 2].Id; await world.Manager.ChooseConfigAsync(mod.Id, choice.Id, [id]); option = id; })),
+            Task.Run(() => Repeat(async i => { await other.Manager.SetEnabledAsync([menu.Id], i % 2 == 0); enabled = i % 2 == 0; }))), "two windows");
+
+        await world.RestartAppAsync();
+        Assert.Equal(option, world.Row(mod).Mod.Choices.Single().Options.Single(o => o.Picked).Id);
+        Assert.Equal(enabled, world.State.ActiveProfile.Enabled.Contains(menu.Id));
+        await world.RestoreAsync();
+    }
+
     [Theory(DisplayName = "坏了的话：换了配置，游戏里还是旧的那个，或者几个版本同时在游戏里"), InlineData(false), InlineData(true)]
     public async Task Every_profile_has_its_own_version(bool saveSpace)
     {

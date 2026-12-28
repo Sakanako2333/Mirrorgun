@@ -15,7 +15,7 @@
     <Product>Mirrorgun</Product>
   </PropertyGroup>
   <!-- Tr and Trf in the whole program, see src/RonMods.Contracts/Language.cs. -->
-  <ItemGroup Condition="$(MSBuildProjectDirectory.Replace('\\', '/').Contains('/src/'))">
+  <ItemGroup Condition="$(MSBuildProjectDirectory.Contains('/src/')) Or $(MSBuildProjectDirectory.Contains('\src\'))">
     <Using Include="RonMods.Contracts.Language" Static="true" />
   </ItemGroup>
 </Project>

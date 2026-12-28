@@ -9,7 +9,13 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Avalonia.Headless" />
     <Using Include="Xunit" />
+    <Using Include="RonMods.Contracts" />
     <ProjectReference Include="../../src/RonMods.App/RonMods.App.csproj" />
   </ItemGroup>
   <ItemGroup><Compile Include="../Shared/*.cs" /></ItemGroup>
+  <!-- The fake game and the sample mods of the end-to-end tests. -->
+  <ItemGroup>
+    <Compile Include="../RonMods.EndToEnd.Tests/Sandbox/*.cs" Exclude="../RonMods.EndToEnd.Tests/Sandbox/SandboxCommand.cs;../RonMods.EndToEnd.Tests/Sandbox/DemoFiles.cs" LinkBase="Sandbox" />
+    <Compile Include="../RonMods.EndToEnd.Tests/Harness/TreeSnapshot.cs" LinkBase="Sandbox" />
+  </ItemGroup>
 </Project>

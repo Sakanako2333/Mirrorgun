@@ -1,5 +1,6 @@
 using System.Text.Json;
 using RonMods.Contracts;
+using RonMods.Paks;
 
 namespace RonMods.App;
 
@@ -15,6 +16,11 @@ internal static class VortexMigration
 
     /// <summary>What is there now is not what Vortex deployed. An IOException, because it concerns this one file like any other failure to read it.</summary>
     private sealed class ChangedFileException : IOException;
+
+    /// <summary>%LocalAppData%\ReadyOrNot plays the part of this folder of the game, "Saved" included.</summary>
+    private const string ProjectFolder = "ReadyOrNot/";
+    /// <summary>The order depends on the path alone.</summary>
+    private static readonly PakInfo Unread = new(string.Empty, PakReadStatus.Ok, 0, string.Empty, [], null);
 
     private static string Invalid => Tr("部署记录无效或指向了不安全的路径，未复制文件。");
     private static string Changed => Tr("它在游戏里的文件已经不是 Vortex 部署的那份，可能是 Steam 更新或验证了游戏。请在 Vortex 里重新部署后再迁移，或者用原压缩包导入。");
@@ -135,15 +141,23 @@ internal static class VortexMigration
                 throw new ManagerException(Trf($"无法读取 Vortex 部署记录或其中的文件：{path}。请在 Vortex 中检查部署，再回来刷新。"), ex);
             }
         }
-        // Vortex orders paks with a prefix of the folder (AAA-, AAB-), the manifest keeps no order. What is imported later wins here as well.
-        var packages = groups.Where(g => !unusable.ContainsKey(g.Key)).Select(g => new Package(g.Key, g.Value.Values.ToList()))
-            .OrderBy(LoadPosition, StringComparer.OrdinalIgnoreCase).ToList();
-        return new Found(packages, unusable.Select(u => (u.Key, u.Value)).ToList());
+        var usable = groups.Where(g => !unusable.ContainsKey(g.Key)).Select(g => new Package(g.Key, g.Value.Values.ToList())).ToList();
+        return new Found(InLoadOrder(usable, game), unusable.Select(u => (u.Key, u.Value)).ToList());
     }
 
-    /// <summary>Empty for mods without a pak, which have no place in the load order.</summary>
-    private static string LoadPosition(Package package) =>
-        package.Files.Select(f => f.Relative).Where(f => f.EndsWith(".pak", StringComparison.OrdinalIgnoreCase)).Min(StringComparer.OrdinalIgnoreCase) ?? string.Empty;
+    /// <summary>
+    /// Vortex orders paks with a prefix of the folder (AAA-, AAB-), the manifest keeps no order. What is imported later wins here,
+    /// so the mods come in the order in which the engine ranks their paks now: the folder and "_P" count before the name.
+    /// A mod with several paks counts with its strongest. Mods without a pak have no place in the load order and come first.
+    /// </summary>
+    private static List<Package> InLoadOrder(IReadOnlyList<Package> packages, GameInstall game)
+    {
+        var paks = packages.SelectMany(p => p.Files.Where(f => f.Relative.EndsWith(".pak", StringComparison.OrdinalIgnoreCase)).Select(f =>
+            new MountedPak(null, p.Source, f.Root == game.RootPath ? f.Relative : ProjectFolder + f.Relative, Unread)));
+        var places = new Dictionary<string, int>();
+        foreach (var (index, pak) in new PakPriority().Sort(paks).Index()) places[pak.DisplayName] = index;
+        return [.. packages.OrderBy(p => places.GetValueOrDefault(p.Source, -1))];
+    }
 
     /// <summary>Stage one source at a time. The normal folder importer handles analysis and code warnings.</summary>
     internal static async Task<string> CopyAsync(Package package, string temporary, CancellationToken ct)

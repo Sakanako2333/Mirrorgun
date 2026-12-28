@@ -38,13 +38,19 @@ internal sealed class NexusFeature(INexusLogins logins, NexusLinks links, LinkIn
 #endif
     }
 
+    /// <summary>Being logged in on the web page is not enough, and testers took it for that. Out here because the check of the texts sees only ordinary builds.</summary>
+    internal static NexusException NoKey(string variable) => new(NexusError.LoginNeeded,
+        Trf($"测试版用不了浏览器里的登录，要另外设置你的 Nexus 个人密钥：在 Nexus 账号设置的 API 页面复制它，存到 Windows 的用户环境变量 {variable}，再到网页上点一次“Mod Manager Download”。"));
+
 #if NEXUS_TESTING
     /// <summary>The variable is also read from the settings of the user: a browser that is open already does not pass on new ones.</summary>
     private sealed class TesterLogins : INexusLogins
     {
         private const string Name = "MIRRORGUN_NEXUS_KEY";
-        public Task<NexusLogin?> GetAsync(CancellationToken ct) => Task.FromResult(
-            (Environment.GetEnvironmentVariable(Name) ?? Environment.GetEnvironmentVariable(Name, EnvironmentVariableTarget.User))?.Trim() is { Length: > 0 } key ? new NexusLogin(key, true, null) : null);
+        public Task<NexusLogin?> GetAsync(CancellationToken ct) =>
+            (Environment.GetEnvironmentVariable(Name) ?? Environment.GetEnvironmentVariable(Name, EnvironmentVariableTarget.User))?.Trim() is { Length: > 0 } key
+                ? Task.FromResult<NexusLogin?>(new NexusLogin(key, true, null))
+                : throw NoKey(Name);
     }
 #endif
 }

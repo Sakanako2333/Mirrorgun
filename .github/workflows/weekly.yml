@@ -1,0 +1,47 @@
+# What can break without a change here: downloads of others, Nexus, the build machine. GitHub sends a mail when a run fails, and
+# stops the schedule of a repository without any activity for 60 days; it can be switched on again on the Actions page.
+name: Weekly check
+
+on:
+  schedule:
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
+  outside:
+    name: Downloads and Nexus
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+      RONMODS_BUILD: C:/b
+      TEMP: C:\t
+      TMP: C:\t
+    steps:
+      - run: mkdir -p /c/t /c/b
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Downloads and Nexus
+        run: tools/test.sh Online
+      - name: The published program is complete and signed
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir /c/t/release
+          RONMODS_RELEASE='C:\t\release' tools/test.sh Updates
+      - name: Real shader packages go into the game
+        if: always()
+        run: RONMODS_SHADERS='C:\t\shaders' tools/test.sh EndToEnd

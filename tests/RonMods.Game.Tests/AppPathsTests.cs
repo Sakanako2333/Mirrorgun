@@ -44,6 +44,17 @@ public sealed class AppPathsTests : IDisposable
     }
 
     [Fact]
+    public void A_program_in_a_synchronised_folder_is_told_and_one_beside_it_is_not()
+    {
+        _host.Variables["OneDrive"] = Path.Combine(_temp.Root, "OneDrive");
+        _host.Variables[HostSystem.ProgramVariable] = Path.Combine(_temp.Root, "OneDrive", "Mirrorgun");
+        Assert.Contains("自动同步", new AppPaths(_host).ProgramFolderProblem(null));
+
+        _host.Variables[HostSystem.ProgramVariable] = Path.Combine(_temp.Root, "OneDrive-old", "Mirrorgun");
+        Assert.Null(new AppPaths(_host).ProgramFolderProblem(null));
+    }
+
+    [Fact]
     public void An_empty_variable_counts_as_not_set()
     {
         _host.Variables[HostSystem.DataVariable] = "   ";

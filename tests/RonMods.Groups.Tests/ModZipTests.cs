@@ -192,6 +192,8 @@ public sealed class ModZipTests : IDisposable
         var all = await GuideOf(Mod([.. EveryKind().Select(f => f.File)]));
         foreach (var text in new[] { "UE4SS 4.0.0", Ue4ssPaths.DownloadPage, RonbankPaths.DownloadPage, "%LocalAppData%\\ReadyOrNot\\Saved\\SaveGames", "备份", "back up" }) Assert.Contains(text, all);
 
+        foreach (var heading in new[] { "\r\n注意\r\n", "\r\nPlease note\r\n" }) Assert.Contains(heading, all);
+
         // A bank that ronbank adds replaces nothing; one of the game's own does not need ronbank.
         var added = await GuideOf(Mod(Bank($"{RonbankPaths.ModBanks}/gun.bank")));
         Assert.Contains("ronbank", added);

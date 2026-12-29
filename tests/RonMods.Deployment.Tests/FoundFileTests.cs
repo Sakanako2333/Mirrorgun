@@ -195,7 +195,7 @@ public class FoundFileTests
 
         var result = await box.Box.Engine().PutBackAsync(Assert.Single(box.Box.Engine().SetAside).Id, null, Ct);
         Assert.Contains(result.Warnings, w => w.Contains("Mods/Foo 没有放回") && w.Contains("停用 Foo"));
-        Assert.Contains(result.Warnings, w => w.Contains("UE4SS.log 没有放回") && w.Contains("需要 UE4SS 的 mod"));
+        Assert.Contains(result.Warnings, w => w.Contains("UE4SS.log 没有放回") && w.Contains("需要 UE4SS 的 Mod"));
         Assert.Equal(4, Assert.Single(box.Box.Engine().SetAside).Files.Count);
         // The other mod in the entry is not held back.
         Assert.Equal("own", File.ReadAllText(box.InMods("Own/Scripts/main.lua")));

@@ -67,9 +67,9 @@ internal static class Format
     public static string NotInstalledReason(string path, FileKind kind) => kind switch
     {
         _ when path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) => Tr("游戏只播放 .ogg 语音，不播放 .wav"),
-        FileKind.Ue4ssCore => Tr("这是 UE4SS 本身的文件，不算 mod 的一部分"),
-        FileKind.BankLoader => Tr("这是 ronbank 本身的文件，不算 mod 的一部分"),
-        FileKind.ReShadeCore => Tr("这是 ReShade 本身的文件，不算 mod 的一部分"),
+        FileKind.Ue4ssCore => Tr("这是 UE4SS 本身的文件，不算 Mod 的一部分"),
+        FileKind.BankLoader => Tr("这是 ronbank 本身的文件，不算 Mod 的一部分"),
+        FileKind.ReShadeCore => Tr("这是 ReShade 本身的文件，不算 Mod 的一部分"),
         FileKind.PlayerSave => Tr("可能是游戏存档，为了不覆盖进度不安装"),
         FileKind.Config => Tr("配置文件，不会自动改动游戏设置"),
         FileKind.Injector => Tr("注入类文件（接管游戏的 dll、ReShade 附加组件等），目前不支持"),

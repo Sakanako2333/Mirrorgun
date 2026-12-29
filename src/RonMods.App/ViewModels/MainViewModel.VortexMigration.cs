@@ -25,15 +25,15 @@ public sealed partial class MainViewModel
                 await ShowNotMigratedAsync(skipped);
                 return;
             }
-            ResultText = Tr("没有找到 Vortex 已部署的 mod。请先在 Vortex 中部署，再回来刷新。");
+            ResultText = Tr("没有找到 Vortex 已部署的 Mod。请先在 Vortex 中部署，再回来刷新。");
             return;
         }
 
         var size = Texts.Size(packages.Sum(p => p.Files.Sum(f => f.Size)));
         var preview = string.Join('\n', packages.Take(10).Select(p => p.Source)) + (packages.Count > 10 ? "\n…" : "");
         if (skipped.Count > 0) preview += "\n\n" + Trf($"另有 {skipped.Count} 个来源的文件不完整或被改过，会跳过，最后列出原因。");
-        var message = Trf($"找到 {packages.Count} 个来源，共 {size}。只复制已部署的文件，不会更改 Vortex 或游戏目录。新导入的 mod 保持停用。\n\n{preview}\n\n迁移后请先核对文件，再在 Vortex 中清除部署（Purge），然后回来刷新并启用。");
-        if (!await _shell.ConfirmAsync(Tr("从 Vortex 迁移"), message, Tr("复制到 mod 库"), destructive: false)) return;
+        var message = Trf($"找到 {packages.Count} 个来源，共 {size}。只复制已部署的文件，不会更改 Vortex 或游戏目录。新导入的 Mod 保持停用。\n\n{preview}\n\n迁移后请先核对文件，再在 Vortex 中清除部署（Purge），然后回来刷新并启用。");
+        if (!await _shell.ConfirmAsync(Tr("从 Vortex 迁移"), message, Tr("复制到 Mod 库"), destructive: false)) return;
 
         skipped.AddRange(leftOut);
         var imported = new List<Guid>();
@@ -56,7 +56,7 @@ public sealed partial class MainViewModel
                         || (analysis.IsBankLoaderOnly && session.CurrentBankLoader != null)
                         || (analysis.IsReShadeOnly && session.CurrentReShade != null))
                     {
-                        skipped.Add(Trf($"{name}：库中已有相似的 mod，请单独导入以更新。"));
+                        skipped.Add(Trf($"{name}：库中已有相似的 Mod，请单独导入以更新。"));
                         continue;
                     }
                     var simple = NeedsNoLook(session) && analysis.Loader == null
@@ -65,7 +65,7 @@ public sealed partial class MainViewModel
                         : await _shell.ShowImportAsync(session);
                     if (decision == null || decision.ReplaceModId != null)
                     {
-                        skipped.Add(Trf($"{name}：已跳过，迁移不会替换库中的 mod。"));
+                        skipped.Add(Trf($"{name}：已跳过，迁移不会替换库中的 Mod。"));
                         continue;
                     }
                     var choices = decision.Choices with { ImportDisabled = true };

@@ -135,7 +135,7 @@ public sealed partial class ModManager
                 if (free.Length == 0 && homes.Length == 1)
                 {
                     result = homes[0];
-                    warnings.Add(Trf($"这些 mod 都已经在分组“{result.Name}”里，所以没有新建分组。"));
+                    warnings.Add(Trf($"这些 Mod 都已经在分组“{result.Name}”里，所以没有新建分组。"));
                 }
                 else
                 {
@@ -151,7 +151,7 @@ public sealed partial class ModManager
                 var profile = Normalize(store.ActiveProfile, store.Mods);
                 var ids = members.Select(m => m.Id).ToArray();
                 if (!profile.Order.Where(ids.Contains).SequenceEqual(ids))
-                    warnings.Add(Tr("库里原有的 mod 保持原来的加载顺序，所以这一组的顺序和分享者的不完全一样。如果有冲突，可以在列表里调整顺序。"));
+                    warnings.Add(Tr("库里原有的 Mod 保持原来的加载顺序，所以这一组的顺序和分享者的不完全一样。如果有冲突，可以在列表里调整顺序。"));
                 // The last write, so that a failure never leaves mods switched on that were off before.
                 // Code from somebody else runs only when the user said so. Being in the library does not say so: it may be
                 // there from an import without trust. What is on already stays on.
@@ -200,8 +200,8 @@ public sealed partial class ModManager
                 left.Add($"“{mod.Name}”");
             }
         }
-        if (updated.Count > 0) op.Notices.Add(Trf($"导入没有完成。这些 mod 刚加入库就在另一个窗口里被改过，所以留在库里没有删除：{string.Join(Tr("、"), updated)}。不需要的话可以手动删除。"));
-        if (left.Count > 0) op.Notices.Add(Trf($"导入没有完成，但这些已经加入库的 mod 没能自动删除：{string.Join(Tr("、"), left)}。它们没有启用，可以手动删除。"));
+        if (updated.Count > 0) op.Notices.Add(Trf($"导入没有完成。这些 Mod 刚加入库就在另一个窗口里被改过，所以留在库里没有删除：{string.Join(Tr("、"), updated)}。不需要的话可以手动删除。"));
+        if (left.Count > 0) op.Notices.Add(Trf($"导入没有完成，但这些已经加入库的 Mod 没能自动删除：{string.Join(Tr("、"), left)}。它们没有启用，可以手动删除。"));
     }
 
     /// <summary>"Name (2)" and so on. Never longer than a name that was fine before, because the store limits the length.</summary>

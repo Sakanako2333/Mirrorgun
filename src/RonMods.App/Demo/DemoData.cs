@@ -43,7 +43,7 @@ internal static class DemoData
         Add(Tr("激光与战术手电增强"), "LaserFlashlight", "2.3", 3098, true, true, [Pak("pakchunk99-Mods_LaserFlashlight_P.pak", 6)],
             assets: LaserAssets);
         Add(Tr("LSPD SWAT 制服包"), "LSPD_SWAT", "1.6", 1477, true, true, [Pak("pakchunk99-Mods_LSPD_SWAT_Uniforms_P.pak", 1147)],
-            Tr("没装 mod 的朋友要打开 Join Modded Servers，才能进我的房间。"), VestAssets);
+            Tr("没装 Mod 的朋友要打开 Join Modded Servers，才能进我的房间。"), VestAssets);
         Add(Tr("多地形迷彩作战服（MultiCam / MultiCam Black / AOR1 / AOR2 / Ranger Green 全套）"), "Camo_Uniforms", "4.0.1", 2650, false, false,
             [Pak("pakchunk99-Mods_CamoUniformsComplete_P.pak", 760)]);
         Add(Tr("FBI HRT 装备包"), "FBI_HRT", "2.2", 3911, true, true, [Pak("pakchunk99-Mods_FBI_HRT_Gear_P.pak", 934)], assets: VestAssets);
@@ -79,7 +79,7 @@ internal static class DemoData
         Add(Tr("TOC 无线电女声"), "TOC_Female", "1.1", 4790, true, true, Voice("TOC", 620, 142));
         Add(Tr("跳过开场动画"), "Skip_Intro", "1.0", 1090, true, true, [Movie("VOID_Logo.mp4", 1), Movie("Intro_Sequence.mp4", 1)]);
         Add(Tr("Gunfighter AI 增强"), "Gunfighter_AI", "7.3", 797, true, true, [Pak("pakchunk99-Mods_GunfighterAI_P.pak", 12)],
-            Tr("作者要求 Paks 里只放一个 AI mod。"), AiAssets, fileNameRank: 1);
+            Tr("作者要求 Paks 里只放一个 AI Mod。"), AiAssets, fileNameRank: 1);
         Add("Everyone Is A Threat AI", "EIAT_AI", "1.5", 3672, true, true, [Pak("pakchunk999-Mods_EIAT_AI_1_P.pak", 3)], assets: AiAssets, fileNameRank: 2);
         Add(Tr("简洁 HUD"), "Minimal_HUD", "2.1", null, true, true, [Pak("pakchunk99-Mods_MinimalHUD_P.pak", 9)], archive: "MinimalHUD.zip");
         Add(Tr("中文字体修正"), "CN_Font_Fix", "1.2", 4301, true, false, [Pak("pakchunk99-Mods_CNFontFix_P.pak", 22)]);

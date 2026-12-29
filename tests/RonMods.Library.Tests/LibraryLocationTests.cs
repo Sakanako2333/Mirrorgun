@@ -254,7 +254,7 @@ public class LibraryLocationTests : Sandbox
         Assert.Equal([first.Id, second.Id], away.Mods.Select(m => m.Id));
         Assert.Contains(first.Id, away.ActiveProfile.Enabled);
         var warning = Assert.Single(away.LoadWarnings);
-        Assert.Contains("找不到 mod 库文件夹", warning);
+        Assert.Contains("找不到 Mod 库文件夹", warning);
         Assert.Equal(library, away.LibraryRoot);
         foreach (var blocked in new Action[] { () => away.CreateStagingFolder(), () => away.RemoveMod(first.Id), () => away.AddMod(Path.Combine(library, "staging", "x"), "n", null, NoSource, [], true) })
             Assert.Contains("没有执行", Assert.Throws<InvalidOperationException>(blocked).Message);
@@ -288,7 +288,7 @@ public class LibraryLocationTests : Sandbox
         Directory.Delete(LibraryDir, recursive: true);
 
         var again = Open();
-        Assert.Contains(again.LoadWarnings, w => w.Contains("找不到 mod 库文件夹"));
+        Assert.Contains(again.LoadWarnings, w => w.Contains("找不到 Mod 库文件夹"));
         again.SaveSettings(again.Settings with { LibraryRoot = Path.Combine(Root, "new-place") });
         Assert.Contains(again.LoadWarnings, w => w.Contains("Lost") && w.Contains("找不到"));
         again.RemoveMod(mod.Id);
@@ -310,7 +310,7 @@ public class LibraryLocationTests : Sandbox
         var theirs = Listing(LibraryDir);
 
         var other = Open();
-        Assert.Contains("另一个 mod 库", Assert.Single(other.LoadWarnings));
+        Assert.Contains("另一个 Mod 库", Assert.Single(other.LoadWarnings));
         Assert.Equal([mine.Id], other.Mods.Select(m => m.Id));
         Assert.Contains(mine.Id, other.ActiveProfile.Enabled);
         Assert.Equal(theirs, Listing(LibraryDir));
@@ -333,7 +333,7 @@ public class LibraryLocationTests : Sandbox
         Put(Path.Combine(LibraryDir, "mods", "Theirs", "t.pak"));
 
         var other = Open();
-        Assert.Contains(other.LoadWarnings, w => w.Contains("另一个 mod 库") && w.Contains("已改用"));
+        Assert.Contains(other.LoadWarnings, w => w.Contains("另一个 Mod 库") && w.Contains("已改用"));
         Assert.Null(((IModStore)other).LibraryProblem);
         Assert.Equal("Theirs", Assert.Single(other.Mods).FolderName);
         Add(other, "New");

@@ -119,7 +119,7 @@ public sealed partial class ModStore
             using var storeLock = AcquireLock();
             if (IsGood()) return path;
             if (SafeFolders.IsLink(EmptyFolder))
-                throw new InvalidOperationException(Trf($"mod 库里的文件夹 {EmptyFolder} 是一个链接，不是普通文件夹，所以没有使用它，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
+                throw new InvalidOperationException(Trf($"Mod 库里的文件夹 {EmptyFolder} 是一个链接，不是普通文件夹，所以没有使用它，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
             Directory.CreateDirectory(EmptyFolder);
             // Deleted and made anew, never emptied: behind a link that would clear a file somewhere else.
             var info = new FileInfo(path);
@@ -137,7 +137,7 @@ public sealed partial class ModStore
     {
         foreach (var folder in new[] { LoaderFolder(kind), LoaderParked(kind) })
             if (SafeFolders.IsLink(folder))
-                throw new InvalidOperationException(Trf($"mod 库里的文件夹 {folder} 是一个链接，不是普通文件夹，所以没有{action} {kind.Name}，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
+                throw new InvalidOperationException(Trf($"Mod 库里的文件夹 {folder} 是一个链接，不是普通文件夹，所以没有{action} {kind.Name}，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
         return Directory.Exists(LoaderFolder(kind));
     }
 
@@ -145,8 +145,8 @@ public sealed partial class ModStore
     {
         if (entry is null) return null;
         var loader = StoreFormat.LoaderFromDto(kind, entry, out var dropped);
-        if (loader is null) warnings.Add(Trf($"mod 库记录里关于 {kind.Name} 的内容不合规，已忽略。文件没有动。"));
-        else if (dropped > 0) warnings.Add(Trf($"mod 库记录里有 {dropped} 个 {kind.Name} 文件的路径或类型不合规，已从记录中去掉，这些文件不会被安装。"));
+        if (loader is null) warnings.Add(Trf($"Mod 库记录里关于 {kind.Name} 的内容不合规，已忽略。文件没有动。"));
+        else if (dropped > 0) warnings.Add(Trf($"Mod 库记录里有 {dropped} 个 {kind.Name} 文件的路径或类型不合规，已从记录中去掉，这些文件不会被安装。"));
         dirty |= loader is null || dropped > 0;
         return loader;
     }
@@ -160,7 +160,7 @@ public sealed partial class ModStore
         var live = LoaderFolder(kind);
         if (SafeFolders.IsLink(live))
         {
-            warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 是一个链接，不是普通文件夹。没有动它，也不会使用它。"));
+            warnings.Add(Trf($"Mod 库里的 {kind.Name} 文件夹 {live} 是一个链接，不是普通文件夹。没有动它，也不会使用它。"));
             return null;
         }
         var old = ParkedLoaders(kind);
@@ -172,7 +172,7 @@ public sealed partial class ModStore
         }
         if (!Directory.Exists(live))
         {
-            if (recorded is not null) warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 找不到了，暂时无法安装 {kind.Name}。请重新拖入 {kind.Download}。"));
+            if (recorded is not null) warnings.Add(Trf($"Mod 库里的 {kind.Name} 文件夹 {live} 找不到了，暂时无法安装 {kind.Name}。请重新拖入 {kind.Download}。"));
             return recorded;
         }
 
@@ -186,7 +186,7 @@ public sealed partial class ModStore
             dirty = true;
         }
         else if (recorded is not null) RestoreMeta(live, recorded);
-        else warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 缺少可用的记录，不会使用它，文件没有动。请重新拖入 {kind.Download}。"));
+        else warnings.Add(Trf($"Mod 库里的 {kind.Name} 文件夹 {live} 缺少可用的记录，不会使用它，文件没有动。请重新拖入 {kind.Download}。"));
 
         foreach (var folder in old) TryDeleteChild(folder, _libraryRoot);
         return recorded;

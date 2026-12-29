@@ -34,7 +34,7 @@ public sealed record KeepPlan(IReadOnlyList<VariantGroup> Groups, IReadOnlySet<s
 public static class ModChoices
 {
     /// <summary>Beside a question of which the options only look like versions of one thing.</summary>
-    public static string LooksExclusiveNote => Tr("看起来是同一个东西的几个版本，作者可能要求只选一个，请看 mod 的说明。");
+    public static string LooksExclusiveNote => Tr("看起来是同一个东西的几个版本，作者可能要求只选一个，请看 Mod 的说明。");
 
     /// <summary>
     /// A file goes into the game when, in every question that lists it, a picked option contains it; that is the rule of

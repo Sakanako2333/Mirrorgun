@@ -379,7 +379,7 @@ public class ScriptTests
         await box.Apply(box.Loader("5"));
         box.Loader();
         var result = await box.Restore();
-        Assert.Contains(result.Warnings, w => w.Contains("不是管理器装的脚本 mod：Own"));
+        Assert.Contains(result.Warnings, w => w.Contains("不是管理器装的脚本 Mod：Own"));
         Assert.Equal("of another tool", File.ReadAllText(box.InRoot("imgui.ini")));
         Assert.Equal("own", File.ReadAllText(box.InMods("Own/Scripts/main.lua")));
         Assert.Equal(["imgui.ini", "main.lua"], Directory.GetFiles(box.InRoot(""), "*", SearchOption.AllDirectories).Select(Path.GetFileName).Order());

@@ -55,7 +55,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
     {
         var source = fs.Stat(op.From!);
         if (source is null || source.IsDirectory || source.Size != op.Size || source.MtimeTicks != op.MtimeTicks)
-            throw new UnexpectedStateException(Trf($"mod 库里的文件在操作过程中被改动或删除了：{op.From}")).ForPlayer();
+            throw new UnexpectedStateException(Trf($"Mod 库里的文件在操作过程中被改动或删除了：{op.From}")).ForPlayer();
         if (fs.Stat(copyAt) is not null) fs.Delete(copyAt);
         var sha = fs.Copy(op.From!, copyAt, ct, copied);
         if (fs.Stat(copyAt)?.Size != op.Size) throw new FileNotFoundException(null, op.To);
@@ -281,7 +281,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
     {
         if (fs.SameFile(op.To, op.From!)) return true;
         if (fs.Stat(op.From!) is not { IsDirectory: false } source)
-            throw new UnexpectedStateException(Trf($"无法确认 {op.To} 是不是管理器放进去的那一份，因为 mod 库里的 {op.From} 现在读不到（mod 库所在的磁盘可能没有接上）。这个文件原样保留，没有删除；请接上磁盘后重新打开管理器")).ForPlayer();
+            throw new UnexpectedStateException(Trf($"无法确认 {op.To} 是不是管理器放进去的那一份，因为 Mod 库里的 {op.From} 现在读不到（Mod 库所在的磁盘可能没有接上）。这个文件原样保留，没有删除；请接上磁盘后重新打开管理器")).ForPlayer();
         return source.Size == fs.Stat(op.To)?.Size && fs.Hash(op.To, CancellationToken.None) == fs.Hash(op.From!, CancellationToken.None);
     }
 
@@ -459,13 +459,13 @@ internal static class Messages
             case UnauthorizedAccessException:
                 return Trf($"没有权限写入{file}。它可能是只读的、被杀毒软件拦住了，或者所在位置需要管理员权限");
             case PathTooLongException:
-                return Trf($"路径太长，Windows 无法写入{file}。可以把游戏或 mod 库移到更短的路径下");
+                return Trf($"路径太长，Windows 无法写入{file}。可以把游戏或 Mod 库移到更短的路径下");
             case FileNotFoundException or DirectoryNotFoundException:
                 return Trf($"{file}刚写入就不见了，或者中途被拿走了，可能是杀毒软件把它删除或隔离了。可以把游戏文件夹加入杀毒软件的排除列表后再试");
             case IOException io:
                 return (io.HResult & 0xFFFF) switch
                 {
-                    32 or 33 => Trf($"{file}正被别的程序占用（游戏、Steam 或其他 mod 工具可能还开着）。请关闭后再试"),
+                    32 or 33 => Trf($"{file}正被别的程序占用（游戏、Steam 或其他 Mod 工具可能还开着）。请关闭后再试"),
                     39 or 112 => Trf($"磁盘空间不够，写不下{file}。请腾出空间后再试"),
                     225 or 226 => Trf($"{file}被杀毒软件拦住了。可以把游戏文件夹加入杀毒软件的排除列表后再试"),
                     206 => Trf($"路径太长，Windows 无法写入{file}"),

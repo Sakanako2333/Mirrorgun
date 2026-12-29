@@ -169,7 +169,7 @@ public sealed class GroupStore(IAppPaths paths) : IGroupStore
                 return [];
             default:
                 if (backup is not null) SetAside(BackupFile);
-                warnings.Add(Trf($"{problem}，也没有可用的备份。分组现在是空的，mod 本身不受影响，需要时请重新分组。"));
+                warnings.Add(Trf($"{problem}，也没有可用的备份。分组现在是空的，Mod 本身不受影响，需要时请重新分组。"));
                 return [];
         }
     }

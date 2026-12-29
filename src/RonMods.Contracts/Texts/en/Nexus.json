@@ -2,7 +2,7 @@
  "连不上 Nexus。请检查网络或代理，然后重试。": "Cannot connect to Nexus. Check your network or proxy and try again.",
  "Nexus 太久没有回应。请检查网络或代理，稍后重试。": "Nexus took too long to respond. Check your network or proxy and try again later.",
  "Nexus 拒绝了这次查询。请稍后重试；如果一直这样，请直接在网页上查看。": "Nexus refused this request. Try again later. If it keeps happening, look at the web page directly.",
- "Nexus 上找不到这个 mod，可能已被隐藏或删除。": "This mod was not found on Nexus. It may have been hidden or deleted.",
+ "Nexus 上找不到这个 Mod，可能已被隐藏或删除。": "This mod was not found on Nexus. It may have been hidden or deleted.",
  "Nexus 的服务器出了问题。请稍后重试。": "The Nexus server has a problem. Try again later.",
  "Nexus 的查询接口有变动，暂时查不到信息。请直接在网页上查看，或更新本程序。": "The Nexus query interface has changed, so no information is available for now. Look at the web page directly, or update Mirrorgun.",
  "看不懂 Nexus 返回的内容，可能是网络被拦截或 Nexus 有改动。请稍后重试。": "The answer from Nexus could not be understood. The connection may be intercepted, or Nexus has changed something. Try again later.",

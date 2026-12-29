@@ -102,7 +102,7 @@ public sealed partial class ToolSection : ObservableObject
     {
         _downloadFailed = failed;
         OnPropertyChanged(nameof(ShowPage));
-    }, loader => Trf($"{_words.Name} {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。"));
+    }, loader => Trf($"{_words.Name} {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 Mod 需要它时，点“应用”会一起装进游戏。"));
 
     [RelayCommand(CanExecute = nameof(MayCheck))]
     private Task CheckAsync() => _settings.CheckLatestAsync(Message, _words.Name, () => _version, _find!, release => Latest = release);
@@ -112,5 +112,5 @@ public sealed partial class ToolSection : ObservableObject
 
     [RelayCommand(CanExecute = nameof(MayRemove))]
     private Task RemoveAsync() =>
-        _settings.RemoveToolAsync(Message, RemoveLabel, Trf($"要从 mod 库里移除 {_words.Name} 吗？\n\n{_lost()}以后要用，得重新下载。"), _remove);
+        _settings.RemoveToolAsync(Message, RemoveLabel, Trf($"要从 Mod 库里移除 {_words.Name} 吗？\n\n{_lost()}以后要用，得重新下载。"), _remove);
 }

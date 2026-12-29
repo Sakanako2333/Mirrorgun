@@ -57,7 +57,7 @@ public class ConfigTests
         // Said in the details too: a changed script of UE4SS stays out, and why.
         var script = Assert.Single(model.Detail!.Files, f => f.Title.Contains("UE4SS 自带的脚本没有安装", StringComparison.Ordinal));
         Assert.Contains("Keybinds/Scripts/main.lua", script.Destination);
-        Assert.Contains("所有脚本 mod 共用", script.Destination);
+        Assert.Contains("所有脚本 Mod 共用", script.Destination);
         Assert.False(script.Installed);
         Assert.DoesNotContain(model.Detail.Files, f => f.Title == "自带的 UE4SS");
     });
@@ -134,7 +134,7 @@ public class ConfigTests
     public Task A_switch_that_fails_shows_what_is_really_in_use() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();
-        manager.Before = (call, _) => call == "ChooseConfig" ? Task.FromException(new ManagerException("mod 库里少了这个配置的文件")) : Task.CompletedTask;
+        manager.Before = (call, _) => call == "ChooseConfig" ? Task.FromException(new ManagerException("Mod 库里少了这个配置的文件")) : Task.CompletedTask;
         var config = model.Detail!.Configs[0];
         config.Options[2].ToggleCommand.Execute(null);
         await Headless.WaitFor(() => _shell.Errors.Count == 1 && !config.Options[2].IsPicked, "the switch");

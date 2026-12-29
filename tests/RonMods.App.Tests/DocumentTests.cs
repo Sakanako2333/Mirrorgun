@@ -249,7 +249,7 @@ public class DocumentTests
         Assert.DoesNotContain("补的", files.Single(f => f.Title.StartsWith("Bar", StringComparison.Ordinal)).Destination);
         var programs = files.Single(f => f.Title == "2 个程序文件不会安装");
         Assert.False(programs.Installed);
-        Assert.Contains("mod 库", programs.Destination);
+        Assert.Contains("Mod 库", programs.Destination);
         Assert.Contains("Setup.exe", programs.Tip);
         Assert.Equal("other.zip", files.Single(f => f.Title == "1 个文件没有选用").Tip);
     }
@@ -308,7 +308,7 @@ public class DocumentTests
         window.Model.SelectOnly(window.Model.Rows.First(r => r.Name.Contains(name)));
         await Headless.Settle();
         Assert.True(Named<Control>(window, "IncompletePanel").IsEffectivelyVisible);
-        Assert.Contains("更新现有的 mod", window.Model.Detail!.IncompleteText);
+        Assert.Contains("更新现有的 Mod", window.Model.Detail!.IncompleteText);
         Assert.Equal(linked, Named<Control>(window, "FetchAgainButton").IsEffectivelyVisible);
         window.Model.SelectOnly(window.Model.Rows.First(r => r.Name.Contains("Glock")));
         await Headless.Settle();

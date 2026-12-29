@@ -9,16 +9,16 @@ public sealed partial class ModManager
 
     public Task RemoveModAsync(Guid modId, CancellationToken ct) => RemoveModAsync(modId, [], ct);
 
-    public Task<IReadOnlyList<string>> ListAddedFilesAsync(Guid modId, CancellationToken ct) => Enqueue(Tr("查看 mod 库里的文件"), ct, _ => Task.FromResult(store.AddedFiles(modId)), publish: false);
+    public Task<IReadOnlyList<string>> ListAddedFilesAsync(Guid modId, CancellationToken ct) => Enqueue(Tr("查看 Mod 库里的文件"), ct, _ => Task.FromResult(store.AddedFiles(modId)), publish: false);
 
     /// <summary>Asked again where they would be deleted: the player may have put one there after answering.</summary>
     private void RequireAgreed(ModPackage mod, IReadOnlyCollection<string> agreed, string consequence)
     {
         if (store.AddedFiles(mod.Id).Except(agreed, StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } unseen)
-            throw new ManagerException(Trf($"“{mod.Name}”在 mod 库的文件夹里有压缩包里没有的文件（{unseen.Replace('/', '\\')}），可能是你自己放的。{consequence}"));
+            throw new ManagerException(Trf($"“{mod.Name}”在 Mod 库的文件夹里有压缩包里没有的文件（{unseen.Replace('/', '\\')}），可能是你自己放的。{consequence}"));
     }
 
-    public Task RemoveModAsync(Guid modId, IReadOnlyCollection<string> added, CancellationToken ct) => Enqueue(Tr("删除 mod"), ct, async op =>
+    public Task RemoveModAsync(Guid modId, IReadOnlyCollection<string> added, CancellationToken ct) => Enqueue(Tr("删除 Mod"), ct, async op =>
     {
         var mod = FindMod(modId);
         RequireNotExporting(mod, Tr("删除"));
@@ -31,8 +31,8 @@ public sealed partial class ModManager
             var engine = await RequireEngine(op, ct).ConfigureAwait(false);
             if (engine.ManagedOwners.Values.Contains(mod.Id))
             {
-                RequireNotRunning(Tr("删除已经装进游戏的 mod"));
-                RequireNoVortex(op, engine, Tr("删除已经装进游戏的 mod"));
+                RequireNotRunning(Tr("删除已经装进游戏的 Mod"));
+                RequireNoVortex(op, engine, Tr("删除已经装进游戏的 Mod"));
                 ct.ThrowIfCancellationRequested();
                 var lost = LostBackups(engine, mod.Id);
                 op.Mutated = true;
@@ -45,7 +45,7 @@ public sealed partial class ModManager
             else if (IsEnabled(mod.Id) && Unrecorded(engine, mod.Id) > 0)
             {
                 // It may be one of them, and once it has left the library nothing would ever take its files out again.
-                throw new ManagerException(Trf($"游戏里有一些 mod 文件没有安装记录，“{mod.Name}”可能就在其中，现在删除会把它的文件留在游戏里。什么都没有改动。请先点“应用”补上记录，再删除。"));
+                throw new ManagerException(Trf($"游戏里有一些 Mod 文件没有安装记录，“{mod.Name}”可能就在其中，现在删除会把它的文件留在游戏里。什么都没有改动。请先点“应用”补上记录，再删除。"));
             }
         }
         op.Mutated = true;
@@ -68,7 +68,7 @@ public sealed partial class ModManager
             {
                 if (IsOfAnother(mod.Id, stored.Folder))
                 {
-                    op.Notices.Add(Trf($"“{mod.Name}”的脚本文件夹 {stored.Folder} 还有别的 mod 或工具在用，所以改过的设置没有删除。需要的话，可以在“设置”里清除。"));
+                    op.Notices.Add(Trf($"“{mod.Name}”的脚本文件夹 {stored.Folder} 还有别的 Mod 或工具在用，所以改过的设置没有删除。需要的话，可以在“设置”里清除。"));
                     continue;
                 }
                 IReadOnlyList<string> spared;

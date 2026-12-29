@@ -4,7 +4,7 @@
                 xmlns:vm="using:RonMods.Dialogs.Import" xmlns:c="using:RonMods.Contracts"
                 x:Class="RonMods.Dialogs.Import.ImportWindow"
                 x:DataType="vm:ImportViewModel"
-                Title="{l:Tr '导入 mod'}"
+                Title="{l:Tr '导入 Mod'}"
                 Width="640" SizeToContent="Height" MinHeight="180" MaxHeight="580" CanResize="False">
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer Name="Body" Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -29,12 +29,12 @@
         <!-- an update, a patch, or a mod of its own -->
         <StackPanel Spacing="4" IsVisible="{Binding HasImportKinds}">
           <TextBlock Text="{Binding ExistingText}" IsVisible="{Binding HasExisting}" TextWrapping="Wrap" LineHeight="22" Margin="0,0,0,4" />
-          <RadioButton Name="UpdateRadio" GroupName="existing" IsVisible="{Binding HasExisting}" IsChecked="{Binding ReplaceExisting}" Content="{l:Tr '更新现有的 mod'}" />
+          <RadioButton Name="UpdateRadio" GroupName="existing" IsVisible="{Binding HasExisting}" IsChecked="{Binding ReplaceExisting}" Content="{l:Tr '更新现有的 Mod'}" />
           <TextBlock Classes="caption" Margin="28,-4,0,4" IsVisible="{Binding HasExisting}" TextWrapping="Wrap" Text="{Binding UpdateHint}" />
           <RadioButton Name="PatchRadio" GroupName="existing" IsChecked="{Binding AddAsPatch}" Content="{l:Tr '这是补丁包'}" />
           <TextBlock Classes="caption" Margin="28,-4,0,4" TextWrapping="Wrap" Text="{Binding PatchHint}" />
-          <RadioButton Name="AddRadio" GroupName="existing" IsChecked="{Binding AddAsNew}" Content="{l:Tr '作为另一个 mod 添加'}" />
-          <TextBlock Classes="caption" Margin="28,-4,0,0" TextWrapping="Wrap" Text="{l:Tr '现有的 mod 不变，mod 库里会多出一个 mod。'}" />
+          <RadioButton Name="AddRadio" GroupName="existing" IsChecked="{Binding AddAsNew}" Content="{l:Tr '作为另一个 Mod 添加'}" />
+          <TextBlock Classes="caption" Margin="28,-4,0,0" TextWrapping="Wrap" Text="{l:Tr '现有的 Mod 不变，Mod 库里会多出一个 Mod。'}" />
         </StackPanel>
 
         <!-- name -->
@@ -43,7 +43,7 @@
           <TextBox Name="NameBox" Text="{Binding Name}" MaxLength="100" IsVisible="{Binding IsNameEditable}"
                    AutomationProperties.LabeledBy="{Binding #NameLabel}" />
           <TextBox Name="FixedNameBox" Text="{Binding ExistingName, Mode=OneWay}" IsEnabled="False" IsVisible="{Binding !IsNameEditable}"
-                   ToolTip.Tip="{l:Tr '更新时沿用 mod 现在的名称，需要改名可以在主窗口里改。'}" ToolTip.ShowOnDisabled="True" />
+                   ToolTip.Tip="{l:Tr '更新时沿用 Mod 现在的名称，需要改名可以在主窗口里改。'}" ToolTip.ShowOnDisabled="True" />
           <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasNameError}">
             <s:ToneIcon Tone="Danger" />
             <TextBlock Name="NameErrorText" Grid.Column="1" Classes="error" Text="{Binding NameError}" TextWrapping="Wrap" />

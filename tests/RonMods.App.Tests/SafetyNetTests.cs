@@ -171,7 +171,7 @@ public class SafetyNetTests
         await model.StartAsync();
 
         Assert.True(model.ShowPendingBar);
-        Assert.Equal("游戏里有 7 个 mod 文件还缺少记录", model.PendingText);
+        Assert.Equal("游戏里有 7 个 Mod 文件还缺少记录", model.PendingText);
         await model.ApplyCommand.ExecuteAsync(null);
         Assert.Equal(0, _shell.Previews);
         Assert.False(model.HasPending);

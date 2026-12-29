@@ -15,17 +15,17 @@ public sealed class DemoDialogs : IDialogs
         var analysis = session.Analysis;
         var text = Trf($"{analysis.SuggestedName}\n共 {analysis.Files.Count} 个文件，{ViewModels.Texts.Size(analysis.Files.Sum(f => f.Size))}。");
         var existing = session.Relation == ExistingRelation.SameMod ? session.ExistingMod : null;
-        if (existing is not null) text += Trf($"\nmod 库里已经有“{existing.Name}”，会用新的文件替换它。");
+        if (existing is not null) text += Trf($"\nMod 库里已经有“{existing.Name}”，会用新的文件替换它。");
         if (analysis.IsLoaderOnly)
-            text = Trf($"UE4SS {analysis.Loader?.Version}\n运行脚本 mod 的工具，会存进 mod 库。") + (session.CurrentLoader is { } old ? Trf($"\n现在的版本是 {old.Version}，会换成这个。") : string.Empty);
+            text = Trf($"UE4SS {analysis.Loader?.Version}\n运行脚本 Mod 的工具，会存进 Mod 库。") + (session.CurrentLoader is { } old ? Trf($"\n现在的版本是 {old.Version}，会换成这个。") : string.Empty);
         var unknown = (analysis.IsBankLoaderOnly && session.Ronbank is not { IsKnown: true }) || (analysis.IsReShadeOnly && session.ReShade is not { IsKnown: true });
         if (analysis.IsBankLoaderOnly)
-            text = Tr("ronbank 让游戏加载 mod 新增的声音，会存进 mod 库。");
+            text = Tr("ronbank 让游戏加载 Mod 新增的声音，会存进 Mod 库。");
         if (analysis.IsReShadeOnly)
-            text = Tr("ReShade 用来改变游戏画面，会存进 mod 库。");
+            text = Tr("ReShade 用来改变游戏画面，会存进 Mod 库。");
         if (unknown)
             text += Tr("\n没有核对过这个版本，它会在游戏里运行代码。点“导入”表示你信任它。");
-        return await AskAsync(owner, analysis.IsLoaderOnly ? Tr("导入 UE4SS") : analysis.IsBankLoaderOnly ? Tr("导入 ronbank") : analysis.IsReShadeOnly ? Tr("导入 ReShade") : Tr("导入 mod"), text, Tr("导入"), unknown)
+        return await AskAsync(owner, analysis.IsLoaderOnly ? Tr("导入 UE4SS") : analysis.IsBankLoaderOnly ? Tr("导入 ronbank") : analysis.IsReShadeOnly ? Tr("导入 ReShade") : Tr("导入 Mod"), text, Tr("导入"), unknown)
             ? new ImportDecision(ImportChoices.Defaults(analysis) with { TrustBankLoader = unknown && analysis.IsBankLoaderOnly, TrustReShade = unknown && analysis.IsReShadeOnly }, existing?.Id)
             : null;
     }
@@ -38,7 +38,7 @@ public sealed class DemoDialogs : IDialogs
     }
 
     public async Task<NexusDecision?> ShowNexusModAsync(Window owner, NexusLookup lookup, IReadOnlyList<ModPackage> linkable) =>
-        await AskAsync(owner, Tr("Nexus 上的 mod"), Trf($"{lookup.Mod.Name}\n{lookup.Mod.Summary}\n下载好后，把压缩包拖进本管理器的窗口。"), Tr("打开下载页"), false)
+        await AskAsync(owner, Tr("Nexus 上的 Mod"), Trf($"{lookup.Mod.Name}\n{lookup.Mod.Summary}\n下载好后，把压缩包拖进本管理器的窗口。"), Tr("打开下载页"), false)
             ? new NexusDecision(NexusAction.OpenPage, null)
             : null;
 
@@ -60,7 +60,7 @@ public sealed class DemoDialogs : IDialogs
     }
 
     public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
-        AskAsync(owner, Tr("设置"), Trf($"游戏目录：{manager.State?.Game?.RootPath ?? Tr("没有找到")}\nmod 库：{manager.State?.LibraryRoot}\n演示模式里不能修改设置。"), Tr("关闭"), false, cancel: false);
+        AskAsync(owner, Tr("设置"), Trf($"游戏目录：{manager.State?.Game?.RootPath ?? Tr("没有找到")}\nMod 库：{manager.State?.LibraryRoot}\n演示模式里不能修改设置。"), Tr("关闭"), false, cancel: false);
 
     public async Task ShowFullResetAsync(Window owner, IModManager manager)
     {

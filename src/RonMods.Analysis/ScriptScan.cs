@@ -183,7 +183,7 @@ internal sealed partial class ScriptScan
     public static string? WrongPackage(List<Item> items, string? sourceName)
     {
         bool Named(string start) => sourceName?.TrimStart().StartsWith(start, StringComparison.OrdinalIgnoreCase) == true;
-        if (Named("zDEV-UE4SS") || items.Any(i => i.LowerName == "ue4ss.pdb")) return Tr("这是 UE4SS 的开发版，是给制作 mod 的人用的");
+        if (Named("zDEV-UE4SS") || items.Any(i => i.LowerName == "ue4ss.pdb")) return Tr("这是 UE4SS 的开发版，是给制作 Mod 的人用的");
         if (Named("zMapGenBP") || items.Any(i => i.LowerName == "mapspawnstruct.uasset" && i.Lower.Length > 1 && i.Lower[^2] == "mapgen")) return Tr("这是 UE4SS 附带的地图制作素材，里面没有 UE4SS");
         var hasLoader = items.Any(i => i.LowerName is Dll or ProxyDll);
         var settingsFolders = items.Where(i => i.Dir.Length > 0 && (i.LowerName == Settings || LayoutFiles.Contains(i.LowerName))).Select(i => i.Dir.ToLowerInvariant()).Distinct().Count();

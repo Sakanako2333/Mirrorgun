@@ -20,8 +20,8 @@ public sealed partial class MainViewModel
     {
         static string Lines(IReadOnlyList<string> files) => string.Join('\n', files.Select(f => f.Replace('/', '\\')));
         var list = added is [var only]
-            ? Trf($"“{only.Mod}”在 mod 库的文件夹里有 {Texts.Count(only.Files.Count)} 个文件是压缩包里没有的，可能是你自己放的：\n\n{Lines(only.Files)}")
-            : Trf($"这 {Texts.Count(added.Count)} 个 mod 在 mod 库的文件夹里有压缩包里没有的文件，可能是你自己放的：\n\n{string.Join("\n\n", added.Select(a => Trf($"{a.Mod}：\n{Lines(a.Files)}")))}");
+            ? Trf($"“{only.Mod}”在 Mod 库的文件夹里有 {Texts.Count(only.Files.Count)} 个文件是压缩包里没有的，可能是你自己放的：\n\n{Lines(only.Files)}")
+            : Trf($"这 {Texts.Count(added.Count)} 个 Mod 在 Mod 库的文件夹里有压缩包里没有的文件，可能是你自己放的：\n\n{string.Join("\n\n", added.Select(a => Trf($"{a.Mod}：\n{Lines(a.Files)}")))}");
         return _shell.ConfirmAsync(title, $"{list}\n\n{consequence}", confirm, destructive: true);
     }
 
@@ -30,7 +30,7 @@ public sealed partial class MainViewModel
     {
         if (decision.ReplaceModId is not { } id || (await FindAddedFilesAsync([id], ct)).GetValueOrDefault(id) is not { } files) return decision;
         var name = State?.Mods.FirstOrDefault(m => m.Mod.Id == id)?.Mod.Name ?? decision.Choices.Name;
-        return await ConfirmAddedFilesAsync(Tr("更新 mod"), [(name, files)], Tr("更新会把它们一起删除，不能恢复。想留着的话，先点“取消”，把它们复制到别的地方再更新。"), Tr("更新并删除"))
+        return await ConfirmAddedFilesAsync(Tr("更新 Mod"), [(name, files)], Tr("更新会把它们一起删除，不能恢复。想留着的话，先点“取消”，把它们复制到别的地方再更新。"), Tr("更新并删除"))
             ? decision with { Choices = decision.Choices with { AddedFilesToDelete = files } } : null;
     }
 
@@ -51,13 +51,13 @@ public sealed partial class MainViewModel
         static string All(IReadOnlyList<string> names) => string.Join(Tr("、"), names);
         var text = winners is [var one]
             ? Trf($"刚导入的“{one.Name}”盖过了{All(one.Covered)}。它们有相同的内容，应用后用“{one.Name}”的。")
-            : Trf($"刚导入的 mod 里，有些盖过了别的 mod。相同的内容，应用后用前面那个的：\n{string.Join('\n', winners.Select(w => Trf($"“{w.Name}”盖过了{All(w.Covered)}")))}");
+            : Trf($"刚导入的 Mod 里，有些盖过了别的 Mod。相同的内容，应用后用前面那个的：\n{string.Join('\n', winners.Select(w => Trf($"“{w.Name}”盖过了{All(w.Covered)}")))}");
         KeepNotice(text);
 
         const int few = 3;
         var alone = state.Mods.Count(r => !before.Contains(r.Mod.Id)) == 1;
-        return winners is not [var winner] ? Trf($"其中 {Texts.Count(winners.Count)} 个盖过了别的 mod，名字见上面的提示。")
-            : winner.Covered.Count > few ? Trf($"“{winner.Name}”盖过了 {Texts.Count(winner.Covered.Count)} 个 mod，名字见上面的提示。")
+        return winners is not [var winner] ? Trf($"其中 {Texts.Count(winners.Count)} 个盖过了别的 Mod，名字见上面的提示。")
+            : winner.Covered.Count > few ? Trf($"“{winner.Name}”盖过了 {Texts.Count(winner.Covered.Count)} 个 Mod，名字见上面的提示。")
             : alone ? Trf($"它盖过了{All(winner.Covered)}。") : Trf($"其中“{winner.Name}”盖过了{All(winner.Covered)}。");
     }
 

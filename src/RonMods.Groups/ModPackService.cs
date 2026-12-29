@@ -45,12 +45,12 @@ public sealed class ModPackService : IModPackService
     private async Task ExportCoreAsync(string groupName, IReadOnlyList<ModPackage> mods, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
         string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        if (mods.Count == 0) throw new ArchiveException(Tr("这个分组里没有 mod，没有导出任何内容。请先把 mod 加入分组。"));
+        if (mods.Count == 0) throw new ArchiveException(Tr("这个分组里没有 Mod，没有导出任何内容。请先把 Mod 加入分组。"));
         var files = mods.Select(m => FilesOf(m, f => sourcePath(m, f))).ToArray();
         for (var i = 0; i < mods.Count; i++)
         {
             if (mods[i].Ue4ss is { NeedsReimport: true })
-                throw new ArchiveException(Trf($"“{mods[i].Name}”是用旧版管理器导入的，它的脚本部分不在 mod 库里，导出后别人用不了，所以没有导出任何内容。请先重新导入这个 mod，或把它移出分组。"));
+                throw new ArchiveException(Trf($"“{mods[i].Name}”是用旧版管理器导入的，它的脚本部分不在 Mod 库里，导出后别人用不了，所以没有导出任何内容。请先重新导入这个 Mod，或把它移出分组。"));
             if (!files[i].Any(f => PackFormat.IsPackable(f.Kind)))
                 throw new ArchiveException(Trf($"“{mods[i].Name}”里没有可以导出的文件，没有导出任何内容。请先把它移出分组。"));
         }
@@ -58,7 +58,7 @@ public sealed class ModPackService : IModPackService
         var manifest = NewManifest(groupName, mods, files, gameBuildId, sourcePath);
         PackContents contents;
         try { contents = PackFormat.Validate(manifest); }
-        catch (PackRuleException e) { throw new ArchiveException(Trf($"这个分组不能导出，没有生成文件。原因：{e.Message}。请先把有问题的 mod 移出分组。"), e); }
+        catch (PackRuleException e) { throw new ArchiveException(Trf($"这个分组不能导出，没有生成文件。原因：{e.Message}。请先把有问题的 Mod 移出分组。"), e); }
         var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, PackFormat.Json);
         if (manifestBytes.Length > PackFormat.MaxManifestSize) throw new ArchiveException(Tr("这个分组的文件太多，不能导出，没有生成文件。请分成几个小一些的分组。"));
 
@@ -81,7 +81,7 @@ public sealed class ModPackService : IModPackService
     private async Task ExportZipCoreAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (mod.Ue4ss is { NeedsReimport: true })
-            throw new ArchiveException(Trf($"“{mod.Name}”是用旧版管理器导入的，它的脚本部分不在 mod 库里，导出后别人用不了，所以没有生成文件。请先重新导入这个 mod。"));
+            throw new ArchiveException(Trf($"“{mod.Name}”是用旧版管理器导入的，它的脚本部分不在 Mod 库里，导出后别人用不了，所以没有生成文件。请先重新导入这个 Mod。"));
         var all = FilesOf(mod, sourcePath);
         var languages = all.Select(f => f.Language?.Language).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         if (languages.Length > 0)
@@ -99,7 +99,7 @@ public sealed class ModPackService : IModPackService
         // The rules for a pack also make sure that nothing leaves the folder of its kind and no two files get one place.
         PackContents contents;
         try { contents = PackFormat.Validate(NewManifest(mod.Name, [mod], [files], null)); }
-        catch (PackRuleException e) { throw new ArchiveException(Trf($"“{mod.Name}”不能导出，没有生成文件。原因：{e.Message}。请重新导入这个 mod 再试。"), e); }
+        catch (PackRuleException e) { throw new ArchiveException(Trf($"“{mod.Name}”不能导出，没有生成文件。原因：{e.Message}。请重新导入这个 Mod 再试。"), e); }
 
         var shown = contents.Mods[0];
         // The files in the zip are laid out for a new UE4SS, so its settings are as well.
@@ -163,7 +163,7 @@ public sealed class ModPackService : IModPackService
         {
             TryDeleteFile(temporary);
             if (e is IOException or UnauthorizedAccessException)
-                throw new ArchiveException(Trf($"导出没有完成，没有生成文件，mod 库没有改动。请检查目标位置能否写入、磁盘空间是否足够。（{e.Message}）"), e);
+                throw new ArchiveException(Trf($"导出没有完成，没有生成文件，Mod 库没有改动。请检查目标位置能否写入、磁盘空间是否足够。（{e.Message}）"), e);
             throw;
         }
     }
@@ -173,15 +173,15 @@ public sealed class ModPackService : IModPackService
 
     private static async Task<string> AddFileAsync(ZipArchive zip, string entry, ModPackage mod, ModFile file, string source, Meter meter, CancellationToken ct)
     {
-        if (!File.Exists(source)) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 在 mod 库里找不到，导出已取消，没有生成文件。请重新导入这个 mod。"));
+        if (!File.Exists(source)) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 在 Mod 库里找不到，导出已取消，没有生成文件。请重新导入这个 Mod。"));
         await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
         await using var output = NewEntry(zip, entry).Open();
         var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
         // The library copy is not what was imported, so it must not be handed on.
-        if (size != file.Size) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 大小与导入时不一致，可能已损坏。导出已取消，没有生成文件。请重新导入这个 mod。"));
+        if (size != file.Size) throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 大小与导入时不一致，可能已损坏。导出已取消，没有生成文件。请重新导入这个 Mod。"));
         // Known for script files: the player may have edited one in the library, and the other person must get what the author made.
         if (file.Sha256 is { } known && !string.Equals(hash, known, StringComparison.OrdinalIgnoreCase))
-            throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 和导入时不一样，可能被改过。导出已取消，没有生成文件。请重新导入这个 mod。"));
+            throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 和导入时不一样，可能被改过。导出已取消，没有生成文件。请重新导入这个 Mod。"));
         return hash;
     }
 
@@ -210,7 +210,7 @@ public sealed class ModPackService : IModPackService
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0, FileOptions.Asynchronous);
                 var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
                 if (size != file.Size || !string.Equals(hash, pack.Hash(modIndex, i), StringComparison.OrdinalIgnoreCase))
-                    throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 已损坏，没有导入这个 mod，解压出的文件已清理。请重新获取分组文件。"));
+                    throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 已损坏，没有导入这个 Mod，解压出的文件已清理。请重新获取分组文件。"));
             }
             foreach (var settings in mod.Settings)
             {
@@ -225,11 +225,11 @@ public sealed class ModPackService : IModPackService
             CleanUp(destination, keepFolder: existed);
             throw e switch
             {
-                InvalidDataException => new ArchiveException(Trf($"“{mod.Name}”的内容已损坏，没有导入这个 mod，解压出的文件已清理。请重新获取分组文件。"), e),
-                IOException or UnauthorizedAccessException => new ArchiveException(Trf($"解压“{mod.Name}”时读写文件失败，没有导入这个 mod，解压出的文件已清理。请检查磁盘空间是否足够。（{e.Message}）"), e),
+                InvalidDataException => new ArchiveException(Trf($"“{mod.Name}”的内容已损坏，没有导入这个 Mod，解压出的文件已清理。请重新获取分组文件。"), e),
+                IOException or UnauthorizedAccessException => new ArchiveException(Trf($"解压“{mod.Name}”时读写文件失败，没有导入这个 Mod，解压出的文件已清理。请检查磁盘空间是否足够。（{e.Message}）"), e),
                 OperationCanceledException => new OperationCanceledException(e.Message, e, ct),
                 ArchiveException known => new ArchiveException(known.Message, known),
-                _ => new ArchiveException(Trf($"解压“{mod.Name}”时出错，没有导入这个 mod。（{e.Message}）"), e),
+                _ => new ArchiveException(Trf($"解压“{mod.Name}”时出错，没有导入这个 Mod。（{e.Message}）"), e),
             };
         }
     }

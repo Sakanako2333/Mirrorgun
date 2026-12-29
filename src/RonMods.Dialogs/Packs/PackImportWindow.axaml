@@ -41,8 +41,8 @@
         </StackPanel>
 
         <StackPanel Spacing="2">
-          <CheckBox Name="EnableBox" IsChecked="{Binding Enable}" Content="{l:Tr '导入后启用这些 mod'}" />
-          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '只在当前方案里启用。启用后还要点“应用”，mod 才会放进游戏。'}" />
+          <CheckBox Name="EnableBox" IsChecked="{Binding Enable}" Content="{l:Tr '导入后启用这些 Mod'}" />
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '只在当前方案里启用。启用后还要点“应用”，Mod 才会放进游戏。'}" />
         </StackPanel>
 
         <StackPanel Spacing="2" IsVisible="{Binding AsksForTrust}">

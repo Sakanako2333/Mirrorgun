@@ -139,7 +139,7 @@ public class ReviewTests
             Preview = new([], [LostBackup()])
             {
                 Skipped = map.Mod.InstallFiles.Where(f => f.Kind == FileKind.WorldGenSave)
-                    .Select(f => new SkippedFile(f.Target!, map.Mod.Id, "游戏里已经有这张地图的缓存，所以没有装 mod 里的那份，你的存档没有动。")).ToList(),
+                    .Select(f => new SkippedFile(f.Target!, map.Mod.Id, "游戏里已经有这张地图的缓存，所以没有装 Mod 里的那份，你的存档没有动。")).ToList(),
             },
         };
     }
@@ -147,7 +147,7 @@ public class ReviewTests
     [Theory, InlineData(false), InlineData(true)]
     public Task A_mod_whose_files_were_all_left_out_is_not_called_applied(bool reportedAsBlocked) => Headless.Run(async () =>
     {
-        const string reason = "游戏里已经有这张地图的缓存，所以没有装 mod 里的那份。";
+        const string reason = "游戏里已经有这张地图的缓存，所以没有装 Mod 里的那份。";
         ModFile[] files = [new("a.sav", FileKind.WorldGenSave, InstallTarget.Create(TargetRoot.LocalAppData, "Saved/SaveGames/a.sav"), 5, true),
             new("b.sav", FileKind.WorldGenSave, InstallTarget.Create(TargetRoot.LocalAppData, "Saved/SaveGames/b.sav"), 5, true)];
         var skipped = 2;
@@ -307,8 +307,8 @@ public class ReviewTests
     public Task The_notice_about_a_missing_library_goes_when_it_is_back() => Headless.Run(async () =>
     {
         var missing = true;
-        var (model, manager) = await StartAsync(s => missing ? s with { RestoreWarning = "读不到。", Notices = [.. s.Notices, $"读不到 mod 库文件夹：{s.LibraryRoot}。"] } : s);
-        bool Shown() => model.Notices.Any(n => n.Text.Contains("读不到 mod 库"));
+        var (model, manager) = await StartAsync(s => missing ? s with { RestoreWarning = "读不到。", Notices = [.. s.Notices, $"读不到 Mod 库文件夹：{s.LibraryRoot}。"] } : s);
+        bool Shown() => model.Notices.Any(n => n.Text.Contains("读不到 Mod 库"));
         Assert.True(Shown());
         var others = model.Notices.Count - 1;
 
@@ -320,7 +320,7 @@ public class ReviewTests
         // Dismissing it once does not silence the next time.
         missing = true;
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
-        model.Notices.First(n => n.Text.Contains("读不到 mod 库")).DismissCommand.Execute(null);
+        model.Notices.First(n => n.Text.Contains("读不到 Mod 库")).DismissCommand.Execute(null);
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.False(Shown());
         missing = false;

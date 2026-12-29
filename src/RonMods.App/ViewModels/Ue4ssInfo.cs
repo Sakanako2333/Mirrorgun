@@ -20,7 +20,7 @@ public sealed record BlockInfo(BlockReason Reason, string Message, BlockAction A
         BlockReason.BpModLoaderMissing => Tr("UE4SS 不完整"),
         BlockReason.FolderTaken => Tr("位置被占用"),
         BlockReason.Unreadable => Tr("文件读不了"),
-        BlockReason.Conflict => Tr("和别的 mod 冲突"),
+        BlockReason.Conflict => Tr("和别的 Mod 冲突"),
         BlockReason.NotTrusted => Tr("还没信任"),
         BlockReason.PlaceNotChosen => Tr("还没选位置"),
         BlockReason.NotConfirmed => Tr("还没确认"),
@@ -43,9 +43,9 @@ public sealed record BlockInfo(BlockReason Reason, string Message, BlockAction A
         var action = ActionFor(block.Reason, status);
         var (text, tip) = action switch
         {
-            BlockAction.Download => (Tr("下载 UE4SS"), Tr("从 GitHub 下载最新的官方 UE4SS（约 9 MB），核对无误后存进 mod 库")),
+            BlockAction.Download => (Tr("下载 UE4SS"), Tr("从 GitHub 下载最新的官方 UE4SS（约 9 MB），核对无误后存进 Mod 库")),
             BlockAction.DownloadPage => (Tr("打开下载页"), Trf($"在浏览器里打开 UE4SS 的下载页。下载 {DownloadName}，不用解压，直接拖进这个窗口")),
-            BlockAction.TakeOver => (Tr("由管理器接管…"), Tr("把游戏里现在的 UE4SS 移到一边，换成 mod 库里的那份")),
+            BlockAction.TakeOver => (Tr("由管理器接管…"), Tr("把游戏里现在的 UE4SS 移到一边，换成 Mod 库里的那份")),
             BlockAction.Reimport => (Tr("重新导入…"), Tr("选原来的压缩包，再导入一次")),
             _ => (string.Empty, string.Empty),
         };
@@ -89,16 +89,16 @@ public sealed record ScriptInfo(string Folders, IReadOnlyList<string> SettingsFi
     public static string SettingsOf(ModRow row)
     {
         if (row.Mod.Files.All(f => f.SettingsFor is null)) return string.Empty;
-        if (!row.Enabled) return Tr("这个 mod 带了自己的 UE4SS 设置，启用后会用它的。");
+        if (!row.Enabled) return Tr("这个 Mod 带了自己的 UE4SS 设置，启用后会用它的。");
         return row.Ue4ssSettings switch
         {
-            null => Tr("这个 mod 没有装进游戏，它带的 UE4SS 设置也没有用上。"),
-            { Use: Ue4ssSettingsUse.InUse, IsPending: false } => Tr("UE4SS 用的就是这个 mod 带的设置。"),
-            { Use: Ue4ssSettingsUse.InUse } => Tr("应用后，UE4SS 会用这个 mod 带的设置。"),
-            { Use: Ue4ssSettingsUse.Covered, Winner: var winner } => Trf($"这个 mod 带了自己的 UE4SS 设置，但“{winner}”也带了，而且优先级更高，所以用的是“{winner}”的。"),
-            { Use: Ue4ssSettingsUse.ChangedByPlayer } => Tr("你改过 UE4SS-settings.ini，所以 UE4SS 用的是你改过的那份，没有用这个 mod 带的。"),
-            { Use: Ue4ssSettingsUse.NotOurUe4ss } => Tr("游戏里的 UE4SS 不是管理器装的，用的是它自己的设置，没有用这个 mod 带的。"),
-            _ => Tr("现在没有启用的 mod 需要 UE4SS，所以游戏里没有它，这个 mod 带的 UE4SS 设置用不上。"),
+            null => Tr("这个 Mod 没有装进游戏，它带的 UE4SS 设置也没有用上。"),
+            { Use: Ue4ssSettingsUse.InUse, IsPending: false } => Tr("UE4SS 用的就是这个 Mod 带的设置。"),
+            { Use: Ue4ssSettingsUse.InUse } => Tr("应用后，UE4SS 会用这个 Mod 带的设置。"),
+            { Use: Ue4ssSettingsUse.Covered, Winner: var winner } => Trf($"这个 Mod 带了自己的 UE4SS 设置，但“{winner}”也带了，而且优先级更高，所以用的是“{winner}”的。"),
+            { Use: Ue4ssSettingsUse.ChangedByPlayer } => Tr("你改过 UE4SS-settings.ini，所以 UE4SS 用的是你改过的那份，没有用这个 Mod 带的。"),
+            { Use: Ue4ssSettingsUse.NotOurUe4ss } => Tr("游戏里的 UE4SS 不是管理器装的，用的是它自己的设置，没有用这个 Mod 带的。"),
+            _ => Tr("现在没有启用的 Mod 需要 UE4SS，所以游戏里没有它，这个 Mod 带的 UE4SS 设置用不上。"),
         };
     }
 

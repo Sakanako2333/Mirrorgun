@@ -12,7 +12,7 @@ public sealed partial class MainViewModel
         try
         {
             if (await _manager.FindDocumentAsync(detail.ModId, document.Path) is not { } file)
-                await _shell.ShowErrorAsync(Tr("没能打开说明"), Trf($"在 mod 库里找不到“{document.Path}”，它可能已经被移走，或者变成了指向别处的链接。"));
+                await _shell.ShowErrorAsync(Tr("没能打开说明"), Trf($"在 Mod 库里找不到“{document.Path}”，它可能已经被移走，或者变成了指向别处的链接。"));
             else if (!await _shell.OpenTextAsync(file))
                 await _shell.ShowErrorAsync(Tr("没能打开说明"), Trf($"没能用记事本打开。文件在这里：{file}"));
         }

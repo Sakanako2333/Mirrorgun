@@ -93,7 +93,7 @@ public sealed partial class ModManager
 
     private static ManagerException NotAll(List<(string Name, string Why)> failed, bool someKept) => new(Language.Append(
         Trf($"有 {failed.Count} 个着色器包没有下载成功：{string.Join(Tr("、"), failed.Select(f => f.Name))}。{failed[0].Why}"),
-        someKept ? Tr("其余的已经存进 mod 库。可以再点一次，只会下载还缺的。") : Tr("可以再点一次。")));
+        someKept ? Tr("其余的已经存进 Mod 库。可以再点一次，只会下载还缺的。") : Tr("可以再点一次。")));
 
     public async Task DownloadShadersAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
     {
@@ -134,7 +134,7 @@ public sealed partial class ModManager
     {
         RequireLibrary();
         if (UsableReShade(libraryThere: true) is not { } core)
-            throw new ManagerException(Tr("mod 库里的 ReShade 刚才被移除或改动了，所以没有保存着色器。请再点一次“下载 ReShade”。"));
+            throw new ManagerException(Tr("Mod 库里的 ReShade 刚才被移除或改动了，所以没有保存着色器。请再点一次“下载 ReShade”。"));
         var staging = store.CreateStagingFolder();
         var handedOver = false;
         try

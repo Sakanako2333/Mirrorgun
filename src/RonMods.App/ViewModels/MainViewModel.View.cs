@@ -19,13 +19,13 @@ public sealed partial class MainViewModel
 
     public bool LowestPriorityFirst => !HighestPriorityFirst;
     public string DirectionText => HighestPriorityFirst ? Tr("靠上的生效") : Tr("靠下的生效");
-    public string ListName => HighestPriorityFirst ? Tr("mod 列表，优先级从高到低，靠上的生效") : Tr("mod 列表，优先级从低到高，靠下的生效");
+    public string ListName => HighestPriorityFirst ? Tr("Mod 列表，优先级从高到低，靠上的生效") : Tr("Mod 列表，优先级从低到高，靠下的生效");
 
     public ColumnLayout Columns { get; } = new();
 
     private string OrderExplanation => HighestPriorityFirst
-        ? Tr("列表最下面的最先加载。两个 mod 改了同一个文件时，靠上的生效。")
-        : Tr("列表顺序就是加载顺序。两个 mod 改了同一个文件时，靠下的生效。");
+        ? Tr("列表最下面的最先加载。两个 Mod 改了同一个文件时，靠上的生效。")
+        : Tr("列表顺序就是加载顺序。两个 Mod 改了同一个文件时，靠下的生效。");
 
     partial void OnHighestPriorityFirstChanged(bool value) => RefreshVisibleRows();
 

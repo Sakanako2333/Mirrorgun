@@ -671,7 +671,7 @@ public class ReShadeTests
         Assert.False(Directory.Exists(box.Box.G(ReShadePaths.ShaderRoot)) || Directory.Exists(box.Box.G(ReShadePaths.Presets)));
 
         await box.Apply(box.Core());
-        Assert.Contains("需要 ReShade 的 mod", Assert.Single((await box.Box.Engine().PutBackAsync(entry.Id, null, Ct)).Warnings));
+        Assert.Contains("需要 ReShade 的 Mod", Assert.Single((await box.Box.Engine().PutBackAsync(entry.Id, null, Ct)).Warnings));
         Assert.Equal(ReShadeBox.DllText(), Read(box.Dll));
         Assert.Equal("PLAYER mine", Read(box.Preset("Mine.ini")));
         await box.Apply();

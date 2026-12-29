@@ -224,7 +224,7 @@ public sealed partial class MainViewModel
             return (Trf($"被 {names} 覆盖"), Trf($"改了同样的文件，现在生效的是 {names}。{also}选中这一行可以看详情。"), RowConflict.Loses);
         }
         return losers.Count > 0
-            ? (Trf($"覆盖了 {Texts.Names(losers)}"), Trf($"和 {Texts.Names(losers)} 改了同样的文件，现在生效的是这个 mod。选中这一行可以看详情。"), RowConflict.Wins)
+            ? (Trf($"覆盖了 {Texts.Names(losers)}"), Trf($"和 {Texts.Names(losers)} 改了同样的文件，现在生效的是这个 Mod。选中这一行可以看详情。"), RowConflict.Wins)
             : (string.Empty, string.Empty, RowConflict.None);
     }
 
@@ -289,8 +289,8 @@ public sealed partial class MainViewModel
     private void UpdateOrderHint() => OrderHint = ShowUnreachable ? Tr("现在读不到游戏文件夹，只能查看，不能启用、停用或调整顺序。")
         : !IsFiltered ? OrderExplanation
         : HasTagFilter ? _tagFilter.Count == 1
-            ? Trf($"只显示带标签{ChosenTagNames()}的 mod，这时不能调整顺序。") : Trf($"只显示同时带标签{ChosenTagNames()}的 mod，这时不能调整顺序。")
-        : SelectedGroup is { } group ? Trf($"只显示分组“{group.Name}”里的 mod，这时不能调整顺序。") : OrderBlocked;
+            ? Trf($"只显示带标签{ChosenTagNames()}的 Mod，这时不能调整顺序。") : Trf($"只显示同时带标签{ChosenTagNames()}的 Mod，这时不能调整顺序。")
+        : SelectedGroup is { } group ? Trf($"只显示分组“{group.Name}”里的 Mod，这时不能调整顺序。") : OrderBlocked;
 
     // ---- selection ------------------------------------------------------------------------------------------
 
@@ -403,7 +403,7 @@ public sealed partial class MainViewModel
         if (!ShowDetailSingle) IsDetailFull = false;
         if (rows.Count > 1)
         {
-            MultiTitle = Trf($"选中了 {Texts.Count(rows.Count)} 个 mod");
+            MultiTitle = Trf($"选中了 {Texts.Count(rows.Count)} 个 Mod");
             MultiInfo = Trf($"共 {Texts.Size(rows.Sum(r => r.Row.Mod.TotalSize))}，其中 {Texts.Count(rows.Count(r => r.IsEnabled))} 个已启用。");
         }
         UpdateCommands();

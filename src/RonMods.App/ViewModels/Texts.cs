@@ -84,7 +84,7 @@ public static class Texts
         0 => string.Empty,
         1 => names[0],
         2 => Trf($"{names[0]} 和 {names[1]}"),
-        _ => Trf($"{names[0]}、{names[1]} 等 {names.Count} 个 mod"),
+        _ => Trf($"{names[0]}、{names[1]} 等 {names.Count} 个 Mod"),
     };
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

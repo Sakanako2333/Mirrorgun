@@ -37,7 +37,7 @@ public class LeftOutTests : TestBase
         await M.RefreshAsync(Ct);
         var row = W.Row(robbed);
         Assert.Equal((true, false, BlockReason.ReimportNeeded, true), (row.Enabled, row.Applied, row.Blocked?.Reason, row.Blocked?.FileGone));
-        Assert.Contains($"少了这个 mod 的文件 {Path.GetFileName(file)}", row.Blocked!.Message);
+        Assert.Contains($"少了这个 Mod 的文件 {Path.GetFileName(file)}", row.Blocked!.Message);
         Assert.Contains("重新导入", row.Blocked.Message);
         await Apply();
         Assert.Equal([PakTarget(1, plain, "p.pak")], Installed());

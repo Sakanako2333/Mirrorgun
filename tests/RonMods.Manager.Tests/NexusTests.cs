@@ -25,7 +25,7 @@ public class NexusTests : TestBase
         Assert.Equal((a.Id, "https://nexus.test/7/70", "Page 7"), (found.InLibrary!.Id, found.FilePage.ToString(), found.Mod.Name));
         Assert.Null((await M.LookupNexusAsync("nexus/8", Ct)).InLibrary);
         Assert.Contains("地址", (await Assert.ThrowsAsync<ManagerException>(() => M.LookupNexusAsync("https://example.com", Ct))).Message);
-        Assert.Contains("没有这个 mod 页面", (await Assert.ThrowsAsync<ManagerException>(() => M.LookupNexusAsync("nexus/9", Ct))).Message);
+        Assert.Contains("没有这个 Mod 页面", (await Assert.ThrowsAsync<ManagerException>(() => M.LookupNexusAsync("nexus/9", Ct))).Message);
         W.Nexus.Failure = new NexusException(NexusError.Offline, "连不上 Nexus。");
         Assert.Equal("连不上 Nexus。", (await Assert.ThrowsAsync<ManagerException>(() => M.LookupNexusAsync("nexus/7", Ct))).Message);
     }

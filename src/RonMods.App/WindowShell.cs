@@ -40,11 +40,11 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
     {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = Tr("选择要导入的 mod"),
+            Title = Tr("选择要导入的 Mod"),
             AllowMultiple = true,
             FileTypeFilter =
             [
-                new FilePickerFileType(Tr("压缩包、mod 文件和分组文件")) { Patterns = ["*.zip", "*.7z", "*.rar", "*" + MainViewModel.PackExtension, "*.pak", "*.bank", "*.mp4", "*.ogg", "*.csv", "*.sav", ImportGrouping.ReShadeSetupPattern] },
+                new FilePickerFileType(Tr("压缩包、Mod 文件和分组文件")) { Patterns = ["*.zip", "*.7z", "*.rar", "*" + MainViewModel.PackExtension, "*.pak", "*.bank", "*.mp4", "*.ogg", "*.csv", "*.sav", ImportGrouping.ReShadeSetupPattern] },
                 FilePickerFileTypes.All,
             ],
         });

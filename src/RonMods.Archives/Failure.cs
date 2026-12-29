@@ -49,7 +49,7 @@ internal sealed class Failure(string what, string advice, Exception? inner = nul
         new(Trf($"“{name}”是分卷的 zip 压缩包，本程序不能直接读取。"), Tr("请用 7-Zip 之类的工具解压，再把解压出的文件夹拖进来。"));
 
     public static Failure TooManyEntries(string name, int limit) =>
-        new(Trf($"“{name}”里的文件超过 {limit} 个，不像是正常的 mod。"), Tr("如果确实需要，可以先用 7-Zip 之类的工具解压，再把解压出的文件夹拖进来。"));
+        new(Trf($"“{name}”里的文件超过 {limit} 个，不像是正常的 Mod。"), Tr("如果确实需要，可以先用 7-Zip 之类的工具解压，再把解压出的文件夹拖进来。"));
 
     public static Failure DiskFull(string folder, long needed, long? free, Exception? inner = null) =>
         new(free is null
@@ -61,7 +61,7 @@ internal sealed class Failure(string what, string advice, Exception? inner = nul
         new(Trf($"“{path}”正被其他程序占用，可能还没有下载完，或者正被别的程序打开。"), Tr("请等下载完成、关闭占用它的程序后重试。"), inner);
 
     public static Failure PathTooLong(string path, Exception? inner = null) =>
-        new(Trf($"路径太长，Windows 无法创建“{path}”。"), Tr("请把 mod 库放到更短的路径下（例如 D:\\RonMods），或者先解压并把里面的文件夹名改短，再拖进来。"), inner);
+        new(Trf($"路径太长，Windows 无法创建“{path}”。"), Tr("请把 Mod 库放到更短的路径下（例如 D:\\RonMods），或者先解压并把里面的文件夹名改短，再拖进来。"), inner);
 
     public static Failure AccessDenied(string path, Exception? inner = null) =>
         new(Trf($"没有权限访问“{path}”。"), Tr("请检查这个位置是否只读，或者是否被安全软件拦截，然后重试。"), inner);

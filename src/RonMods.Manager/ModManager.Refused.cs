@@ -44,6 +44,6 @@ public sealed partial class ModManager
         {
             // The general sentence will do.
         }
-        return Tr("这个 mod 里没有本程序能安装的文件，所以没有东西装进游戏。");
+        return Tr("这个 Mod 里没有本程序能安装的文件，所以没有东西装进游戏。");
     });
 }

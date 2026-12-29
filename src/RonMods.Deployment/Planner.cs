@@ -194,7 +194,7 @@ internal sealed partial class Planner
             {
                 if (!ProxyLoader.IsDll(entry.Kind, target)) continue;
                 _givenUp.Add(new DriftedFile(target, DriftKind.Changed, entry.ModName));
-                _plan.Warnings.Add(Trf($"{Resolve(target)} 被别的程序换掉了，已经不是管理器装的那一份，所以它和它的设置文件都留在原处没有动，以后也不归管理器管。想用回 mod 库里的 {entry.ModName}，请先移走这个文件，再点“应用”。"));
+                _plan.Warnings.Add(Trf($"{Resolve(target)} 被别的程序换掉了，已经不是管理器装的那一份，所以它和它的设置文件都留在原处没有动，以后也不归管理器管。想用回 Mod 库里的 {entry.ModName}，请先移走这个文件，再点“应用”。"));
                 continue;
             }
             var version = VersionOf(entry, target);
@@ -268,7 +268,7 @@ internal sealed partial class Planner
             // Of UE4SS, ronbank and ReShade the manager knows what that means for whom.
             refused[file.ModId] = new RefusedMod(file.ModId, file.ModId == IModStore.LoaderId || file.ModId == IModStore.BankLoaderId || file.ModId == IModStore.ReShadeId
                 ? Trf($"{new UnreadableFileException(unread).Message}。请先改好它的权限，或者在杀毒软件里允许它，再点一次“应用”。")
-                : Trf($"{new UnreadableFileException(unread).Message}，所以这个 mod 整个都没有装进游戏，这个文件留在原处没有动。请先改好它的权限，或者在杀毒软件里允许它，再点一次“应用”。"));
+                : Trf($"{new UnreadableFileException(unread).Message}，所以这个 Mod 整个都没有装进游戏，这个文件留在原处没有动。请先改好它的权限，或者在杀毒软件里允许它，再点一次“应用”。"));
         }
         return [.. refused.Values];
     }
@@ -349,7 +349,7 @@ internal sealed partial class Planner
             if (!wanted.Add(file.Target.Key)) throw new DeploymentException(Trf($"有两个文件要装到同一个位置：{file.Target.RelativePath}。没有做任何改动。"));
             if (IsPlayersNote(file, byKey))
             {
-                _plan.Skipped.Add(new SkippedFile(file.Target, file.ModId, Trf($"游戏的 Win64 文件夹里已经有你自己放的 {GameDllPaths.Inside(file.Target)}，所以没有动它，{file.ModName} 的这份说明没有放进游戏。mod 不受影响。")));
+                _plan.Skipped.Add(new SkippedFile(file.Target, file.ModId, Trf($"游戏的 Win64 文件夹里已经有你自己放的 {GameDllPaths.Inside(file.Target)}，所以没有动它，{file.ModName} 的这份说明没有放进游戏。Mod 不受影响。")));
                 continue;
             }
             if (!byKey.TryGetValue(file.Target.Key, out var slot))
@@ -510,7 +510,7 @@ internal sealed partial class Planner
             if (restoring && backupIsBack) continue;
             _plan.LeftInPlace.Add(left);
             if (backupIsBack)
-                _plan.Warnings.Add(Trf($"{path} 之前因为读不到原文件的备份而留在了游戏里。现在备份又能读到了，“移除所有 mod”可以把原文件放回去。"));
+                _plan.Warnings.Add(Trf($"{path} 之前因为读不到原文件的备份而留在了游戏里。现在备份又能读到了，“移除所有 Mod”可以把原文件放回去。"));
         }
     }
 
@@ -601,10 +601,10 @@ internal sealed partial class Planner
             var (file, path) = mod.MaxBy(f => f.Path.Length);
             var others = mod.Count() > 1 ? Trf($"（这样的文件共有 {mod.Count()} 个，这是最长的）") : "";
             var advice = file.Target.Root == TargetRoot.Game
-                ? Tr("可以在 Steam 里把游戏移到路径更短的库文件夹，例如 D:\\SteamLibrary。在管理器里给 mod 改名没有用，安装用的文件夹名不会跟着变。")
-                : Tr("这个文件要放进游戏的存档文件夹，它的位置改不了，所以这个 mod 在这台电脑上装不了。在管理器里给 mod 改名没有用。");
+                ? Tr("可以在 Steam 里把游戏移到路径更短的库文件夹，例如 D:\\SteamLibrary。在管理器里给 Mod 改名没有用，安装用的文件夹名不会跟着变。")
+                : Tr("这个文件要放进游戏的存档文件夹，它的位置改不了，所以这个 Mod 在这台电脑上装不了。在管理器里给 Mod 改名没有用。");
             refused.Add(new RefusedMod(mod.Key,
-                Trf($"{file.ModName} 有文件的路径太长：{path}，共 {path.Length} 个字符{others}。安装时还要加上临时文件名，最多只能有 {_maxPath - 1 - StateFiles.Temp.Length} 个字符，所以这个 mod 整个都不会装进游戏。{advice}")));
+                Trf($"{file.ModName} 有文件的路径太长：{path}，共 {path.Length} 个字符{others}。安装时还要加上临时文件名，最多只能有 {_maxPath - 1 - StateFiles.Temp.Length} 个字符，所以这个 Mod 整个都不会装进游戏。{advice}")));
         }
         return refused;
     }
@@ -659,7 +659,7 @@ internal sealed partial class Planner
             {
                 if (source is null)
                 {
-                    _plan.Warnings.Add(Trf($"mod 库里的 {file.SourcePath} 不见了。游戏里已经装好的那一份还在，没有改动。"));
+                    _plan.Warnings.Add(Trf($"Mod 库里的 {file.SourcePath} 不见了。游戏里已经装好的那一份还在，没有改动。"));
                     return Incoming.Keep;
                 }
                 if (source.Size == entry.Size && source.MtimeTicks == entry.SourceMtimeTicks)
@@ -708,7 +708,7 @@ internal sealed partial class Planner
     /// <summary>The file would be installed from a damaged library file: it is left out, the rest of the plan goes on.</summary>
     private void RefuseDamaged(Slot slot, DesiredFile file)
     {
-        var why = Trf($"mod 库里 {file.ModName} 的 {Path.GetFileName(file.SourcePath)} 被别的程序改写过（以前的版本装的，游戏里和库里可能是同一个文件），已经不是导入时的内容，所以没有安装。请重新导入 {file.ModName}。");
+        var why = Trf($"Mod 库里 {file.ModName} 的 {Path.GetFileName(file.SourcePath)} 被别的程序改写过（以前的版本装的，游戏里和库里可能是同一个文件），已经不是导入时的内容，所以没有安装。请重新导入 {file.ModName}。");
         _plan.Skipped.Add(new SkippedFile(slot.Target, file.ModId, why));
         _plan.Warnings.Add(why);
         // A separate copy that is still as we installed it stays; anything else is treated as not wanted.
@@ -779,7 +779,7 @@ internal sealed partial class Planner
     {
         var source = SourceStat(file.SourcePath);
         if (source is null || source.IsDirectory)
-            throw new DeploymentException(Trf($"mod 库里找不到 {file.ModName} 的文件：{file.SourcePath}。没有做任何改动，可以重新导入这个 mod。"));
+            throw new DeploymentException(Trf($"Mod 库里找不到 {file.ModName} 的文件：{file.SourcePath}。没有做任何改动，可以重新导入这个 Mod。"));
         return source;
     }
 
@@ -831,7 +831,7 @@ internal sealed partial class Planner
                 {
                     // The original this file replaced cannot be put back. A game with the mod's file still works; a
                     // game without the file may not start.
-                    _plan.Warnings.Add(Trf($"{slot.Path} 原来的游戏文件的备份找不到了（mod 库可能被移动或删除），所以 {entry.ModName} 的这个文件留在了原处，免得游戏缺文件。管理器不再管理它；在 Steam 里“验证游戏文件的完整性”可以把它换回原文件。"));
+                    _plan.Warnings.Add(Trf($"{slot.Path} 原来的游戏文件的备份找不到了（Mod 库可能被移动或删除），所以 {entry.ModName} 的这个文件留在了原处，免得游戏缺文件。管理器不再管理它；在 Steam 里“验证游戏文件的完整性”可以把它换回原文件。"));
                     _plan.LeftInPlace.Add(new DirRef(target.Root, target.RelativePath));
                     return;
                 }
@@ -900,7 +900,7 @@ internal sealed partial class Planner
             // Only importing the mod again helps, so applying is not offered for it.
             var drift = _plan.Drift.FindIndex(d => d.Kind == DriftKind.Changed && d.Target.Equals(target));
             if (drift >= 0) _plan.Drift[drift] = _plan.Drift[drift] with { FixedByApply = false };
-            _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序直接改写了。它是以前的版本装的，和 mod 库里 {file!.ModName} 的是同一个文件，所以库里那一份也跟着变了，已经不是导入时的内容。管理器没有改动它，也不会把它当作 {file.ModName} 重新安装；请重新导入 {file.ModName}。"));
+            _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序直接改写了。它是以前的版本装的，和 Mod 库里 {file!.ModName} 的是同一个文件，所以库里那一份也跟着变了，已经不是导入时的内容。管理器没有改动它，也不会把它当作 {file.ModName} 重新安装；请重新导入 {file.ModName}。"));
             return;
         }
         // Beside the game's exe the game has nothing of its own that a mod could replace: what was there before us stays the original.
@@ -916,9 +916,9 @@ internal sealed partial class Planner
             AddSpace(slot.Path, parked, slot.Stat!.Size);
             _plan.Vacate.Add(MoveOp(slot.Path, parked, foreign: true));
             _plan.Warnings.Add(file is null && IsShared(slot, entry.SourcePath)
-                ? Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的程序直接改写过，mod 库里那一份也跟着变了。它没有删除，从游戏里移到了 {parked}；要再用 {entry.ModName}，请重新导入。")
+                ? Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的程序直接改写过，Mod 库里那一份也跟着变了。它没有删除，从游戏里移到了 {parked}；要再用 {entry.ModName}，请重新导入。")
                 : Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的文件直接覆盖了。覆盖进来的文件没有删除，另存到了 {parked}") +
-                  (file is null ? Tr("。") : Trf($"；{file.ModName} 的文件已从 mod 库重新装上。")) + Tr("以后要更新 mod，把新的压缩包拖进管理器就可以，不需要手动覆盖游戏里的文件。"));
+                  (file is null ? Tr("。") : Trf($"；{file.ModName} 的文件已从 Mod 库重新装上。")) + Tr("以后要更新 Mod，把新的压缩包拖进管理器就可以，不需要手动覆盖游戏里的文件。"));
             if (file is null)
             {
                 if (keepsOriginal && hasBackup) PutBack(slot, backup, entry.ModName, entry.ModId);
@@ -946,7 +946,7 @@ internal sealed partial class Planner
                 _plan.Vacate.Add(MoveOp(backup, parked, foreign: true));
                 Prune(backup);
                 hasBackup = false;
-                _plan.Warnings.Add(Trf($"{slot.Path} 在装上 mod 之后被换成了别的文件：可能是游戏更新或 Steam 验证了文件，也可能是手动复制进来的。管理器从现在起把现在这个文件当作原文件，原样保留；之前备份的旧原文件移到了 {parked}。如果现在这个其实不是游戏的原文件，用“还原成原版”可以换回真正的原文件。"));
+                _plan.Warnings.Add(Trf($"{slot.Path} 在装上 Mod 之后被换成了别的文件：可能是游戏更新或 Steam 验证了文件，也可能是手动复制进来的。管理器从现在起把现在这个文件当作原文件，原样保留；之前备份的旧原文件移到了 {parked}。如果现在这个其实不是游戏的原文件，用“还原成原版”可以换回真正的原文件。"));
             }
         }
 
@@ -1279,7 +1279,7 @@ internal sealed partial class Planner
                     EnsureLibraryDirs(parked);
                     _plan.Vacate.Add(MoveOp(backup, parked, foreign: true));
                     Prune(backup);
-                    _plan.Warnings.Add(Trf($"发现一份没有记录的旧备份 {backup}。游戏里现在的 {path} 不是 mod 库里的文件，只能当作当前的原文件原样保留，所以没有把旧备份放回去，把它另存到了 {parked}。如果游戏里这个文件其实是 mod，可以在 Steam 里“验证游戏文件的完整性”。"));
+                    _plan.Warnings.Add(Trf($"发现一份没有记录的旧备份 {backup}。游戏里现在的 {path} 不是 Mod 库里的文件，只能当作当前的原文件原样保留，所以没有把旧备份放回去，把它另存到了 {parked}。如果游戏里这个文件其实是 Mod，可以在 Steam 里“验证游戏文件的完整性”。"));
                 }
             }
         }
@@ -1326,7 +1326,7 @@ internal sealed partial class Planner
     {
         if (StaysInGame(slot.Entry!)) return true;
         if (_fs.Stat(_libraryRoot) is not null) return false;
-        _plan.Warnings.Add(Trf($"{slot.Path} 在用管理器安装 {slot.Entry!.ModName} 之前就已经在游戏里，不是管理器放的。现在读不到 mod 库，没有地方存放它，所以留在了原处。"));
+        _plan.Warnings.Add(Trf($"{slot.Path} 在用管理器安装 {slot.Entry!.ModName} 之前就已经在游戏里，不是管理器放的。现在读不到 Mod 库，没有地方存放它，所以留在了原处。"));
         return true;
     }
 
@@ -1427,7 +1427,7 @@ internal sealed partial class Planner
     {
         var name = relative[(relative.LastIndexOf('/') + 1)..];
         if (StateFiles.IsReserved(name)) return Tr("它是管理器正在使用的临时文件");
-        if (managed.Contains(InstallTarget.Create(TargetRoot.Game, relative).Key)) return Tr("它是管理器装的 mod 文件，请在管理器里停用对应的 mod");
+        if (managed.Contains(InstallTarget.Create(TargetRoot.Game, relative).Key)) return Tr("它是管理器装的 Mod 文件，请在管理器里停用对应的 Mod");
         // The same rule that decides what is listed as foreign; a name like the game's in a sub folder is somebody's mod.
         var directlyInPaks = string.Equals(relative, $"{GameFolders.Paks}/{name}", StringComparison.OrdinalIgnoreCase);
         if (directlyInPaks && StockNames.IsStockPak(name)) return Tr("它是游戏自带的文件");
@@ -1521,8 +1521,8 @@ internal sealed partial class Planner
             foreach (var entry in entries)
             {
                 var target = InstallTarget.Create(entry.Root, entry.RelativePath);
-                if (FolderOf(entry.Kind, target, null) is { } folder) _folders.TryAdd(folder.Place, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 mod") : entry.ModName));
-                if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName, Tr("需要 UE4SS 的 mod"))));
+                if (FolderOf(entry.Kind, target, null) is { } folder) _folders.TryAdd(folder.Place, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 Mod") : entry.ModName));
+                if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName, Tr("需要 UE4SS 的 Mod"))));
                 if (ProxyLoader.IsDll(entry.Kind, target) && ProxyLoader.Of(entry.Kind) is { } loader)
                     foreach (var path in new[] { loader.Dll, loader.Settings, loader.Log }) _runtime.Add((path, entry.ModName, loader.ModsThatNeedIt));
             }
@@ -1578,7 +1578,7 @@ internal sealed partial class Planner
         if (!RecordsLost)
         {
             if (found.Count > 0)
-                _plan.Warnings.Add(Trf($"游戏里有 {found.Count} 个文件和 mod 库里的内容相同（例如 {found[0].Path}），但管理器的记录里没有它们，所以当作是你自己放进去的，没有移除。想交给管理器管理，可以启用对应的 mod 并应用一次。"));
+                _plan.Warnings.Add(Trf($"游戏里有 {found.Count} 个文件和 Mod 库里的内容相同（例如 {found[0].Path}），但管理器的记录里没有它们，所以当作是你自己放进去的，没有移除。想交给管理器管理，可以启用对应的 Mod 并应用一次。"));
             return;
         }
         foreach (var (path, target, mod, size) in found)
@@ -1602,7 +1602,7 @@ internal sealed partial class Planner
             }
         }
         if (unsure > 0)
-            _plan.Warnings.Add(Trf($"管理器的部署记录丢失了。语音、LogicMods、脚本和 ReShade 的文件夹里有 {unsure} 个文件和 mod 库里的内容相同，但无法确认它们是管理器装的还是你自己放的，所以都保留了。想移除它们，可以先启用对应的 mod 并应用一次（管理器会重新认领这些文件），再停用。"));
+            _plan.Warnings.Add(Trf($"管理器的部署记录丢失了。语音、LogicMods、脚本和 ReShade 的文件夹里有 {unsure} 个文件和 Mod 库里的内容相同，但无法确认它们是管理器装的还是你自己放的，所以都保留了。想移除它们，可以先启用对应的 Mod 并应用一次（管理器会重新认领这些文件），再停用。"));
     }
 
     /// <summary>The library has a file of this name and content inside a folder called <paramref name="modFolder"/>.</summary>

@@ -57,7 +57,7 @@ public sealed partial class ConflictViewModel : ObservableObject
         var selfWins = winner.ModId == self;
         var others = conflict.Participants.Where(p => p.ModId != self).Select(p => p.DisplayName).Distinct().ToList();
         var otherNames = Texts.Names(others);
-        var winnerName = selfWins ? Tr("这个 mod") : $" {winner.DisplayName}";
+        var winnerName = selfWins ? Tr("这个 Mod") : $" {winner.DisplayName}";
 
         var folder = ScriptFolder(conflict);
         CanShowItems = folder is null;
@@ -65,8 +65,8 @@ public sealed partial class ConflictViewModel : ObservableObject
             ? Trf($"和 {otherNames} 都带有脚本文件夹“{folder}”，内容一样，两个都能用。")
             : conflict.Kind == ConflictKind.NotTogether
             ? selfWins
-                ? Trf($"和 {otherNames} 有同名但内容不同的文件，不能一起用。这个 mod 的优先级更高，所以 {otherNames} 整个没有装进游戏。")
-                : Trf($"和 {otherNames} 有同名但内容不同的文件，不能一起用。{otherNames} 的优先级更高，所以这个 mod 整个没有装进游戏。")
+                ? Trf($"和 {otherNames} 有同名但内容不同的文件，不能一起用。这个 Mod 的优先级更高，所以 {otherNames} 整个没有装进游戏。")
+                : Trf($"和 {otherNames} 有同名但内容不同的文件，不能一起用。{otherNames} 的优先级更高，所以这个 Mod 整个没有装进游戏。")
             : conflict.Kind == ConflictKind.Patch
             ? selfWins
                 ? Trf($"这是 {otherNames} 的补丁，换掉了同名的 {Texts.Count(conflict.Items.Count)} 个文件。")
@@ -86,14 +86,14 @@ public sealed partial class ConflictViewModel : ObservableObject
             : conflict.DecidedByFileName
             ? Tr("谁生效由 pak 的文件名决定，调整顺序不会改变结果。想用另一个，就停用现在生效的那个。")
             : selfWins && others.Count > 0 && conflict.Participants.All(p => p.ModId is null || p.ModId == self)
-                ? Trf($"{otherNames} 不是本工具安装的，在这里停用不了。现在用的是这个 mod，不用处理。")
+                ? Trf($"{otherNames} 不是本工具安装的，在这里停用不了。现在用的是这个 Mod，不用处理。")
             : selfWins
-                ? highestFirst ? Tr("列表里靠上的生效，所以现在用的是这个 mod。") : Tr("列表里靠下的生效，所以现在用的是这个 mod。")
+                ? highestFirst ? Tr("列表里靠上的生效，所以现在用的是这个 Mod。") : Tr("列表里靠下的生效，所以现在用的是这个 Mod。")
                 : winner.ModId is null
                     ? Trf($"{winner.DisplayName} 不是本工具安装的，这里调整顺序管不到它。")
                     : highestFirst
-                        ? Trf($"列表里靠上的生效。想用这个 mod 的，就把它移到 {winner.DisplayName} 的上面。")
-                        : Trf($"列表里靠下的生效。想用这个 mod 的，就把它移到 {winner.DisplayName} 的下面。");
+                        ? Trf($"列表里靠上的生效。想用这个 Mod 的，就把它移到 {winner.DisplayName} 的上面。")
+                        : Trf($"列表里靠下的生效。想用这个 Mod 的，就把它移到 {winner.DisplayName} 的下面。");
 
         // A mod that has a patch lost nothing, so its entry is not marked either.
         SelfWins = selfWins || conflict.Kind == ConflictKind.Patch;
@@ -271,8 +271,8 @@ public sealed partial class DetailViewModel : ObservableObject
         IsIncomplete = row.MayBeIncomplete;
         CanFetchAgain = row.MayBeIncomplete && mod.Source.NexusModId is not null;
         IncompleteText = !row.MayBeIncomplete ? string.Empty : CanFetchAgain
-            ? Tr("以前的版本给这个 mod 漏装了文件，它可能没有效果。请重新下载一次，把压缩包拖进来，选“更新现有的 mod”。以后压缩包里的文件都会留在 mod 库里，不用再下载。")
-            : Tr("以前的版本给这个 mod 漏装了文件，它可能没有效果。请把它的压缩包再拖进来一次，选“更新现有的 mod”。以后压缩包里的文件都会留在 mod 库里，不用再找。");
+            ? Tr("以前的版本给这个 Mod 漏装了文件，它可能没有效果。请重新下载一次，把压缩包拖进来，选“更新现有的 Mod”。以后压缩包里的文件都会留在 Mod 库里，不用再下载。")
+            : Tr("以前的版本给这个 Mod 漏装了文件，它可能没有效果。请把它的压缩包再拖进来一次，选“更新现有的 Mod”。以后压缩包里的文件都会留在 Mod 库里，不用再找。");
         Script = ScriptInfo.Of(mod, state);
         HasScript = Script is not null;
         Ue4ssSettingsText = ScriptInfo.SettingsOf(row);
@@ -299,8 +299,8 @@ public sealed partial class DetailViewModel : ObservableObject
         else DllPlace = new ConfigViewModel(place, (_, picked, settled) => _placeDlls(ModId, picked.Contains(PlaceId), settled));
         HasDllPlace = DllPlace is not null;
         (DllPlaceLabel, DllPlaceNote) = mod.PlacesFilesOfTheGame
-            ? (Tr("和游戏程序一起打包的文件"), Tr("作者可能把整个游戏文件夹打包了，分不清哪些是 mod 需要的。这里的选择对所有方案都一样，应用后生效。"))
-            : (Tr("没有写明位置的 dll"), Tr("压缩包里没有写明它放在哪个文件夹。选了位置，整个 mod 才会装；改成不放，就停用整个 mod，下次启用时再问。位置对所有方案都一样，应用后生效。"));
+            ? (Tr("和游戏程序一起打包的文件"), Tr("作者可能把整个游戏文件夹打包了，分不清哪些是 Mod 需要的。这里的选择对所有方案都一样，应用后生效。"))
+            : (Tr("没有写明位置的 dll"), Tr("压缩包里没有写明它放在哪个文件夹。选了位置，整个 Mod 才会装；改成不放，就停用整个 Mod，下次启用时再问。位置对所有方案都一样，应用后生效。"));
 
         var facts = BuildFacts(mod);
         if (!Facts.SequenceEqual(facts)) Facts = facts;
@@ -324,7 +324,7 @@ public sealed partial class DetailViewModel : ObservableObject
 
     private static ModChoice? PlaceChoice(ModPackage mod) => !mod.CanPlaceDlls ? null
         : new ModChoice("dlls", string.Join(Tr("、"), mod.Files.Where(f => f is { AskedPlace: not null, Refused: not null }).Select(f => Texts.FileName(f.LibraryPath)).Distinct(StringComparer.OrdinalIgnoreCase)), Contracts.SelectionMode.ExactlyOne,
-            [new ModOption(PlaceId, mod.PlacesFilesOfTheGame ? Tr("装这些文件") : Tr("放到游戏程序旁边（Win64）"), [], mod.HasPlacedDlls), new ModOption("leave", mod.PlacesFilesOfTheGame ? Tr("只装其余的") : Tr("不放，整个 mod 都不装"), [], !mod.HasPlacedDlls)]);
+            [new ModOption(PlaceId, mod.PlacesFilesOfTheGame ? Tr("装这些文件") : Tr("放到游戏程序旁边（Win64）"), [], mod.HasPlacedDlls), new ModOption("leave", mod.PlacesFilesOfTheGame ? Tr("只装其余的") : Tr("不放，整个 Mod 都不装"), [], !mod.HasPlacedDlls)]);
 
     /// <summary>Reads them once, and again after the mod was updated.</summary>
     private async void UpdateDocuments(ModPackage mod)
@@ -446,13 +446,13 @@ public sealed partial class DetailViewModel : ObservableObject
         // An older version threw these away on import; only the archive still has them.
         var lost = mod.Files.Where(f => f.Kind is FileKind.Ue4ssMod or FileKind.LogicModPak && f.Target is null).ToList();
         if (lost.Count > 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(lost.Count)} 个脚本文件不在 mod 库里"), string.Empty, Tr("导入时的版本还不支持脚本，重新导入后才能用"), NameList(lost.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(lost.Count)} 个脚本文件不在 Mod 库里"), string.Empty, Tr("导入时的版本还不支持脚本，重新导入后才能用"), NameList(lost.Select(f => f.LibraryPath)), false));
 
         // Its settings have a line of their own, see Ue4ssSettingsText.
         var bundled = mod.Files.Where(f => f is { Kind: FileKind.Ue4ssCore, SettingsFor: null }).ToList();
         var changed = bundled.Where(f => f.BundledScript is not null).ToList();
         if (bundled.Except(changed).ToList() is { Count: > 0 } core)
-            result.Add(new DetailFile(Tr("自带的 UE4SS"), Texts.Size(core.Sum(f => f.Size)), Tr("不算 mod 的一部分，不会覆盖你在用的 UE4SS"), NameList(core.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Tr("自带的 UE4SS"), Texts.Size(core.Sum(f => f.Size)), Tr("不算 Mod 的一部分，不会覆盖你在用的 UE4SS"), NameList(core.Select(f => f.LibraryPath)), false));
         if (BundledScripts.Describe(changed.Select(f => (f.LibraryPath, f.BundledScript))) is { } why)
             result.Add(new DetailFile(Trf($"{Texts.Count(changed.Count)} 个 UE4SS 自带的脚本没有安装"), Texts.Size(changed.Sum(f => f.Size)), why, NameList(changed.Select(f => f.LibraryPath)), false));
 
@@ -460,7 +460,7 @@ public sealed partial class DetailViewModel : ObservableObject
         {
             var tool = mod.Files.Where(f => f.Kind == kind).ToList();
             if (tool.Count > 0)
-                result.Add(new DetailFile(title, Texts.Size(tool.Sum(f => f.Size)), Tr("不算 mod 的一部分，不使用这一份"), NameList(tool.Select(f => f.LibraryPath)), false));
+                result.Add(new DetailFile(title, Texts.Size(tool.Sum(f => f.Size)), Tr("不算 Mod 的一部分，不使用这一份"), NameList(tool.Select(f => f.LibraryPath)), false));
             bundled.AddRange(tool);
         }
 
@@ -475,24 +475,24 @@ public sealed partial class DetailViewModel : ObservableObject
         var open = VoiceGroups.Waiting(mod).SelectMany(v => v.Files).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var voices = mod.Files.Where(f => open.Contains(f.LibraryPath)).ToList();
         if (voices.Count > 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(voices.Count)} 个语音文件没有选角色"), Texts.Size(voices.Sum(f => f.Size)), Tr("存在 mod 库里，在“配置”里选了角色才会放进游戏"), NameList(voices.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(voices.Count)} 个语音文件没有选角色"), Texts.Size(voices.Sum(f => f.Size)), Tr("存在 Mod 库里，在“配置”里选了角色才会放进游戏"), NameList(voices.Select(f => f.LibraryPath)), false));
 
         var kept = mod.Files.Where(f => f is { Selected: false, Kept: true } && !open.Contains(f.LibraryPath)).ToList();
         if (kept.Count > 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(kept.Count)} 个文件属于没有用的配置"), Texts.Size(kept.Sum(f => f.Size)), Tr("存在 mod 库里，不会放进游戏"), NameList(kept.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(kept.Count)} 个文件属于没有用的配置"), Texts.Size(kept.Sum(f => f.Size)), Tr("存在 Mod 库里，不会放进游戏"), NameList(kept.Select(f => f.LibraryPath)), false));
 
         // Nobody left these out on import, and no other answer would install them.
         var programs = mod.HasGameDll ? mod.Files.Where(f => f is { Kind: FileKind.Executable, Selected: false, Target: null } && GameDllPaths.IsProgram(f.LibraryPath)).ToList() : [];
         if (programs.Count > 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(programs.Count)} 个程序文件不会安装"), Texts.Size(programs.Sum(f => f.Size)), Tr(".exe、.bat 一类的程序只存在 mod 库里，不放进游戏，也不会运行"), NameList(programs.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(programs.Count)} 个程序文件不会安装"), Texts.Size(programs.Sum(f => f.Size)), Tr(".exe、.bat 一类的程序只存在 Mod 库里，不放进游戏，也不会运行"), NameList(programs.Select(f => f.LibraryPath)), false));
 
         var unplaced = mod.WaitsForPlace ? mod.Files.Where(f => f.AskedPlace is not null).ToList() : [];
         if (unplaced.Count > 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(unplaced.Count)} 个文件还没有选放哪里"), Texts.Size(unplaced.Sum(f => f.Size)), Tr("压缩包里没有写明。启用时会问你，不选就整个 mod 都不装"), NameList(unplaced.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(unplaced.Count)} 个文件还没有选放哪里"), Texts.Size(unplaced.Sum(f => f.Size)), Tr("压缩包里没有写明。启用时会问你，不选就整个 Mod 都不装"), NameList(unplaced.Select(f => f.LibraryPath)), false));
 
         var ofTools = mod.Files.Where(f => f is { Refused.Reason: RefusalReason.OfATool }).ToList();
         if (ofTools.Count > 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(ofTools.Count)} 个文件是附带的工具自己用的"), Texts.Size(ofTools.Sum(f => f.Size)), Tr("旁边有 exe，所以不当作给游戏用的 dll。只存在 mod 库里"), NameList(ofTools.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(ofTools.Count)} 个文件是附带的工具自己用的"), Texts.Size(ofTools.Sum(f => f.Size)), Tr("旁边有 exe，所以不当作给游戏用的 dll。只存在 Mod 库里"), NameList(ofTools.Select(f => f.LibraryPath)), false));
 
         var refused = mod.Files.Except(bundled).Except(unplaced).Except(ofTools).Where(f => f is { Refused: not null, Target: null }).ToList();
         if (refused.Count > 0)
@@ -502,7 +502,7 @@ public sealed partial class DetailViewModel : ObservableObject
 
         var unselected = mod.Files.Except(lost).Except(bundled).Except(programs).Except(unplaced).Except(ofTools).Except(refused).Where(f => !f.InLibrary).ToList();
         if (unselected.Count > 0 && !mod.InstallFiles.Any() && lost.Count == 0)
-            result.Add(new DetailFile(Trf($"{Texts.Count(unselected.Count)} 个文件不会安装"), Texts.Size(unselected.Sum(f => f.Size)), Tr("里面没有能装进游戏的文件，只存在 mod 库里"), NameList(unselected.Select(f => f.LibraryPath)), false));
+            result.Add(new DetailFile(Trf($"{Texts.Count(unselected.Count)} 个文件不会安装"), Texts.Size(unselected.Sum(f => f.Size)), Tr("里面没有能装进游戏的文件，只存在 Mod 库里"), NameList(unselected.Select(f => f.LibraryPath)), false));
         else if (unselected.Count > 0)
             result.Add(new DetailFile(Trf($"{Texts.Count(unselected.Count)} 个文件没有选用"), Texts.Size(unselected.Sum(f => f.Size)), Tr("导入时没有选这些文件"), NameList(unselected.Select(f => f.LibraryPath)), false));
 

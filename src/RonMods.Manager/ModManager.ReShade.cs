@@ -76,16 +76,16 @@ public sealed partial class ModManager
     private Task<ModPackage> KeepReShade(Op op, ImportSession import, BundledReShade reShade, bool trusted, ModSource source, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (import.ReShadeDll is not { } found || reShade.Dll.SourcePath != found.Entry)
-            throw new ManagerException(Trf($"这个文件里没有找到可以用的 ReShade，mod 库没有改动。请下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来。"));
+            throw new ManagerException(Trf($"这个文件里没有找到可以用的 ReShade，Mod 库没有改动。请下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来。"));
         var check = ReShadeCheckOf(found.Sha256);
         if (!check.IsKnown && !trusted)
-            throw new ManagerException(Trf($"没有核对过这个版本的 ReShade，它会在游戏里运行代码，所以没有收下，mod 库没有改动。确定要用，请单独导入它，并在导入窗口里勾选同意；也可以改用核对过的 {ReShadePaths.DownloadName}。"));
+            throw new ManagerException(Trf($"没有核对过这个版本的 ReShade，它会在游戏里运行代码，所以没有收下，Mod 库没有改动。确定要用，请单独导入它，并在导入窗口里勾选同意；也可以改用核对过的 {ReShadePaths.DownloadName}。"));
         var dll = new ModFile(found.Entry, FileKind.ReShadeCore, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll), reShade.Dll.Size, true);
         return Keep(op, import, [dll], staging =>
         {
             // The archive may have changed since the player saw what it is.
             if (ReShadeHash(InStaging(staging, found.Entry)) != found.Sha256)
-                throw new ManagerException(Tr("这次解压出来的 ReShade 和刚才检查的不一样，所以没有收下，mod 库没有改动。请重新选择文件导入。"));
+                throw new ManagerException(Tr("这次解压出来的 ReShade 和刚才检查的不一样，所以没有收下，Mod 库没有改动。请重新选择文件导入。"));
             var text = ReShadePaths.DefaultSettings.ReplaceLineEndings("\r\n");
             var settings = found.Entry[..(found.Entry.LastIndexOf('/') + 1)] + ReShadePaths.SettingsName;
             WriteGenerated(staging, settings, text);
@@ -149,11 +149,11 @@ public sealed partial class ModManager
         {
             // The file was checked, so it is ReShade. Only taking it out of the zip can have failed.
             if (!session.Analysis.IsReShadeOnly)
-                throw new ManagerException(Tr("ReShade 已经下载，但取出来的 dll 读不到，可能被杀毒软件拦下了，mod 库没有改动。请在杀毒软件里允许它，再下载一次。"));
+                throw new ManagerException(Tr("ReShade 已经下载，但取出来的 dll 读不到，可能被杀毒软件拦下了，Mod 库没有改动。请在杀毒软件里允许它，再下载一次。"));
             (session.StandardShaders, session.Packages) = (standard.Folder, packages.Fetched);
         }, progress, ct).ConfigureAwait(false);
         if (standard.Problem is { } problem && kept.InstallFiles.Count(f => f.Kind == FileKind.ReShadeShader && ReShadePackages.IdOf(f) is null) < ReShadePaths.StandardFiles.Count)
-            throw new ManagerException(Language.Append(problem.Message, Tr("ReShade 本身已经存进 mod 库，大部分效果能用，但公共着色器没有下全，有些效果不会出现。请再点一次“下载 ReShade”。")), problem);
+            throw new ManagerException(Language.Append(problem.Message, Tr("ReShade 本身已经存进 Mod 库，大部分效果能用，但公共着色器没有下全，有些效果不会出现。请再点一次“下载 ReShade”。")), problem);
         if (packages.Failed.Count > 0) throw NotAll(packages.Failed, someKept: true);
         return kept;
     }
@@ -223,7 +223,7 @@ public sealed partial class ModManager
         if (reShade.IsBlocked)
             notices.Add(Tr("游戏 Win64 文件夹里的 dxgi.dll 是别的工具的，或者读不出来。ReShade 也要用这个位置，管理器不会覆盖它，所以画面预设不会生效。想用这些预设，请先停用或卸载那个工具，再点“刷新”。"));
         if (reShade.Core is null && store.ReShade is not null && reShade.Game is ReShadeFound.None or ReShadeFound.Managed)
-            notices.Add(Trf($"mod 库里的 ReShade 少了文件，或者和导入时不一样了（可能是杀毒软件动过），所以不能再用它。没有 ReShade，画面预设不会生效。请重新下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来；如果又少了，请在杀毒软件里允许它。")
+            notices.Add(Trf($"Mod 库里的 ReShade 少了文件，或者和导入时不一样了（可能是杀毒软件动过），所以不能再用它。没有 ReShade，画面预设不会生效。请重新下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来；如果又少了，请在杀毒软件里允许它。")
                 + (reShade.Game == ReShadeFound.Managed ? Tr("在那之前点“应用”，游戏里的那份也会取出来。") : string.Empty));
         if (wanted?.TooLong.GetValueOrDefault(IModStore.ReShadeId) is { } tooLong)
             notices.Add(Trf($"ReShade 放不进这个游戏文件夹，所以没有安装，画面预设不会生效。{tooLong}"));

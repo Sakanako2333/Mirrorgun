@@ -191,7 +191,7 @@ public class HealthTests : HealthTestBase
         File.Delete(W.Store.GetSourcePath(off, off.Files[0]));
         File.Delete(W.Store.GetSourcePath(needed, needed.Files[0]));
         var report = await M.CheckHealthAsync(Ct);
-        var facts = One(report, "mod 库里“Gone”少了 1 个文件");
+        var facts = One(report, "Mod 库里“Gone”少了 1 个文件");
         Assert.Equal((HealthLevel.Warning, (Guid?)gone.Id), (facts.Level, facts.ModId));
         Assert.Equal(["a.bank"], facts.Details);
         Assert.Contains("d.pak", One(report, "“Needed”没有装进游戏").Message);
@@ -208,7 +208,7 @@ public class HealthTests : HealthTestBase
         var report = await Check();
         var blocked = One(report, "“Foo”没有装进游戏");
         Assert.Equal((HealthLevel.Problem, (Guid?)script.Id), (blocked.Level, blocked.ModId));
-        Assert.Equal(HealthLevel.Problem, One(report, "1 个启用的 mod 需要 UE4SS").Level);
+        Assert.Equal(HealthLevel.Problem, One(report, "1 个启用的 Mod 需要 UE4SS").Level);
         None(report, "都装进了游戏");
     }
 
@@ -361,7 +361,7 @@ public class HealthTests : HealthTestBase
         var report = await Check();
         var item = One(report, "日志里没有“Idle”的脚本启动的记录");
         Assert.Equal((HealthLevel.Warning, (Guid?)idle.Id), (item.Level, item.ModId));
-        One(report, "1 个脚本类 mod 都启动了");
+        One(report, "1 个脚本类 Mod 都启动了");
         // Installed after the log was written: nothing can be said.
         Assert.Equal(["New"], One(report, "在那之后才装上或更新的").Details);
         None(report, "“New”的脚本");
@@ -425,7 +425,7 @@ public class HealthTests : HealthTestBase
         var item = One(report, "你和房主的“Syringe”版本不同（房主 1.4.2，你 1.5.0）");
         Assert.Equal((HealthArea.LastRun, HealthLevel.Warning, (Guid?)foo.Id), (item.Area, item.Level, item.ModId));
         Assert.Equal([line], item.Details);
-        Assert.Null(One(report, "有一个 mod 的版本不同（房主 2.0，你 3.0）").ModId);
+        Assert.Null(One(report, "有一个 Mod 的版本不同（房主 2.0，你 3.0）").ModId);
         None(report, "房主 7.0");
         Assert.Empty(report.Suspects);
         Assert.Contains("房主 1.4.2，你 1.5.0", report.ForSharing);
@@ -516,7 +516,7 @@ public class HealthTests : HealthTestBase
         var report = await Check();
         Assert.Equal(sound.Id, One(report, "“Sound”有 1 个声音文件没有加载").ModId);
         One(report, "ronbank 加载了 1 个声音文件");
-        One(report, "对不上列表里启用的 mod");
+        One(report, "对不上列表里启用的 Mod");
     }
 
     [Fact]
@@ -527,7 +527,7 @@ public class HealthTests : HealthTestBase
         var report = await Check();
         var crash = One(report, "游戏上次闪退是");
         Assert.Equal(HealthLevel.Warning, crash.Level);
-        Assert.Contains("最近 3 次闪退里，有 2 次在同一个地方。闪退不一定和 mod 有关。", crash.Message);
+        Assert.Contains("最近 3 次闪退里，有 2 次在同一个地方。闪退不一定和 Mod 有关。", crash.Message);
         Assert.Equal(5, One(report, "每次停用一半").Details.Count);
         Assert.Empty(report.Suspects);
 

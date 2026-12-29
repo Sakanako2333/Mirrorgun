@@ -66,17 +66,17 @@ public sealed partial class GroupViewModel : ObservableObject
         IsPartial = Switch == GroupSwitch.Partial;
         CountText = Switch switch
         {
-            GroupSwitch.Empty => Tr("还没有 mod"),
-            GroupSwitch.On => Trf($"{Texts.Count(members.Count)} 个 mod，全部启用"),
-            GroupSwitch.Off => Trf($"{Texts.Count(members.Count)} 个 mod，都没有启用"),
-            _ => Trf($"{Texts.Count(members.Count)} 个 mod，启用了 {Texts.Count(on)} 个"),
+            GroupSwitch.Empty => Tr("还没有 Mod"),
+            GroupSwitch.On => Trf($"{Texts.Count(members.Count)} 个 Mod，全部启用"),
+            GroupSwitch.Off => Trf($"{Texts.Count(members.Count)} 个 Mod，都没有启用"),
+            _ => Trf($"{Texts.Count(members.Count)} 个 Mod，启用了 {Texts.Count(on)} 个"),
         };
         Tip = Trf($"{Name}\n{CountText}。点一下只看这一组，再点一下看全部");
         SwitchName = Trf($"{Name}，{CountText}");
         SwitchTip = Switch switch
         {
             GroupSwitch.On => Tr("停用整个分组"),
-            GroupSwitch.Empty => Tr("分组里还没有 mod"),
+            GroupSwitch.Empty => Tr("分组里还没有 Mod"),
             _ => Tr("启用整个分组"),
         };
         CanSwitch = canEdit && members.Count > 0;

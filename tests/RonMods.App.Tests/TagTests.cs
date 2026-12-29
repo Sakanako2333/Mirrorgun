@@ -154,8 +154,8 @@ public class TagTests
 
         _shell.Confirms.Clear();
         await model.DeleteTagCommand.ExecuteAsync(Tag(model, "夜战"));
-        Assert.Contains("mod 不会被删除", Assert.Single(_shell.Confirms));
-        Assert.Contains("5 个 mod", _shell.Confirms[0]);
+        Assert.Contains("Mod 不会被删除", Assert.Single(_shell.Confirms));
+        Assert.Contains("5 个 Mod", _shell.Confirms[0]);
         Assert.False(model.HasTagFilter);
         Assert.Equal(28, model.Rows.Count);
     });

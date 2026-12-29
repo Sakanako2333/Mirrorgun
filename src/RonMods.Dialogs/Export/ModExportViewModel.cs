@@ -21,17 +21,17 @@ public sealed partial class ModExportViewModel : ObservableObject
         var left = new List<string>();
         if (!string.IsNullOrWhiteSpace(mod.Notes)) left.Add(Tr("你写的备注"));
         if (mod.Tags.Count > 0) left.Add(Tr("你加的标签"));
-        if (mod.HasCode) left.Add(Tr("你改过的设置，对方拿到的是 mod 原来的"));
-        if (mod.InstallFiles.Any(f => f.Kind == FileKind.ReShadePreset)) left.Add(Tr("你在游戏里调过的画面参数，对方拿到的是 mod 原来的"));
+        if (mod.HasCode) left.Add(Tr("你改过的设置，对方拿到的是 Mod 原来的"));
+        if (mod.InstallFiles.Any(f => f.Kind == FileKind.ReShadePreset)) left.Add(Tr("你在游戏里调过的画面参数，对方拿到的是 Mod 原来的"));
         if (plan.LeavesConfigsOut) left.Add(Tr("现在没有用的配置，zip 里只有这个方案正在用的"));
         if (plan.LeftOutOnImport) left.Add(Tr("导入时没有选的部分"));
-        if (plan.LeavesRefusedOut) left.Add(Tr("不能安装的 dll。mod 可能要有它才能用"));
+        if (plan.LeavesRefusedOut) left.Add(Tr("不能安装的 dll。Mod 可能要有它才能用"));
         LeftOut = left;
 
         var needs = new List<string>();
-        if (plan.IsPatch) needs.Add(Tr("原来的 mod：这是补丁，单独用没有效果"));
-        if (plan.NeedsUe4ss) needs.Add(Tr("UE4SS：没有它，这个 mod 不能用"));
-        if (plan.NeedsRonbank) needs.Add(Tr("ronbank：没有它，听不到 mod 新增的声音"));
+        if (plan.IsPatch) needs.Add(Tr("原来的 Mod：这是补丁，单独用没有效果"));
+        if (plan.NeedsUe4ss) needs.Add(Tr("UE4SS：没有它，这个 Mod 不能用"));
+        if (plan.NeedsRonbank) needs.Add(Tr("ronbank：没有它，听不到 Mod 新增的声音"));
         if (plan.NeedsReShade) needs.Add(Tr("ReShade：没有它，看不到画面效果"));
         Needs = needs;
     }

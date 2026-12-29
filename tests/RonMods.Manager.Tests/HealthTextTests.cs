@@ -23,7 +23,7 @@ public class HealthTextTests : HealthTestBase
         Assert.Contains($"游戏：{W.Game.RootPath}，版本号 100", text);
         Assert.Contains("1. Better Guns | 2.1 | Nexus 1234 | pak\n", text);
         Assert.Contains("2. KillFeed | 1.0 | 没有 Nexus 编号 | 脚本\n", text);
-        Assert.Contains("停用的 mod：1 个", text);
+        Assert.Contains("停用的 Mod：1 个", text);
         Assert.Contains("Other Guns 盖过 Better Guns", text);
         Assert.Contains("* [很可能] KillFeed", text);
         Assert.Contains(@"%USERPROFILE%\Desktop\test.lua", text);
@@ -47,7 +47,7 @@ public class HealthTextTests : HealthTestBase
         Logs(Ue4ss(["Foo"], [.. Enumerable.Range(0, 50).Select(n => Lua("Foo", $"attempt to index a nil value {n} " + new string('x', 400)))]));
         var text = (await Check()).ForSharing;
         Assert.InRange(text.Length, 5_000, 30_000);
-        Assert.Contains("个 mod 没有写出来", text);
+        Assert.Contains("个 Mod 没有写出来", text);
         Assert.Contains("省略了", text);
         // The parts after the long ones are still there.
         Assert.Contains("== 检查结果 ==", text);

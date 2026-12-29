@@ -79,9 +79,9 @@ public static class BundledScripts
         if (changed.Count > 0)
         {
             var names = string.Join(Tr("、"), changed.Take(MaxNames)) + (changed.Count > MaxNames ? Trf($" 等 {changed.Count} 个文件") : string.Empty);
-            return Trf($"这个 mod 带了改过的 UE4SS 自带脚本：{names}。这些脚本所有脚本 mod 共用，所以没有装它带的，用的还是 UE4SS 原来的。mod 靠它们实现的功能可能没有效果；需要的话请按作者的说明手动安装。");
+            return Trf($"这个 Mod 带了改过的 UE4SS 自带脚本：{names}。这些脚本所有脚本 Mod 共用，所以没有装它带的，用的还是 UE4SS 原来的。Mod 靠它们实现的功能可能没有效果；需要的话请按作者的说明手动安装。");
         }
-        return all.Count == 0 ? null : Tr("压缩包里 UE4SS 自带的脚本和官方的不完全一样，分不清是作者改过，还是另一个版本的 UE4SS。这些脚本所有脚本 mod 共用，所以没有装它带的，用的还是 UE4SS 原来的。");
+        return all.Count == 0 ? null : Tr("压缩包里 UE4SS 自带的脚本和官方的不完全一样，分不清是作者改过，还是另一个版本的 UE4SS。这些脚本所有脚本 Mod 共用，所以没有装它带的，用的还是 UE4SS 原来的。");
     }
 
     /// <summary>From the Mods folder on.</summary>

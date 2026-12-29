@@ -66,11 +66,11 @@ internal sealed class ForeignFiles
         TellWhatStays();
 
         if (environment.Findings.Any(f => f.Kind == EnvironmentFindingKind.ModIoFolder))
-            LeftAlone.Add(Tr("游戏内置的 mod 功能（mod.io）下载的 mod 不会移动。请在游戏的 mod 菜单里取消订阅，否则它们会继续生效。"));
+            LeftAlone.Add(Tr("游戏内置的 Mod 功能（mod.io）下载的 Mod 不会移动。请在游戏的 Mod 菜单里取消订阅，否则它们会继续生效。"));
         if (_vortexFolders.Count > 0)
-            LeftAlone.Add(Tr("有 Vortex 的部署记录读不出来，没法分清哪些文件归它管，所以那些文件夹里的 mod 都没有列出来。请在 Vortex 里把已部署的 mod 清除（Purge）。"));
+            LeftAlone.Add(Tr("有 Vortex 的部署记录读不出来，没法分清哪些文件归它管，所以那些文件夹里的 Mod 都没有列出来。请在 Vortex 里把已部署的 Mod 清除（Purge）。"));
         else if (environment.Findings.Any(f => f.Kind == EnvironmentFindingKind.VortexManaged))
-            LeftAlone.Add(Trf($"由 Vortex 安装的文件{(_vortexSkipped > 0 ? Trf($"（{_vortexSkipped} 个）") : string.Empty)}不会移动。请在 Vortex 里把已部署的 mod 清除（Purge），否则它们会继续生效。"));
+            LeftAlone.Add(Trf($"由 Vortex 安装的文件{(_vortexSkipped > 0 ? Trf($"（{_vortexSkipped} 个）") : string.Empty)}不会移动。请在 Vortex 里把已部署的 Mod 清除（Purge），否则它们会继续生效。"));
         if (_unreadable.Count > 0)
             LeftAlone.Add(Trf($"这些文件夹打不开，里面的内容没有检查到：{string.Join(Tr("、"), _unreadable.Distinct())}。"));
     }
@@ -213,7 +213,7 @@ internal sealed class ForeignFiles
         if (HasOthers(GameConfigPaths.Root, GameConfigPaths.Extension) || List(GameConfigPaths.Root).Folders.Any(f => HasOthers(f, GameConfigPaths.Extension)))
             LeftAlone.Add(Tr("游戏配置文件夹 ReadyOrNot\\Config 里的 ini，分不清哪些是游戏自带的，所以没有列出来。被改过的原文件 Steam 会换回来；你自己多放进去的，请自己删掉。"));
         if (HasAny(_game.LocalAppDataPath, GameFolders.Config, ".ini") || HasAny(_game.LocalAppDataPath, GameFolders.SaveGames, ".sav"))
-            LeftAlone.Add(Tr("存档和设置文件（ini）不会动。你或者 mod 改过的 ini 会保持现在的样子。"));
+            LeftAlone.Add(Tr("存档和设置文件（ini）不会动。你或者 Mod 改过的 ini 会保持现在的样子。"));
     }
 
     private bool HasOthers(string folder, string extension) =>
@@ -261,7 +261,7 @@ internal sealed class ForeignFiles
             else unknown.Add(NameOf(file));
         }
         if (unknown.Count > 0)
-            LeftAlone.Add(Trf($"Win64 文件夹里的 {string.Join(Tr("、"), unknown)} 可能是游戏自带的，也可能是 mod 放的，分不清，所以没有列出来。如果知道是自己放的，请自己删掉；误删了游戏的文件，可以在 Steam 里验证找回来。"));
+            LeftAlone.Add(Trf($"Win64 文件夹里的 {string.Join(Tr("、"), unknown)} 可能是游戏自带的，也可能是 Mod 放的，分不清，所以没有列出来。如果知道是自己放的，请自己删掉；误删了游戏的文件，可以在 Steam 里验证找回来。"));
 
         // Settings that were there before ours stay when our ronbank leaves, so they are listed as well.
         var ronbankMoves = ronbankByHand && !IsVortex(RonbankPaths.Dll);

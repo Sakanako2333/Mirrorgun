@@ -34,7 +34,7 @@ public class Ue4ssTests
     };
 
     [Theory]
-    [InlineData(Ue4ssSettingsUse.InUse, false, "用的就是这个 mod 带的")]
+    [InlineData(Ue4ssSettingsUse.InUse, false, "用的就是这个 Mod 带的")]
     [InlineData(Ue4ssSettingsUse.InUse, true, "应用后")]
     [InlineData(Ue4ssSettingsUse.Covered, false, "用的是“弹道”的")]
     [InlineData(Ue4ssSettingsUse.ChangedByPlayer, false, "你改过")]
@@ -76,7 +76,7 @@ public class Ue4ssTests
         Assert.Contains("没有装进游戏", Select(model, "击杀提示").StateLine);
 
         // Applying cannot help it, so it is not counted as waiting for that; the filter still finds it.
-        Assert.StartsWith("3 个 mod", model.PendingText);
+        Assert.StartsWith("3 个 Mod", model.PendingText);
         model.Filter = ModFilter.NotApplied;
         Assert.Contains(model.Rows, r => r.Name.Contains("击杀提示"));
 
@@ -230,7 +230,7 @@ public class Ue4ssTests
         var (model, manager) = await StartAsync(DemoUe4ss.Ready);
         Row(model, "自由视角").IsEnabled = true;
         var detail = Select(model, "自由视角");
-        Assert.Contains(detail.Files, f => f.Title.Contains("不在 mod 库里"));
+        Assert.Contains(detail.Files, f => f.Title.Contains("不在 Mod 库里"));
         _shell.Picked = ["/FreeCam.zip"];
         await model.ResolveBlockCommand.ExecuteAsync(null);
         Assert.Contains("BeginImport", manager.Calls);
@@ -372,7 +372,7 @@ public class Ue4ssTests
         manager.Adjust = s => WithSameFolder(s) is var both ? both with { Conflicts = both.Conflicts with { Conflicts = [.. both.Conflicts.Conflicts.Select(c => c.Kind == ConflictKind.SameTarget ? c with { Kind = ConflictKind.NotTogether } : c)] } } : s;
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
         loser = Select(model, "击杀提示").Conflicts[0];
-        Assert.Contains("弹道与后坐力 的优先级更高，所以这个 mod 整个没有装进游戏", loser.Sentence);
+        Assert.Contains("弹道与后坐力 的优先级更高，所以这个 Mod 整个没有装进游戏", loser.Sentence);
         Assert.True(loser.CanMoveBelowWinner && loser.CanShowItems);
         Assert.Contains("击杀提示 Kill Feed 整个没有装进游戏", Select(model, "弹道与").Conflicts[0].Sentence);
     });

@@ -96,7 +96,7 @@ public sealed partial class ModStore : IModStore, IDisposable
     private string TrashRoot => Path.Combine(_libraryRoot, "trash");
     private string ModFolder(string folderName) => Path.Combine(ModsRoot, folderName);
 
-    private static InvalidOperationException NotLoaded() => new(Tr("mod 库还没有读取，请先调用 Load。"));
+    private static InvalidOperationException NotLoaded() => new(Tr("Mod 库还没有读取，请先调用 Load。"));
 
     public void Dispose()
     {
@@ -114,8 +114,8 @@ public sealed partial class ModStore : IModStore, IDisposable
         LoadLocked(OpenMove.Settle);
     }
 
-    public string? LibraryProblem => !_loaded ? Tr("mod 库还没有读取。")
-        : Diagnose() ?? (_ready ? null : Trf($"mod 库文件夹 {_libraryRoot} 现在可以访问了，但管理器还没有重新读取它，所以暂时不能导入、更新或删除。请点“刷新”。"));
+    public string? LibraryProblem => !_loaded ? Tr("Mod 库还没有读取。")
+        : Diagnose() ?? (_ready ? null : Trf($"Mod 库文件夹 {_libraryRoot} 现在可以访问了，但管理器还没有重新读取它，所以暂时不能导入、更新或删除。请点“刷新”。"));
 
     public bool IsOtherLibrary =>
         _loaded && LibraryLocation.ReadMarker(_libraryRoot) is { Exists: true, Id: { } found } && _libraryId is { } expected && found != expected;
@@ -127,13 +127,13 @@ public sealed partial class ModStore : IModStore, IDisposable
         var marker = LibraryLocation.ReadMarker(root);
         if (marker.Exists)
             return marker.Id is { } found && _libraryId is { } expected && found != expected
-                ? Trf($"{root} 里现在是另一个 mod 库，不是列表里这些 mod 所在的那个（可能换了一块硬盘，或文件夹被替换过）。为了不弄错文件，管理器不会在里面导入、更新或删除任何东西；列表里的 mod 都保留着。接回原来的硬盘后点“刷新”即可。如果确实想以后都用现在这个库，点“改用这个库”。")
+                ? Trf($"{root} 里现在是另一个 Mod 库，不是列表里这些 Mod 所在的那个（可能换了一块硬盘，或文件夹被替换过）。为了不弄错文件，管理器不会在里面导入、更新或删除任何东西；列表里的 Mod 都保留着。接回原来的硬盘后点“刷新”即可。如果确实想以后都用现在这个库，点“改用这个库”。")
                 : null;
         if (_createProblem is not null) return _createProblem;
         return LibraryLocation.IsMissingOrEmpty(root)
             // The real library may come back (a drive that is not plugged in). Creating an empty one here would hide that.
-            ? Trf($"找不到 mod 库文件夹 {root}，可能是所在的硬盘没有接上，或者文件夹被移走了。列表里的 mod 都保留着，但现在无法安装、导入或删除。接上硬盘后点“刷新”即可；如果已经把它搬到别处，请在设置里选择新的位置。")
-            : Trf($"{root} 里有别的文件，而且没有 mod 库的标记文件（{LibraryLocation.MarkerFileName}），所以管理器不会在里面读写任何东西。请在设置里选择另一个文件夹作为 mod 库，可以新建一个空文件夹。");
+            ? Trf($"找不到 Mod 库文件夹 {root}，可能是所在的硬盘没有接上，或者文件夹被移走了。列表里的 Mod 都保留着，但现在无法安装、导入或删除。接上硬盘后点“刷新”即可；如果已经把它搬到别处，请在设置里选择新的位置。")
+            : Trf($"{root} 里有别的文件，而且没有 Mod 库的标记文件（{LibraryLocation.MarkerFileName}），所以管理器不会在里面读写任何东西。请在设置里选择另一个文件夹作为 Mod 库，可以新建一个空文件夹。");
     }
 
     /// <summary>
@@ -159,7 +159,7 @@ public sealed partial class ModStore : IModStore, IDisposable
 
         // Everything is read into locals first; a file from a newer version throws here and leaves this instance as it was.
         var settingsFile = ReadWithFallback(SettingsName, Tr("设置"), StoreJsonContext.Readable.SettingsFile, f => f.Format >= 1, warnings, out _, out _);
-        var libraryFile = ReadWithFallback(LibraryName, Tr("mod 库记录"), StoreJsonContext.Readable.LibraryFile, f => f.Format >= 1 && f.Mods is not null, warnings, out var libraryRecovered, out var libraryLost);
+        var libraryFile = ReadWithFallback(LibraryName, Tr("Mod 库记录"), StoreJsonContext.Readable.LibraryFile, f => f.Format >= 1 && f.Mods is not null, warnings, out var libraryRecovered, out var libraryLost);
         var profilesFile = ReadWithFallback(ProfilesName, Tr("配置方案"), StoreJsonContext.Readable.ProfilesFile, f => f.Format >= 1 && f.Profiles is not null, warnings, out var profilesRecovered, out _);
 
         var settings = new AppSettings();
@@ -184,7 +184,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             };
             if (settings.LibraryRoot is not null && !Path.IsPathFullyQualified(settings.LibraryRoot))
             {
-                warnings.Add(Trf($"设置里的 mod 库文件夹“{settings.LibraryRoot}”不是完整路径，已改用默认位置。"));
+                warnings.Add(Trf($"设置里的 Mod 库文件夹“{settings.LibraryRoot}”不是完整路径，已改用默认位置。"));
                 settings = settings with { LibraryRoot = null };
             }
         }
@@ -261,7 +261,7 @@ public sealed partial class ModStore : IModStore, IDisposable
                     expected = last.Id;
                     settings = settings with { LibraryRoot = root };
                     settingsDirty = true;
-                    warnings.Add(Trf($"设置里没有记下 mod 库的位置，已按上次使用的位置 {root} 找回。"));
+                    warnings.Add(Trf($"设置里没有记下 Mod 库的位置，已按上次使用的位置 {root} 找回。"));
                 }
             }
         }
@@ -277,7 +277,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             else if (marker.Id != expected && !modsRecorded)
             {
                 // Nothing is recorded that could be paired with the wrong folder, so there is nothing to wait for.
-                warnings.Add(Trf($"{root} 里现在是另一个 mod 库（可能换了一块硬盘，或文件夹被替换过）。已改用这个库，文件没有改动。"));
+                warnings.Add(Trf($"{root} 里现在是另一个 Mod 库（可能换了一块硬盘，或文件夹被替换过）。已改用这个库，文件没有改动。"));
                 _libraryId = marker.Id;
             }
         }
@@ -300,7 +300,7 @@ public sealed partial class ModStore : IModStore, IDisposable
                 _libraryId = null;
                 _createProblem = e is InvalidOperationException
                     ? e.Message
-                    : Trf($"无法创建 mod 库文件夹 {root}（{e.Message}）。请检查这个位置是否可写，或在设置里选择另一个文件夹。");
+                    : Trf($"无法创建 Mod 库文件夹 {root}（{e.Message}）。请检查这个位置是否可写，或在设置里选择另一个文件夹。");
             }
         }
         // Another window moved the library: our lock file would keep the old folder in use, and protects nothing in the new one.
@@ -351,9 +351,9 @@ public sealed partial class ModStore : IModStore, IDisposable
     {
         var meta = ReadMeta(folder);
         if (meta is null)
-            return Trf($"“{stored.Package.Name}”的文件夹 {folder} 里没有可用的 {StoreFormat.ModMetaFileName}，无法确认它就是这个 mod。请点“刷新”后再试。");
+            return Trf($"“{stored.Package.Name}”的文件夹 {folder} 里没有可用的 {StoreFormat.ModMetaFileName}，无法确认它就是这个 Mod。请点“刷新”后再试。");
         if (meta.Package.Id != stored.Package.Id)
-            return Trf($"“{stored.Package.Name}”的文件夹 {folder} 里现在是另一个 mod（{meta.Package.Name}）。请点“刷新”，列表会按文件夹里实际的内容更正。");
+            return Trf($"“{stored.Package.Name}”的文件夹 {folder} 里现在是另一个 Mod（{meta.Package.Name}）。请点“刷新”，列表会按文件夹里实际的内容更正。");
         if (meta.Revision != stored.Revision)
             return Trf($"“{stored.Package.Name}”的文件夹 {folder} 里的文件和记录不是同一个版本。请点“刷新”，记录会按文件夹里实际的内容更正。");
         return null;
@@ -396,9 +396,9 @@ public sealed partial class ModStore : IModStore, IDisposable
         lost = true;
         warnings.Add(name switch
         {
-            SettingsName => Trf($"设置文件和它的备份都已损坏，已恢复为默认设置。损坏的文件已改名保留在 {_paths.DataRoot}。如果 mod 库不在默认位置，请在设置里重新选择。"),
-            LibraryName => Trf($"mod 库记录和它的备份都已损坏，损坏的文件已改名保留在 {_paths.DataRoot}。mod 文件没有动，将按 mod 库文件夹里的内容重新建立记录。"),
-            _ => Trf($"配置方案文件和它的备份都已损坏，损坏的文件已改名保留在 {_paths.DataRoot}。已新建一个默认方案，所有 mod 暂时为停用状态，请重新勾选。"),
+            SettingsName => Trf($"设置文件和它的备份都已损坏，已恢复为默认设置。损坏的文件已改名保留在 {_paths.DataRoot}。如果 Mod 库不在默认位置，请在设置里重新选择。"),
+            LibraryName => Trf($"Mod 库记录和它的备份都已损坏，损坏的文件已改名保留在 {_paths.DataRoot}。Mod 文件没有动，将按 Mod 库文件夹里的内容重新建立记录。"),
+            _ => Trf($"配置方案文件和它的备份都已损坏，损坏的文件已改名保留在 {_paths.DataRoot}。已新建一个默认方案，所有 Mod 暂时为停用状态，请重新勾选。"),
         });
         return null;
     }
@@ -432,8 +432,8 @@ public sealed partial class ModStore : IModStore, IDisposable
             badFiles += dropped;
             mods.Add(stored);
         }
-        if (badEntries > 0) warnings.Add(Trf($"mod 库记录里有 {badEntries} 条内容不合规或重复，已忽略。对应的文件夹没有动。"));
-        if (badFiles > 0) warnings.Add(Trf($"mod 库记录里有 {badFiles} 个文件的路径或类型不合规，已从记录中去掉，这些文件不会被安装。"));
+        if (badEntries > 0) warnings.Add(Trf($"Mod 库记录里有 {badEntries} 条内容不合规或重复，已忽略。对应的文件夹没有动。"));
+        if (badFiles > 0) warnings.Add(Trf($"Mod 库记录里有 {badFiles} 个文件的路径或类型不合规，已从记录中去掉，这些文件不会被安装。"));
         dirty |= badEntries > 0 || badFiles > 0;
         return mods;
     }
@@ -512,7 +512,7 @@ public sealed partial class ModStore : IModStore, IDisposable
                     mods.RemoveAt(index);
                     known.Remove(folderName);
                     dirty = true;
-                    warnings.Add(Trf($"“{recorded.Package.Name}”的文件夹 {folderName} 里现在是另一个 mod（{inFolder.Package.Name}），所以“{recorded.Package.Name}”已从列表里去掉，文件没有动。"));
+                    warnings.Add(Trf($"“{recorded.Package.Name}”的文件夹 {folderName} 里现在是另一个 Mod（{inFolder.Package.Name}），所以“{recorded.Package.Name}”已从列表里去掉，文件没有动。"));
                 }
                 if (!FolderNames.IsValid(folderName) || SafeFolders.IsLink(folder) || ReadMetaFile(folder)?.Role is not null) { untouched.Add(folderName); continue; }
 
@@ -537,15 +537,15 @@ public sealed partial class ModStore : IModStore, IDisposable
 
         var missing = mods.Where(m => !onDisk.Contains(m.Package.FolderName)).Select(m => m.Package.Name).ToList();
         if (missing.Count > 0)
-            warnings.Add(Trf($"有 {missing.Count} 个 mod 的文件夹在 {ModsRoot} 里找不到：{Shorten(missing)}。它们仍保留在列表里，但无法安装。如果 mod 库在移动硬盘或被挪到了别处，请接上硬盘或在设置里重新选择；确实不要了可以在列表里删除。"));
+            warnings.Add(Trf($"有 {missing.Count} 个 Mod 的文件夹在 {ModsRoot} 里找不到：{Shorten(missing)}。它们仍保留在列表里，但无法安装。如果 Mod 库在移动硬盘或被挪到了别处，请接上硬盘或在设置里重新选择；确实不要了可以在列表里删除。"));
         if (found.Count > 0)
             warnings.Add(libraryLost
-                ? Trf($"已按文件夹里的信息找回 {found.Count} 个 mod：{Shorten(found)}。")
-                : Trf($"mod 库文件夹里有 {found.Count} 个没有登记的 mod（可能是上次导入或删除时被中断），已重新登记为停用状态：{Shorten(found)}。"));
+                ? Trf($"已按文件夹里的信息找回 {found.Count} 个 Mod：{Shorten(found)}。")
+                : Trf($"Mod 库文件夹里有 {found.Count} 个没有登记的 Mod（可能是上次导入或删除时被中断），已重新登记为停用状态：{Shorten(found)}。"));
         if (bare.Count > 0)
-            warnings.Add(Trf($"有 {bare.Count} 个文件夹缺少 mod 信息：{Shorten(bare)}。文件已保留并列在库里，但类型和安装位置未知，需要重新导入原压缩包后才能安装。"));
+            warnings.Add(Trf($"有 {bare.Count} 个文件夹缺少 Mod 信息：{Shorten(bare)}。文件已保留并列在库里，但类型和安装位置未知，需要重新导入原压缩包后才能安装。"));
         if (untouched.Count > 0)
-            warnings.Add(Trf($"mod 库文件夹里有 {untouched.Count} 个不是由管理器创建的文件夹或链接：{Shorten(untouched)}。没有动它们，也不会使用它们。"));
+            warnings.Add(Trf($"Mod 库文件夹里有 {untouched.Count} 个不是由管理器创建的文件夹或链接：{Shorten(untouched)}。没有动它们，也不会使用它们。"));
     }
 
     /// <summary>Every mod folder describes itself; a description that was deleted or damaged is written again from the record.</summary>
@@ -622,7 +622,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             dirty |= changed || name != dto.Name;
             profiles.Add(fixedUp);
         }
-        if (stale > 0) warnings.Add(Trf($"配置方案里有 {stale} 处指向已经不在库里的 mod，已从方案中去掉。"));
+        if (stale > 0) warnings.Add(Trf($"配置方案里有 {stale} 处指向已经不在库里的 Mod，已从方案中去掉。"));
         if (profiles.Count == 0)
         {
             profiles.Add(new Profile(Guid.NewGuid(), DefaultProfileName, modIds, new HashSet<Guid>()));
@@ -717,7 +717,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         {
             try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException) when (attempt < 60) { Thread.Sleep(50); }
-            catch (IOException e) { throw new IOException(Tr("另一个管理器窗口正在读写 mod 库，这次操作没有执行。请稍后再试，或只保留一个窗口。"), e).ForPlayer(); }
+            catch (IOException e) { throw new IOException(Tr("另一个管理器窗口正在读写 Mod 库，这次操作没有执行。请稍后再试，或只保留一个窗口。"), e).ForPlayer(); }
         }
     }
 
@@ -837,7 +837,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         ArgumentNullException.ThrowIfNull(settings);
         using var storeLock = Begin(SettingsName);
         if (settings.LibraryRoot is not null && !Path.IsPathFullyQualified(settings.LibraryRoot))
-            throw new ArgumentException(Trf($"mod 库文件夹需要是完整路径：{settings.LibraryRoot}。设置没有保存。"), nameof(settings)).ForPlayer();
+            throw new ArgumentException(Trf($"Mod 库文件夹需要是完整路径：{settings.LibraryRoot}。设置没有保存。"), nameof(settings)).ForPlayer();
         if (_profiles.All(p => p.Id != settings.ActiveProfileId)) settings = settings with { ActiveProfileId = _settings.ActiveProfileId };
 
         var requested = LibraryLocation.Full(settings.LibraryRoot ?? _paths.DefaultLibraryRoot(settings.GameRoot));
@@ -864,7 +864,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             return;
         }
         if (refusal is null && !marker.Exists && LibraryContent() is { } content)
-            refusal = Trf($"mod 库文件夹 {_libraryRoot} 里还有{content}，现在改到别的位置会让它们找不到，所以设置没有保存，文件也没有动。" +
+            refusal = Trf($"Mod 库文件夹 {_libraryRoot} 里还有{content}，现在改到别的位置会让它们找不到，所以设置没有保存，文件也没有动。" +
                 $"要搬家的话：先关闭管理器，把整个文件夹移到新位置，再打开管理器在设置里选择新位置。");
         // Only the game folder changed and the default would move with it. Do not walk away from a library that is
         // in use, or from one that is merely away right now.
@@ -881,7 +881,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         try { newId = marker.Exists ? marker.Id : LibraryLocation.CreateWithMarker(resolved!, Retry); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            if (askedFor) throw new IOException(Trf($"无法在 {resolved} 创建 mod 库（{e.Message}）。设置没有保存。请检查这个位置是否可写，或选择另一个文件夹。"), e).ForPlayer();
+            if (askedFor) throw new IOException(Trf($"无法在 {resolved} 创建 Mod 库（{e.Message}）。设置没有保存。请检查这个位置是否可写，或选择另一个文件夹。"), e).ForPlayer();
             // The default place for the new game folder cannot be used; the game folder is saved all the same.
             settings = settings with { LibraryRoot = _libraryRoot };
             WriteSettings(settings);

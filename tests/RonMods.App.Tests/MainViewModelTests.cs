@@ -219,7 +219,7 @@ public class MainViewModelTests
         Assert.False(conflict.ShowItems);
 
         await conflict.MoveBelowWinnerCommand.ExecuteAsync(null);
-        Assert.Contains("现在生效的是这个 mod", Assert.Single(model.Detail!.Conflicts).Sentence);
+        Assert.Contains("现在生效的是这个 Mod", Assert.Single(model.Detail!.Conflicts).Sentence);
         Assert.StartsWith("被 LSPD", Row(model, "FBI HRT").ConflictText);
     });
 

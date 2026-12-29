@@ -32,7 +32,7 @@ public class LeftOutTests
     {
         var (model, _) = await StartAsync();
         await model.ApplyCommand.ExecuteAsync(null);
-        Assert.Contains("有 1 个 mod 没有装上", model.ResultText);
+        Assert.Contains("有 1 个 Mod 没有装上", model.ResultText);
         Assert.Contains("上面的提示", model.ResultText);
         Assert.True(model.ApplyCommand.CanExecute(null));
     });
@@ -59,7 +59,7 @@ public class LeftOutTests
             await model.LaunchCommand.ExecuteAsync(null);
             Assert.Equal(i, _shell.Confirms.Count(m => m.Contains(Reason)));
             Assert.True(_shell.EnterCancels);
-            Assert.Contains(tool ? "就没有这些声音或画面效果" : "没有装上的 mod 不会生效", _shell.Confirms[^1]);
+            Assert.Contains(tool ? "就没有这些声音或画面效果" : "没有装上的 Mod 不会生效", _shell.Confirms[^1]);
             Assert.Equal(goOn ? i : 0, manager.Calls.Count(c => c == "Launch"));
             Assert.StartsWith(goOn ? "游戏正在启动。" : "没有启动游戏。", model.ResultText);
         }
@@ -93,13 +93,13 @@ public class LeftOutTests
         {
             case "apply":
                 await model.ApplyCommand.ExecuteAsync(null);
-                Assert.Equal("有 1 个 mod 没能停用或更新，还在游戏里，原因见上面的提示。其他改动已应用。", model.ResultText);
+                Assert.Equal("有 1 个 Mod 没能停用或更新，还在游戏里，原因见上面的提示。其他改动已应用。", model.ResultText);
                 break;
             case "launch" or "launch anyway":
                 await model.LaunchCommand.ExecuteAsync(null);
                 Assert.Contains(_shell.Confirms, m => m.Contains(kept) && m.Contains("仍然会生效") && !m.Contains("没有装上"));
                 Assert.Equal(way == "launch" ? 0 : 1, manager.Calls.Count(c => c == "Launch"));
-                Assert.StartsWith(way == "launch" ? "没有启动游戏。有 mod 没能停用或更新" : "游戏正在启动。有 1 个 mod 没能停用或更新", model.ResultText);
+                Assert.StartsWith(way == "launch" ? "没有启动游戏。有 Mod 没能停用或更新" : "游戏正在启动。有 1 个 Mod 没能停用或更新", model.ResultText);
                 break;
             case "close":
                 _shell.Choice = true;
@@ -143,6 +143,6 @@ public class LeftOutTests
         Assert.False(await model.PrepareCloseAsync());
         Assert.Contains("Apply", manager.Calls);
         Assert.Contains("没有关闭程序", model.ResultText);
-        if (!blocked) Assert.Contains("有 1 个 mod 没有装上", model.ResultText);
+        if (!blocked) Assert.Contains("有 1 个 Mod 没有装上", model.ResultText);
     });
 }

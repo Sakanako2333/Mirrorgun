@@ -81,5 +81,5 @@ public sealed partial class DemoManager
 
     private ModPackage KeepReShade(IImportSession session, ImportChoices choices) => session.ReShade is { IsKnown: true } || choices.TrustReShade
         ? _reShade = DemoData.ReShade(session.ReShade?.Version)
-        : throw new ManagerException(Tr("没有核对过这个版本的 ReShade，也没有勾选信任它，所以没有保存。mod 库没有改动。"));
+        : throw new ManagerException(Tr("没有核对过这个版本的 ReShade，也没有勾选信任它，所以没有保存。Mod 库没有改动。"));
 }

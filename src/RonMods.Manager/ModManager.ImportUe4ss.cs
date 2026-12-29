@@ -128,7 +128,7 @@ public sealed partial class ModManager
     private async Task<ModPackage> KeepLoader(Op op, ImportSession import, BundledLoader loader, ModSource source, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (LoaderProblem(loader) is { } problem)
-            throw new ManagerException(Trf($"这份 UE4SS 不能用：{problem}。mod 库没有改动。请下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来。"));
+            throw new ManagerException(Trf($"这份 UE4SS 不能用：{problem}。Mod 库没有改动。请下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来。"));
 
         var dll = loader.Files.First(f => Ue4ssChoice.Dll(loader.Layout).Equals(f.Target)).SourcePath;
         // Written by us, because a mod's archive often switches other things on or off in there.
@@ -175,7 +175,7 @@ public sealed partial class ModManager
         {
             // A later release may be packed in another way; then it must not end up in the list as some mod.
             if (!session.Analysis.IsLoaderOnly)
-                throw new ManagerException(Trf($"UE4SS {release.Version} 已经下载，但管理器认不出里面的文件，所以没有收下，mod 库没有改动。"));
+                throw new ManagerException(Trf($"UE4SS {release.Version} 已经下载，但管理器认不出里面的文件，所以没有收下，Mod 库没有改动。"));
             session.Release = release;
         }, progress, ct);
 
@@ -226,7 +226,7 @@ public sealed partial class ModManager
         catch (Exception ex)
         {
             var why = ex is OperationCanceledException ? Tr("操作被取消了。") : Translate(ex, Tr("保存 UE4SS")).Message;
-            op.Notices.Add(Trf($"mod 已经导入，但它自带的 UE4SS 没有存进 mod 库：{why}可以下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来。"));
+            op.Notices.Add(Trf($"Mod 已经导入，但它自带的 UE4SS 没有存进 Mod 库：{why}可以下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来。"));
             // As after any refused write: what is in memory may no longer be what is on disk.
             if (ex is IOException) Reload(op.Notices);
         }

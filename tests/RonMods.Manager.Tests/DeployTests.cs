@@ -328,7 +328,7 @@ public class DeployTests : TestBase
         var notGame = await Assert.ThrowsAsync<ManagerException>(() => M.SetGameFolderAsync(Path.Combine(W.Root, "nothing")));
         Assert.Contains("没有找到", notGame.Message);
         var installed = await Assert.ThrowsAsync<ManagerException>(() => M.SetGameFolderAsync(other.RootPath));
-        Assert.Contains("移除所有 mod", installed.Message);
+        Assert.Contains("移除所有 Mod", installed.Message);
         Assert.Equal(W.Game.RootPath, W.Store.Settings.GameRoot);
         Assert.Equal(W.Game, W.State.Game);
 
@@ -379,7 +379,7 @@ public class DeployTests : TestBase
         Assert.Equal(active, W.State.Settings.ActiveProfileId);
 
         var error = await Assert.ThrowsAsync<ManagerException>(() => M.UpdateSettingsAsync(s => s with { LibraryRoot = Path.Combine(W.Root, "lib2") }));
-        Assert.Contains("移除所有 mod", error.Message);
+        Assert.Contains("移除所有 Mod", error.Message);
         Assert.Null(W.Store.Settings.LibraryRoot);
     }
 }

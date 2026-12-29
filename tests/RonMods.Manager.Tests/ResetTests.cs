@@ -316,7 +316,7 @@ public class ResetTests : TestBase
         await M.RestoreAllAsync(null, Ct);
         var vanilla = W.State.ActiveProfile;
         Assert.Equal((IModManager.VanillaProfileName, 0, 0), (vanilla.Name, vanilla.Enabled.Count, W.State.PendingChanges));
-        Assert.Contains($"已切换到方案“原版”，你原来的方案“{mine.Name}”没有变，切回去就能重新启用 mod。", W.State.Notices);
+        Assert.Contains($"已切换到方案“原版”，你原来的方案“{mine.Name}”没有变，切回去就能重新启用 Mod。", W.State.Notices);
 
         // Nothing enabled: no switch and nothing to say.
         await M.RestoreAllAsync(null, Ct);
@@ -559,7 +559,7 @@ public class ResetTests : TestBase
         await M.SetGameFolderAsync(second.RootPath);
         Assert.Equal(second, W.State.Game);
         Assert.Null(W.State.UnreachableGameFolder);
-        Assert.Contains(W.State.Notices, n => n.Contains(W.Game.RootPath) && n.Contains("还装着 mod"));
+        Assert.Contains(W.State.Notices, n => n.Contains(W.Game.RootPath) && n.Contains("还装着 Mod"));
         Assert.Single(W.Engine.Installed);
     }
 

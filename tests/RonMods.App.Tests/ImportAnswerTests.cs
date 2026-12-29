@@ -184,9 +184,9 @@ public sealed class ImportAnswerTests : IDisposable
         // Several: one text says who covers whom, also among themselves.
         const string own = "ReadyOrNot/Content/Guns/Own.uasset";
         await model.ImportPathsAsync([Download("One.zip", "One_P.pak", Stock), Download("Two.zip", "Two_P.pak", Scope, own), Download("Three.zip", "Three_P.pak", own), Download("Four.zip", "Four_P.pak", "ReadyOrNot/Content/Guns/Alone.uasset")]);
-        var text = Assert.Single(model.Notices, n => n.Text.StartsWith("刚导入的 mod 里", StringComparison.Ordinal)).Text;
+        var text = Assert.Single(model.Notices, n => n.Text.StartsWith("刚导入的 Mod 里", StringComparison.Ordinal)).Text;
         Assert.EndsWith("\n“One”盖过了“Other”\n“Two”盖过了“Old Scope”、“New Scope”\n“Three”盖过了“Two”", text);
-        Assert.Contains("其中 3 个盖过了别的 mod", model.ResultText);
+        Assert.Contains("其中 3 个盖过了别的 Mod", model.ResultText);
         Assert.DoesNotContain("Switched Off", text);
     });
 

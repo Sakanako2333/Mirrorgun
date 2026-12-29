@@ -328,7 +328,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         {
             // Under the lock: nobody can write new records between this look and the run.
             if (ReadRecords(fresh: true).Version != expectedRecords)
-                throw new RecordsChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，这边看到的状态已经过时。这次没有做任何改动，请刷新后再试。"));
+                throw new RecordsChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 Mod，这边看到的状态已经过时。这次没有做任何改动，请刷新后再试。"));
             return RunApply(desired, progress, ct);
         }, ct));
 
@@ -496,7 +496,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             // One that an older version put here without noting whether it was in the game before the mod goes: the player decided that.
             var notes = spareFound ? PlayerStore.LoadIndex(_fs, index) : new StoreIndex();
             if (notes is null)
-                throw new DeploymentException(Trf($"{index} 损坏了，分不清这里哪些文件在装 mod 之前就已经在游戏里，所以一个都没有删除，都还在 {path}。不需要的话，可以在“设置”里清除。"));
+                throw new DeploymentException(Trf($"{index} 损坏了，分不清这里哪些文件在装 Mod 之前就已经在游戏里，所以一个都没有删除，都还在 {path}。不需要的话，可以在“设置”里清除。"));
             var found = notes.Files.Where(f => f.Found == true).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var spared = files.Select(f => f.Path).Where(f => f != index && f != index + ".tmp" && Stored(f) is var stored
                 && found.Contains(PlayerStore.FromStored(stored) ?? stored)).ToHashSet();
@@ -718,7 +718,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             if (commit == Commit.Unknown)
                 throw new DeploymentException(
                     Trf($"保存部署记录时出错（{Messages.Describe(e, ManifestPath)}），而且现在读不出它，无法判断这次的改动有没有生效。管理器没有再动任何文件，操作记录已保留；" +
-                    $"请关闭游戏和其他 mod 工具后重新打开管理器，它会接着处理。"), e);
+                    $"请关闭游戏和其他 Mod 工具后重新打开管理器，它会接着处理。"), e);
             if (commit == Commit.No)
             {
                 try
@@ -730,7 +730,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                 {
                     throw new DeploymentException(
                         Trf($"{Messages.Describe(e, current?.To)}。撤回改动时又出了问题（{Messages.Describe(undoError, null)}），游戏文件夹现在可能只改了一半。" +
-                        $"操作记录已保留，请关闭游戏和其他 mod 工具后重新打开管理器，它会接着把改动撤回。"), e);
+                        $"操作记录已保留，请关闭游戏和其他 Mod 工具后重新打开管理器，它会接着把改动撤回。"), e);
                 }
                 if (e is OperationCanceledException) throw;
                 List<string> said = [.. early, .. warnings.Skip(planned)];
@@ -837,7 +837,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         // is deleted on its account; files that match the library are taken back in without being rewritten.
         var aside = Path.Combine(_stateDir, $"manifest.damaged-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..^24] + ".json");
         _fs.Rename(ManifestPath, aside);
-        warnings.Add(Tr("管理器的部署记录损坏了，已另存备查。为了安全，游戏文件夹里现有的文件都当作不是管理器装的，不会被删除；和 mod 库里内容相同的文件会被重新认领。如果游戏里留有多余的 mod 文件，可以在 Steam 里“验证游戏文件的完整性”。"));
+        warnings.Add(Tr("管理器的部署记录损坏了，已另存备查。为了安全，游戏文件夹里现有的文件都当作不是管理器装的，不会被删除；和 Mod 库里内容相同的文件会被重新认领。如果游戏里留有多余的 Mod 文件，可以在 Steam 里“验证游戏文件的完整性”。"));
         return (manifest, status);
     }
 
@@ -884,22 +884,22 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             var lines = new List<string>
             {
                 $"{DateTime.Now:yyyy-MM-dd HH:mm}",
-                Trf($"上次改动 mod 的操作中途中断了，之后 mod 库（{library}）或其中的文件夹被删除了。"),
+                Trf($"上次改动 Mod 的操作中途中断了，之后 Mod 库（{library}）或其中的文件夹被删除了。"),
                 Tr("管理器把还在的文件放回了原处，没有删除任何文件。"),
                 "",
                 Tr("请在 Steam 里右键游戏，选“属性 → 已安装文件 → 验证游戏文件的完整性”，让 Steam 补回游戏自己的文件。"),
-                Trf($"如果 mod 库只是被移到了别处，把它放回 {library}，再用“移除所有 mod”，里面保存的原文件会放回游戏。"),
+                Trf($"如果 Mod 库只是被移到了别处，把它放回 {library}，再用“移除所有 Mod”，里面保存的原文件会放回游戏。"),
             };
             if (loss.Missing.Count > 0) lines.AddRange(["", Tr("找不到的文件（原来的位置，和上次操作把它移到的位置）："), .. loss.Missing.Select(m => Trf($"  {m.From}{Environment.NewLine}    移到了 {m.To}"))]);
-            if (loss.Left.Count > 0) lines.AddRange(["", Tr("留在游戏里的 mod 文件："), .. loss.Left.Select(f => $"  {f}")]);
+            if (loss.Left.Count > 0) lines.AddRange(["", Tr("留在游戏里的 Mod 文件："), .. loss.Left.Select(f => $"  {f}")]);
             // With a mark at the start, or older versions of Notepad would not recognise the encoding.
             _fs.WriteAtomic(note, [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(string.Join(Environment.NewLine, lines) + Environment.NewLine)]);
         }
         foreach (var i in mayHaveRun.Where(i => i >= from).OrderDescending()) executor.UndoWithoutLibrary(journal.Ops[i]);
         Undo(journal, from, executor, withoutLibrary: true);
         SetJournalAside("ended");
-        return Trf($"上次的操作中途中断了，而 mod 库（{library}）或其中的文件夹后来被删除了，所以有些文件没法放回。还在的文件已经放回原处，没有删除任何文件。" +
-               $"请在 Steam 里“验证游戏文件的完整性”，补回游戏自己的文件。缺了哪些文件、哪些 mod 文件留在了游戏里，都写在 {note}。");
+        return Trf($"上次的操作中途中断了，而 Mod 库（{library}）或其中的文件夹后来被删除了，所以有些文件没法放回。还在的文件已经放回原处，没有删除任何文件。" +
+               $"请在 Steam 里“验证游戏文件的完整性”，补回游戏自己的文件。缺了哪些文件、哪些 Mod 文件留在了游戏里，都写在 {note}。");
     }
 
     /// <summary>Finishes or undoes an interrupted run. Can itself be interrupted and repeated.</summary>
@@ -916,7 +916,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             {
                 // Without a readable journal nothing can be undone safely. Leave the disk alone.
                 SetJournalAside();
-                warnings.Add(Tr("上次的操作没有完成，但它的操作记录损坏了，无法自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 mod。"));
+                warnings.Add(Tr("上次的操作没有完成，但它的操作记录损坏了，无法自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 Mod。"));
                 return new DeploymentResult(0, 0, 0, 0, warnings);
             }
 
@@ -946,8 +946,8 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                 // It will never be known. Neither finishing nor undoing is safe, so the disk is left as it is.
                 SetJournalAside();
                 warnings.Add(manifestStatus == LoadStatus.Missing
-                    ? Tr("上次的操作没有完成，而管理器的部署记录不见了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 mod。")
-                    : Tr("上次的操作没有完成，而管理器的部署记录损坏了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 mod。"));
+                    ? Tr("上次的操作没有完成，而管理器的部署记录不见了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 Mod。")
+                    : Tr("上次的操作没有完成，而管理器的部署记录损坏了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 Mod。"));
                 return new DeploymentResult(0, 0, 0, 0, warnings);
             }
             if (commit == Commit.Unknown)
@@ -974,7 +974,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new DeploymentException(
-                Trf($"上次的操作中途中断了，现在还没能恢复：{Messages.Describe(e, null)}。操作记录已保留，请关闭游戏和其他 mod 工具后再试。"), e);
+                Trf($"上次的操作中途中断了，现在还没能恢复：{Messages.Describe(e, null)}。操作记录已保留，请关闭游戏和其他 Mod 工具后再试。"), e);
         }
     }
 }

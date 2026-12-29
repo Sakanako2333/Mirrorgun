@@ -128,7 +128,7 @@ public sealed partial class DemoManager : IModManager
     public Task SetOrderAsync(IReadOnlyList<Guid> order) => RunAsync(_options.QuickDelay, default, () =>
     {
         if (order.Count != _mods.Count || order.Distinct().Count() != order.Count || !order.All(_mods.ContainsKey))
-            throw new ManagerException(Tr("新的顺序和 mod 库对不上，顺序没有改动。请刷新后再试。"));
+            throw new ManagerException(Tr("新的顺序和 Mod 库对不上，顺序没有改动。请刷新后再试。"));
         Replace(Active with { Order = order.ToList() });
     });
 
@@ -257,7 +257,7 @@ public sealed partial class DemoManager : IModManager
         await Task.Delay(_options.WorkDuration / 6, ct);
         var fileName = Path.GetFileName(paths[0].TrimEnd('/', '\\'));
         if (fileName.Contains("损坏") || fileName.Contains("broken", StringComparison.OrdinalIgnoreCase)) // zh only
-            throw new ManagerException(Trf($"{fileName} 打不开，文件可能没有下载完整。mod 库和游戏目录都没有改动，重新下载后再导入。"));
+            throw new ManagerException(Trf($"{fileName} 打不开，文件可能没有下载完整。Mod 库和游戏目录都没有改动，重新下载后再导入。"));
 
         if (BeginRonbank(paths, fileName) is { } ronbank) return ronbank;
         if (BeginReShade(paths, fileName) is { } reShade) return reShade;
@@ -285,7 +285,7 @@ public sealed partial class DemoManager : IModManager
     public async Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, Guid? replaceModId, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         ModPackage? result = null;
-        await WorkAsync(Tr("正在把文件放进 mod 库"), progress, ct, () =>
+        await WorkAsync(Tr("正在把文件放进 Mod 库"), progress, ct, () =>
         {
             if (session.Analysis.IsBankLoaderOnly)
             {
@@ -449,9 +449,9 @@ public sealed partial class DemoManager : IModManager
         {
             if (!_foreignAside) foreign.Add(DemoData.ForeignPak);
             if (!_foreignAside) findings.Add(new EnvironmentFinding(EnvironmentFindingKind.ForeignPak, IssueSeverity.Warning,
-                Trf($"游戏目录里有 1 个不是本工具放进去的 pak：{Path.GetFileName(DemoData.ForeignPak)}。它会一直生效，在这里停用不了，还可能和列表里的 mod 冲突。"), [ForeignPakPath()]));
+                Trf($"游戏目录里有 1 个不是本工具放进去的 pak：{Path.GetFileName(DemoData.ForeignPak)}。它会一直生效，在这里停用不了，还可能和列表里的 Mod 冲突。"), [ForeignPakPath()]));
             findings.Add(new EnvironmentFinding(EnvironmentFindingKind.ModIoFolder, IssueSeverity.Info,
-                Tr("发现了游戏内置 mod.io 的文件夹。那里的 mod 由游戏自己管理，本工具不会改动。"), [$@"{_game.RootPath}\ReadyOrNot\Content\Paks\mod.io"]));
+                Tr("发现了游戏内置 mod.io 的文件夹。那里的 Mod 由游戏自己管理，本工具不会改动。"), [$@"{_game.RootPath}\ReadyOrNot\Content\Paks\mod.io"]));
         }
 
         if (_game is not null && _gameFilesChanged)

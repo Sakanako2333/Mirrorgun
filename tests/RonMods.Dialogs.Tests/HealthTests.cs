@@ -20,7 +20,7 @@ public class HealthTests
         var good = await CheckedAsync(SamplesHealth.Good());
         Assert.Equal(("没有发现要处理的问题。", Tone.Success), (good.Summary, good.SummaryTone));
         Assert.Contains("15:04", good.CheckedAt);
-        Assert.Contains("不代表所有 mod 都兼容", good.CheckedAt);
+        Assert.Contains("不代表所有 Mod 都兼容", good.CheckedAt);
 
         var bad = await CheckedAsync(SamplesHealth.Bad());
         Assert.Equal(("发现 2 个要处理的问题，另有 2 处要留意。", Tone.Danger), (bad.Summary, bad.SummaryTone));
@@ -38,7 +38,7 @@ public class HealthTests
     {
         var report = SamplesHealth.Bad();
         var model = await CheckedAsync(report with { Items = report.Items.Reverse().ToList() });
-        Assert.Equal(["游戏", "装进游戏的文件", "mod 的情况", "UE4SS、ronbank 和 ReShade", "上次运行"], model.Sections.Select(s => s.Title));
+        Assert.Equal(["游戏", "装进游戏的文件", "Mod 的情况", "UE4SS、ronbank 和 ReShade", "上次运行"], model.Sections.Select(s => s.Title));
         Assert.Equal([false, true], model.Sections[0].Rows.Select(r => r.IsGood));
         Assert.Equal("注意：", model.Sections[0].Rows[0].Label);
     }
@@ -57,7 +57,7 @@ public class HealthTests
     [Fact]
     public async Task A_named_mod_can_be_picked_only_while_it_is_in_the_list()
     {
-        var gone = new HealthItem(HealthArea.Mods, HealthLevel.Problem, "已经移除的 mod", []) { ModId = Guid.NewGuid() };
+        var gone = new HealthItem(HealthArea.Mods, HealthLevel.Problem, "已经移除的 Mod", []) { ModId = Guid.NewGuid() };
         var model = await CheckedAsync(SamplesHealth.Bad() with { Items = [.. SamplesHealth.Bad().Items, gone] });
         var picked = new List<Guid?>();
         model.CloseRequested += picked.Add;
@@ -77,11 +77,11 @@ public class HealthTests
         Assert.Equal(["很可能", "可能", "可能"], model.Suspects.Select(s => s.Label));
         Assert.Equal([true, false, false], model.Suspects.Select(s => s.IsLikely));
         Assert.Equal("可能出问题的地方", model.SuspectsTitle);
-        Assert.Equal("可能有问题的 mod", (await CheckedAsync(bad with { Suspects = bad.Suspects.Take(2).ToList() })).SuspectsTitle);
+        Assert.Equal("可能有问题的 Mod", (await CheckedAsync(bad with { Suspects = bad.Suspects.Take(2).ToList() })).SuspectsTitle);
 
         var none = await CheckedAsync(SamplesHealth.Good());
         Assert.False(none.HasSuspects);
-        Assert.Equal("可能有问题的 mod", none.SuspectsTitle);
+        Assert.Equal("可能有问题的 Mod", none.SuspectsTitle);
     }
 
     [Fact]

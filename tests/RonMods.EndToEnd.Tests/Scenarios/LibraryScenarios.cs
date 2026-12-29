@@ -104,7 +104,7 @@ public sealed class LibraryScenarios
             await World.Within(mover.Manager.MoveLibraryAsync(null, World.Ct), "MoveLibraryAsync", 120);
             var installed = world.Snapshot();
             var refused = await Assert.ThrowsAsync<ManagerException>(() => World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync before the refresh", 120));
-            Assert.Contains("mod 库搬到了别的位置", refused.Message);
+            Assert.Contains("Mod 库搬到了别的位置", refused.Message);
             world.AssertUnchangedSince(installed, "a refused restore");
             await World.Within(other.Manager.RefreshAsync(World.Ct), "RefreshAsync of the other window");
             await World.Within(other.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync after the refresh", 120);
@@ -242,7 +242,7 @@ public sealed class LibraryScenarios
             Assert.Null(world.State.Game);
             Assert.True(TestRun.SamePath(world.Sandbox.LibraryRoot, world.State.LibraryRoot), world.State.LibraryRoot);
             Assert.Single(world.State.Mods);
-            Assert.DoesNotContain(world.State.Notices, n => n.Contains("窗口") || n.Contains("mod 库"));
+            Assert.DoesNotContain(world.State.Notices, n => n.Contains("窗口") || n.Contains("Mod 库"));
             await world.CloseAppAsync();
         }
         Directory.Move(away, world.Sandbox.GameRoot);

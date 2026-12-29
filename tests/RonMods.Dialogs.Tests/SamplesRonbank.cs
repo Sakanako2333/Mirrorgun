@@ -21,7 +21,7 @@ internal static class SamplesRonbank
         [Samples.Pak("pakchunk99-Mods_M110_P.pak", 118), new PlannedFile("ModBanks/M110.bank", 12_000_000, FileKind.FmodBank, InstallTarget.Create(TargetRoot.Game, RonbankPaths.ModBanks + "/M110.bank")), .. Untargeted()]) with { BankLoader = Loader() };
 
     public static PackageAnalysis Converter() => Samples.Analysis("ronbank", "0.1.0", "ronbank-0.1.0.zip", [Samples.Other("ronbank.exe", FileKind.Executable)],
-        issues: [Samples.Issue(IssueSeverity.Warning, IssueCode.NothingInstallable, "里面的 ronbank.exe 是给 mod 作者用的转换工具，这里用不着。")]);
+        issues: [Samples.Issue(IssueSeverity.Warning, IssueCode.NothingInstallable, "里面的 ronbank.exe 是给 Mod 作者用的转换工具，这里用不着。")]);
 
     public static ModPackage Installed(string? version = "0.1.0") => Samples.Mod("ronbank", version) with { Id = IModStore.BankLoaderId };
 

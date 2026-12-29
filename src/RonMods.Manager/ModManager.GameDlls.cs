@@ -6,7 +6,7 @@ namespace RonMods.Manager;
 /// <summary>What the player says about mods with a dll, and mods that cannot be in the game together.</summary>
 public sealed partial class ModManager
 {
-    public Task TrustAsync(IReadOnlyCollection<Guid> modIds) => Enqueue(Tr("信任 mod"), op =>
+    public Task TrustAsync(IReadOnlyCollection<Guid> modIds) => Enqueue(Tr("信任 Mod"), op =>
     {
         RequireLibrary();
         op.Mutated = true;
@@ -87,7 +87,7 @@ public sealed partial class ModManager
         {
             var who = string.Join(Tr("；"), lost.Select(c => Trf($"和“{c.Winner.Name}”有同名的 {NamesOf(c.Items)}")));
             var winners = string.Join(Tr("、"), lost.Select(c => $"“{c.Winner.Name}”"));
-            blocks[lost.Key] = new(BlockReason.Conflict, Trf($"{who}，内容不同，不能一起用。{winners}的优先级更高，所以这个 mod 整个没有装进游戏。想用这个 mod，就停用{winners}，或者把这个 mod 的优先级调到它上面。"));
+            blocks[lost.Key] = new(BlockReason.Conflict, Trf($"{who}，内容不同，不能一起用。{winners}的优先级更高，所以这个 Mod 整个没有装进游戏。想用这个 Mod，就停用{winners}，或者把这个 Mod 的优先级调到它上面。"));
             contested.Add(lost.Key);
         }
         clashes.AddRange(found);
@@ -116,18 +116,18 @@ public sealed partial class ModManager
     // ---- why a mod with a dll cannot be installed ----
 
     private static ModBlock? BlockOfPlace(ModPackage mod) => mod is { IsMapProject: true, IsSettled: false }
-        ? new(BlockReason.NotConfirmed, Tr("这是做地图用的工程文件，里面的游戏配置文件（ini）装进去可能影响游戏。你还没有确认，所以整个 mod 都没有装进游戏。先停用它，再启用一次，会问你。"))
+        ? new(BlockReason.NotConfirmed, Tr("这是做地图用的工程文件，里面的游戏配置文件（ini）装进去可能影响游戏。你还没有确认，所以整个 Mod 都没有装进游戏。先停用它，再启用一次，会问你。"))
         : !mod.WaitsForPlace ? null
-        : new(BlockReason.PlaceNotChosen, Trf($"压缩包里没有写明 {Refusals.Unplaced(mod)} 放在哪个文件夹，你还没有选，所以整个 mod 都没有装进游戏。先停用它，再启用一次，会问你放哪里。"));
+        : new(BlockReason.PlaceNotChosen, Trf($"压缩包里没有写明 {Refusals.Unplaced(mod)} 放在哪个文件夹，你还没有选，所以整个 Mod 都没有装进游戏。先停用它，再启用一次，会问你放哪里。"));
 
     private ModBlock? BlockOfDlls(ModPackage mod)
     {
         // The record of the library may be damaged or edited by hand: then a dll reads as something that is never installed, and the rest is no use alone.
         var files = mod.InstallFiles.Where(f => f.Kind == FileKind.GameDll).ToArray();
         if (mod.Files.FirstOrDefault(f => f is { Selected: true, Kind: FileKind.Injector, Target: not null }) is { } wrong || (files.Length > 0 && !files.Any(f => GameDllPaths.IsDll(f.Target!)) && (wrong = files[0]) is not null))
-            return new(BlockReason.ReimportNeeded, Trf($"{Path.GetFileName(wrong.LibraryPath)} 在 mod 库里的记录不对，所以整个 mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。"));
+            return new(BlockReason.ReimportNeeded, Trf($"{Path.GetFileName(wrong.LibraryPath)} 在 Mod 库里的记录不对，所以整个 Mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。"));
         if (files.Length == 0) return null;
-        return mod.NeedsTrust ? new(BlockReason.NotTrusted, Tr("这个 mod 带有 dll，还没有确认信任它的来源，所以没有装进游戏。先停用它，再启用一次，会问你信不信任。")) : FolderInTheWay(files.Select(f => f.Target!));
+        return mod.NeedsTrust ? new(BlockReason.NotTrusted, Tr("这个 Mod 带有 dll，还没有确认信任它的来源，所以没有装进游戏。先停用它，再启用一次，会问你信不信任。")) : FolderInTheWay(files.Select(f => f.Target!));
     }
 
     /// <summary>A file that is not ours is backed up and replaced. A folder of that name is not touched, and nothing is written through a link.</summary>
@@ -139,11 +139,11 @@ public sealed partial class ModManager
         {
             var path = _game.Resolve(target);
             if (Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null)
-                return new(BlockReason.FolderTaken, Trf($"游戏里 {target.RelativePath.Replace('/', '\\')} 的位置已经有同名的文件夹，不是管理器放的，所以没有动它，整个 mod 都没有装进游戏。请先把它移走，再点“刷新”。"));
+                return new(BlockReason.FolderTaken, Trf($"游戏里 {target.RelativePath.Replace('/', '\\')} 的位置已经有同名的文件夹，不是管理器放的，所以没有动它，整个 Mod 都没有装进游戏。请先把它移走，再点“刷新”。"));
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_game.RootPath));
             for (var at = Path.GetFullPath(path); at.Length > root.Length && (at == path || checkedFolders.Add(at)); at = Path.GetDirectoryName(at)!)
                 if (new FileInfo(at).LinkTarget is not null)
-                    return new(BlockReason.FolderTaken, Trf($"游戏里的 {Path.GetRelativePath(root, at)} 是一个链接，指向别的地方，管理器不会往里面写文件，所以整个 mod 都没有装进游戏。请先把这个链接移走，再点“刷新”。"));
+                    return new(BlockReason.FolderTaken, Trf($"游戏里的 {Path.GetRelativePath(root, at)} 是一个链接，指向别的地方，管理器不会往里面写文件，所以整个 Mod 都没有装进游戏。请先把这个链接移走，再点“刷新”。"));
         }
         return null;
     }

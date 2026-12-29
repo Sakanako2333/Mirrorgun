@@ -63,7 +63,7 @@ public sealed partial class ModManager
         if (_needsRecovery) return facts with { NotLookedAt = RecoveryMessage };
 
         var problems = new List<string>();
-        var owners = Guard(problems, Tr("读取已安装的 mod 文件记录"), () => engine.ManagedOwners);
+        var owners = Guard(problems, Tr("读取已安装的 Mod 文件记录"), () => engine.ManagedOwners);
         var drift = Guard(problems, Tr("比较游戏目录和当前配置"), engine.CheckDrift);
         // The preview of "take everything out" names every original that is kept for one of our files.
         var originals = Guard(problems, Tr("比较游戏目录和当前配置"), () =>

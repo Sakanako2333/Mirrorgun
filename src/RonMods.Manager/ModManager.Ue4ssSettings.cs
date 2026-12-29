@@ -14,7 +14,7 @@ public sealed partial class ModManager
 
     /// <summary>What the mod has for UE4SS is needed now and gone from the library. As with any other file, it is not installed without it.</summary>
     private static ModBlock SettingsGone(SettingsSource settings) => new(BlockReason.ReimportNeeded,
-        Trf($"mod 库里少了这个 mod 的文件 {Path.GetFileName(settings.Path)}，可能被杀毒软件隔离了，所以整个 mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。")) { FileGone = true };
+        Trf($"Mod 库里少了这个 Mod 的文件 {Path.GetFileName(settings.Path)}，可能被杀毒软件隔离了，所以整个 Mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。")) { FileGone = true };
 
     /// <summary>Says for every installed mod with settings of its own whether they are the ones in use.</summary>
     private static void MarkSettings(List<ModRow> rows, Wanted? wanted, Ue4ssState? found, DeploymentPreview? preview)

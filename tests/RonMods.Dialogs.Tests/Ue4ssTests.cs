@@ -45,7 +45,7 @@ public class Ue4ssTests
         Assert.False(other.CanUseBundledLoader);
         Assert.Contains(other.Issues, i => i.Message.Contains("自带 UE4SS"));
         Assert.False(other.BuildDecision().Choices.UseBundledLoader);
-        Assert.Contains(other.CreateFileList().Rows, r => r.Source == "ue4ss/UE4SS.dll" && !r.Installed && r.Outcome.Contains("不算 mod"));
+        Assert.Contains(other.CreateFileList().Rows, r => r.Source == "ue4ss/UE4SS.dll" && !r.Installed && r.Outcome.Contains("不算 Mod"));
     }
 
     [Theory]
@@ -118,7 +118,7 @@ public class Ue4ssTests
         Assert.Equal(Tone.Warning, notices[0].Tone);
         Assert.Equal([@"KillFeed\Scripts\main.lua"], notices[0].PreviewPaths);
         Assert.Contains("会保留你改过的 3 个文件", notices[1].Message);
-        Assert.Equal([@"FreeCam\settings.ini（随 mod 移出，单独保管）", @"KillFeed\Scripts\config.lua（留在原处）", @"RPG7\Scripts\rpg7_config.lua（放回游戏）"], notices[1].PreviewPaths);
+        Assert.Equal([@"FreeCam\settings.ini（随 Mod 移出，单独保管）", @"KillFeed\Scripts\config.lua（留在原处）", @"RPG7\Scripts\rpg7_config.lua（放回游戏）"], notices[1].PreviewPaths);
     }
 
     [Fact]
@@ -174,9 +174,9 @@ public class Ue4ssTests
         var ours = SamplesUe4ss.Installed("4.0.0");
         return new()
         {
-            { SamplesUe4ss.Status(), "还没有 UE4SS", "3 个启用的 mod 需要它", true },
+            { SamplesUe4ss.Status(), "还没有 UE4SS", "3 个启用的 Mod 需要它", true },
             { SamplesUe4ss.Status(needed: 0), "还没有 UE4SS", Ue4ssPaths.DownloadName, false },
-            { SamplesUe4ss.Status(loader: ours), "UE4SS 4.0.0，已就绪", "3 个启用的 mod", false },
+            { SamplesUe4ss.Status(loader: ours), "UE4SS 4.0.0，已就绪", "3 个启用的 Mod", false },
             { SamplesUe4ss.Status(loader: SamplesUe4ss.Installed(null), needed: 0), "UE4SS 版本不明", "不会装进游戏", false },
             { SamplesUe4ss.Status(Ue4ssOwner.Managed, "4.0.0", Ue4ssProblem.Incomplete, ours), "UE4SS 4.0.0，已就绪", "一起装进游戏", false },
             { SamplesUe4ss.Status(Ue4ssOwner.Managed, "4.0.0", loader: ours) with { LacksFiles = true }, "UE4SS 4.0.0，少了文件", "重新下载", true },
@@ -216,7 +216,7 @@ public class Ue4ssTests
         var manager = SamplesUe4ss.Manager(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("4.0.0")));
         var refused = new Host(confirm: false);
         await new SettingsViewModel(manager, refused).RemoveUe4ssCommand.ExecuteAsync(null);
-        Assert.Contains("3 个启用的 mod", refused.Asked);
+        Assert.Contains("3 个启用的 Mod", refused.Asked);
         Assert.Empty(manager.Calls);
 
         var model = new SettingsViewModel(manager, new Host());

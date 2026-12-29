@@ -93,7 +93,7 @@ public sealed partial class DemoManager
     public async Task<PackImportResult> ImportPackAsync(PackPreview pack, string groupName, bool enable, bool trustCode, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         PackImportResult? result = null;
-        await WorkAsync(Tr("正在把文件放进 mod 库"), progress, ct, () =>
+        await WorkAsync(Tr("正在把文件放进 Mod 库"), progress, ct, () =>
         {
             var members = new List<Guid>();
             var held = new HashSet<Guid>();
@@ -135,12 +135,12 @@ public sealed partial class DemoManager
         _inGame.Count,
         _foreignAside ? [] : [DemoData.ForeignPak],
         _gameFilesChanged ? DemoData.ChangedGameFiles : [],
-        [Tr("游戏内置 mod.io 的 mod 由游戏自己管理，不会改动。")]));
+        [Tr("游戏内置 mod.io 的 Mod 由游戏自己管理，不会改动。")]));
 
     public async Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         SetAsideEntry? entry = null;
-        await WorkAsync(Tr("正在把 mod 移出游戏"), progress, ct, () =>
+        await WorkAsync(Tr("正在把 Mod 移出游戏"), progress, ct, () =>
         {
             _inGame.Clear();
             if (setAside.Count > 0)
@@ -161,7 +161,7 @@ public sealed partial class DemoManager
         if (vanilla is null) _profiles.Add(vanilla = new Profile(Guid.NewGuid(), IModManager.VanillaProfileName, Active.Order, new HashSet<Guid>()));
         Replace(vanilla with { Enabled = new HashSet<Guid>() });
         if (_activeProfile == vanilla.Id) return;
-        _notices.Add(Trf($"已切换到方案“{IModManager.VanillaProfileName}”。原来的方案“{Active.Name}”没有变，切回去就能重新启用 mod。"));
+        _notices.Add(Trf($"已切换到方案“{IModManager.VanillaProfileName}”。原来的方案“{Active.Name}”没有变，切回去就能重新启用 Mod。"));
         _activeProfile = vanilla.Id;
     }
 
@@ -177,12 +177,12 @@ public sealed partial class DemoManager
     private async Task PretendRequestAsync(CancellationToken ct)
     {
         await Task.Delay(_options.QuickDelay * 6, ct);
-        if (_options.Offline) throw new ManagerException(Tr("连不上 Nexus，请检查网络后再试。mod 库和游戏都没有改动。"));
+        if (_options.Offline) throw new ManagerException(Tr("连不上 Nexus，请检查网络后再试。Mod 库和游戏都没有改动。"));
     }
 
     private static int ParseAddress(string address) =>
         ModAddress().Match(address) is { Success: true } match && int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-            ? id : throw new ManagerException(Tr("这不是 Ready or Not 的 mod 页面。请打开 mod 的页面，再复制浏览器地址栏里的地址。"));
+            ? id : throw new ManagerException(Tr("这不是 Ready or Not 的 Mod 页面。请打开 Mod 的页面，再复制浏览器地址栏里的地址。"));
 
     [GeneratedRegex("/readyornot/mods/([0-9]+)", RegexOptions.IgnoreCase)]
     private static partial Regex ModAddress();

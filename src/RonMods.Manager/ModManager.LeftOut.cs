@@ -58,7 +58,7 @@ public sealed partial class ModManager
                 foreach (var script in free.Where(m => m.Ue4ss is not null)) blocks.TryAdd(script.Id, Ue4ssChoice.Incomplete);
             else if (free.Any(m => m.Id == mod.Key))
                 blocks.TryAdd(mod.Key, new(BlockReason.ReimportNeeded,
-                    Trf($"mod 库里少了这个 mod 的文件 {Some([.. mod.Select(f => Path.GetFileName(f.SourcePath))])}，可能被杀毒软件隔离了，所以整个 mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。")) { FileGone = true });
+                    Trf($"Mod 库里少了这个 Mod 的文件 {Some([.. mod.Select(f => Path.GetFileName(f.SourcePath))])}，可能被杀毒软件隔离了，所以整个 Mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。")) { FileGone = true });
         }
         return blocks.Count != before;
     }
@@ -69,7 +69,7 @@ public sealed partial class ModManager
         var needed = wanted.Files.Select(f => f.SourcePath).ToHashSet(StringComparer.Ordinal);
         foreach (var mod in enabled.Where(m => !wanted.Blocks.ContainsKey(m.Id)))
             if (mod.InstallFiles.Concat(mod.Files.Where(f => f.SettingsFor is not null)).Where(f => store.GetSourcePath(mod, f) is var path && !needed.Contains(path) && !File.Exists(path)).Select(f => Path.GetFileName(f.LibraryPath)).ToArray() is { Length: > 0 } gone)
-                notices.Add(Trf($"mod 库里少了“{mod.Name}”的文件 {Some(gone)}，可能被杀毒软件隔离了。现在用不上，这个 mod 照常使用。想补上，请找到原来的压缩包，重新导入一次。"));
+                notices.Add(Trf($"Mod 库里少了“{mod.Name}”的文件 {Some(gone)}，可能被杀毒软件隔离了。现在用不上，这个 Mod 照常使用。想补上，请找到原来的压缩包，重新导入一次。"));
     }
 
     // ---- could not be installed ----
@@ -93,7 +93,7 @@ public sealed partial class ModManager
             if (mods.Length == 0) return false;
             leftOut.UnionWith(mods.Select(m => m.Id));
             owner = LoaderName;
-            result = Trf($"所以这次没有装 UE4SS，需要它的 mod 也整个没有装进游戏：{string.Join(Tr("、"), mods.Select(m => $"“{m.Name}”"))}。其他改动已经照常完成。");
+            result = Trf($"所以这次没有装 UE4SS，需要它的 Mod 也整个没有装进游戏：{string.Join(Tr("、"), mods.Select(m => $"“{m.Name}”"))}。其他改动已经照常完成。");
         }
         // A shader; what else there is of ReShade the engine leaves out by itself.
         else if (taken.ModId == IModStore.ReShadeId)
@@ -107,12 +107,12 @@ public sealed partial class ModManager
             if (enabled.FirstOrDefault(m => m.Id == taken.ModId) is not { } mod) return false;
             leftOut.Add(mod.Id);
             owner = $"“{mod.Name}”";
-            result = Tr("所以这次整个 mod 都没有装进游戏，其他改动已经照常完成。");
+            result = Tr("所以这次整个 Mod 都没有装进游戏，其他改动已经照常完成。");
         }
         var (what, advice) = taken switch
         {
-            { FromLibrary: true } => (Trf($"mod 库里的 {taken.FileName}（{owner}）刚才不见了，多半是被杀毒软件隔离了。"),
-                taken.ModId == IModStore.LoaderId || taken.ModId == IModStore.ReShadeId ? Trf($"请在杀毒软件里允许它，再重新下载 {owner}。") : Tr("请在杀毒软件里允许它，再重新导入这个 mod。")),
+            { FromLibrary: true } => (Trf($"Mod 库里的 {taken.FileName}（{owner}）刚才不见了，多半是被杀毒软件隔离了。"),
+                taken.ModId == IModStore.LoaderId || taken.ModId == IModStore.ReShadeId ? Trf($"请在杀毒软件里允许它，再重新下载 {owner}。") : Tr("请在杀毒软件里允许它，再重新导入这个 Mod。")),
             { Cause: TakenCause.Scanner } => (Trf($"{taken.FileName}（{owner}）没能留在游戏里，多半是被杀毒软件拦下或隔离了。"),
                 Tr("请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。")),
             _ => (Trf($"{taken.FileName}（{owner}）没能写进游戏，可能是没有写入权限，也可能是被杀毒软件拦下了。"),
@@ -137,7 +137,7 @@ public sealed partial class ModManager
         var sounds = RonbankNow(ronbank, mods.Count(m => m.NeedsRonbank), libraryThere: true);
         var effects = ReShadeNow(reShade, mods.Count(m => m.NeedsReShade), wanted, libraryThere: true);
         if (sounds.IsMissing && store.BankLoader is null)
-            tools.Add(Tr("还没有 ronbank，有些 mod 的声音不会播放。想听到这些声音，请先取消，在主窗口点“下载 ronbank”，再启动游戏。"));
+            tools.Add(Tr("还没有 ronbank，有些 Mod 的声音不会播放。想听到这些声音，请先取消，在主窗口点“下载 ronbank”，再启动游戏。"));
         if (effects is { IsMissing: true, Game: ReShadeFound.None } && store.ReShade is null)
             tools.Add(Tr("还没有 ReShade，画面预设不会生效。想用这些预设，请先取消，在主窗口点“下载 ReShade”，再启动游戏。"));
         AddRonbankNotices(tools, sounds, wanted, null);

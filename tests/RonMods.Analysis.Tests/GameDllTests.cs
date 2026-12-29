@@ -68,7 +68,7 @@ public class GameDllTests
         var why = withPak.WhyHeldBack();
         Assert.Equal((IssueCode.ContainsInjector, dll), (why.Code, Assert.Single(why.Paths)));
         var name = dll[(dll.LastIndexOf('/') + 1)..];
-        foreach (var part in new[] { name, "没有写明", "会问你", "整个 mod 都不会装" }) Assert.Contains(part, why.Message);
+        foreach (var part in new[] { name, "没有写明", "会问你", "整个 Mod 都不会装" }) Assert.Contains(part, why.Message);
         var files = withPak.ResolveDefaults();
         Assert.Equal(["a_P.pak"], files.InstalledSources());
         Assert.Equal(new FileRefusal(RefusalReason.PlaceUnknown, false), files.Single(f => f.LibraryPath == dll).Refused);

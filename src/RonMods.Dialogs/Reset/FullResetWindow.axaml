@@ -32,7 +32,7 @@
         <!-- what will happen -->
         <StackPanel Spacing="16" IsVisible="{Binding IsAsking}">
           <StackPanel Spacing="4">
-            <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '如果游戏文件被覆盖过，或者手动放进过 mod，用它可以回到原版。会依次做三件事：'}" />
+            <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '如果游戏文件被覆盖过，或者手动放进过 Mod，用它可以回到原版。会依次做三件事：'}" />
             <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" />
           </StackPanel>
           <StackPanel DataContext="{Binding Foreign}" x:DataType="i:MultiChoiceGroupViewModel" IsVisible="{Binding $parent[Window].((vm:FullResetViewModel)DataContext).HasForeign}" Spacing="4">
@@ -55,7 +55,7 @@
             </i:ChoiceListBox>
           </StackPanel>
           <ItemsControl ItemsSource="{Binding Remarks}" ItemTemplate="{StaticResource NoticeTemplate}" IsVisible="{Binding Remarks.Count}" Margin="0,0,0,-8" />
-          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr 'mod 库和分组都保留。之后会切换到空方案“原版”（名字被占用时叫“原版 2”），原来的方案不变，切回去就能重新启用。'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr 'Mod 库和分组都保留。之后会切换到空方案“原版”（名字被占用时叫“原版 2”），原来的方案不变，切回去就能重新启用。'}" />
         </StackPanel>
 
         <!-- how it went -->

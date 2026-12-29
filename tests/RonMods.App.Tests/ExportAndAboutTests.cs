@@ -92,7 +92,7 @@ public class ExportAndAboutTests
 
         var (model, hooked) = await StartAsync();
         Select(model, "MK18");
-        hooked.ExportProblem = "“MK18”在 mod 库里没有可以导出的文件，要先重新导入。";
+        hooked.ExportProblem = "“MK18”在 Mod 库里没有可以导出的文件，要先重新导入。";
         await model.ExportSelectedCommand.ExecuteAsync(null);
         Assert.Equal(("不能导出", hooked.ExportProblem), Assert.Single(_shell.Errors));
     });

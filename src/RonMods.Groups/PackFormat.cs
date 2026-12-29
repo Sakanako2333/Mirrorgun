@@ -126,16 +126,16 @@ internal static partial class PackFormat
     /// </summary>
     public static PackContents Validate(ManifestDto manifest)
     {
-        if (manifest.Mods is not { Count: > 0 } mods) throw Refuse(Tr("里面没有 mod"));
-        if (mods.Count > MaxMods) throw Refuse(Trf($"mod 数量过多，最多 {MaxMods} 个"));
+        if (manifest.Mods is not { Count: > 0 } mods) throw Refuse(Tr("里面没有 Mod"));
+        if (mods.Count > MaxMods) throw Refuse(Trf($"Mod 数量过多，最多 {MaxMods} 个"));
         if (mods.Sum(m => (long)(m?.Files?.Count ?? 0) + (m?.Refused?.Count ?? 0)) > MaxFiles) throw Refuse(Trf($"文件数量过多，最多 {MaxFiles} 个"));
 
         long total = 0;
         var result = new List<PackMod>();
         foreach (var mod in mods)
         {
-            if (mod?.Files is null) throw Refuse(Tr("mod 清单不完整"));
-            var name = CleanText(mod.Name, 200) ?? throw Refuse(Tr("有一个 mod 没有名称"));
+            if (mod?.Files is null) throw Refuse(Tr("Mod 清单不完整"));
+            var name = CleanText(mod.Name, 200) ?? throw Refuse(Tr("有一个 Mod 没有名称"));
             var files = new List<ModFile>();
             var filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var targets = new HashSet<InstallTarget>();
@@ -160,7 +160,7 @@ internal static partial class PackFormat
             var refused = new List<ModFile>();
             foreach (var dto in mod.Refused ?? [])
             {
-                if (dto is null || manifest.FormatVersion < VersionWithGameDll) throw Refuse(Tr("mod 清单不完整"));
+                if (dto is null || manifest.FormatVersion < VersionWithGameDll) throw Refuse(Tr("Mod 清单不完整"));
                 var path = CheckPath(dto.Path);
                 if (dto.Size < 0 || !filePaths.Add(path) || !Enum.TryParse<RefusalReason>(dto.Reason, out var reason) || reason.ToString() != dto.Reason) throw Refuse(Trf($"“{name}”里有一个文件的记录看不懂：{path}"));
                 refused.Add(new ModFile(path, FileKind.Injector, null, dto.Size, false) { Refused = new FileRefusal(reason, dto.OnlyAPart) });
@@ -174,7 +174,7 @@ internal static partial class PackFormat
             var settings = new List<PackSettings>();
             foreach (var dto in mod.Ue4ssSettings ?? [])
             {
-                if (dto is null || !Enum.TryParse<Ue4ssLayout>(dto.Layout, out var layout) || layout.ToString() != dto.Layout || settings.Any(s => s.Layout == layout)) throw Refuse(Tr("mod 清单不完整"));
+                if (dto is null || !Enum.TryParse<Ue4ssLayout>(dto.Layout, out var layout) || layout.ToString() != dto.Layout || settings.Any(s => s.Layout == layout)) throw Refuse(Tr("Mod 清单不完整"));
                 var path = CheckPath(dto.Path);
                 if (dto.Content is null || dto.Content.Length > MaxDocumentSize || !path.Split('/')[^1].Equals(Contracts.Ue4ssSettings.FileName, StringComparison.OrdinalIgnoreCase) || !filePaths.Add(path)
                     || filePaths.Any(f => f.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase) || path.StartsWith(f + "/", StringComparison.OrdinalIgnoreCase))) throw Refuse(Trf($"“{name}”里有一个文件的记录看不懂：{path}"));

@@ -40,11 +40,11 @@ public sealed class AppPaths : IAppPaths
         bool Inside(string? parent) => !string.IsNullOrWhiteSpace(parent)
             && (Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         if (Inside(_host.TempFolder))
-            return Trf($"程序现在在临时文件夹里（{folder}），多半是直接从压缩包里打开的。mod 会放在程序旁边，而临时文件夹随时会被清空。请先关掉程序，把压缩包解压到一个固定的文件夹，例如 D:\\Mirrorgun，再打开里面的 Mirrorgun.exe。");
+            return Trf($"程序现在在临时文件夹里（{folder}），多半是直接从压缩包里打开的。Mod 会放在程序旁边，而临时文件夹随时会被清空。请先关掉程序，把压缩包解压到一个固定的文件夹，例如 D:\\Mirrorgun，再打开里面的 Mirrorgun.exe。");
         if (Inside(gameRoot) || folder.Replace('/', '\\').Contains("\\steamapps\\common\\", StringComparison.OrdinalIgnoreCase))
-            return Trf($"程序现在在游戏文件夹里（{folder}）。mod 会放在程序旁边，而 Steam 校验或游戏更新可能会动里面的文件。请先关掉程序，把它移到游戏文件夹外面，再打开。");
+            return Trf($"程序现在在游戏文件夹里（{folder}）。Mod 会放在程序旁边，而 Steam 校验或游戏更新可能会动里面的文件。请先关掉程序，把它移到游戏文件夹外面，再打开。");
         if (_host.SyncedFolders.Any(Inside))
-            return Trf($"程序现在在自动同步的文件夹里（{folder}）。mod 会放在程序旁边，几十 GB 的文件会被上传到网盘。请先关掉程序，把它移到别的文件夹，例如 D:\\Mirrorgun，再打开。");
+            return Trf($"程序现在在自动同步的文件夹里（{folder}）。Mod 会放在程序旁边，几十 GB 的文件会被上传到网盘。请先关掉程序，把它移到别的文件夹，例如 D:\\Mirrorgun，再打开。");
         return null;
     }
 

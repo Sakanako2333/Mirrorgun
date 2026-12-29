@@ -151,7 +151,7 @@ public sealed partial class ModManager(
         {
             // Without trustworthy data nothing may run: applying an empty library would take every mod out of the game.
             _started = false;
-            _startError = Translate(ex, Tr("重新读取 mod 库")).Message + Tr("请重新打开程序。");
+            _startError = Translate(ex, Tr("重新读取 Mod 库")).Message + Tr("请重新打开程序。");
             return false;
         }
     }
@@ -186,7 +186,7 @@ public sealed partial class ModManager(
     }
 
     private ModPackage FindMod(Guid id) =>
-        store.Mods.FirstOrDefault(m => m.Id == id) ?? throw new ManagerException(Tr("找不到这个 mod，它可能已经被删除。什么都没有改动。"));
+        store.Mods.FirstOrDefault(m => m.Id == id) ?? throw new ManagerException(Tr("找不到这个 Mod，它可能已经被删除。什么都没有改动。"));
 
     // ---- game, engine, recovery ----
 
@@ -224,7 +224,7 @@ public sealed partial class ModManager(
         }
         catch (Exception ex) when (notices is not null && ex is not OperationCanceledException)
         {
-            notices.Add(Trf($"没能准备好对游戏目录的读写，所以暂时不能应用或还原 mod，游戏目录没有被改动：{ex.Message}"));
+            notices.Add(Trf($"没能准备好对游戏目录的读写，所以暂时不能应用或还原 Mod，游戏目录没有被改动：{ex.Message}"));
         }
     }
 
@@ -260,7 +260,7 @@ public sealed partial class ModManager(
             _recoveryError = null;
             if (result is null) return;
             op.Mutated = true;
-            op.Notices.Add(Tr("上一次改动游戏目录时程序被意外中断，现在已经自动处理。请看一下列表里哪些 mod 还没有应用。"));
+            op.Notices.Add(Tr("上一次改动游戏目录时程序被意外中断，现在已经自动处理。请看一下列表里哪些 Mod 还没有应用。"));
             op.Notices.AddRange(result.Warnings);
         }
         catch (OperationCanceledException) { throw; }
@@ -271,7 +271,7 @@ public sealed partial class ModManager(
     }
 
     private string RecoveryMessage => _recoveryWaitsForVortex is not null
-        ? Tr("上一次改动游戏目录时程序被意外中断，还没有处理完，而 Vortex 装的 mod 还在游戏里。管理器先不动游戏目录里的任何文件。请先在 Vortex 里清除部署（Purge），再点“刷新”，会接着处理。")
+        ? Tr("上一次改动游戏目录时程序被意外中断，还没有处理完，而 Vortex 装的 Mod 还在游戏里。管理器先不动游戏目录里的任何文件。请先在 Vortex 里清除部署（Purge），再点“刷新”，会接着处理。")
         : _recoveryWaits
         ? Tr("上一次改动游戏目录时程序被意外中断，还没有处理完，而游戏现在正在运行。为了不影响正在运行的游戏，管理器先不动游戏目录里的任何文件。请先退出游戏，再点“刷新”。")
         : Trf($"现在还不能改动游戏目录，因为启动时的检查没有完成：{_recoveryError?.TrimEnd('。', '.')}。处理好之后点“刷新”。");
@@ -301,7 +301,7 @@ public sealed partial class ModManager(
         if (!VortexRecords.Lock(VortexRecords.In(environment), store.Settings)) return;
         // Nothing was changed, but the window has to learn of it.
         op.Mutated = true;
-        throw new ManagerException(Trf($"Vortex 装的 mod 还在游戏里，现在不能{action}。游戏目录没有被改动。请先在 Vortex 里清除部署（Purge）再试。"));
+        throw new ManagerException(Trf($"Vortex 装的 Mod 还在游戏里，现在不能{action}。游戏目录没有被改动。请先在 Vortex 里清除部署（Purge）再试。"));
     }
 
     private void RequireNotRunning(string action)

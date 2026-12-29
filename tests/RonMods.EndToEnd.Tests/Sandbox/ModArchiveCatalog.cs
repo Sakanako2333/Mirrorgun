@@ -24,7 +24,7 @@ internal static class ModArchiveCatalog
         ]));
 
         a = new Builder("flashlight-v2", seed);
-        list.Add(new("flashlight-v2", "Better Flashlight-1235-1-1-1798100000.zip", "上一个 mod 的新版本：主 pak 同名同大小但内容不同，少了一个 pak，多了一个 pak",
+        list.Add(new("flashlight-v2", "Better Flashlight-1235-1-1-1798100000.zip", "上一个 Mod 的新版本：主 pak 同名同大小但内容不同，少了一个 pak，多了一个 pak",
         [
             // Same name, same size, same asset list as version 1: only the bytes differ.
             a.Pak("pakchunk99-Mods_BetterFlashlight_P.pak", RootMount, [FlashlightAsset, "ReadyOrNot/Content/ReadyOrNot/Blueprints/Items/Flashlight/T_Beam.uasset"], exactSize: 900),
@@ -128,7 +128,7 @@ internal static class ModArchiveCatalog
         ]));
 
         a = new Builder("ue4ss", seed);
-        list.Add(new("ue4ss", "Free Camera-8058-1-0-1789000000.zip", "脚本 mod，自带一份版本不明的 UE4SS（没有 BPModLoaderMod）：可以勾选同时使用它自带的 UE4SS",
+        list.Add(new("ue4ss", "Free Camera-8058-1-0-1789000000.zip", "脚本 Mod，自带一份版本不明的 UE4SS（没有 BPModLoaderMod）：可以勾选同时使用它自带的 UE4SS",
         [
             a.Script("ReadyOrNot/Binaries/Win64/ue4ss/Mods/FreeCam/Scripts/main.lua"),
             a.Script("ReadyOrNot/Binaries/Win64/ue4ss/Mods/FreeCam/enabled.txt"),
@@ -145,7 +145,7 @@ internal static class ModArchiveCatalog
         ]));
 
         a = new Builder("scripts", seed);
-        list.Add(new("scripts", "Weapons Free-9011-1-0-1789100000.zip", "只有脚本，压缩包里只有 mod 文件夹；config.lua 是给玩家改的",
+        list.Add(new("scripts", "Weapons Free-9011-1-0-1789100000.zip", "只有脚本，压缩包里只有 Mod 文件夹；config.lua 是给玩家改的",
         [
             a.Script("WeaponsFree/Scripts/main.lua"),
             a.Script("WeaponsFree/Scripts/config.lua"),
@@ -154,7 +154,7 @@ internal static class ModArchiveCatalog
         ]));
 
         a = new Builder("scripts-rival", seed);
-        list.Add(new("scripts-rival", "Weapons Free Reloaded-9012-1-0-1789200000.zip", "另一个 mod，脚本文件夹也叫 WeaponsFree，按旧目录打包",
+        list.Add(new("scripts-rival", "Weapons Free Reloaded-9012-1-0-1789200000.zip", "另一个 Mod，脚本文件夹也叫 WeaponsFree，按旧目录打包",
         [
             a.Script("ReadyOrNot/Binaries/Win64/Mods/WeaponsFree/Scripts/main.lua"),
             a.Script("ReadyOrNot/Binaries/Win64/Mods/WeaponsFree/Scripts/config.lua"),
@@ -174,7 +174,7 @@ internal static class ModArchiveCatalog
         ]));
 
         a = new Builder("mixed-v2", seed);
-        list.Add(new("mixed-v2", "Tactical Menu-9013-2-0-1789400000.zip", "上一个 mod 的新版本：脚本都变了，少了 TacMenu.ini，多了 extra.lua",
+        list.Add(new("mixed-v2", "Tactical Menu-9013-2-0-1789400000.zip", "上一个 Mod 的新版本：脚本都变了，少了 TacMenu.ini，多了 extra.lua",
         [
             a.Script("ReadyOrNot/Binaries/Win64/ue4ss/Mods/TacMenu/Scripts/main.lua"),
             a.Script("ReadyOrNot/Binaries/Win64/ue4ss/Mods/TacMenu/Scripts/config.lua"),

@@ -169,7 +169,7 @@ internal sealed partial class Planner
         foreach (var mod in _deleted.GroupBy(d => d.Mod))
             _plan.Warnings.Add(Trf($"“{mod.Key}”更新后用的是作者新版的设置，你改过的已经删掉：{Names(mod.Select(d => $"{d.Folder}/{d.Path}"))}。"));
         foreach (var mod in _putAway.GroupBy(d => (d.Mod, d.Folder)))
-            _plan.Warnings.Add(Trf($"“{mod.Key.Mod}”更新后，这些文件没有删除，收在 {Path.Combine(_playerRoot, mod.Key.Folder)}：{Names(mod.Select(d => d.Path))}。它们可能是你自己放的，也可能是 mod 生成的；不需要的话，可以在“设置”里清除。"));
+            _plan.Warnings.Add(Trf($"“{mod.Key.Mod}”更新后，这些文件没有删除，收在 {Path.Combine(_playerRoot, mod.Key.Folder)}：{Names(mod.Select(d => d.Path))}。它们可能是你自己放的，也可能是 Mod 生成的；不需要的话，可以在“设置”里清除。"));
     }
 
     // ---------- for the windows that say what will go ----------

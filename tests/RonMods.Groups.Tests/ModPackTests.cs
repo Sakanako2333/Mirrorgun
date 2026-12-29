@@ -309,7 +309,7 @@ public sealed class ModPackTests : IDisposable
         content ??= [1, 2, 3];
         var json = JsonNode.Parse("""
             {"format":"ronmods-pack","formatVersion":1,"groupName":"组","createdAt":"2026-12-01T00:00:00+00:00",
-             "mods":[{"name":"mod","files":[{"path":"a.pak","kind":"Pak","targetRoot":"Game","target":"ReadyOrNot/Content/Paks/~mods/a.pak","size":3}]}]}
+             "mods":[{"name":"Mod","files":[{"path":"a.pak","kind":"Pak","targetRoot":"Game","target":"ReadyOrNot/Content/Paks/~mods/a.pak","size":3}]}]}
             """)!;
         json["mods"]![0]!["files"]![0]!["size"] = content.Length;
         manifest?.Invoke(json);
@@ -483,7 +483,7 @@ public sealed class ModPackTests : IDisposable
     [Fact]
     public async Task Absurd_counts_and_sizes_are_refused()
     {
-        await AssertRefused("mod 数量过多", json =>
+        await AssertRefused("Mod 数量过多", json =>
         {
             var mods = json["mods"]!.AsArray();
             for (var i = 0; i < PackFormat.MaxMods; i++) mods.Add(mods[0]!.DeepClone());
@@ -499,7 +499,7 @@ public sealed class ModPackTests : IDisposable
         await AssertRefused("更新版本", json => { json["formatVersion"] = PackFormat.Version + 1; json["mods"] = "something else"; });
         await AssertRefused("版本信息", json => json["formatVersion"] = "1");
         await AssertRefused("不是本软件", json => json["format"] = "other");
-        await AssertRefused("没有 mod", json => json["mods"] = new JsonArray());
+        await AssertRefused("没有 Mod", json => json["mods"] = new JsonArray());
         await AssertRefused("不完整", json => json["mods"]![0] = null);
         await AssertRefused("没有名称", json => json["mods"]![0]!["name"] = " \u202E ");
         await AssertRefused("没有分组名称", json => json["groupName"] = null);

@@ -57,7 +57,7 @@ internal static class Samples
         var pak = Simple().Files[0];
         return Analysis("Immersive Comms", "0.4", "Immersive Comms (BETA)-9165-0-4-1796505534.zip", optional ? [.. dll, pak] : dll,
             optional ? [new VariantGroup("g1", "选择可选的部分", SelectionMode.AnyNumber, [new VariantOption("g1.o1", "Radio", [.. dll.Select(f => f.SourcePath)], false)])] : null,
-            issues: [Issue(IssueSeverity.Warning, IssueCode.ContainsCode, "这个 mod 会把 version.dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。请只使用你信任的来源。", dll[0].SourcePath)]);
+            issues: [Issue(IssueSeverity.Warning, IssueCode.ContainsCode, "这个 Mod 会把 version.dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。请只使用你信任的来源。", dll[0].SourcePath)]);
     }
 
     /// <summary>Nothing to decide: three paks, one bank and a readme.</summary>
@@ -171,7 +171,7 @@ internal static class Samples
     issues:
     [
         Issue(IssueSeverity.Info, IssueCode.ContainsConfig, "Engine.ini 是配置文件，不会自动改动你的游戏设置。需要的话可以按作者的说明手动修改。", "Config/Engine.ini"),
-        Issue(IssueSeverity.Warning, IssueCode.MayNeedExactUe4ss, "这个 mod 有 dll，可能只能配作者指定的 UE4SS 版本，请看 mod 页面上的说明。", "ue4ss/Mods/AITweaks/Scripts/main.lua"),
+        Issue(IssueSeverity.Warning, IssueCode.MayNeedExactUe4ss, "这个 Mod 有 dll，可能只能配作者指定的 UE4SS 版本，请看 Mod 页面上的说明。", "ue4ss/Mods/AITweaks/Scripts/main.lua"),
         Issue(IssueSeverity.Info, IssueCode.ContainsCode, SamplesUe4ss.CodeSentence),
         Issue(IssueSeverity.Info, IssueCode.ContainsExecutable, "install.bat 不会被运行，也不会被安装。", "install.bat"),
         Issue(IssueSeverity.Warning, IssueCode.ContainsPlayerSave, "压缩包里有游戏存档 MetaGameProfile.sav。为了不覆盖你的进度，它不会被安装。", "Save/MetaGameProfile.sav"),
@@ -188,7 +188,7 @@ internal static class Samples
     issues:
     [
         Issue(IssueSeverity.Warning, IssueCode.UnknownFiles, "有 2 个文件无法识别，不会被安装。", "pakchunk99-Mods_Station_P.ucas", "pakchunk99-Mods_Station_P.utoc"),
-        Issue(IssueSeverity.Blocking, IssueCode.ContainsIoStore, "这个 mod 是 IoStore 格式（.ucas / .utoc），本工具还不能安装这种格式，装了也不会生效。没有文件被导入。",
+        Issue(IssueSeverity.Blocking, IssueCode.ContainsIoStore, "这个 Mod 是 IoStore 格式（.ucas / .utoc），本工具还不能安装这种格式，装了也不会生效。没有文件被导入。",
             "pakchunk99-Mods_Station_P.ucas", "pakchunk99-Mods_Station_P.utoc"),
     ]);
 
@@ -353,19 +353,19 @@ internal static class Samples
     public static FullResetPlan ResetPlan() => new(37,
         ["ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", "ReadyOrNot/Content/Paks/~mods/some folder with a long name/", "ReadyOrNot/Binaries/Win64/dxgi.dll", "ReadyOrNot/Binaries/Win64/ue4ss/"],
         ["ReadyOrNot/Content/Paks/pakchunk0-WindowsNoEditor.pak", "ReadyOrNot/Content/FMOD/Desktop/SFX_Weapons.bank"],
-        ["游戏内置 mod.io 的 mod 由游戏自己管理，要在游戏里取消订阅。"]);
+        ["游戏内置 mod.io 的 Mod 由游戏自己管理，要在游戏里取消订阅。"]);
 
     // ---------- environment ----------
 
     public static EnvironmentReport Environment() => new(
     [
         new EnvironmentFinding(EnvironmentFindingKind.LooseVoiceFolder, IssueSeverity.Info, "语音文件夹里有手动放的文件，本工具不会改动它们。", [@"D:\SteamLibrary\steamapps\common\Ready Or Not\ReadyOrNot\Content\VO_MOD\TOC"]),
-        new EnvironmentFinding(EnvironmentFindingKind.ForeignPak, IssueSeverity.Warning, "游戏里有 2 个不是由本工具安装的 pak。它们会照常加载，可能和这里的 mod 冲突。本工具不会改动它们。",
+        new EnvironmentFinding(EnvironmentFindingKind.ForeignPak, IssueSeverity.Warning, "游戏里有 2 个不是由本工具安装的 pak。它们会照常加载，可能和这里的 Mod 冲突。本工具不会改动它们。",
         [
             @"D:\SteamLibrary\steamapps\common\Ready Or Not\ReadyOrNot\Content\Paks\pakchunk99-Mods_OldRecoil_P.pak",
             @"D:\SteamLibrary\steamapps\common\Ready Or Not\ReadyOrNot\Content\Paks\~mods\some folder with a long name\pakchunk99999-Mods_Another_Extremely_Long_File_Name_P.pak",
         ]),
-        new EnvironmentFinding(EnvironmentFindingKind.MissingFolder, IssueSeverity.Blocking, "找不到游戏的 Paks 文件夹，现在不能应用 mod。请在 Steam 里验证游戏文件的完整性。", []),
+        new EnvironmentFinding(EnvironmentFindingKind.MissingFolder, IssueSeverity.Blocking, "找不到游戏的 Paks 文件夹，现在不能应用 Mod。请在 Steam 里验证游戏文件的完整性。", []),
     ], []);
 
     // ---------- small pieces ----------

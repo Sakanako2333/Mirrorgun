@@ -70,8 +70,8 @@ internal static partial class HealthSuspects
     {
         { Status: UpdateStatus.UpdateAvailable, Candidate: { } file } => Trf($"Nexus 上有新版 {file.Version ?? file.Name}，先换成新版。还是不行，就停用它，点“应用”，再玩一次看看。"),
         { Status: UpdateStatus.UpToDate, Current: not null } => Tr("Nexus 上现在没有更新的版本。可以先停用它，点“应用”，再玩一次看看，等作者更新。"),
-        _ when mod.Source.NexusModId is not null => Tr("到它的 Nexus 页面看看有没有新版，页面上有没有写要先装别的 mod。还是不行，就停用它，点“应用”，再玩一次看看。"),
-        _ => Tr("到下载它的页面看看有没有新版，页面上有没有写要先装别的 mod。还是不行，就停用它，点“应用”，再玩一次看看。"),
+        _ when mod.Source.NexusModId is not null => Tr("到它的 Nexus 页面看看有没有新版，页面上有没有写要先装别的 Mod。还是不行，就停用它，点“应用”，再玩一次看看。"),
+        _ => Tr("到下载它的页面看看有没有新版，页面上有没有写要先装别的 Mod。还是不行，就停用它，点“应用”，再玩一次看看。"),
     };
 
     private static string Reimport(HealthFacts facts, ModPackage mod) => Language.Append(Tr("重新下载它的压缩包，再导入一次，点“应用”。"), Update(facts, mod));
@@ -86,7 +86,7 @@ internal static partial class HealthSuspects
     /// <summary>First match counts. A new kind of error is one more line here.</summary>
     private static readonly Rule[] ScriptRules =
     [
-        new(new(@"module '(?<name>[^']+)' not found"), m => Trf($"它的脚本找不到要用的文件“{m.Groups["name"].Value}”，可能没有装全，或者还需要另一个 mod。"), Reimport),
+        new(new(@"module '(?<name>[^']+)' not found"), m => Trf($"它的脚本找不到要用的文件“{m.Groups["name"].Value}”，可能没有装全，或者还需要另一个 Mod。"), Reimport),
         new(new(@"unexpected symbol|unfinished (?:string|long)|malformed number|'[^']+' expected|<\w+> expected|expected near|LUA_ERRSYNTAX"),
             _ => Tr("它的脚本有一处读不懂，整个文件都不会运行。文件可能坏了，或者被改错了。"),
             (facts, mod) => Language.Append(Tr("如果你改过它的脚本或设置，先检查改的地方。"), Reimport(facts, mod))),
@@ -96,7 +96,7 @@ internal static partial class HealthSuspects
         new(new(@"no UFunction with the specified name", RegexOptions.IgnoreCase),
             _ => Tr("它的脚本要用的游戏功能没有找到，多半是游戏更新后改了名，它没有跟上。"), Update),
         new(new(@"attempt to (?:index|call|compare|concatenate|get length of|perform arithmetic on) .*\bnil\b"),
-            _ => Tr("它的脚本要用的东西现在不存在。多半是游戏更新后它没有跟上，也可能缺了它需要的另一个 mod。"), Update),
+            _ => Tr("它的脚本要用的东西现在不存在。多半是游戏更新后它没有跟上，也可能缺了它需要的另一个 Mod。"), Update),
         new(new(@"not enough memory|stack overflow"), _ => Tr("它的脚本把内存用完了，多半是脚本自己的错误。"), Update),
         new(new(@"attempt to \w+|bad argument #|expected, got "), _ => Tr("它的脚本运行到一半出错，后面的部分没有执行。"), Update),
         new(new(@"."), _ => Tr("它的脚本报了错，但认不出是什么问题。"), Update),
@@ -143,7 +143,7 @@ internal static partial class HealthSuspects
             var lines = group.Select(f => f.Line).ToArray();
             var evidence = Trf($"上次运行（{HealthCheck.When(log.At)}）的 ronbank 日志里，它有 {lines.Length} 个声音文件没有加载。");
             var (problem, advice) = lines.Any(l => SameSound().IsMatch(l))
-                ? (Tr("它的声音和已经加载的另一份声音重复，所以没有加载，不会响。"), Tr("看看是不是还启用了改同一把枪或同一个声音的 mod，只留一个，点“应用”，再玩一次。"))
+                ? (Tr("它的声音和已经加载的另一份声音重复，所以没有加载，不会响。"), Tr("看看是不是还启用了改同一把枪或同一个声音的 Mod，只留一个，点“应用”，再玩一次。"))
                 : lines.Any(l => BadBank().IsMatch(l))
                 ? (Tr("它的声音文件读不出来，可能坏了。"), Reimport(facts, mod))
                 : (Tr("它的声音文件没有加载成功，但认不出是什么原因。"), Update(facts, mod));
@@ -200,12 +200,12 @@ internal static partial class HealthSuspects
             // First, because the text about video memory also contains "out of ... memory".
             if (Graphics().IsMatch(crash.Message))
             {
-                AddOther(Tr("显卡"), SuspectConfidence.Likely, Tr("显卡停止响应，或者显存不够了。不一定和 mod 有关。"), Tr("先更新显卡驱动，把游戏画质调低一些，关掉显卡超频。还是这样，再停用高清贴图之类占显存的 mod 试试。"));
+                AddOther(Tr("显卡"), SuspectConfidence.Likely, Tr("显卡停止响应，或者显存不够了。不一定和 Mod 有关。"), Tr("先更新显卡驱动，把游戏画质调低一些，关掉显卡超频。还是这样，再停用高清贴图之类占显存的 Mod 试试。"));
                 return;
             }
             if (crash.OutOfMemory || Memory().IsMatch(crash.Message))
             {
-                AddOther(Tr("内存不足"), SuspectConfidence.Likely, Tr("游戏说内存不够用了。不一定和 mod 有关。"), Tr("先关掉别的占内存的程序，把 Windows 的虚拟内存设成自动管理。还是这样，再停用一些大的 mod 试试。"));
+                AddOther(Tr("内存不足"), SuspectConfidence.Likely, Tr("游戏说内存不够用了。不一定和 Mod 有关。"), Tr("先关掉别的占内存的程序，把 Windows 的虚拟内存设成自动管理。还是这样，再停用一些大的 Mod 试试。"));
                 return;
             }
             if (BadFile().IsMatch(crash.Message))
@@ -218,7 +218,7 @@ internal static partial class HealthSuspects
                 }
                 else
                 {
-                    AddOther(Tr("游戏或 mod 的文件"), SuspectConfidence.Possible, Tr("游戏说有文件坏了，但没有写明是哪个 mod 的。"), Tr("先在 Steam 里验证游戏文件。还是这样，就重新导入最近加的 pak。"));
+                    AddOther(Tr("游戏或 Mod 的文件"), SuspectConfidence.Possible, Tr("游戏说有文件坏了，但没有写明是哪个 Mod 的。"), Tr("先在 Steam 里验证游戏文件。还是这样，就重新导入最近加的 pak。"));
                 }
                 return;
             }
@@ -229,14 +229,14 @@ internal static partial class HealthSuspects
         if (AddKeptLog(facts, crash, inner, found) || ranAgain) return;
         if (inner.Length > 0 && GraphicsDriver().IsMatch(inner[0]))
         {
-            AddOther(Tr("显卡驱动"), SuspectConfidence.Possible, Tr("闪退发生在显卡驱动里，可能是驱动的问题。不一定和 mod 有关。"), Tr("先更新显卡驱动；刚更新过的话，换回上一个版本试试。"));
+            AddOther(Tr("显卡驱动"), SuspectConfidence.Possible, Tr("闪退发生在显卡驱动里，可能是驱动的问题。不一定和 Mod 有关。"), Tr("先更新显卡驱动；刚更新过的话，换回上一个版本试试。"));
             return;
         }
         // UE4SS hangs on every frame of the game, so one frame of it further out is in nearly every crash and means nothing.
         if (inner.Count(f => f.Equals("UE4SS", StringComparison.OrdinalIgnoreCase)) >= 2)
         {
             if (facts.State.Ue4ss.Game.Owner != Ue4ssOwner.None)
-                AddOther(Tr("UE4SS 或某个脚本 mod"), SuspectConfidence.Possible, Tr("闪退时 UE4SS 正在工作，可能和某个脚本类 mod 有关，但看不出是哪一个。"), Tr("先停用全部脚本类 mod，点“应用”，再玩一次。不再闪退，就一个一个启用，找出是哪个。"));
+                AddOther(Tr("UE4SS 或某个脚本 Mod"), SuspectConfidence.Possible, Tr("闪退时 UE4SS 正在工作，可能和某个脚本类 Mod 有关，但看不出是哪一个。"), Tr("先停用全部脚本类 Mod，点“应用”，再玩一次。不再闪退，就一个一个启用，找出是哪个。"));
             return;
         }
         AddByTime(facts, crashes, inner, lines, found);

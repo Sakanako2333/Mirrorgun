@@ -138,7 +138,7 @@ public sealed partial class MainViewModel
     {
         if (State is not { Profiles.Count: > 1 } state) return;
         var profile = state.ActiveProfile;
-        var message = Trf($"删除方案“{profile.Name}”？\n只删除这个方案记下的启用状态和顺序，mod 文件都保留。删除后会切换到另一个方案。");
+        var message = Trf($"删除方案“{profile.Name}”？\n只删除这个方案记下的启用状态和顺序，Mod 文件都保留。删除后会切换到另一个方案。");
         if (!await _shell.ConfirmAsync(Tr("删除方案"), message, Tr("删除"), destructive: true)) return;
         await GuardAsync(Tr("没有删除成功"), () => _manager.DeleteProfileAsync(profile.Id));
     });
@@ -147,8 +147,8 @@ public sealed partial class MainViewModel
     private Task AdoptLibraryAsync() => ExclusiveAsync(async () =>
     {
         if (State is not { OtherLibraryFound: true } state) return;
-        var message = Trf($"以后使用 {state.LibraryRoot} 里现在的 mod 库？\n列表里原来的 mod 如果不在这个库里，会显示找不到文件。原来那块硬盘上的文件不会动。");
-        if (!await _shell.ConfirmAsync(Tr("改用这个 mod 库"), message, Tr("改用"), destructive: false)) return;
+        var message = Trf($"以后使用 {state.LibraryRoot} 里现在的 Mod 库？\n列表里原来的 Mod 如果不在这个库里，会显示找不到文件。原来那块硬盘上的文件不会动。");
+        if (!await _shell.ConfirmAsync(Tr("改用这个 Mod 库"), message, Tr("改用"), destructive: false)) return;
         await GuardAsync(Tr("没有改成"), () => _manager.AdoptLibraryAsync());
     });
 
@@ -211,14 +211,14 @@ public sealed partial class MainViewModel
         var lost = state.Preview.Drifted.Where(d => d is { FixedByApply: false, Kind: not DriftKind.Changed }).Select(d => d.Target.RelativePath.Replace('/', '\\')).ToList();
         if (lost.Count > 0)
         {
-            Add($"backup|{string.Join('|', lost)}", Trf($"有 {Texts.Count(lost.Count)} 个游戏原文件的备份不见了，移除 mod 时放不回去。需要原文件时，在 Steam 里右键游戏，选“属性 → 已安装文件 → 验证游戏文件的完整性”。"),
+            Add($"backup|{string.Join('|', lost)}", Trf($"有 {Texts.Count(lost.Count)} 个游戏原文件的备份不见了，移除 Mod 时放不回去。需要原文件时，在 Steam 里右键游戏，选“属性 → 已安装文件 → 验证游戏文件的完整性”。"),
                 false, NoticeAction.LostBackup, lost);
         }
         var drifted = state.Preview.Drifted.Where(d => d.FixedByApply).Select(d => $"{d.Kind} {d.Target.RelativePath}").Order(StringComparer.Ordinal).ToList();
         if (drifted.Count > 0)
             Add($"drift|{string.Join('|', drifted)}", Trf($"有 {Texts.Count(drifted.Count)} 个已经装进游戏的文件被改动或删除了，可能是 Steam 更新或验证了游戏。{(state.Preview.HasChanges ? Tr("应用后会重新写入。") : Tr("应用后会更新记录。"))}"), false, NoticeAction.Preview);
         if (state.Conflicts.Unreadable.Count > 0)
-            Add($"unreadable|{string.Join('|', state.Conflicts.Unreadable.Select(p => p.FilePath).Order(StringComparer.Ordinal))}", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 mod 有没有冲突查不出来。"), false, NoticeAction.None);
+            Add($"unreadable|{string.Join('|', state.Conflicts.Unreadable.Select(p => p.FilePath).Order(StringComparer.Ordinal))}", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 Mod 有没有冲突查不出来。"), false, NoticeAction.None);
 
         ForgetSettledNotices(state);
         var news = wanted.Any(n => n.Urgent && Notices.All(old => old.Key != n.Key));
@@ -267,9 +267,9 @@ public sealed partial class MainViewModel
             NoticeAction.Environment => [new NoticeLink(Tr("查看"), Tr("看看在游戏目录里发现了什么"), OpenEnvironmentCommand)],
             NoticeAction.Preview => [new NoticeLink(Tr("查看"), Tr("看看应用时会改动哪些文件"), ReviewPendingCommand)],
             NoticeAction.Download => [.. (downloads ?? []).Select(DownloadLink)],
-            NoticeAction.TakeOver => [new NoticeLink(Tr("由管理器接管…"), Tr("把游戏里现在的 UE4SS 移到一边，换成 mod 库里的那份"), TakeOverUe4ssCommand)],
-            NoticeAction.OtherLibrary => [new NoticeLink(Tr("改用这个库…"), Tr("以后就用现在这个文件夹里的 mod 库"), AdoptLibraryCommand)],
-            NoticeAction.Blocked => [new NoticeLink(Tr("查看"), Tr("在列表里只看还没有装进游戏的 mod"), ShowBlockedCommand)],
+            NoticeAction.TakeOver => [new NoticeLink(Tr("由管理器接管…"), Tr("把游戏里现在的 UE4SS 移到一边，换成 Mod 库里的那份"), TakeOverUe4ssCommand)],
+            NoticeAction.OtherLibrary => [new NoticeLink(Tr("改用这个库…"), Tr("以后就用现在这个文件夹里的 Mod 库"), AdoptLibraryCommand)],
+            NoticeAction.Blocked => [new NoticeLink(Tr("查看"), Tr("在列表里只看还没有装进游戏的 Mod"), ShowBlockedCommand)],
             NoticeAction.GameFiles =>
             [
                 showFiles,

@@ -52,9 +52,9 @@ public sealed partial class InlineMessage : ObservableObject
 /// <summary>Every change is saved at once through the manager; a failure is shown inline and the old value stays.</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
-    public static string RestoreTitle => Tr("移除所有 mod");
+    public static string RestoreTitle => Tr("移除所有 Mod");
     public static string RestoreMessage =>
-        Tr("要移除所有 mod 吗？\n\n所有 mod 会从游戏里移除，被替换的游戏原文件会放回原位。mod 库保留。\n之后会切换到空方案“") + IModManager.VanillaProfileName + Tr("”（名字被占用时叫“") + IModManager.VanillaProfileName + Tr(" 2”），原来的方案不变，切回去就能重新启用。");
+        Tr("要移除所有 Mod 吗？\n\n所有 Mod 会从游戏里移除，被替换的游戏原文件会放回原位。Mod 库保留。\n之后会切换到空方案“") + IModManager.VanillaProfileName + Tr("”（名字被占用时叫“") + IModManager.VanillaProfileName + Tr(" 2”），原来的方案不变，切回去就能重新启用。");
 
     private readonly IModManager _manager;
     private readonly ISettingsHost _host;
@@ -194,14 +194,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private Task ChangeLibraryAsync() => RunAsync(LibraryMessage, async () =>
     {
-        var folder = await _host.PickFolderAsync(Tr("选择 mod 库文件夹"), LibraryFolder);
+        var folder = await _host.PickFolderAsync(Tr("选择 Mod 库文件夹"), LibraryFolder);
         if (folder is null || _manager.State is null) return;
         await SaveAsync(s => s with { LibraryRoot = folder });
         Load();
         // The library never mixes with other things: in a folder that is in use it gets a folder of its own.
         LibraryMessage.Set(Tone.Success, SameFolder(folder, LibraryFolder)
-            ? Tr("已更改 mod 库文件夹。")
-            : Trf($"已更改。mod 库放在你选的文件夹里面单独的一个文件夹：\n{LibraryFolder}"));
+            ? Tr("已更改 Mod 库文件夹。")
+            : Trf($"已更改。Mod 库放在你选的文件夹里面单独的一个文件夹：\n{LibraryFolder}"));
     });
 
     [RelayCommand(CanExecute = nameof(CanOpenLibrary))]
@@ -324,11 +324,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             var profile = _manager.State?.ActiveProfile.Name ?? string.Empty;
             var news = _manager.State?.Notices.Where(n => !noticesBefore.Contains(n) && !n.Contains(Trf($"方案“{profile}”"))).ToList() ?? [];
             var switched = profile.StartsWith(IModManager.VanillaProfileName, StringComparison.Ordinal)
-                ? Trf($"现在用的是方案“{profile}”，切回原来的方案就能重新启用 mod。") : string.Empty;
-            var done = Trf($"已完成：mod 已经从游戏里移除，游戏原文件已经放回，mod 库没有变化。{switched}");
+                ? Trf($"现在用的是方案“{profile}”，切回原来的方案就能重新启用 Mod。") : string.Empty;
+            var done = Trf($"已完成：Mod 已经从游戏里移除，游戏原文件已经放回，Mod 库没有变化。{switched}");
             if (_manager.State is { KeptInGame.Count: > 0 }) RestoreResult.Set(Tone.Warning, Trf($"能取出的都已经从游戏里取出，有的移不走：\n{string.Join("\n", news)}"));
             else if (news.Count == 0) RestoreResult.Set(Tone.Success, done);
-            else RestoreResult.Set(Tone.Warning, Trf($"mod 已经移除，但有需要留意的情况：\n{string.Join("\n", news)}"));
+            else RestoreResult.Set(Tone.Warning, Trf($"Mod 已经移除，但有需要留意的情况：\n{string.Join("\n", news)}"));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {

@@ -75,7 +75,7 @@ internal static class ZipLayout
         Line();
         Line($"mod：{name}"); // zh only
         if (version is not null) Line($"版本：{version}"); // zh only
-        if (language is not null) Line($"语言：只有{LanguageName(language).Chinese}，原来的 mod 还有别的语言"); // zh only
+        if (language is not null) Line($"语言：只有{LanguageName(language).Chinese}，原来的 Mod 还有别的语言"); // zh only
         Line();
         Line("怎么安装"); // zh only
         Line($"{++step}. 先关闭游戏。"); // zh only
@@ -89,9 +89,9 @@ internal static class ZipLayout
         {
             Line();
             Line("注意"); // zh only
-            if (isPatch) Line("- 这是补丁，要和它对应的原 mod 一起安装，单独装没有用。"); // zh only
+            if (isPatch) Line("- 这是补丁，要和它对应的原 Mod 一起安装，单独装没有用。"); // zh only
             if (ue4ss) Line($"- 需要先安装 UE4SS（GitHub 最新版），这个 zip 里没有：{Ue4ssPaths.DownloadPage}"); // zh only
-            if (settings) Line($"- 里面的 {Ue4ssSettings.FileName} 是作者给这个 mod 配的 UE4SS 设置。手动安装时要先装 UE4SS，再解压这个 zip，让它替换原来的；想换回来，请先备份原来的那份。"); // zh only
+            if (settings) Line($"- 里面的 {Ue4ssSettings.FileName} 是作者给这个 Mod 配的 UE4SS 设置。手动安装时要先装 UE4SS，再解压这个 zip，让它替换原来的；想换回来，请先备份原来的那份。"); // zh only
             if (ronbank) Line($"- 需要安装 ronbank 才有声音，这个 zip 里没有：{RonbankPaths.DownloadPage}"); // zh only
             if (reshade) Line($"- 需要安装 ReShade 才有画面效果，这个 zip 里没有：{ReShadePaths.DownloadPage}"); // zh only
             if (preset) Line($"- 装好后进游戏按 Home 打开 ReShade，在最上面选 {PresetFolder} 里的预设。提示缺少着色器（.fx 文件）时，按作者的说明补上；其余效果照常。"); // zh only

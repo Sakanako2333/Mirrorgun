@@ -64,11 +64,11 @@ public sealed partial class ModManager
 
     private NexusLink ParseAddress(string? address) =>
         (string.IsNullOrWhiteSpace(address) ? null : nexus.ParseLink(address.Trim()))
-        ?? throw new ManagerException(Tr("这不是 Ready or Not 的 Nexus mod 地址，什么都没有改动。请从浏览器复制 mod 页面的完整地址，例如 https://www.nexusmods.com/readyornot/mods/123。"));
+        ?? throw new ManagerException(Tr("这不是 Ready or Not 的 Nexus Mod 地址，什么都没有改动。请从浏览器复制 Mod 页面的完整地址，例如 https://www.nexusmods.com/readyornot/mods/123。"));
 
     private async Task<NexusMod> ReadPage(int modId, CancellationToken ct) =>
         await nexus.GetModAsync(modId, ct).ConfigureAwait(false)
-        ?? throw new ManagerException(Tr("Nexus 上没有这个 mod 页面，什么都没有改动。请检查地址有没有复制完整。"));
+        ?? throw new ManagerException(Tr("Nexus 上没有这个 Mod 页面，什么都没有改动。请检查地址有没有复制完整。"));
 
     public async Task<NexusLookup> LookupNexusAsync(string address, CancellationToken ct)
     {

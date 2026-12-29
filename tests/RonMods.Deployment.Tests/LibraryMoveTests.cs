@@ -91,7 +91,7 @@ public class LibraryMoveTests
             moved = box.Snapshot();
             rest = Rest(box, there);
         }
-        Assert.Contains("mod 库搬到了别的位置", (await Assert.ThrowsAsync<DeploymentException>(() => run)).Message);
+        Assert.Contains("Mod 库搬到了别的位置", (await Assert.ThrowsAsync<DeploymentException>(() => run)).Message);
         Assert.Equal(moved, box.Snapshot());
         Assert.False(Directory.Exists(box.Library));
         Assert.Contains("stock weapons bank", rest);
@@ -126,7 +126,7 @@ public class LibraryMoveTests
         var there = Move(box, new DeploymentEngineFactory(box.State, fs) { MaxPathLength = box.MaxPath, LockWaitMs = 0 });
         Assert.True(File.Exists(held));
         Assert.True(Factory(box).LibraryLeft(home));
-        Assert.Contains("mod 库搬到了别的位置", (await Assert.ThrowsAsync<DeploymentException>(() => stale.RestoreAllAsync(null, Ct))).Message);
+        Assert.Contains("Mod 库搬到了别的位置", (await Assert.ThrowsAsync<DeploymentException>(() => stale.RestoreAllAsync(null, Ct))).Message);
         await Factory(box).Create(box.Install, there).RestoreAllAsync(null, Ct);
         Assert.Equal("stock weapons bank", File.ReadAllText(box.G(WeaponsBank)));
 

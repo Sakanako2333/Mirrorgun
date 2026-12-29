@@ -75,11 +75,11 @@ public sealed partial class ModManager
         if (missing.Length == 0) return [.. issues];
 
         var names = string.Join(Tr("、"), missing.Take(MaxShadersNamed)) + (missing.Length > MaxShadersNamed ? Tr(" 等") : string.Empty);
-        var message = Trf($"预设用到的着色器有 {missing.Length} 个找不到，压缩包、启用的 mod 和游戏里都没有：{names}。这几个效果不会显示，其余效果照常。请看作者的说明，把缺的着色器也装上。");
+        var message = Trf($"预设用到的着色器有 {missing.Length} 个找不到，压缩包、启用的 Mod 和游戏里都没有：{names}。这几个效果不会显示，其余效果照常。请看作者的说明，把缺的着色器也装上。");
         var having = others.Where(m => !enabled.Contains(m.Id)).Select(m => (Mod: m, Has: ShadersOf([m]).Intersect(missing, StringComparer.OrdinalIgnoreCase).ToArray()))
             .Where(x => x.Has.Length > 0).OrderByDescending(x => x.Has.Length).Take(MaxModsNamed).ToArray();
         if (having.Length > 0)
-            message = Language.Append(message, Trf($"mod 库里没有启用的{string.Join(Tr("、"), having.Select(x => Trf($"“{x.Mod.Name}”")))}带有其中 {having.SelectMany(x => x.Has).Distinct(StringComparer.OrdinalIgnoreCase).Count()} 个，启用后就能用上。"));
+            message = Language.Append(message, Trf($"Mod 库里没有启用的{string.Join(Tr("、"), having.Select(x => Trf($"“{x.Mod.Name}”")))}带有其中 {having.SelectMany(x => x.Has).Distinct(StringComparer.OrdinalIgnoreCase).Count()} 个，启用后就能用上。"));
         return [.. issues, new AnalysisIssue(IssueSeverity.Warning, IssueCode.MissingShaders, message, paths)];
     }
 

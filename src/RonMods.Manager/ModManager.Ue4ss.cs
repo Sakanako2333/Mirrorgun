@@ -130,7 +130,7 @@ public sealed partial class ModManager
                 if (refused.ModId == IModStore.BankLoaderId || refused.ModId == IModStore.ReShadeId) tooLong[refused.ModId] = refused.Message;
                 else if (refused.ModId != IModStore.LoaderId) blocks[refused.ModId] = new ModBlock(BlockReason.PathTooLong, refused.Message);
                 else foreach (var mod in free.Where(m => m.Ue4ss is not null))
-                    blocks.TryAdd(mod.Id, new ModBlock(BlockReason.PathTooLong, Trf($"这个 mod 需要 UE4SS，但 UE4SS 放不进这个游戏文件夹，{Ue4ssChoice.NotInstalled}{refused.Message}")));
+                    blocks.TryAdd(mod.Id, new ModBlock(BlockReason.PathTooLong, Trf($"这个 Mod 需要 UE4SS，但 UE4SS 放不进这个游戏文件夹，{Ue4ssChoice.NotInstalled}{refused.Message}")));
             }
             var unreadable = new Dictionary<Guid, string>();
             var unreadHere = new List<string>();
@@ -140,7 +140,7 @@ public sealed partial class ModManager
                 else if (refused.ModId == IModStore.BankLoaderId || refused.ModId == IModStore.ReShadeId) unreadable[refused.ModId] = refused.Message;
                 else if (refused.ModId != IModStore.LoaderId) blocks.TryAdd(refused.ModId, new ModBlock(BlockReason.Unreadable, refused.Message));
                 else foreach (var mod in free.Where(m => m.Ue4ss is not null))
-                    blocks.TryAdd(mod.Id, new ModBlock(BlockReason.Unreadable, Trf($"这个 mod 需要 UE4SS，但 UE4SS 有文件读不了，{Ue4ssChoice.NotInstalled}{refused.Message}")));
+                    blocks.TryAdd(mod.Id, new ModBlock(BlockReason.Unreadable, Trf($"这个 Mod 需要 UE4SS，但 UE4SS 有文件读不了，{Ue4ssChoice.NotInstalled}{refused.Message}")));
             }
             if (blocks.Count != known)
             {
@@ -185,7 +185,7 @@ public sealed partial class ModManager
             if (wanted.Plan.Files.Where(f => f.ModId == mod.Key).All(f => skipped.Contains(f.Target)))
                 blocks.TryAdd(mod.Key, new ModBlock(mod.Any(IsDamaged) ? BlockReason.ReimportNeeded : BlockReason.NothingToInstall, string.Join('\n', mod.Select(s => s.Reason).Distinct())));
         foreach (var mod in damaged)
-            blocks.TryAdd(mod.Key, new ModBlock(BlockReason.ReimportNeeded, Trf($"游戏里的 {string.Join(Tr("、"), mod)} 被别的程序改写了。它是以前的版本装的，和 mod 库里的是同一个文件，所以库里的那份也跟着变了，已经不是导入时的内容。请重新导入这个 mod。")));
+            blocks.TryAdd(mod.Key, new ModBlock(BlockReason.ReimportNeeded, Trf($"游戏里的 {string.Join(Tr("、"), mod)} 被别的程序改写了。它是以前的版本装的，和 Mod 库里的是同一个文件，所以库里的那份也跟着变了，已经不是导入时的内容。请重新导入这个 Mod。")));
         return wanted with { Blocks = blocks };
     }
 
@@ -229,14 +229,14 @@ public sealed partial class ModManager
     {
         if (mod.Ue4ss is not { } parts) return null;
         if (parts.NeedsReimport || mod.InstallFiles.Any(f => f.Kind is FileKind.Ue4ssMod or FileKind.LogicModPak && !Ue4ssPaths.Fits(f.Kind, f.Target!)))
-            return new(BlockReason.ReimportNeeded, Trf($"这个 mod 的脚本部分没有存进 mod 库，{Ue4ssChoice.NotInstalled}请找到原来的压缩包，重新导入一次。"));
+            return new(BlockReason.ReimportNeeded, Trf($"这个 Mod 的脚本部分没有存进 Mod 库，{Ue4ssChoice.NotInstalled}请找到原来的压缩包，重新导入一次。"));
         if (choice is null) return null;
         if (choice.Block is not null) return choice.Block;
         if (parts.NeedsBpModLoader && !choice.HasBpModLoader)
         {
             return new(BlockReason.BpModLoaderMissing, choice.FromLibrary
-                ? Trf($"这个 mod 需要 UE4SS 自带的 BPModLoaderMod，mod 库里那份 UE4SS 没有它，{Ue4ssChoice.NotInstalled}点“下载 UE4SS”换掉它；也可以自己下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来。")
-                : Trf($"这个 mod 需要 UE4SS 自带的 BPModLoaderMod，游戏里的 UE4SS 没有它，{Ue4ssChoice.NotInstalled}这份 UE4SS 不是管理器安装的，管理器不会改它。请下载 {Ue4ssChoice.DownloadName}，用里面的 BPModLoaderMod 文件夹补全。"));
+                ? Trf($"这个 Mod 需要 UE4SS 自带的 BPModLoaderMod，Mod 库里那份 UE4SS 没有它，{Ue4ssChoice.NotInstalled}点“下载 UE4SS”换掉它；也可以自己下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来。")
+                : Trf($"这个 Mod 需要 UE4SS 自带的 BPModLoaderMod，游戏里的 UE4SS 没有它，{Ue4ssChoice.NotInstalled}这份 UE4SS 不是管理器安装的，管理器不会改它。请下载 {Ue4ssChoice.DownloadName}，用里面的 BPModLoaderMod 文件夹补全。"));
         }
         return FolderInTheWay(mod.InstallFiles.Where(f => f.Kind == FileKind.Ue4ssMod).Select(f => Ue4ssPaths.ToLayout(f.Target!, choice.Layout!.Value)));
     }
@@ -280,9 +280,9 @@ public sealed partial class ModManager
         if (wanted.Ue4ss is not { FromLibrary: true }) return;
         var gone = GoneFromGame(wanted, preview, IModStore.LoaderId);
         if (gone.Length > 0)
-            notices.Add(Trf($"游戏里 UE4SS 的 {string.Join(Tr("、"), gone)} 不见了，可能被杀毒软件隔离了，脚本类 mod 现在不会生效。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
+            notices.Add(Trf($"游戏里 UE4SS 的 {string.Join(Tr("、"), gone)} 不见了，可能被杀毒软件隔离了，脚本类 Mod 现在不会生效。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
         if (DllsOf(wanted, IModStore.LoaderId).Count > 0 && found is { Owner: Ue4ssOwner.Managed, Problem: Ue4ssProblem.ProxyDoesNotFit })
-            notices.Add(Tr("游戏里的 dwmapi.dll 被换成了旧版 3.0.1 的，UE4SS 不会启动，脚本类 mod 现在不会生效。请删掉游戏 Win64 文件夹里的 dwmapi.dll，再点“应用”。"));
+            notices.Add(Tr("游戏里的 dwmapi.dll 被换成了旧版 3.0.1 的，UE4SS 不会启动，脚本类 Mod 现在不会生效。请删掉游戏 Win64 文件夹里的 dwmapi.dll，再点“应用”。"));
     }
 
     private static HashSet<InstallTarget> DllsOf(Wanted wanted, Guid loaderId) =>
@@ -323,11 +323,11 @@ public sealed partial class ModManager
         var report = inspector.Inspect(_game!, store.Settings, managed);
         var status = new Ue4ssStatus(report.Ue4ss, store.Loader, 0);
         if (report.Ue4ss.Owner == Ue4ssOwner.Vortex)
-            throw new ManagerException(Tr("游戏里的 UE4SS 由 Vortex 安装，管理器不能接管，什么都没有改动。请先在 Vortex 里清除已部署的 mod（Purge），再点“刷新”。"));
+            throw new ManagerException(Tr("游戏里的 UE4SS 由 Vortex 安装，管理器不能接管，什么都没有改动。请先在 Vortex 里清除已部署的 Mod（Purge），再点“刷新”。"));
         if (!status.CanTakeOver) throw new ManagerException(Tr("游戏里现在没有需要接管的 UE4SS，什么都没有改动。请点“刷新”看一下最新的情况。"));
         // Asked before anything moves: the player must not end up without any UE4SS.
         if (Ue4ssChoice.Of(Ue4ssState.None, store.Loader, LoaderFilesThere()).Block is not null)
-            throw new ManagerException(Trf($"mod 库里还没有可以用的 UE4SS，所以没有接管，什么都没有改动。请先下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来，然后再接管。"));
+            throw new ManagerException(Trf($"Mod 库里还没有可以用的 UE4SS，所以没有接管，什么都没有改动。请先下载 {Ue4ssChoice.DownloadName}，不用解压，直接拖进来，然后再接管。"));
         var files = report.Ue4ss.Files.ToArray();
         RequireNotVortex(report, managed, files);
         RequireNoVortex(op, engine, Tr("移动 UE4SS"));
@@ -335,8 +335,8 @@ public sealed partial class ModManager
         ct.ThrowIfCancellationRequested();
         op.Mutated = true;
         await engine.SetAsideAsync(files.Select(f => InstallTarget.Create(TargetRoot.Game, f)).ToArray(), progress, ct).ConfigureAwait(false);
-        op.Notices.Add(Tr("游戏里原来的 UE4SS 已经整套移到一边，没有删除，可以在设置里放回去。点“应用”后会装上 mod 库里的那份。")
-            + (others.Count == 0 ? string.Empty : Trf($"这些脚本 mod 也一起移走了：{string.Join(Tr("、"), others)}。想继续用，请把它们的压缩包重新导入。")));
+        op.Notices.Add(Tr("游戏里原来的 UE4SS 已经整套移到一边，没有删除，可以在设置里放回去。点“应用”后会装上 Mod 库里的那份。")
+            + (others.Count == 0 ? string.Empty : Trf($"这些脚本 Mod 也一起移走了：{string.Join(Tr("、"), others)}。想继续用，请把它们的压缩包重新导入。")));
     });
 
     /// <summary>Vortex would put its files back with the next deployment, or complain about them.</summary>
@@ -344,7 +344,7 @@ public sealed partial class ModManager
     {
         if (report.Findings.All(f => f.Kind != EnvironmentFindingKind.VortexManaged)) return;
         if (new ForeignFiles(_game!, report, managed, [], NothingManaged).HasVortexFiles(paths))
-            throw new ManagerException(Tr("要移走的文件里有一部分由 Vortex 安装，管理器不会动它们，什么都没有改动。请先在 Vortex 里清除已部署的 mod（Purge），再点“刷新”。"));
+            throw new ManagerException(Tr("要移走的文件里有一部分由 Vortex 安装，管理器不会动它们，什么都没有改动。请先在 Vortex 里清除已部署的 Mod（Purge），再点“刷新”。"));
     }
 
     /// <summary>Script folders of others that lie in <paramref name="moving"/>, without those that come with UE4SS.</summary>

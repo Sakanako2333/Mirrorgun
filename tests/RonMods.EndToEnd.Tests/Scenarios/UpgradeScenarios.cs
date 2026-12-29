@@ -93,7 +93,7 @@ public sealed class UpgradeScenarios
         Assert.Equal((enabled, false), (row.Enabled, row.MayBeIncomplete));
         Assert.Equal(order, world.State.ActiveProfile.Order);
         Assert.Equal("speed=1", File.ReadAllText(InLibrary(world, mod, Settings)));
-        Assert.Contains(world.State.Notices, n => n.Contains("已经给这些 mod 补上", StringComparison.Ordinal) && n.Contains("Fast Run", StringComparison.Ordinal));
+        Assert.Contains(world.State.Notices, n => n.Contains("已经给这些 Mod 补上", StringComparison.Ordinal) && n.Contains("Fast Run", StringComparison.Ordinal));
         Assert.Equal(enabled, world.State.Preview.NeedsApply);
 
         await ApplyAsync(world);

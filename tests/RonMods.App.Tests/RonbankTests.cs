@@ -79,7 +79,7 @@ public class RonbankTests
     {
         var (model, _) = await StartAsync(DemoTool.Missing, DemoUe4ss.Missing);
         var both = Notice(model);
-        Assert.Contains("4 个 mod 没有装进游戏，1 个 mod 的声音不会播放", both.Text);
+        Assert.Contains("4 个 Mod 没有装进游戏，1 个 Mod 的声音不会播放", both.Text);
         Assert.Equal(["下载 UE4SS", "下载 ronbank"], both.Links.Select(l => l.Text));
 
         await model.DownloadUe4ssCommand.ExecuteAsync(null);

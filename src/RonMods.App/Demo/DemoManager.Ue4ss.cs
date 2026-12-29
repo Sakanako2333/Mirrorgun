@@ -52,15 +52,15 @@ public sealed partial class DemoManager
     private ModBlock? BlockOf(ModPackage mod)
     {
         if (mod.Ue4ss is not { } info) return null;
-        if (info.NeedsReimport) return new(BlockReason.ReimportNeeded, Tr("这个 mod 的脚本部分当时没有入库，所以整个 mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。"));
+        if (info.NeedsReimport) return new(BlockReason.ReimportNeeded, Tr("这个 Mod 的脚本部分当时没有入库，所以整个 Mod 都没有装进游戏。请找到原来的压缩包，重新导入一次。"));
         if (_handMade.Problem != Ue4ssProblem.None)
-            return new(BlockReason.Ue4ssBroken, Tr("游戏里有两套 UE4SS，新旧位置各一套，不知道哪一套会生效，所以整个 mod 都没有装进游戏。"));
+            return new(BlockReason.Ue4ssBroken, Tr("游戏里有两套 UE4SS，新旧位置各一套，不知道哪一套会生效，所以整个 Mod 都没有装进游戏。"));
         if (_handMade == Ue4ssState.None && _loader is null)
-            return new(BlockReason.Ue4ssMissing, Trf($"这个 mod 需要 UE4SS，现在还没有，所以整个 mod 都没有装进游戏。点“下载 UE4SS”就会自动装好；也可以自己下载 {ViewModels.BlockInfo.DownloadName}，不用解压，直接拖进来。"));
+            return new(BlockReason.Ue4ssMissing, Trf($"这个 Mod 需要 UE4SS，现在还没有，所以整个 Mod 都没有装进游戏。点“下载 UE4SS”就会自动装好；也可以自己下载 {ViewModels.BlockInfo.DownloadName}，不用解压，直接拖进来。"));
         if (info.NeedsBpModLoader && _handMade != Ue4ssState.None && _handMade.BpModLoader == BpModLoaderState.Missing)
-            return new(BlockReason.BpModLoaderMissing, Trf($"游戏里的 UE4SS 不完整，缺少 BPModLoaderMod，所以整个 mod 都没有装进游戏。请下载 {ViewModels.BlockInfo.DownloadName}，用里面的文件补全。"));
+            return new(BlockReason.BpModLoaderMissing, Trf($"游戏里的 UE4SS 不完整，缺少 BPModLoaderMod，所以整个 Mod 都没有装进游戏。请下载 {ViewModels.BlockInfo.DownloadName}，用里面的文件补全。"));
         return _folderTaken && info.Folders.Contains(TakenFolder)
-            ? new(BlockReason.Conflict, Trf($"和“{Tr("安静开门")}”有同名的脚本文件夹 {TakenFolder}，内容不同，不能一起用。“{Tr("安静开门")}”的优先级更高，所以这个 mod 整个没有装进游戏。想用这个 mod，就停用“{Tr("安静开门")}”，或者把这个 mod 的优先级调到它上面。")) : null;
+            ? new(BlockReason.Conflict, Trf($"和“{Tr("安静开门")}”有同名的脚本文件夹 {TakenFolder}，内容不同，不能一起用。“{Tr("安静开门")}”的优先级更高，所以这个 Mod 整个没有装进游戏。想用这个 Mod，就停用“{Tr("安静开门")}”，或者把这个 Mod 的优先级调到它上面。")) : null;
     }
 
     private IEnumerable<Placed> LoaderFiles(Profile profile)
@@ -72,7 +72,7 @@ public sealed partial class DemoManager
 
     public Task TakeOverUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => WorkAsync(Tr("正在移走原来的 UE4SS"), progress, ct, () =>
     {
-        if (_loader is null) throw new ManagerException(Tr("mod 库里还没有 UE4SS。没有改动任何文件。"));
+        if (_loader is null) throw new ManagerException(Tr("Mod 库里还没有 UE4SS。没有改动任何文件。"));
         SetAside(_handMade.Files);
         _handMade = Ue4ssState.None;
     });

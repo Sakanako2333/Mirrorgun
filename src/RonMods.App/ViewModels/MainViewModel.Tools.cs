@@ -42,24 +42,24 @@ public sealed partial class MainViewModel
         if (state.Game is null) yield break;
         if (BlockedMods(state).Where(m => m.Blocked!.Reason == BlockReason.Ue4ssMissing).ToList() is { Count: > 0 } blocked)
             yield return new(HelperTool.Ue4ss, $"block|missing|{BlockKey(blocked)}",
-                Trf($"{Subject(blocked)}没有装进游戏，还差 UE4SS（运行脚本 mod 的工具）。可以自动下载，也可以自己下载 {BlockInfo.DownloadName} 拖进来。"),
-                Trf($"{Texts.Count(blocked.Count)} 个 mod 没有装进游戏"));
+                Trf($"{Subject(blocked)}没有装进游戏，还差 UE4SS（运行脚本 Mod 的工具）。可以自动下载，也可以自己下载 {BlockInfo.DownloadName} 拖进来。"),
+                Trf($"{Texts.Count(blocked.Count)} 个 Mod 没有装进游戏"));
         if (state.Ronbank.IsMissing && SilentMods(state) is { Count: > 0 } silent)
             yield return new(HelperTool.Ronbank, $"ronbank|missing|{Ids(silent)}",
-                Trf($"{Subject(silent)}的声音不会播放，还差 ronbank（让游戏加载 mod 新增声音的工具）。可以自动下载，也可以自己下载 {RonbankPaths.DownloadName} 拖进来。"),
-                Trf($"{Texts.Count(silent.Count)} 个 mod 的声音不会播放"));
+                Trf($"{Subject(silent)}的声音不会播放，还差 ronbank（让游戏加载 Mod 新增声音的工具）。可以自动下载，也可以自己下载 {RonbankPaths.DownloadName} 拖进来。"),
+                Trf($"{Texts.Count(silent.Count)} 个 Mod 的声音不会播放"));
         if (state.ReShade is { IsMissing: true, LacksStandard: true } && PlainMods(state) is { Count: > 0 } partly)
             yield return new(HelperTool.ReShade, $"reshade|standard|{Ids(partly)}",
                 Trf($"ReShade 的公共着色器没有装全，{Subject(partly)}的有些画面效果可能不会出现。点“下载 ReShade”补上，再点“应用”。"),
-                Trf($"{Texts.Count(partly.Count)} 个 mod 的有些画面效果可能不会出现"));
+                Trf($"{Texts.Count(partly.Count)} 个 Mod 的有些画面效果可能不会出现"));
         else if (state.ReShade.IsMissing && PlainMods(state) is { Count: > 0 } plain)
             yield return new(HelperTool.ReShade, $"reshade|missing|{Ids(plain)}",
                 Trf($"{Subject(plain)}的画面效果不会出现，还差 ReShade（改变游戏画面的工具）。可以自动下载，也可以自己下载 {ReShadePaths.DownloadName} 拖进来。"),
-                Trf($"{Texts.Count(plain.Count)} 个 mod 的画面效果不会出现"));
+                Trf($"{Texts.Count(plain.Count)} 个 Mod 的画面效果不会出现"));
         else if (state.ReShade.Fetchable.Count > 0 && state.Mods.Where(m => m.FetchableShaders.Count > 0).ToList() is { Count: > 0 } gaps)
             yield return new(HelperTool.Shaders, $"reshade|shaders|{string.Join(',', state.ReShade.Fetchable.Select(p => p.Id))}|{Ids(gaps)}",
                 Trf($"{Subject(gaps)}用到的着色器没有带齐，有些画面效果不会出现。点“补齐着色器”就能自动下载（约 {Texts.Size(state.ReShade.Fetchable.Sum(p => p.Download))}）。"),
-                Trf($"{Texts.Count(gaps.Count)} 个 mod 的着色器没有带齐"));
+                Trf($"{Texts.Count(gaps.Count)} 个 Mod 的着色器没有带齐"));
 
         static string Ids(List<ModRow> mods) => string.Join('|', mods.Select(m => m.Mod.Id.ToString()).Order(StringComparer.Ordinal));
     }
@@ -69,7 +69,7 @@ public sealed partial class MainViewModel
     private static List<ModRow> PlainMods(ManagerState state) => state.Mods.Where(m => m.Enabled && m.Mod.NeedsReShade).ToList();
 
     private NoticeLink DownloadLink(HelperTool tool) =>
-        tool == HelperTool.Ue4ss ? new(Tr("下载 UE4SS"), Tr("从 GitHub 下载最新的官方 UE4SS（约 9 MB），核对无误后存进 mod 库"), DownloadUe4ssCommand)
+        tool == HelperTool.Ue4ss ? new(Tr("下载 UE4SS"), Tr("从 GitHub 下载最新的官方 UE4SS（约 9 MB），核对无误后存进 Mod 库"), DownloadUe4ssCommand)
         : tool == HelperTool.Ronbank ? new(Tr("下载 ronbank"), RonbankInfo.DownloadTip, DownloadRonbankCommand)
         : tool == HelperTool.ReShade ? new(Tr("下载 ReShade"), ReShadeInfo.DownloadTip, DownloadReShadeCommand)
         : new(Tr("补齐着色器"), State is { } state ? ReShadeInfo.FetchTip(state.ReShade) : string.Empty, DownloadShadersCommand);
@@ -156,7 +156,7 @@ public sealed partial class MainViewModel
             }),
             _ => (hasVersion ? $"UE4SS {loader.Version}" : Tr("UE4SS（版本不明）"),
                 state.Ue4ss.CanTakeOver ? Tr("游戏里那份有问题的还在，要先由管理器接管。")
-                : waits && state.Ue4ss.NeededBy > 0 ? Tr("点“应用”后，需要它的 mod 就会装进游戏。") : string.Empty),
+                : waits && state.Ue4ss.NeededBy > 0 ? Tr("点“应用”后，需要它的 Mod 就会装进游戏。") : string.Empty),
         };
         return Trf($"{name} 已就绪。{next}");
     }

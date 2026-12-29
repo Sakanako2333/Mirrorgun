@@ -14,7 +14,7 @@ public sealed partial class ModManager
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _started = false;
-            _startError = Translate(ex, Tr("读取 mod 库")).Message;
+            _startError = Translate(ex, Tr("读取 Mod 库")).Message;
             throw;
         }
         FillInDownloadNames();
@@ -66,11 +66,11 @@ public sealed partial class ModManager
 
     // ---- list edits: only the store changes, the game folder waits for Apply ----
 
-    public Task SetEnabledAsync(IReadOnlyCollection<Guid> modIds, bool enabled) => Enqueue(Tr("启用或停用 mod"), op =>
+    public Task SetEnabledAsync(IReadOnlyCollection<Guid> modIds, bool enabled) => Enqueue(Tr("启用或停用 Mod"), op =>
     {
         var mods = store.Mods.ToArray();
         var known = mods.Select(m => m.Id).ToHashSet();
-        if (modIds.Any(id => !known.Contains(id))) throw new ManagerException(Tr("选中的 mod 里有已经被删除的，什么都没有改动。请在刷新后的列表里重新选择。"));
+        if (modIds.Any(id => !known.Contains(id))) throw new ManagerException(Tr("选中的 Mod 里有已经被删除的，什么都没有改动。请在刷新后的列表里重新选择。"));
         var profile = Normalize(store.ActiveProfile, mods);
         var set = profile.Enabled.ToHashSet();
         if (enabled) RequireAgreed(modIds);
@@ -100,7 +100,7 @@ public sealed partial class ModManager
     {
         var now = OrderAdvisor.Propose(_state!, choices);
         if (now.ProfileId != seen.ProfileId || !now.Before.SequenceEqual(seen.Before) || !now.Order.SequenceEqual(seen.Order))
-            throw new PlanChangedException(Tr("mod 列表在这期间有变化，顺序没有改动。请重新点“自动排序”。"));
+            throw new PlanChangedException(Tr("Mod 列表在这期间有变化，顺序没有改动。请重新点“自动排序”。"));
         var profile = Normalize(store.ActiveProfile with { Order = now.Order }, store.Mods.ToArray());
         op.Mutated = true;
         store.SaveProfile(profile);
@@ -116,7 +116,7 @@ public sealed partial class ModManager
         _sorted = null;
     });
 
-    public Task RenameModAsync(Guid modId, string name) => Enqueue(Tr("重命名 mod"), op =>
+    public Task RenameModAsync(Guid modId, string name) => Enqueue(Tr("重命名 Mod"), op =>
     {
         var trimmed = (name ?? string.Empty).Trim();
         if (trimmed.Length == 0) throw new ManagerException(Tr("名称不能为空，原来的名称没有改动。"));
@@ -140,7 +140,7 @@ public sealed partial class ModManager
     public Task ApplyAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) => Apply(seen, progress, ct);
 
     private Task Apply(ManagerState? seen, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Enqueue(Tr("应用 mod"), ct, op => ApplyCore(op, Tr("应用 mod"), seen, new LeftOutNews(), progress, ct));
+        Enqueue(Tr("应用 Mod"), ct, op => ApplyCore(op, Tr("应用 Mod"), seen, new LeftOutNews(), progress, ct));
 
     public Task ApplyAndLaunchAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => ApplyAndLaunch(null, progress, ct);
 
@@ -172,7 +172,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new ManagerException(Trf($"mod 已经应用好，但没能通过 Steam 启动游戏：{ex.Message}。可以自己从 Steam 启动。"), ex);
+            throw new ManagerException(Trf($"Mod 已经应用好，但没能通过 Steam 启动游戏：{ex.Message}。可以自己从 Steam 启动。"), ex);
         }
     }
 
@@ -240,7 +240,7 @@ public sealed partial class ModManager
                 }
                 catch (RecordsChangedException)
                 {
-                    throw new PlanChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，所以这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
+                    throw new PlanChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 Mod，所以这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
                 }
                 catch (DeploymentException ex) when (ex.Taken is { } stuck && HoldBack(stuck, leftOut, left))
                 {
@@ -279,7 +279,7 @@ public sealed partial class ModManager
         foreach (var mod in mods)
         {
             leftOut.Add(mod.Id);
-            left.Add(mod.Id, Trf($"“{mod.Name}”这次没有装：它要替换游戏里原有的 {Some([.. unseen[mod.Id].Select(s => Path.GetFileName(s.Target.RelativePath))])}，这一点之前没有给你看过。想装它，先停用上面没装上的 mod，再点“应用”，看过之后再决定。"));
+            left.Add(mod.Id, Trf($"“{mod.Name}”这次没有装：它要替换游戏里原有的 {Some([.. unseen[mod.Id].Select(s => Path.GetFileName(s.Target.RelativePath))])}，这一点之前没有给你看过。想装它，先停用上面没装上的 Mod，再点“应用”，看过之后再决定。"));
         }
         return mods.Length > 0;
     }
@@ -295,7 +295,7 @@ public sealed partial class ModManager
             // The mods are in the game, so this must not look like a failed apply or keep the game from starting.
             // After another window saved something the store has to be read again; that window may have noted the build too.
             if (ex is IOException && Reload(op.Notices) && store.Settings.LastDeployedBuildId == _game!.BuildId) return;
-            op.Notices.Add(Tr("mod 已经应用好，只是没能记下现在的游戏版本。游戏更新以后，可能不会提醒你 mod 需要检查。"));
+            op.Notices.Add(Tr("Mod 已经应用好，只是没能记下现在的游戏版本。游戏更新以后，可能不会提醒你 Mod 需要检查。"));
         }
     }
 
@@ -332,7 +332,7 @@ public sealed partial class ModManager
             || (s is { Action: DeployAction.Add, BacksUpOriginal: false } && written.Contains((s.Target, s.ModId)))) ? null : Tr("要做的改动和刚才显示的不一样。");
     }
 
-    public Task RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Enqueue(Tr("移除所有 mod"), ct, async op =>
+    public Task RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Enqueue(Tr("移除所有 Mod"), ct, async op =>
     {
         var engine = await RequireEngine(op, ct).ConfigureAwait(false);
         RequireNotRunning(Tr("还原游戏"));
@@ -347,7 +347,7 @@ public sealed partial class ModManager
         var unrecorded = Unrecorded(engine);
         var idle = ourLayouts.SelectMany(ScriptFolders).ToArray();
         if (idle.Length > 0 && !op.Kept.Contains(IModStore.LoaderId))
-            op.Notices.Add(Trf($"这些脚本 mod 不是管理器安装的，仍然留在游戏里：{string.Join(Tr("、"), idle)}。UE4SS 已经取出，所以它们现在不会运行。"));
+            op.Notices.Add(Trf($"这些脚本 Mod 不是管理器安装的，仍然留在游戏里：{string.Join(Tr("、"), idle)}。UE4SS 已经取出，所以它们现在不会运行。"));
         var unsure = new List<string>();
         if (HasUnrecorded(engine, store.Loader, [.. Enum.GetValues<Ue4ssLayout>().Select(Ue4ssChoice.Dll)])) unsure.Add(LoaderName);
         if (HasUnrecorded(engine, store.BankLoader, InstallTarget.Create(TargetRoot.Game, RonbankPaths.Dll))) unsure.Add(BankLoaderName);
@@ -359,7 +359,7 @@ public sealed partial class ModManager
         Tick(op, op.Kept);
         AddLostBackups(op, lost);
         if (unrecorded > 0)
-            op.Notices.Add(Trf($"游戏里还有 {unrecorded} 个 mod 文件没有安装记录，所以没有取出来。想把它们也清掉，可以用“还原成原版”。"));
+            op.Notices.Add(Trf($"游戏里还有 {unrecorded} 个 Mod 文件没有安装记录，所以没有取出来。想把它们也清掉，可以用“还原成原版”。"));
     });
 
     // ---- profiles ----

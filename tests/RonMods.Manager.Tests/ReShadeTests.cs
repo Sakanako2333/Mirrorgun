@@ -81,7 +81,7 @@ public class ReShadeTests : TestBase
     {
         await Start();
         var setup = W.Setup("ReShade_Setup_7.0.0.exe", Unknown);
-        Assert.Contains("mod 库没有改动", (await Assert.ThrowsAsync<ManagerException>(() => Import(setup))).Message);
+        Assert.Contains("Mod 库没有改动", (await Assert.ThrowsAsync<ManagerException>(() => Import(setup))).Message);
         Assert.Null(W.Store.ReShade);
         // A yes for ronbank is none for ReShade.
         await Assert.ThrowsAsync<ManagerException>(() => Import(setup, c => c with { TrustBankLoader = true }));

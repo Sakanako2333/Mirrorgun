@@ -80,7 +80,7 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
                 : Tr("移除本工具装进游戏的文件。现在没有，这一步会跳过。")),
             new("2", foreign > 0
                 ? Tr("把下面勾选的、不是本工具放进去的文件移到单独的文件夹。不会删除，以后可以在设置里放回游戏。")
-                : Tr("把别的 mod 文件移到单独的文件夹。现在没有发现，这一步会跳过。")),
+                : Tr("把别的 Mod 文件移到单独的文件夹。现在没有发现，这一步会跳过。")),
             new("3", Tr("让 Steam 验证游戏文件。被改过或缺少的文件，Steam 会重新下载，可能要等一会儿。")),
         ];
         // The paths are the option ids, so the selection is exactly what the manager is given back.
@@ -130,7 +130,7 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
     {
         if (result.SteamStarted)
         {
-            SetResult(manager.State is { KeptInGame.Count: > 0 } ? Tone.Warning : Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 mod。"));
+            SetResult(manager.State is { KeptInGame.Count: > 0 } ? Tone.Warning : Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 Mod。"));
         }
         else
         {
@@ -145,9 +145,9 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
         var notes = new List<string>();
         if (result.SetAside is { Files.Count: > 0 } aside)
             notes.Add(Trf($"移出来的 {Format.Files(aside.Files.Count)}没有删除，可以在设置里放回游戏。"));
-        notes.Add(Tr("mod 库、方案和分组都还在。"));
+        notes.Add(Tr("Mod 库、方案和分组都还在。"));
         if (manager.State?.ActiveProfile.Name is { } profile && profile.StartsWith(IModManager.VanillaProfileName, StringComparison.Ordinal))
-            notes.Add(Trf($"现在用的是方案“{profile}”，原来的方案没有变。想再用 mod，切回原来的方案，再点“应用”。"));
+            notes.Add(Trf($"现在用的是方案“{profile}”，原来的方案没有变。想再用 Mod，切回原来的方案，再点“应用”。"));
         Afterwards = string.Join("\n", notes);
         Warnings = result.Warnings.Where(w => !string.IsNullOrWhiteSpace(w)).Select(w => new NoticeViewModel(Tone.Warning, Tr("注意："), w, [])).ToList();
     }

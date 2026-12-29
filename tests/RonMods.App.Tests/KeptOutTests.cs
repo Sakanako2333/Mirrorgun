@@ -89,7 +89,7 @@ public sealed class KeptOutTests : IDisposable
         model.SelectOnly(bad);
         await Headless.Settle();
         Assert.Contains(model.Detail!.Files, f => f.Title == "1 个文件还没有选放哪里");
-        Assert.Contains("选了位置，整个 mod 才会装", model.Detail.DllPlaceNote);
+        Assert.Contains("选了位置，整个 Mod 才会装", model.Detail.DllPlaceNote);
         // The answer can be given here too, in the same window. That does not switch the mod on.
         Assert.Equal((true, "leave"), (model.Detail.HasDllPlace, model.Detail.DllPlace!.Selected!.Id));
         shell.Ticked = true;

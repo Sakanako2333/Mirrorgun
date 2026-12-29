@@ -148,7 +148,7 @@ public sealed partial class ModRowViewModel : ObservableObject
             RowStatus.WillDisable => (Tr("待停用"), Tr("已停用，但文件还在游戏里。点“应用”或“启动游戏”后移出。")),
             RowStatus.WillUpdate when !enabled => (Tr("待更新"), Tr("没有启用。游戏里的文件和记录对不上，点“应用”后更新记录。")),
             RowStatus.WillUpdate => (Tr("待更新"), Tr("顺序或文件有变化。点“应用”或“启动游戏”后更新到游戏里。")),
-            _ => (Tr("未启用"), Tr("没有启用，游戏里没有这个 mod 的文件。")),
+            _ => (Tr("未启用"), Tr("没有启用，游戏里没有这个 Mod 的文件。")),
         };
     }
 }

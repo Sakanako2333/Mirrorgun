@@ -664,7 +664,7 @@ public class RonbankTests
         // Also while ours is missing: the place is recorded as ours.
         File.Delete(box.Dll);
         var held = await box.Box.Engine().PutBackAsync(entry.Id, null, Ct);
-        Assert.Contains("需要 ronbank 的 mod", Assert.Single(held.Warnings));
+        Assert.Contains("需要 ronbank 的 Mod", Assert.Single(held.Warnings));
         Assert.False(File.Exists(box.Dll) || File.Exists(box.Ini) || File.Exists(box.Log));
 
         await box.Apply();

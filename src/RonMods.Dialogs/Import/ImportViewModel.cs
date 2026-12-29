@@ -169,7 +169,7 @@ public sealed partial class ImportViewModel : ObservableObject
         NothingInstallableAdvice = wrongPackage is not null && IsNothingInstallable
             ? Tr("没有文件被导入，游戏也没有被改动。")
             : program ? Tr("没有文件被导入，这个程序也没有被运行。能直接拖进来的程序只有 ReShade 的安装包，名字像 ReShade_Setup_6.9.1.exe。")
-            : Tr("没有文件被导入，游戏也没有被改动。可以关闭这个窗口，按 mod 页面上的说明手动安装。");
+            : Tr("没有文件被导入，游戏也没有被改动。可以关闭这个窗口，按 Mod 页面上的说明手动安装。");
         NothingInstallableText = string.IsNullOrWhiteSpace(nothing?.Message) ? NothingInstallableDefault : nothing!.Message;
 
         // This warning is about a choice, so it stands beside that choice instead of among the general remarks.
@@ -200,8 +200,8 @@ public sealed partial class ImportViewModel : ObservableObject
         var current = LoaderName switch { Ronbank => currentBankLoader, ReShade => currentReShade, _ => currentLoader };
         (LoaderTitle, LoaderText) = !IsLoader ? (string.Empty, string.Empty) : LoaderName switch
         {
-            Ronbank => DescribeTool(Ronbank, Tr("ronbank 让游戏加载 mod 新增的声音，本身不是 mod，不会出现在列表里。有启用的 mod 需要它时，应用后会一起装进游戏。"), RonbankPaths.SettingsName, ronbank?.Version, current),
-            ReShade => DescribeTool(ReShade, Tr("ReShade 用来改变游戏画面，本身不是 mod，不会出现在列表里。有启用的 mod 需要它时，应用后会一起装进游戏。"), ReShadePaths.SettingsName, reShade?.Version, current),
+            Ronbank => DescribeTool(Ronbank, Tr("ronbank 让游戏加载 Mod 新增的声音，本身不是 Mod，不会出现在列表里。有启用的 Mod 需要它时，应用后会一起装进游戏。"), RonbankPaths.SettingsName, ronbank?.Version, current),
+            ReShade => DescribeTool(ReShade, Tr("ReShade 用来改变游戏画面，本身不是 Mod，不会出现在列表里。有启用的 Mod 需要它时，应用后会一起装进游戏。"), ReShadePaths.SettingsName, reShade?.Version, current),
             _ => DescribeLoader(analysis.Loader?.Version, current),
         };
         _replacesLoader = current is not null;
@@ -266,14 +266,14 @@ public sealed partial class ImportViewModel : ObservableObject
 
     private static (string Title, string Text) DescribeLoader(string? version, ModPackage? current)
     {
-        var what = Tr("UE4SS 是运行脚本 mod 的工具，本身不是 mod，不会出现在列表里。有启用的 mod 需要它时，应用后会一起装进游戏。");
+        var what = Tr("UE4SS 是运行脚本 Mod 的工具，本身不是 Mod，不会出现在列表里。有启用的 Mod 需要它时，应用后会一起装进游戏。");
         var unknown = string.IsNullOrWhiteSpace(version) ? Tr("\n认不出这是哪个版本，建议用 GitHub 最新的官方版。") : string.Empty;
         var name = string.IsNullOrWhiteSpace(version) ? Tr("UE4SS（版本不明）") : $"UE4SS {version}";
         if (current is null) return (Trf($"保存 {name}"), what + unknown);
         if (!string.IsNullOrWhiteSpace(version) && version == current.Version)
             return (Trf($"重新保存 {name}"), Tr("现在用的就是这个版本。它的文件坏了或不见了时，可以重新保存一份。"));
         return (Trf($"把 UE4SS 从 {Format.Ue4ssVersion(current.Version)} 换成{(unknown.Length > 0 ? Tr("另一个版本（版本不明）") : " " + version)}"),
-            Trf($"同一时间只能用一个版本，换好后所有脚本 mod 都用新的。旧脚本不一定适合新版本，有问题时可以再换回来。\n你改过的 UE4SS-settings.ini 不会沿用，旧的会单独保管。{unknown}"));
+            Trf($"同一时间只能用一个版本，换好后所有脚本 Mod 都用新的。旧脚本不一定适合新版本，有问题时可以再换回来。\n你改过的 UE4SS-settings.ini 不会沿用，旧的会单独保管。{unknown}"));
     }
 
     /// <param name="what">What it is good for.</param>
@@ -285,7 +285,7 @@ public sealed partial class ImportViewModel : ObservableObject
             return (Trf($"保存 {name}"), what);
         if (version is not null && version == current.Version)
             return (Trf($"重新保存 {name}"), Tr("现在用的就是这个版本。它的文件坏了或不见了时，可以重新保存一份。"));
-        return (Trf($"换成 {name}"), Trf($"mod 库里已经有 {tool}（{Format.Ue4ssVersion(current.Version)}），会换成这一份。同一时间只能用一个版本。\n你改过的 {settings} 会保留。"));
+        return (Trf($"换成 {name}"), Trf($"Mod 库里已经有 {tool}（{Format.Ue4ssVersion(current.Version)}），会换成这一份。同一时间只能用一个版本。\n你改过的 {settings} 会保留。"));
     }
 
     public string SourceLine { get; }
@@ -310,9 +310,9 @@ public sealed partial class ImportViewModel : ObservableObject
     public string ExistingName => _existing?.Name ?? string.Empty;
     public string ExistingText => _existing is null ? string.Empty : _relation switch
     {
-        ExistingRelation.PatchedByThis => Trf($"mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次的文件像是它的补丁。"),
-        ExistingRelation.OtherFileOfPage => Trf($"mod 库里的“{_existing.Name}”{ExistingVersion}和它来源相同，但文件对不上，看起来不是同一个 mod。"),
-        _ => Trf($"mod 库里已经有“{_existing.Name}”{ExistingVersion}，这个压缩包看起来是同一个 mod。")
+        ExistingRelation.PatchedByThis => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次的文件像是它的补丁。"),
+        ExistingRelation.OtherFileOfPage => Trf($"Mod 库里的“{_existing.Name}”{ExistingVersion}和它来源相同，但文件对不上，看起来不是同一个 Mod。"),
+        _ => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这个压缩包看起来是同一个 Mod。")
             + (_existingChanged ? Tr("这是刚刚才认出来的，和前面显示的不一样，请重新选一次。") : string.Empty),
     };
     private string ExistingVersion => string.IsNullOrWhiteSpace(_existing?.Version) ? string.Empty : Trf($"（版本 {_existing.Version}）");
@@ -326,9 +326,9 @@ public sealed partial class ImportViewModel : ObservableObject
             var mods = _patchFor.Where(p => IsIncluded(p.Key) && (p.Value.Enabled || !FollowsLanguage(p.Key))).Select(p => p.Value).DistinctBy(m => m.Mod.Id).OrderBy(m => m.Mod.Name, StringComparer.CurrentCulture).ToList();
             var text = mods.Count > 0 ? Trf($"给{Join(mods.Select(m => m.Mod.Name))}的补丁。启用后游戏里同名的文件只留补丁的，停用补丁就换回原来的。")
                 : _existing is not null ? Trf($"给{Join([_existing.Name])}的补丁。启用后游戏里同名的文件只留补丁的，停用补丁就换回原来的。")
-                : Tr("现在选中的内容和 mod 库里的 mod 没有同名的文件。");
+                : Tr("现在选中的内容和 Mod 库里的 Mod 没有同名的文件。");
             var off = mods.Where(m => !m.Enabled).ToList();
-            return off.Count == 0 ? text : Append(text, Trf($"要和原来的 mod 一起启用才有用，现在{Join(off.Select(m => m.Mod.Name))}没有启用。"));
+            return off.Count == 0 ? text : Append(text, Trf($"要和原来的 Mod 一起启用才有用，现在{Join(off.Select(m => m.Mod.Name))}没有启用。"));
         }
     }
 
@@ -513,7 +513,7 @@ public sealed partial class ImportViewModel : ObservableObject
             }
             else if (file.SettingsFor is not null)
             {
-                skipped.Add(new FileListRow(source, Tr("启用这个 mod 时，UE4SS 用这份设置"), false, size));
+                skipped.Add(new FileListRow(source, Tr("启用这个 Mod 时，UE4SS 用这份设置"), false, size));
             }
             else if (file.AskedPlace is not null && !IsIncluded(file.SourcePath))
             {
@@ -521,7 +521,7 @@ public sealed partial class ImportViewModel : ObservableObject
             }
             else if (file.AskedPlace is not null)
             {
-                skipped.Add(new FileListRow(source, _asksForPlace ? Tr("启用这个 mod 时问你放哪里") : Tr("启用这个 mod 时再问你装不装"), false, size));
+                skipped.Add(new FileListRow(source, _asksForPlace ? Tr("启用这个 Mod 时问你放哪里") : Tr("启用这个 Mod 时再问你装不装"), false, size));
             }
             else if (!IsModFile(file))
             {
@@ -553,7 +553,7 @@ public sealed partial class ImportViewModel : ObservableObject
 
         installed.Sort((a, b) => string.Compare(a.Outcome, b.Outcome, StringComparison.OrdinalIgnoreCase));
         skipped.Sort((a, b) => string.Compare(a.Source, b.Source, StringComparison.OrdinalIgnoreCase));
-        var summary = IsLoader ? Trf($"共 {Format.Files(installed.Count + skipped.Count)}。有启用的 mod 需要 {LoaderName} 时，{Format.Count(installed.Count)} 个会放进游戏。")
+        var summary = IsLoader ? Trf($"共 {Format.Files(installed.Count + skipped.Count)}。有启用的 Mod 需要 {LoaderName} 时，{Format.Count(installed.Count)} 个会放进游戏。")
             : skipped.Count == 0
             ? Trf($"共 {Format.Files(installed.Count)}，启用并应用后都会放进游戏。")
             : Trf($"共 {Format.Files(installed.Count + skipped.Count)}：{Format.Count(installed.Count)} 个在启用并应用后放进游戏，{Format.Count(skipped.Count)} 个不会。");
@@ -603,9 +603,9 @@ public sealed partial class ImportViewModel : ObservableObject
 
         var installed = _analysis.Files.Where(WillInstall).ToList();
         InstallCount = installed.Count;
-        Summary = _keepsOnly && installed.Count == 0 ? Tr("会存进 mod 库，但里面没有能装进游戏的文件，启用后也不会有效果。") : _asksLater && installed.Count == 0
-            ? Tr("会存进 mod 库。里面有要先问你的文件，启用时会问。") : HasOpenVoices && installed.Count == 0
-            ? Tr("会存进 mod 库。语音还没选角色，暂时不会装进游戏。") : installed.Count == 0
+        Summary = _keepsOnly && installed.Count == 0 ? Tr("会存进 Mod 库，但里面没有能装进游戏的文件，启用后也不会有效果。") : _asksLater && installed.Count == 0
+            ? Tr("会存进 Mod 库。里面有要先问你的文件，启用时会问。") : HasOpenVoices && installed.Count == 0
+            ? Tr("会存进 Mod 库。语音还没选角色，暂时不会装进游戏。") : installed.Count == 0
             ? Tr("现在没有选中任何可以安装的内容。")
             : Trf($"{(UpdatesExisting ? Tr("更新后包含") : Tr("将导入"))} {Format.Kinds(installed)}，共 {Format.Size(installed.Sum(f => f.Size))}。");
         BlockReason = FindBlockReason();
@@ -626,7 +626,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (IsLoader) return AsksForTrust && !Trust ? Tr("要保存的话，先勾选上面那一项。") : null;
         if (IsNothingInstallable) return Tr("这个压缩包里没有可以安装的内容。");
         if (IsBlocked) return Tr("有问题需要先解决，原因见上面标着“无法导入”的说明。");
-        if (_mustChoose) return Trf($"请选择更新“{ExistingName}”，还是作为补丁包或另一个 mod 添加。");
+        if (_mustChoose) return Trf($"请选择更新“{ExistingName}”，还是作为补丁包或另一个 Mod 添加。");
         if (IsNameEditable && string.IsNullOrWhiteSpace(Name)) return Tr("请填写名称。");
         foreach (var group in Groups)
             if (group.IsMissing) return Trf($"请先在“{group.Title}”里选一项。");
@@ -651,7 +651,7 @@ public sealed partial class ImportViewModel : ObservableObject
             && !(CanUseBundledLoader && issue.Code == IssueCode.BundledUe4ss)
             && (issue.Code != IssueCode.ContainsCode || ReferenceEquals(issue, code))).ToList();
         if (IsNormal && code is null && analysis.Files.Any(f => f.Kind == FileKind.Ue4ssMod && f.Target is not null))
-            issues.Add(new AnalysisIssue(IssueSeverity.Info, IssueCode.ContainsCode, Tr("这个 mod 含有会在你电脑上运行的代码，请只使用你信任的来源。"), []));
+            issues.Add(new AnalysisIssue(IssueSeverity.Info, IssueCode.ContainsCode, Tr("这个 Mod 含有会在你电脑上运行的代码，请只使用你信任的来源。"), []));
         if (IsNormal && issues.All(i => i.Code != IssueCode.VoiceReplacesCharacter)
             && analysis.Files.Any(f => f.Kind == FileKind.VoiceOver && (f.Target is not null || _questionByPath.ContainsKey(f.SourcePath))))
         {

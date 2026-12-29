@@ -38,7 +38,7 @@ public sealed partial class MainViewModel
             yield return ($"block|rest|{BlockKey(rest)}", Trf($"{Subject(rest)}没有装进游戏。{(rest.Count == 1 ? Tr("选中它") : Tr("选中它们"))}，右边会写明原因和怎么处理。"), NoticeAction.Blocked);
     }
 
-    private static string Subject(List<ModRow> mods) => mods.Count == 1 ? $"“{mods[0].Mod.Name}”" : Trf($"有 {Texts.Count(mods.Count)} 个 mod ");
+    private static string Subject(List<ModRow> mods) => mods.Count == 1 ? $"“{mods[0].Mod.Name}”" : Trf($"有 {Texts.Count(mods.Count)} 个 Mod ");
 
     /// <summary>Asked at every start and about all of them: the player may have come back only to play. The other mods work without these.</summary>
     private async Task<bool> ConfirmBlockedAsync(ManagerState state)
@@ -47,8 +47,8 @@ public sealed partial class MainViewModel
         if (blocked.Count == 0) return true;
         var lost = blocked.Any(m => m.Blocked!.FileGone);
         var lines = blocked.OrderByDescending(m => m.Blocked!.FileGone).Select(m => Trf($"· {m.Mod.Name}：{(m.Blocked!.FileGone ? m.Blocked.Message : BlockInfo.Short(m.Blocked.Reason))}"));
-        var message = Trf($"下面的 mod 启用了，但没有装进游戏，这次玩不会生效：\n{string.Join('\n', lines)}\n\n其他 mod 不受影响。想先处理，就点“取消”，在列表里选中它们看怎么做。");
-        return await _shell.ConfirmAsync(Tr("有 mod 没有装进游戏"), message, lost ? Tr("继续启动") : Tr("照常启动"), destructive: lost);
+        var message = Trf($"下面的 Mod 启用了，但没有装进游戏，这次玩不会生效：\n{string.Join('\n', lines)}\n\n其他 Mod 不受影响。想先处理，就点“取消”，在列表里选中它们看怎么做。");
+        return await _shell.ConfirmAsync(Tr("有 Mod 没有装进游戏"), message, lost ? Tr("继续启动") : Tr("照常启动"), destructive: lost);
     }
 
     [RelayCommand]
@@ -84,8 +84,8 @@ public sealed partial class MainViewModel
     {
         if (State?.Ue4ss is not { CanTakeOver: true, Loader: { } loader }) return;
         var version = string.IsNullOrWhiteSpace(loader.Version) ? "UE4SS" : $"UE4SS {loader.Version}";
-        var message = Trf($"由管理器接管 UE4SS？\n游戏里现在的 UE4SS 会整套移到单独的文件夹，包括它的 Mods 文件夹和你自己放在里面的脚本 mod。不会删除，以后可以在设置里放回去。\n" +
-            $"之后点“应用”，会装上 mod 库里的 {version}。自己放的脚本 mod 要继续用，请把它们的压缩包重新导入。");
+        var message = Trf($"由管理器接管 UE4SS？\n游戏里现在的 UE4SS 会整套移到单独的文件夹，包括它的 Mods 文件夹和你自己放在里面的脚本 Mod。不会删除，以后可以在设置里放回去。\n" +
+            $"之后点“应用”，会装上 Mod 库里的 {version}。自己放的脚本 Mod 要继续用，请把它们的压缩包重新导入。");
         if (!await _shell.ConfirmAsync(Tr("接管 UE4SS"), message, Tr("接管"), destructive: false)) return;
         if (await RunBusyAsync(Tr("正在移走游戏里的 UE4SS…"), Tr("没有接管成功"), cancellable: true, (progress, ct) => _manager.TakeOverUe4ssAsync(progress, ct)))
             ResultText = Tr("已经把原来的 UE4SS 移到一边。点“应用”后装上新的。");
@@ -97,7 +97,7 @@ public sealed partial class MainViewModel
     private Task ClearPlayerFilesAsync() => ExclusiveAsync(async () =>
     {
         if (Detail is not { Script: { HasStored: true } script } detail) return;
-        var message = Trf($"清除“{detail.Name}”保管着的文件？\n这是你改过的设置和 mod 生成的文件，清除后不能恢复。以后再装进游戏时，用的是 mod 原来的设置。");
+        var message = Trf($"清除“{detail.Name}”保管着的文件？\n这是你改过的设置和 Mod 生成的文件，清除后不能恢复。以后再装进游戏时，用的是 Mod 原来的设置。");
         if (!await _shell.ConfirmAsync(Tr("清除保管的文件"), message, Tr("清除"), destructive: true)) return;
         if (await GuardAsync(Tr("没有清除成功"), async () =>
         {

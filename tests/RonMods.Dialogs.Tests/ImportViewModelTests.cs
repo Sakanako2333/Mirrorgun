@@ -196,7 +196,7 @@ public class ImportViewModelTests
     {
         var model = new ImportViewModel(Guessed());
         var group = Assert.IsType<MultiChoiceGroupViewModel>(Assert.Single(model.Groups));
-        Assert.Equal("看起来是同一个东西的几个版本，作者可能要求只选一个，请看 mod 的说明。", Assert.Single(group.Notices).Message);
+        Assert.Equal("看起来是同一个东西的几个版本，作者可能要求只选一个，请看 Mod 的说明。", Assert.Single(group.Notices).Message);
         Assert.Equal((1, true), (model.InstallCount, model.CanImport));
         group.Toggle(group.Options[1]);
         group.Toggle(group.Options[2]);
@@ -485,7 +485,7 @@ public class ImportViewModelTests
         {
             var model = new ImportViewModel(analysis);
             Assert.True(model.IsNormal && model.CanImport && !model.HasBlockReason);
-            Assert.True(model.Summary.Contains("存进 mod 库", StringComparison.Ordinal) && model.Summary.Contains("不会有效果", StringComparison.Ordinal), model.Summary);
+            Assert.True(model.Summary.Contains("存进 Mod 库", StringComparison.Ordinal) && model.Summary.Contains("不会有效果", StringComparison.Ordinal), model.Summary);
             Assert.Equal(Tone.Warning, Assert.Single(model.Issues).Tone);
             Assert.All(model.CreateFileList().Rows, r => Assert.False(r.Installed));
             ImportDecision? decision = null;

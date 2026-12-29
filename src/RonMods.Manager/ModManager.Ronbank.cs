@@ -71,15 +71,15 @@ public sealed partial class ModManager
     {
         var files = loader.Files.Where(f => f.Target is not null && RonbankPaths.Fits(f.Target)).Select(f => new ModFile(f.SourcePath, FileKind.BankLoader, f.Target, f.Size, true)).ToArray();
         if (import.RonbankDll is not { } found || files.All(f => f.LibraryPath != found.Entry))
-            throw new ManagerException(Trf($"这个压缩包里没有找到可以用的 ronbank，mod 库没有改动。请下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来。"));
+            throw new ManagerException(Trf($"这个压缩包里没有找到可以用的 ronbank，Mod 库没有改动。请下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来。"));
         var check = CheckOf(found.Sha256);
         if (!check.IsKnown && !trusted && import.Release is null)
-            throw new ManagerException(Trf($"没有核对过这个版本的 ronbank，它会在游戏里运行代码，所以没有收下，mod 库没有改动。确定要用，请单独导入它，并在导入窗口里勾选同意；也可以改用 GitHub 上最新的 {RonbankPaths.DownloadName}。"));
+            throw new ManagerException(Trf($"没有核对过这个版本的 ronbank，它会在游戏里运行代码，所以没有收下，Mod 库没有改动。确定要用，请单独导入它，并在导入窗口里勾选同意；也可以改用 GitHub 上最新的 {RonbankPaths.DownloadName}。"));
         return Keep(op, import, files, staging =>
         {
             // The archive may have changed since the player saw what it is.
             if (RonbankHash(InStaging(staging, found.Entry)) != found.Sha256)
-                throw new ManagerException(Tr("这次解压出来的 dsound.dll 和刚才检查的不一样，所以没有收下，mod 库没有改动。请重新选择文件导入。"));
+                throw new ManagerException(Tr("这次解压出来的 dsound.dll 和刚才检查的不一样，所以没有收下，Mod 库没有改动。请重新选择文件导入。"));
             return store.SetBankLoader(staging, import.Release?.Version ?? check.Version, source, files);
         }, progress, ct);
     }
@@ -92,7 +92,7 @@ public sealed partial class ModManager
         {
             // The file was checked, so it is ronbank. Only taking it out of the zip can have failed.
             if (!session.Analysis.IsBankLoaderOnly)
-                throw new ManagerException(Tr("ronbank 已经下载，但解压出来的 dsound.dll 读不到，可能被杀毒软件拦下了，mod 库没有改动。请在杀毒软件里允许它，再下载一次。"));
+                throw new ManagerException(Tr("ronbank 已经下载，但解压出来的 dsound.dll 读不到，可能被杀毒软件拦下了，Mod 库没有改动。请在杀毒软件里允许它，再下载一次。"));
             session.Release = release;
         }, progress, ct);
 
@@ -128,15 +128,15 @@ public sealed partial class ModManager
     {
         if (ronbank.NeededBy == 0) return;
         if (ronbank.IsBlocked)
-            notices.Add(Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。ronbank 也要用这个位置，管理器不会覆盖它，所以有些 mod 的声音不会播放。想听到这些声音，请先停用或卸载那个工具，再点“刷新”。"));
+            notices.Add(Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。ronbank 也要用这个位置，管理器不会覆盖它，所以有些 Mod 的声音不会播放。想听到这些声音，请先停用或卸载那个工具，再点“刷新”。"));
         if (ronbank.Loader is null && store.BankLoader is not null && ronbank.Game is RonbankFound.None or RonbankFound.Managed)
-            notices.Add(Trf($"mod 库里的 ronbank 少了文件，或者和导入时不一样了（可能是杀毒软件动过），所以不能再用它。没有 ronbank，有些 mod 的声音不会播放。请重新下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来；如果又少了，请在杀毒软件里允许它。")
+            notices.Add(Trf($"Mod 库里的 ronbank 少了文件，或者和导入时不一样了（可能是杀毒软件动过），所以不能再用它。没有 ronbank，有些 Mod 的声音不会播放。请重新下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来；如果又少了，请在杀毒软件里允许它。")
                 + (ronbank.Game == RonbankFound.Managed ? Tr("在那之前点“应用”，游戏里的那份也会取出来。") : string.Empty));
         if (wanted?.TooLong.GetValueOrDefault(IModStore.BankLoaderId) is { } tooLong)
-            notices.Add(Trf($"ronbank 放不进这个游戏文件夹，所以没有安装，有些 mod 的声音不会播放。{tooLong}"));
+            notices.Add(Trf($"ronbank 放不进这个游戏文件夹，所以没有安装，有些 Mod 的声音不会播放。{tooLong}"));
         if (wanted?.Unreadable.GetValueOrDefault(IModStore.BankLoaderId) is { } unreadable)
-            notices.Add(Trf($"ronbank 有文件读不了，所以这次没有安装，有些 mod 的声音可能不会播放。{unreadable}"));
+            notices.Add(Trf($"ronbank 有文件读不了，所以这次没有安装，有些 Mod 的声音可能不会播放。{unreadable}"));
         if (GoneFromGame(wanted, preview, IModStore.BankLoaderId).Length > 0)
-            notices.Add(Tr("游戏里 ronbank 的 dsound.dll 不见了，可能被杀毒软件隔离了，有些 mod 的声音现在不会播放。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
+            notices.Add(Tr("游戏里 ronbank 的 dsound.dll 不见了，可能被杀毒软件隔离了，有些 Mod 的声音现在不会播放。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
     }
 }

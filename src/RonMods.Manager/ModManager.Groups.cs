@@ -19,7 +19,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            notices.Add(Trf($"没能读取分组，所以暂时看不到分组，mod 本身不受影响：{ex.Message}"));
+            notices.Add(Trf($"没能读取分组，所以暂时看不到分组，Mod 本身不受影响：{ex.Message}"));
         }
     }
 
@@ -52,7 +52,7 @@ public sealed partial class ModManager
     private void RequireKnown(IReadOnlyCollection<Guid> modIds)
     {
         var known = store.Mods.Select(m => m.Id).ToHashSet();
-        if (modIds.Any(id => !known.Contains(id))) throw new ManagerException(Tr("选中的 mod 里有已经被删除的，什么都没有改动。请在刷新后的列表里重新选择。"));
+        if (modIds.Any(id => !known.Contains(id))) throw new ManagerException(Tr("选中的 Mod 里有已经被删除的，什么都没有改动。请在刷新后的列表里重新选择。"));
     }
 
     /// <summary>The mod is already gone from the library, so a problem with the groups must not make the removal look failed.</summary>

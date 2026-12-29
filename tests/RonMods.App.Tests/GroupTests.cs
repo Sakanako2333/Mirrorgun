@@ -47,7 +47,7 @@ public class GroupTests
         var (model, _) = await StartAsync();
         var group = Group(model, "武器重制");
         Assert.True(group.IsPartial);
-        Assert.Equal("4 个 mod，启用了 3 个", group.CountText);
+        Assert.Equal("4 个 Mod，启用了 3 个", group.CountText);
 
         await group.ToggleCommand.ExecuteAsync(null);
         Assert.True(group.IsOn);
@@ -154,7 +154,7 @@ public class GroupTests
 
         _shell.Confirm = false;
         await group.DissolveCommand.ExecuteAsync(null);
-        Assert.Contains("mod 都会保留", Assert.Single(_shell.Confirms));
+        Assert.Contains("Mod 都会保留", Assert.Single(_shell.Confirms));
         Assert.True(_shell.EnterCancels);
         Assert.Equal(3, model.Groups.Count);
 
@@ -202,13 +202,13 @@ public class GroupTests
         var (model, manager) = await StartAsync();
         var profile = model.State!.ActiveProfile;
         _shell.PackDestination = "/out/all.ronpack";
-        manager.LeftOut = ["坏掉的 mod"];
+        manager.LeftOut = ["坏掉的 Mod"];
         await model.ExportProfileCommand.ExecuteAsync(null);
         Assert.Contains($"启用的 {model.State.Mods.Count(r => r.Enabled)} 个", _shell.Confirms[0]);
         Assert.Equal(MainViewModel.PackFileName(profile.Name), _shell.SuggestedPackName);
         Assert.Contains("ExportProfile /out/all.ronpack", manager.Calls);
         Assert.Equal((false, "带上备注"), (manager.WithNotes, Assert.Single(_shell.Options)));
-        Assert.Contains("坏掉的 mod", Assert.Single(_shell.Errors).Message);
+        Assert.Contains("坏掉的 Mod", Assert.Single(_shell.Errors).Message);
         Assert.Contains("/out/all.ronpack", model.ResultText);
         _shell.Ticked = true;
         await model.ExportProfileCommand.ExecuteAsync(null);
@@ -250,7 +250,7 @@ public class GroupTests
         // One of the pack's mods is in another group already and stays there.
         Assert.Contains(model.Notices, n => n.Text.Contains("周末联机 2") && n.Text.Contains("留在原来的分组"));
         Assert.Equal(3, Group(model, "周末联机 2").Members.Count);
-        Assert.Equal("已导入 1 个 mod 和 1 个分组。", model.ResultText);
+        Assert.Equal("已导入 1 个 Mod 和 1 个分组。", model.ResultText);
         Assert.Equal(4, model.SelectedCount);
     });
 

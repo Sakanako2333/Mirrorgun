@@ -91,7 +91,7 @@ public class FullResetViewModelTests
         Assert.Contains("验证游戏文件的完整性", string.Concat(model.ManualSteps.Select(s => s.Text)));
         Assert.Contains("正被占用", Assert.Single(model.Warnings).Message);
         Assert.Contains("3 个文件没有删除", model.Afterwards);
-        Assert.Contains("mod 库、方案和分组都还在", model.Afterwards);
+        Assert.Contains("Mod 库、方案和分组都还在", model.Afterwards);
         Assert.Contains("方案“原版”，原来的方案没有变", model.Afterwards);
     }
 

@@ -198,9 +198,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     ? Trf($"游戏里有 {Texts.Count(drifted)} 个文件和记录对不上")
                 : state.Preview is { Unrecorded: 0, NextPreset: { } preset }
                     ? Trf($"默认的画面预设会换成“{ReShadeInfo.ShownName(preset)}”，还没有应用")
-                    : Trf($"游戏里有 {Texts.Count(state.Preview.Unrecorded)} 个 mod 文件还缺少记录")
+                    : Trf($"游戏里有 {Texts.Count(state.Preview.Unrecorded)} 个 Mod 文件还缺少记录")
             : mods > 0
-                ? Trf($"{Texts.Count(mods)} 个 mod 的改动还没有应用")
+                ? Trf($"{Texts.Count(mods)} 个 Mod 的改动还没有应用")
                 : Trf($"有 {Texts.Count(state.PendingChanges)} 个文件要重新写入游戏");
         ShowPendingBar = HasPending && !IsBusy;
     }
@@ -227,23 +227,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (HasTagFilter)
         {
             return search.Length == 0 && Filter == ModFilter.All && SelectedGroup is null
-                ? Trf($"没有同时带标签{ChosenTagNames()}的 mod。")
-                : Trf($"带标签{ChosenTagNames()}的 mod 里，没有同时符合其他条件的。");
+                ? Trf($"没有同时带标签{ChosenTagNames()}的 Mod。")
+                : Trf($"带标签{ChosenTagNames()}的 Mod 里，没有同时符合其他条件的。");
         }
         if (SelectedGroup is { } group)
         {
-            return search.Length > 0 ? Trf($"分组“{group.Name}”里没有找到带“{search}”的 mod。")
-                : Filter == ModFilter.All ? Trf($"分组“{group.Name}”里还没有 mod。")
-                : Trf($"分组“{group.Name}”里没有“{SelectedFilter.Label}”的 mod。");
+            return search.Length > 0 ? Trf($"分组“{group.Name}”里没有找到带“{search}”的 Mod。")
+                : Filter == ModFilter.All ? Trf($"分组“{group.Name}”里还没有 Mod。")
+                : Trf($"分组“{group.Name}”里没有“{SelectedFilter.Label}”的 Mod。");
         }
         if (search.Length > 0)
-            return Filter == ModFilter.All ? Trf($"没有找到带“{search}”的 mod。") : Trf($"“{SelectedFilter.Label}”里没有找到带“{search}”的 mod。");
+            return Filter == ModFilter.All ? Trf($"没有找到带“{search}”的 Mod。") : Trf($"“{SelectedFilter.Label}”里没有找到带“{search}”的 Mod。");
         return Filter switch
         {
-            ModFilter.Enabled => Tr("这个方案里还没有启用任何 mod。"),
-            ModFilter.Conflicts => Tr("已启用的 mod 之间没有冲突。"),
-            ModFilter.NotApplied => Tr("启用的 mod 都已经应用到游戏。"),
-            _ => Tr("没有可以显示的 mod。"),
+            ModFilter.Enabled => Tr("这个方案里还没有启用任何 Mod。"),
+            ModFilter.Conflicts => Tr("已启用的 Mod 之间没有冲突。"),
+            ModFilter.NotApplied => Tr("启用的 Mod 都已经应用到游戏。"),
+            _ => Tr("没有可以显示的 Mod。"),
         };
     }
 
@@ -254,7 +254,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             StatusText = string.Empty;
             return;
         }
-        var text = Trf($"共 {Texts.Count(_allRows.Count)} 个 mod，已启用 {Texts.Count(_allRows.Count(r => r.IsEnabled))} 个");
+        var text = Trf($"共 {Texts.Count(_allRows.Count)} 个 Mod，已启用 {Texts.Count(_allRows.Count(r => r.IsEnabled))} 个");
         StatusText = IsFiltered ? Trf($"{text}，当前显示 {Texts.Count(Rows.Count)} 个") : text;
     }
 

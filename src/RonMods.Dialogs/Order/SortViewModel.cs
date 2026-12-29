@@ -23,7 +23,7 @@ public sealed partial class SortViewModel : ObservableObject
         _proposal = plan([]);
         // What the player has to think about comes first. The rows keep their places while answers change.
         Pairs = [.. _proposal.Pairs.OrderBy(p => p.Reason switch { null => 0, OrderReason.LessCovered => 1, OrderReason.Hidden => 2, _ => 3 }).Select((p, i) => new SortPairViewModel(p, i, nameOf, Choose))];
-        Message = Trf($"有 {Pairs.Count} 对启用的 mod 改了同样的文件。同样的文件，游戏里只能用其中一个 mod 的。请选择每一对里让谁生效；已经先按被盖住最少的方式选好。");
+        Message = Trf($"有 {Pairs.Count} 对启用的 Mod 改了同样的文件。同样的文件，游戏里只能用其中一个 Mod 的。请选择每一对里让谁生效；已经先按被盖住最少的方式选好。");
         Show();
     }
 
@@ -41,7 +41,7 @@ public sealed partial class SortViewModel : ObservableObject
         // An answer that the new one rules out is no answer any more.
         _choices = [.. _choices.Except(_proposal.Unmet)];
         var others = _proposal.Pairs.Count(p => (p.Loser, p.Winner) != (choice.Loser, choice.Winner) && !before.Pairs.Any(b => (b.Loser, b.Winner) == (p.Loser, p.Winner)));
-        SideEffect = others > 0 ? Trf($"另外 {others} 对也跟着变了：几个 mod 互相牵连时，不能每一对都单独决定。") : string.Empty;
+        SideEffect = others > 0 ? Trf($"另外 {others} 对也跟着变了：几个 Mod 互相牵连时，不能每一对都单独决定。") : string.Empty;
         Show();
     }
 
@@ -50,7 +50,7 @@ public sealed partial class SortViewModel : ObservableObject
         var pairs = _proposal.Pairs.ToDictionary(p => SortPairViewModel.KeyOf(p.Loser, p.Winner));
         foreach (var row in Pairs) row.Update(pairs[row.Key]);
         var turned = _proposal.Pairs.Count(p => p.Turned);
-        Result = turned == 0 ? Tr("和现在的顺序一样，不用调整。") : Trf($"和现在相比，有 {turned} 对会换过来。其他 mod 的先后不变。");
+        Result = turned == 0 ? Tr("和现在的顺序一样，不用调整。") : Trf($"和现在相比，有 {turned} 对会换过来。其他 Mod 的先后不变。");
         ConfirmCommand.NotifyCanExecuteChanged();
     }
 
@@ -106,7 +106,7 @@ public sealed partial class SortPairViewModel : ObservableObject
         var (loser, winner) = (_nameOf(pair.Loser), _nameOf(pair.Winner));
         Reason = pair.Reason switch
         {
-            OrderReason.Patch => Trf($"“{winner}”是补丁，要盖过原来的 mod 才有用。"),
+            OrderReason.Patch => Trf($"“{winner}”是补丁，要盖过原来的 Mod 才有用。"),
             OrderReason.Hidden => Trf($"“{winner}”的内容几乎都在另一个里面，不让它生效就等于没装。"),
             OrderReason.LessCovered => Tr("这样选，被盖住的内容最少。"),
             OrderReason.Chosen => Tr("按你选的。"),

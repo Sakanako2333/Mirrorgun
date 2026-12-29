@@ -75,12 +75,12 @@ public sealed partial class SettingsViewModel
     internal static (string Text, string Note, bool Attention) Describe(Ue4ssStatus status)
     {
         var game = status.Game;
-        var mods = Trf($"{Format.Count(status.NeededBy)} 个启用的 mod ");
+        var mods = Trf($"{Format.Count(status.NeededBy)} 个启用的 Mod ");
         var foreign = game.Owner is Ue4ssOwner.ByHand or Ue4ssOwner.Vortex;
         var by = game.Owner == Ue4ssOwner.Vortex ? Tr("由 Vortex 安装") : Tr("手动安装");
 
         if (game.Problem == Ue4ssProblem.ProxyOfOtherTool)
-            return (Tr("UE4SS 用不了"), Tr("游戏里的 dwmapi.dll 是别的工具放的，UE4SS 也要用这个文件，不能同时装。脚本 mod 先不会装进游戏。"), true);
+            return (Tr("UE4SS 用不了"), Tr("游戏里的 dwmapi.dll 是别的工具放的，UE4SS 也要用这个文件，不能同时装。脚本 Mod 先不会装进游戏。"), true);
         // Missing files of our own copy are simply put back by the next apply.
         if (game.Problem != Ue4ssProblem.None && (foreign || game.Problem != Ue4ssProblem.Incomplete))
         {
@@ -90,28 +90,28 @@ public sealed partial class SettingsViewModel
                 Ue4ssProblem.Incomplete => Tr("游戏里的 UE4SS 缺少文件，也可能是被杀毒软件隔离了。"),
                 _ => Tr("游戏里的 UE4SS 新旧文件混在一起，启动不了。"),
             };
-            var advice = game.Owner == Ue4ssOwner.Vortex ? Tr("它是 Vortex 装的，请在 Vortex 里清除部署。") : Tr("在列表里选中需要它的 mod，可以看到怎么处理。");
-            return (Tr("游戏里的 UE4SS 有问题"), Trf($"{what}脚本 mod 先不会装进游戏。{advice}"), true);
+            var advice = game.Owner == Ue4ssOwner.Vortex ? Tr("它是 Vortex 装的，请在 Vortex 里清除部署。") : Tr("在列表里选中需要它的 Mod，可以看到怎么处理。");
+            return (Tr("游戏里的 UE4SS 有问题"), Trf($"{what}脚本 Mod 先不会装进游戏。{advice}"), true);
         }
         if (foreign)
         {
             return (Trf($"UE4SS {Format.Ue4ssVersion(game.Version)}，{by}"),
-                Trf($"{(status.NeededBy > 0 ? Trf($"{mods}在用它。") : Tr("现在没有启用的 mod 需要它。"))}本工具直接用它，不会改动它。"), false);
+                Trf($"{(status.NeededBy > 0 ? Trf($"{mods}在用它。") : Tr("现在没有启用的 Mod 需要它。"))}本工具直接用它，不会改动它。"), false);
         }
         if (status is { Loader: { } broken, LacksFiles: true })
         {
             return (Trf($"UE4SS {Format.Ue4ssVersion(broken.Version)}，少了文件"),
-                Trf($"mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了。{(status.NeededBy > 0 ? Trf($"{mods}需要它，可能都装不进游戏。") : string.Empty)}点“重新下载 UE4SS”就会补全；如果又少了，请在杀毒软件里允许它。"), true);
+                Trf($"Mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了。{(status.NeededBy > 0 ? Trf($"{mods}需要它，可能都装不进游戏。") : string.Empty)}点“重新下载 UE4SS”就会补全；如果又少了，请在杀毒软件里允许它。"), true);
         }
         if (status.Loader is { } loader)
         {
             return (Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)}，已就绪，由本工具管理"),
-                status.NeededBy > 0 ? Trf($"{mods}需要它，应用时会一起装进游戏。") : Tr("现在没有启用的 mod 需要它，所以不会装进游戏。"), false);
+                status.NeededBy > 0 ? Trf($"{mods}需要它，应用时会一起装进游戏。") : Tr("现在没有启用的 Mod 需要它，所以不会装进游戏。"), false);
         }
         if (game.Owner == Ue4ssOwner.Managed)
-            return (Tr("UE4SS 已经移除"), Tr("下次点“应用”时从游戏里取出。脚本 mod 也会一起取出，要用时需要重新下载。"), status.NeededBy > 0);
+            return (Tr("UE4SS 已经移除"), Tr("下次点“应用”时从游戏里取出。脚本 Mod 也会一起取出，要用时需要重新下载。"), status.NeededBy > 0);
         return (Tr("还没有 UE4SS"),
-            (status.NeededBy > 0 ? Trf($"{mods}需要它，现在都没有装进游戏。") : Tr("只有脚本 mod 需要它，没有这类 mod 就不用管。"))
+            (status.NeededBy > 0 ? Trf($"{mods}需要它，现在都没有装进游戏。") : Tr("只有脚本 Mod 需要它，没有这类 Mod 就不用管。"))
             + Trf($"要用的话，点“下载 UE4SS”，或者自己下载 {Ue4ssZip}，不用解压，直接拖进主窗口。"), status.NeededBy > 0);
     }
 
@@ -125,7 +125,7 @@ public sealed partial class SettingsViewModel
     {
         _downloadFailed = failed;
         OnPropertyChanged(nameof(ShowUe4ssPage));
-    }, loader => Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。"));
+    }, loader => Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 Mod 需要它时，点“应用”会一起装进游戏。"));
 
     private bool MayCheckUe4ss() => IsIdle && CanCheckUe4ss;
 
@@ -141,8 +141,8 @@ public sealed partial class SettingsViewModel
     private Task RemoveUe4ssAsync()
     {
         var needed = _manager.State?.Ue4ss is { Game.Owner: Ue4ssOwner.None or Ue4ssOwner.Managed, NeededBy: > 0 and var count }
-            ? Trf($"有 {Format.Count(count)} 个启用的 mod 需要它。下次应用时，这些 mod 会整个从游戏里取出，再有 UE4SS 时才会装回去。\n") : string.Empty;
-        return RemoveToolAsync(Ue4ssMessage, Tr("移除 UE4SS"), Trf($"要从 mod 库里移除 UE4SS 吗？\n\n{needed}以后要用，得重新下载。"), _manager.RemoveUe4ssAsync);
+            ? Trf($"有 {Format.Count(count)} 个启用的 Mod 需要它。下次应用时，这些 Mod 会整个从游戏里取出，再有 UE4SS 时才会装回去。\n") : string.Empty;
+        return RemoveToolAsync(Ue4ssMessage, Tr("移除 UE4SS"), Trf($"要从 Mod 库里移除 UE4SS 吗？\n\n{needed}以后要用，得重新下载。"), _manager.RemoveUe4ssAsync);
     }
 
     // ---- the same for UE4SS, ronbank and ReShade ----
@@ -188,9 +188,9 @@ public sealed partial class SettingsViewModel
         found(release);
         Load();
         var mine = own();
-        if (string.IsNullOrWhiteSpace(mine)) message.Set(Tone.Info, Trf($"GitHub 上最新的是 {release.Version}，mod 库里那份认不出是哪个版本。想换的话，点“换成 GitHub 最新”。"));
-        else if (ToolVersions.MayBeOlder(mine, release.Version)) message.Set(Tone.Info, Trf($"有新版：GitHub 上最新的是 {release.Version}，mod 库里是 {mine}。想换的话，点“换成 GitHub 最新”。"));
-        else if (ToolVersions.MayBeOlder(release.Version, mine)) message.Set(Tone.Success, Trf($"不用换：mod 库里的 {mine} 比 GitHub 上最新的 {release.Version} 还新。"));
+        if (string.IsNullOrWhiteSpace(mine)) message.Set(Tone.Info, Trf($"GitHub 上最新的是 {release.Version}，Mod 库里那份认不出是哪个版本。想换的话，点“换成 GitHub 最新”。"));
+        else if (ToolVersions.MayBeOlder(mine, release.Version)) message.Set(Tone.Info, Trf($"有新版：GitHub 上最新的是 {release.Version}，Mod 库里是 {mine}。想换的话，点“换成 GitHub 最新”。"));
+        else if (ToolVersions.MayBeOlder(release.Version, mine)) message.Set(Tone.Success, Trf($"不用换：Mod 库里的 {mine} 比 GitHub 上最新的 {release.Version} 还新。"));
         else message.Set(Tone.Success, Trf($"已经是最新版（{mine}）。"));
     });
 
@@ -217,7 +217,7 @@ public sealed partial class SettingsViewModel
     private Task DeletePlayerFilesAsync(PlayerFilesRow row) => RunAsync(PlayerFilesMessage, async () =>
     {
         if (!await _host.ConfirmAsync(Tr("清除保管的文件"),
-            Trf($"要清除“{row.Name}”的 {Format.Files(row.Count)}吗？\n\n这是你改过的设置和 mod 生成的文件，清除后不能恢复。以后再装进游戏时，用的是原来的设置。"), Tr("清除"))) return;
+            Trf($"要清除“{row.Name}”的 {Format.Files(row.Count)}吗？\n\n这是你改过的设置和 Mod 生成的文件，清除后不能恢复。以后再装进游戏时，用的是原来的设置。"), Tr("清除"))) return;
         await WriteAsync(() => _manager.DeletePlayerFilesAsync(row.Folder, CancellationToken.None));
         Load();
         PlayerFilesMessage.Set(Tone.Success, Trf($"已清除“{row.Name}”的文件。"));

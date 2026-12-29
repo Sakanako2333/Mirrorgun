@@ -30,8 +30,8 @@ public sealed partial class ModManager
     {
         var names = string.Join(Tr("、"), files.Take(3).Select(f => f[(f.LastIndexOf('/') + 1)..])) + (files.Count > 3 ? Trf($" 等 {files.Count} 个") : string.Empty);
         return new EnvironmentFinding(EnvironmentFindingKind.GameFilesModified, IssueSeverity.Warning,
-            Trf($"这些游戏原文件在游戏版本没变的情况下被改过：{names}。多半是有 mod 直接覆盖了它们，或者文件被删掉了。"
-            + $"停用 mod 不会让它们恢复。想换回原来的文件，可以用“还原成原版”；如果刚刚在 Steam 里验证过游戏文件，点“没问题”就不再提示。"),
+            Trf($"这些游戏原文件在游戏版本没变的情况下被改过：{names}。多半是有 Mod 直接覆盖了它们，或者文件被删掉了。"
+            + $"停用 Mod 不会让它们恢复。想换回原来的文件，可以用“还原成原版”；如果刚刚在 Steam 里验证过游戏文件，点“没问题”就不再提示。"),
             files.Select(f => Path.Combine(game.RootPath, f.Replace('/', Path.DirectorySeparatorChar))).ToArray());
     }
 
@@ -75,11 +75,11 @@ public sealed partial class ModManager
             if (empty && IsVanillaName(before.Name)) return;
             var vanilla = VanillaProfile(before.Id);
             store.SetActiveProfile(vanilla.Id);
-            op.Notices.Add(Trf($"已切换到方案“{vanilla.Name}”，你原来的方案“{before.Name}”没有变{(empty ? string.Empty : Tr("，切回去就能重新启用 mod"))}。"));
+            op.Notices.Add(Trf($"已切换到方案“{vanilla.Name}”，你原来的方案“{before.Name}”没有变{(empty ? string.Empty : Tr("，切回去就能重新启用 Mod"))}。"));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            op.Notices.Add(Trf($"mod 已经从游戏里取出来，但没能切换到不带 mod 的方案，下次应用或启动游戏会把它们重新装上。不想这样的话，请先停用它们：{Translate(ex, Tr("切换方案")).Message}"));
+            op.Notices.Add(Trf($"Mod 已经从游戏里取出来，但没能切换到不带 Mod 的方案，下次应用或启动游戏会把它们重新装上。不想这样的话，请先停用它们：{Translate(ex, Tr("切换方案")).Message}"));
             if (ex is IOException) Reload(op.Notices);
         }
     }
@@ -182,7 +182,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new ManagerException(Trf($"第一步没有完成，取出本管理器安装的 mod 时出错：{Translate(ex, Tr("取出 mod")).Message}其他 mod 文件没有移动，也没有让 Steam 验证游戏文件。"), ex);
+            throw new ManagerException(Trf($"第一步没有完成，取出本管理器安装的 Mod 时出错：{Translate(ex, Tr("取出 Mod")).Message}其他 Mod 文件没有移动，也没有让 Steam 验证游戏文件。"), ex);
         }
 
         if (op.Kept.Count == 0) ForgetDeployedBuild(op);
@@ -190,19 +190,19 @@ public sealed partial class ModManager
         SetAsideEntry? entry = null;
         if (targets.Length > 0)
         {
-            var done = op.Kept.Count > 0 ? Tr("本管理器安装的文件，能取出的已经从游戏里取出来了，mod 库没有变") : plan.OurFiles > 0 ? Trf($"本管理器安装的 {plan.OurFiles} 个文件已经从游戏里取出来了，mod 库没有变") : Tr("本管理器没有装在游戏里的文件");
+            var done = op.Kept.Count > 0 ? Tr("本管理器安装的文件，能取出的已经从游戏里取出来了，Mod 库没有变") : plan.OurFiles > 0 ? Trf($"本管理器安装的 {plan.OurFiles} 个文件已经从游戏里取出来了，Mod 库没有变") : Tr("本管理器没有装在游戏里的文件");
             try
             {
                 entry = await engine.SetAsideAsync(targets, progress, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                op.Notices.Add(Trf($"还原成原版已取消。{done}；其他 mod 文件没有移动，也没有让 Steam 验证游戏文件。"));
+                op.Notices.Add(Trf($"还原成原版已取消。{done}；其他 Mod 文件没有移动，也没有让 Steam 验证游戏文件。"));
                 throw;
             }
             catch (Exception ex)
             {
-                throw new ManagerException(Trf($"还原成原版只完成了一部分。{done}。移动其他 mod 文件时出错：{Translate(ex, Tr("移动其他 mod 文件")).Message}还没有让 Steam 验证游戏文件，可以解决问题后再做一次。"), ex);
+                throw new ManagerException(Trf($"还原成原版只完成了一部分。{done}。移动其他 Mod 文件时出错：{Translate(ex, Tr("移动其他 Mod 文件")).Message}还没有让 Steam 验证游戏文件，可以解决问题后再做一次。"), ex);
             }
         }
 

@@ -51,7 +51,7 @@ internal static class LibraryLocation
     {
         Directory.CreateDirectory(root);
         var id = Guid.NewGuid();
-        var file = new LibraryMarkerFile { Format = StoreFormat.Current, LibraryId = id, Note = Tr("Mirrorgun 的 mod 库。请不要删除或修改这个文件。") };
+        var file = new LibraryMarkerFile { Format = StoreFormat.Current, LibraryId = id, Note = Tr("Mirrorgun 的 Mod 库。请不要删除或修改这个文件。") };
         AtomicFile.Write(Path.Combine(root, MarkerFileName), JsonSerializer.SerializeToUtf8Bytes(file, StoreJsonContext.Readable.LibraryMarkerFile), null, retry);
         return id;
     }
@@ -97,9 +97,9 @@ internal static class LibraryLocation
         {
             if (string.IsNullOrWhiteSpace(place) || !Path.IsPathFullyQualified(place)) continue;
             if (IsInside(root, place))
-                throw new InvalidOperationException(Trf($"mod 库不能放在{name}（{place}）里面：Steam 校验或游戏更新可能会动里面的文件。没有使用这个位置，文件没有动。请选择别的文件夹。")).ForPlayer();
+                throw new InvalidOperationException(Trf($"Mod 库不能放在{name}（{place}）里面：Steam 校验或游戏更新可能会动里面的文件。没有使用这个位置，文件没有动。请选择别的文件夹。")).ForPlayer();
             if (IsInside(place, root))
-                throw new InvalidOperationException(Trf($"{root} 里面包含{name}，不能直接当作 mod 库。没有使用这个位置，文件没有动。请选择别的文件夹。")).ForPlayer();
+                throw new InvalidOperationException(Trf($"{root} 里面包含{name}，不能直接当作 Mod 库。没有使用这个位置，文件没有动。请选择别的文件夹。")).ForPlayer();
         }
         return root;
     }

@@ -32,7 +32,7 @@ public sealed partial class MainViewModel
     private Task IgnoreVortexAsync() => ExclusiveAsync(async () =>
     {
         if (State is null) return;
-        var message = Tr("还能打开 Vortex 的话，请不要在这里解除：在 Vortex 里清除部署（Purge），回来就会自动解锁。\n\n只有已经卸载了 Vortex、没法清除时才需要解除。Vortex 装的文件会留在游戏里，可能和你启用的 mod 重复；被它替换的游戏原文件，要在 Steam 里验证游戏文件才能换回来。\n\nVortex 再次部署时会重新锁定。");
+        var message = Tr("还能打开 Vortex 的话，请不要在这里解除：在 Vortex 里清除部署（Purge），回来就会自动解锁。\n\n只有已经卸载了 Vortex、没法清除时才需要解除。Vortex 装的文件会留在游戏里，可能和你启用的 Mod 重复；被它替换的游戏原文件，要在 Steam 里验证游戏文件才能换回来。\n\nVortex 再次部署时会重新锁定。");
         if (!await _shell.ConfirmAsync(Tr("解除锁定"), message, Tr("解除锁定"), destructive: true)) return;
         var records = VortexRecords.NameOf(_vortexRecords);
         if (await GuardAsync(Tr("没有解除"), () => _manager.UpdateSettingsAsync(s => s with { IgnoredVortexRecords = records })))

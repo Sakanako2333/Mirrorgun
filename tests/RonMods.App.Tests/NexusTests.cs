@@ -119,7 +119,7 @@ public class NexusTests
         gate.SetResult();
         await asked;
         Assert.Single(manager.Calls, "CheckUpdates");
-        Assert.Equal("2 个 mod 有更新，1 个可能有新版。", model.ResultText);
+        Assert.Equal("2 个 Mod 有更新，1 个可能有新版。", model.ResultText);
     });
 
     [Fact]

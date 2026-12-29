@@ -9,7 +9,7 @@ public sealed partial class MainViewModel
     private const int MaxAsked = 5;
 
     private static string NamesOf(IReadOnlyList<ModPackage> mods) =>
-        string.Join(Tr("、"), mods.Take(MaxAsked).Select(m => $"“{m.Name}”")) + (mods.Count > MaxAsked ? Trf($" 等 {Texts.Count(mods.Count)} 个 mod") : string.Empty);
+        string.Join(Tr("、"), mods.Take(MaxAsked).Select(m => $"“{m.Name}”")) + (mods.Count > MaxAsked ? Trf($" 等 {Texts.Count(mods.Count)} 个 Mod") : string.Empty);
 
     private static IEnumerable<string> DllsToPlace(ModPackage mod) => mod.Files.Where(f => f is { AskedPlace: not null, Refused: not null }).Select(f => Texts.FileName(f.LibraryPath));
 
@@ -25,18 +25,18 @@ public sealed partial class MainViewModel
         if (untrusted.Count > 0) said.Add(Trf($"{NamesOf(untrusted)}会把 dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。你还没有确认过信任它的来源。"));
         // The archive names their place, but nobody can tell whether the mod needs them.
         var withGame = first.Where(m => m.PlacesFilesOfTheGame).ToList();
-        if (withGame.Count > 0) said.Add(Trf($"{NamesOf(withGame)}带着游戏自己的程序，作者可能把整个游戏文件夹打包了。里面的 {string.Join(Tr("、"), withGame.SelectMany(DllsToPlace).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxAsked))} 等文件分不清是 mod 需要的，还是游戏自己的。装的话，游戏里同名的会先备份，停用后换回来。要装这些文件吗？"));
+        if (withGame.Count > 0) said.Add(Trf($"{NamesOf(withGame)}带着游戏自己的程序，作者可能把整个游戏文件夹打包了。里面的 {string.Join(Tr("、"), withGame.SelectMany(DllsToPlace).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxAsked))} 等文件分不清是 Mod 需要的，还是游戏自己的。装的话，游戏里同名的会先备份，停用后换回来。要装这些文件吗？"));
         // With the dll or not at all: every mod is its own question.
         var unplaced = first.Where(m => m.WaitsForPlace).ToList();
         if (unplaced.Count > 0)
             said.Add(Trf($"{NamesOf(unplaced)}里的 {string.Join(Tr("、"), unplaced.SelectMany(DllsToPlace).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxAsked))} 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。")
-                + (alone ? Tr("放过去，整个 mod 才会装；取消的话，这个 mod 一个文件都不装，下次启用时再问。") : Tr("要装的在下面勾上；没有勾的不启用，一个文件都不装，下次启用时再问。")));
+                + (alone ? Tr("放过去，整个 Mod 才会装；取消的话，这个 Mod 一个文件都不装，下次启用时再问。") : Tr("要装的在下面勾上；没有勾的不启用，一个文件都不装，下次启用时再问。")));
         var projects = first.Where(m => m.IsMapProject).ToList();
         if (projects.Count > 0) said.Add(Trf($"{NamesOf(projects)}是做地图用的工程文件，里面的游戏配置文件（ini）装进去可能影响游戏。"));
         // Those with a place to ask for are named above.
         var left = first.Select(m => (Mod: m, Why: Refusals.LeftOut(m.Files.Where(f => f.AskedPlace is null)))).Where(m => m.Why is not null).ToList();
         said.AddRange(left.Take(MaxAsked).Select(m => Trf($"“{m.Mod.Name}”：{m.Why}")));
-        if (left.Count > MaxAsked) said.Add(Trf($"还有 {Texts.Count(left.Count - MaxAsked)} 个 mod 也有装不了的文件，详情里会写明。"));
+        if (left.Count > MaxAsked) said.Add(Trf($"还有 {Texts.Count(left.Count - MaxAsked)} 个 Mod 也有装不了的文件，详情里会写明。"));
 
         var toPlace = withGame.Concat(unplaced).ToList();
         var asksForTrust = untrusted.Count > 0 || toPlace.Any(m => m.WithDlls(true).NeedsTrust);
@@ -46,7 +46,7 @@ public sealed partial class MainViewModel
             Choices = withGame.Count == 0 ? [] :
             [
                 new(Tr("装这些文件"), Tr("放到游戏里对应的位置。游戏自己的 exe 不会装。")),
-                new(Tr("只装其余的"), Tr("少了需要的文件，mod 可能没有效果。以后可以在详情里改。")),
+                new(Tr("只装其余的"), Tr("少了需要的文件，Mod 可能没有效果。以后可以在详情里改。")),
             ],
             Items = alone ? [] : [.. unplaced.Select(m => new QuestionChoice(Trf($"“{m.Name}”：放到游戏程序旁边（Win64）"), string.Join(Tr("、"), DllsToPlace(m).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxAsked))))],
             Option = asksForTrust ? Tr("我信任它的来源") : string.Empty,

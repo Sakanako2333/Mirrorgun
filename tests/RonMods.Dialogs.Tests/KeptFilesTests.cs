@@ -181,7 +181,7 @@ public class KeptFilesTests
         Assert.Contains("没有试过", host.Asked[0]);
         Assert.Equal(yes ? ["find ue4ss", "download ue4ss"] : ["find ue4ss"], manager.Calls);
         Assert.Equal(yes, model.HasOwnUe4ss);
-        Assert.Equal(yes ? "UE4SS 4.1.0 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。" : "", model.Ue4ssMessage.Text);
+        Assert.Equal(yes ? "UE4SS 4.1.0 已就绪。有启用的 Mod 需要它时，点“应用”会一起装进游戏。" : "", model.Ue4ssMessage.Text);
         // The newer one is not offered to be replaced.
         Assert.Equal(!yes, model.CanDownloadUe4ss);
 

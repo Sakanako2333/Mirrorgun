@@ -8,7 +8,7 @@ namespace RonMods.Manager;
 /// <param name="Block">Why no mod that needs UE4SS can be installed.</param>
 internal sealed record Ue4ssChoice(Ue4ssLayout? Layout, bool FromLibrary, bool HasBpModLoader, ModBlock? Block)
 {
-    internal static string NotInstalled => Tr("所以整个 mod 都没有装进游戏。");
+    internal static string NotInstalled => Tr("所以整个 Mod 都没有装进游戏。");
     private static string OldProxyInNewLayout => Tr("dwmapi.dll 是旧版 3.0.1 的，和其他文件对不上，UE4SS 不会启动");
 
     /// <summary>The file to download; players look for exactly this name.</summary>
@@ -24,17 +24,17 @@ internal sealed record Ue4ssChoice(Ue4ssLayout? Layout, bool FromLibrary, bool H
         if (game is { Owner: Ue4ssOwner.Managed, Problem: Ue4ssProblem.BothLayouts, Files.Count: > 0 }) return None(BlockReason.Ue4ssBroken, Broken(game));
 
         if (loader is null)
-            return None(BlockReason.Ue4ssMissing, Trf($"这个 mod 需要 UE4SS，现在还没有，{NotInstalled}点“下载 UE4SS”就会自动装好；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
+            return None(BlockReason.Ue4ssMissing, Trf($"这个 Mod 需要 UE4SS，现在还没有，{NotInstalled}点“下载 UE4SS”就会自动装好；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
         if (!loaderFilesThere) return new(null, false, false, Incomplete);
         if (ProblemOf(loader.InstallFiles.Select(f => (f.Target!, f.Size))) is { } problem)
-            return None(BlockReason.Ue4ssMissing, Trf($"这个 mod 需要 UE4SS，但 mod 库里那份不能用：{problem}，{NotInstalled}点“下载 UE4SS”换掉它；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
+            return None(BlockReason.Ue4ssMissing, Trf($"这个 Mod 需要 UE4SS，但 Mod 库里那份不能用：{problem}，{NotInstalled}点“下载 UE4SS”换掉它；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
         var layout = LayoutOf(loader.InstallFiles.Select(f => f.Target!))!.Value;
         var bpModLoader = InstallTarget.Create(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(layout)}/{Ue4ssPaths.BpModLoader}/Scripts/main.lua");
         return new(layout, true, loader.InstallFiles.Any(f => f.Target!.Equals(bpModLoader)), null);
     }
 
     public static ModBlock Incomplete => new(BlockReason.Ue4ssMissing,
-        Trf($"这个 mod 需要 UE4SS，但 mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了，{NotInstalled}点“下载 UE4SS”重新下载；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
+        Trf($"这个 Mod 需要 UE4SS，但 Mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了，{NotInstalled}点“下载 UE4SS”重新下载；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
 
     /// <summary>What keeps a copy of UE4SS from working wherever it is installed; null when nothing does.</summary>
     public static string? ProblemOf(IEnumerable<(InstallTarget Target, long Size)> files)
@@ -67,9 +67,9 @@ internal sealed record Ue4ssChoice(Ue4ssLayout? Layout, bool FromLibrary, bool H
         };
         var next = game switch
         {
-            { Owner: Ue4ssOwner.Vortex } => Tr("这些文件由 Vortex 安装，请先在 Vortex 里清除已部署的 mod（Purge），再点“刷新”。"),
+            { Owner: Ue4ssOwner.Vortex } => Tr("这些文件由 Vortex 安装，请先在 Vortex 里清除已部署的 Mod（Purge），再点“刷新”。"),
             { Problem: Ue4ssProblem.ProxyOfOtherTool } => Tr("请先停用或卸载那个工具，再点“刷新”。"),
-            _ when new Ue4ssStatus(game, null, 0).CanTakeOver => Tr("可以由管理器接管：把游戏里现在的 UE4SS 移到一边，换成 mod 库里的那份。"),
+            _ when new Ue4ssStatus(game, null, 0).CanTakeOver => Tr("可以由管理器接管：把游戏里现在的 UE4SS 移到一边，换成 Mod 库里的那份。"),
             _ => Tr("请检查 Win64 文件夹里的 UE4SS，补全或者整套删掉，再点“刷新”。"),
         };
         return Trf($"{what}，{NotInstalled}{next}");

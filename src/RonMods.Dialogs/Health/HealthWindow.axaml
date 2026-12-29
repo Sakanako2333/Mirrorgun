@@ -99,7 +99,7 @@
     <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <Panel Margin="24,20">
         <StackPanel Name="CheckingPanel" Spacing="10" IsVisible="{Binding IsChecking}">
-          <TextBlock Text="{l:Tr '正在查看游戏文件、mod 和日志…'}" TextWrapping="Wrap" />
+          <TextBlock Text="{l:Tr '正在查看游戏文件、Mod 和日志…'}" TextWrapping="Wrap" />
           <ProgressBar IsIndeterminate="True" AutomationProperties.Name="{l:Tr '体检进度'}" />
         </StackPanel>
 
@@ -126,7 +126,7 @@
               <StackPanel Spacing="4">
                 <TextBlock FontWeight="SemiBold" Text="{Binding SuspectsTitle}" />
                 <TextBlock Classes="caption" IsVisible="{Binding HasSuspects}" Text="{l:Tr '“很可能”是日志里直接写到了它，“可能”只是猜测。'}" TextWrapping="Wrap" />
-                <TextBlock Name="NoSuspectsText" Classes="caption" IsVisible="{Binding !HasSuspects}" Text="{l:Tr '日志里没有指向哪个 mod 的线索。'}" TextWrapping="Wrap" />
+                <TextBlock Name="NoSuspectsText" Classes="caption" IsVisible="{Binding !HasSuspects}" Text="{l:Tr '日志里没有指向哪个 Mod 的线索。'}" TextWrapping="Wrap" />
               </StackPanel>
               <ItemsControl Name="SuspectList" ItemsSource="{Binding Suspects}" ItemTemplate="{StaticResource SuspectTemplate}" IsVisible="{Binding HasSuspects}">
                 <ItemsControl.ItemsPanel>

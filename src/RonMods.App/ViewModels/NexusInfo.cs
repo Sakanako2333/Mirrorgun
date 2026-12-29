@@ -39,7 +39,7 @@ public sealed record NexusInfo(bool IsLinked, bool HasUpdate, bool Prominent, bo
             UpdateStatus.UpdateAvailable => new(true, true, true, true, UpdateHeadline(mod, info), FileFacts(info.Candidate), drop, footnote),
             UpdateStatus.MaybeNewer => new(true, false, true, true, Tr("可能有新版。"), string.Empty,
                 Trf($"页面上有更新的文件，但分不清是不是用来替换你装的这个，请到页面上看一看。{drop}"), footnote),
-            UpdateStatus.PageGone => new(true, false, true, false, Tr("Nexus 页面已经被隐藏或删除，查不到更新。"), string.Empty, Tr("已经装好的 mod 不受影响。"), footnote),
+            UpdateStatus.PageGone => new(true, false, true, false, Tr("Nexus 页面已经被隐藏或删除，查不到更新。"), string.Empty, Tr("已经装好的 Mod 不受影响。"), footnote),
             UpdateStatus.UpToDate when info.Current is null => new(true, false, false, true, Tr("没认出你装的是哪个文件，没有发现更新的文件。"), string.Empty, string.Empty, footnote),
             UpdateStatus.UpToDate => new(true, false, false, true, Tr("已是最新。"), string.Empty, string.Empty, footnote),
             _ => new(true, false, false, true, Tr("还没检查过。"), string.Empty, string.Empty, footnote),

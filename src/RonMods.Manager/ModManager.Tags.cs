@@ -26,7 +26,7 @@ public sealed partial class ModManager
     {
         var wanted = CleanTag(name);
         var targets = store.Mods.Where(m => HasTag(m, tag)).ToArray();
-        if (targets.Length == 0) throw new ManagerException(Tr("没有 mod 带这个标签了，什么都没有改动。"));
+        if (targets.Length == 0) throw new ManagerException(Tr("没有 Mod 带这个标签了，什么都没有改动。"));
         // Another tag of that name keeps its spelling; for the same tag a change of case is what was asked for.
         if (!ModTags.Comparer.Equals(tag, wanted))
             wanted = store.Mods.SelectMany(m => m.Tags).FirstOrDefault(t => ModTags.Comparer.Equals(t, wanted)) ?? wanted;
@@ -57,7 +57,7 @@ public sealed partial class ModManager
             }
             catch (Exception ex) when (i > 0 && ex is not OperationCanceledException)
             {
-                throw new ManagerException(Trf($"只改了前 {i} 个 mod 的标签，其余 {mods.Count - i} 个没有改：{Translate(ex, Tr("保存标签")).Message}"), ex);
+                throw new ManagerException(Trf($"只改了前 {i} 个 Mod 的标签，其余 {mods.Count - i} 个没有改：{Translate(ex, Tr("保存标签")).Message}"), ex);
             }
         }
     }

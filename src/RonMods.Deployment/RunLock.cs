@@ -96,6 +96,6 @@ internal static class LibraryMoves
         if (Last(fs, stateRoot) is not { } last || last.Split('\n') is not [_, var from, var to]) return;
         // The second: moved after this window had read where the library is, but before it looked here for the first time.
         if (last != seen && !Same(to, libraryRoot) || Same(from, libraryRoot) && fs.Stat(from) is null && fs.Stat(to) is not null)
-            throw new DeploymentException(Tr("另一个管理器窗口刚刚把 mod 库搬到了别的位置，这边看到的状态已经过时。这次没有做任何改动，请点“刷新”后再试。"));
+            throw new DeploymentException(Tr("另一个管理器窗口刚刚把 Mod 库搬到了别的位置，这边看到的状态已经过时。这次没有做任何改动，请点“刷新”后再试。"));
     }
 }

@@ -68,13 +68,13 @@ public sealed partial class ModManager
             var members = group.ModIds.ToHashSet();
             var byId = Library().ToDictionary(m => m.Id);
             var mods = Normalize(store.ActiveProfile, store.Mods).Order.Where(members.Contains).Select(id => byId[id]).ToArray();
-            if (mods.Length == 0) throw new ManagerException(Trf($"分组“{group.Name}”里没有 mod，没有生成文件。请先把 mod 加入分组。"));
+            if (mods.Length == 0) throw new ManagerException(Trf($"分组“{group.Name}”里没有 Mod，没有生成文件。请先把 Mod 加入分组。"));
             var hollow = mods.Where(IsHollow).Select(m => $"“{m.Name}”").ToArray();
             var empty = mods.Where(HasNothingToInstall).Select(m => $"“{m.Name}”").ToArray();
             if (empty.Length > 0)
-                throw new ManagerException(Trf($"这些 mod 里没有能装进游戏的文件，不能导出：{string.Join(Tr("、"), empty)}。没有生成文件。请先把它们移出分组。"));
+                throw new ManagerException(Trf($"这些 Mod 里没有能装进游戏的文件，不能导出：{string.Join(Tr("、"), empty)}。没有生成文件。请先把它们移出分组。"));
             if (hollow.Length > 0)
-                throw new ManagerException(Trf($"这些 mod 的文件不在 mod 库里，或者不完整，不能导出：{string.Join(Tr("、"), hollow)}。没有生成文件。请先把它们移出分组，或者重新导入后再试。"));
+                throw new ManagerException(Trf($"这些 Mod 的文件不在 Mod 库里，或者不完整，不能导出：{string.Join(Tr("、"), hollow)}。没有生成文件。请先把它们移出分组，或者重新导入后再试。"));
             return Task.FromResult((group.Name, _game?.BuildId, TakeForExport(mods)));
         }, publish: false).ConfigureAwait(false);
         await RunExport(Tr("导出分组"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct, withNotes)).ConfigureAwait(false);
@@ -93,9 +93,9 @@ public sealed partial class ModManager
             var profile = Normalize(store.Profiles.FirstOrDefault(p => p.Id == profileId) ?? throw new ManagerException(Tr("找不到这个方案，它可能已经被删除。没有生成文件。")), store.Mods);
             var byId = Library(profile).ToDictionary(m => m.Id);
             var enabled = profile.Order.Where(profile.Enabled.Contains).Select(id => byId[id]).ToArray();
-            if (enabled.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里没有启用的 mod，没有生成文件。"));
+            if (enabled.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里没有启用的 Mod，没有生成文件。"));
             var mods = enabled.Where(m => !IsHollow(m)).ToArray();
-            if (mods.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 mod 都没有能装进游戏的文件，或者文件不完整，不能导出，没有生成文件。文件不完整的，请重新导入之后再试。"));
+            if (mods.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 Mod 都没有能装进游戏的文件，或者文件不完整，不能导出，没有生成文件。文件不完整的，请重新导入之后再试。"));
             return Task.FromResult((profile.Name, _game?.BuildId, enabled.Where(IsHollow).Select(m => m.Name).ToArray(), TakeForExport(mods)));
         }, publish: false).ConfigureAwait(false);
         await RunExport(Tr("导出方案"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct, withNotes)).ConfigureAwait(false);
@@ -108,7 +108,7 @@ public sealed partial class ModManager
     {
         // From the published state: this runs on the caller's thread, and the store belongs to the queue.
         var rows = RequireState().Mods;
-        var mod = rows.FirstOrDefault(r => r.Mod.Id == modId)?.Mod ?? throw new ManagerException(Tr("找不到这个 mod，它可能已经被删除。什么都没有改动。"));
+        var mod = rows.FirstOrDefault(r => r.Mod.Id == modId)?.Mod ?? throw new ManagerException(Tr("找不到这个 Mod，它可能已经被删除。什么都没有改动。"));
         RequireExportable(mod);
         var files = mod.Files.Where(f => f.Selected || (mod.WaitsForPlace && f.AskedPlace is not null)).ToArray();
         var languages = LanguagesToExport(mod);
@@ -128,7 +128,7 @@ public sealed partial class ModManager
 
     public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        var (mod, chosen, job) = await Enqueue(Tr("导出 mod"), ct, _ =>
+        var (mod, chosen, job) = await Enqueue(Tr("导出 Mod"), ct, _ =>
         {
             RequireDestination(destination);
             RequireLibrary();
@@ -139,13 +139,13 @@ public sealed partial class ModManager
                 ?? throw new ManagerException(Trf($"“{found.Name}”有几种语言，一个 zip 里只能放一种。没有生成文件，请先选择语言。"));
             return Task.FromResult((found, one, TakeForExport([found])));
         }, publish: false).ConfigureAwait(false);
-        await RunExport(Tr("导出 mod"), job, ct, source => packs.ExportZipAsync(mod, chosen, file => source(mod, file), destination, progress, ct)).ConfigureAwait(false);
+        await RunExport(Tr("导出 Mod"), job, ct, source => packs.ExportZipAsync(mod, chosen, file => source(mod, file), destination, progress, ct)).ConfigureAwait(false);
     }
 
     private static void RequireExportable(ModPackage mod)
     {
         if (HasNothingToInstall(mod)) throw new ManagerException(Trf($"“{mod.Name}”里没有能装进游戏的文件，不能导出。没有生成文件。"));
-        if (IsHollow(mod)) throw new ManagerException(Trf($"“{mod.Name}”的文件不在 mod 库里，或者不完整，不能导出。没有生成文件。请重新导入它之后再试。"));
+        if (IsHollow(mod)) throw new ManagerException(Trf($"“{mod.Name}”的文件不在 Mod 库里，或者不完整，不能导出。没有生成文件。请重新导入它之后再试。"));
     }
 
     /// <summary>

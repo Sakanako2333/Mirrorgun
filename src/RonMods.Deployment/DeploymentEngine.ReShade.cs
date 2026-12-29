@@ -35,7 +35,7 @@ internal sealed partial class DeploymentEngine
     }
 
     private static string NotChosen(string preset, string why) =>
-        Trf($"没能让 ReShade 自动选用预设 {preset}：{why}。mod 的文件都已经装好，进游戏按 Home 可以自己选这个预设。");
+        Trf($"没能让 ReShade 自动选用预设 {preset}：{why}。Mod 的文件都已经装好，进游戏按 Home 可以自己选这个预设。");
 
     private sealed record SettingsChange(string Path, string Dll, byte[] Old, byte[] New);
 

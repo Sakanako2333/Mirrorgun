@@ -15,7 +15,7 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
     private const string Ue4ss = "UE4SS";
     private const string Ronbank = "ronbank";
     private const string ReShade = "ReShade";
-    private static string UnknownMod => Tr("不属于现有 mod 的文件");
+    private static string UnknownMod => Tr("不属于现有 Mod 的文件");
 
     public ApplyPreviewViewModel(DeploymentPreview preview)
     {
@@ -41,25 +41,25 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         var byHand = backups.Where(s => s.Target.Root == TargetRoot.Game && s.Target.RelativePath.StartsWith(GameFolders.Binaries + "/", StringComparison.OrdinalIgnoreCase)).ToList();
         var folders = byHand.Select(s => Ue4ssPaths.ModFolder(s.Target)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         backups = [.. backups.Except(byHand)];
-        AddSection(byHand, Tr("替换游戏里已有的文件"), Tr("这些文件不是管理器放的，可能是你手动放的。它们会先移到 mod 库的备份文件夹，停用 mod 后换回来。只换同名的，其他文件留在原处。"),
+        AddSection(byHand, Tr("替换游戏里已有的文件"), Tr("这些文件不是管理器放的，可能是你手动放的。它们会先移到 Mod 库的备份文件夹，停用 Mod 后换回来。只换同名的，其他文件留在原处。"),
             n => Trf($"替换 {n} 个已有的文件（先备份）"), parts, open: byHand.Count <= OpenBackupsUpTo);
         if (folders.Count > 0)
-            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："), Trf($"脚本文件夹 {string.Join(Tr("、"), folders.Take(4))} 里原来就有脚本。你自己放的其他文件会留在里面，和 mod 的混在一起可能运行不起来。出问题的话，停用这个 mod 就会换回原来的。"), [])));
-        AddSection(backups, Tr("替换游戏原文件"), Tr("游戏原文件会先移到 mod 库的备份文件夹，停用 mod 或还原游戏时再放回。"),
+            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："), Trf($"脚本文件夹 {string.Join(Tr("、"), folders.Take(4))} 里原来就有脚本。你自己放的其他文件会留在里面，和 Mod 的混在一起可能运行不起来。出问题的话，停用这个 Mod 就会换回原来的。"), [])));
+        AddSection(backups, Tr("替换游戏原文件"), Tr("游戏原文件会先移到 Mod 库的备份文件夹，停用 Mod 或还原游戏时再放回。"),
             n => Trf($"替换 {n} 个游戏原文件（先备份）"), parts, open: backups.Count <= OpenBackupsUpTo);
         AddSection(rest.Where(s => s.Action == DeployAction.Add).ToList(), Tr("新增"), null, n => Trf($"新增 {n} 个"), parts);
         AddSection([.. rest.Where(s => s.Action is DeployAction.Update or DeployAction.Replace), .. rewritten], Tr("更新"),
-            Tr("这些文件之前就由 mod 放进了游戏，会重新放一遍。mod 有了新内容，或者改过“装进游戏的 mod 文件怎么放”，就会这样。"), n => Trf($"更新 {n} 个"), parts);
+            Tr("这些文件之前就由 Mod 放进了游戏，会重新放一遍。Mod 有了新内容，或者改过“装进游戏的 Mod 文件怎么放”，就会这样。"), n => Trf($"更新 {n} 个"), parts);
         AddSection(moved, Tr("调整顺序"), Tr("文件的内容不变，只是换到新的顺序编号下面。"), n => Trf($"调整 {n} 个的顺序"), parts);
-        AddSection(rest.Where(s => s.Action == DeployAction.Remove).ToList(), Tr("移除"), Tr("只从游戏里移除，不影响 mod 库。"), n => Trf($"移除 {n} 个"), parts);
+        AddSection(rest.Where(s => s.Action == DeployAction.Remove).ToList(), Tr("移除"), Tr("只从游戏里移除，不影响 Mod 库。"), n => Trf($"移除 {n} 个"), parts);
         AddSection(rest.Where(s => s.Action == DeployAction.RestoreOriginal).ToList(), Tr("放回游戏原文件"),
-            Tr("移除 mod 的文件，并把备份的游戏原文件放回原位。"), n => Trf($"放回 {n} 个游戏原文件"), parts);
+            Tr("移除 Mod 的文件，并把备份的游戏原文件放回原位。"), n => Trf($"放回 {n} 个游戏原文件"), parts);
 
         // A moved file is one file, although it takes two steps.
         var count = byHand.Count + backups.Count + rest.Count + moved.Count + rewritten.Count;
         Summary = preview.HasChanges
             ? Trf($"将改动 {Format.Files(count)}：{string.Join(Tr("，"), parts)}。")
-            : preset is not null && preview.Unrecorded == 0 && !preview.Drifted.Any(d => d.FixedByApply) ? Tr("不会复制或移除任何 mod 文件，只改 ReShade 的设置。")
+            : preset is not null && preview.Unrecorded == 0 && !preview.Drifted.Any(d => d.FixedByApply) ? Tr("不会复制或移除任何 Mod 文件，只改 ReShade 的设置。")
             : preview.NeedsApply ? Tr("不会复制或移除任何文件，只更新本工具的记录，让它和游戏里现在的样子一致。")
             : Tr("游戏里的文件已经和当前设置一致，没有需要应用的改动。");
     }
@@ -180,18 +180,18 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         }
         var deleted = files.Where(f => f.Action == PlayerFileAction.Delete).ToList();
         if (deleted.Count > 0)
-            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："), Trf($"mod 更新后会换成作者新版的设置，你改过的 {Format.Files(deleted.Count)}会删掉，不能恢复。"), Paths(deleted, false))));
+            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："), Trf($"Mod 更新后会换成作者新版的设置，你改过的 {Format.Files(deleted.Count)}会删掉，不能恢复。"), Paths(deleted, false))));
         var kept = files.Where(f => f.Action is not (PlayerFileAction.Outdated or PlayerFileAction.Delete)).ToList();
         if (kept.Count > 0)
         {
             Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Info, Tr("说明："),
-                Trf($"会保留你改过的 {Format.Files(kept.Count)}，包括 mod 自己生成的。"), Paths(kept, true))));
+                Trf($"会保留你改过的 {Format.Files(kept.Count)}，包括 Mod 自己生成的。"), Paths(kept, true))));
         }
 
         static List<string> Paths(IEnumerable<PlayerFileStep> steps, bool withAction) => steps
             .Select(f => $"{Format.KeptFolder(f.Folder)}/{f.Path}".Replace('/', '\\') + (withAction ? f.Action switch
             {
-                PlayerFileAction.Store => Tr("（随 mod 移出，单独保管）"),
+                PlayerFileAction.Store => Tr("（随 Mod 移出，单独保管）"),
                 PlayerFileAction.PutBack => Tr("（放回游戏）"),
                 _ => Tr("（留在原处）"),
             } : string.Empty))
@@ -218,8 +218,8 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         var these = count == 1 ? Tr("这个文件") : Trf($"这 {Format.Count(count)} 个文件");
         return kind switch
         {
-            DriftKind.Changed => Trf($"{these}被 Steam 更新过，或被别的程序改过，已经不是当初由 mod 放进去的内容。应用时如果要替换，会先备份现在的文件。"),
-            DriftKind.Missing => Trf($"{these}原来由 mod 放进游戏，现在不见了，可能是被手动删除或被 Steam 清理。如果 mod 还启用着，应用时会重新放回去。"),
+            DriftKind.Changed => Trf($"{these}被 Steam 更新过，或被别的程序改过，已经不是当初由 Mod 放进去的内容。应用时如果要替换，会先备份现在的文件。"),
+            DriftKind.Missing => Trf($"{these}原来由 Mod 放进游戏，现在不见了，可能是被手动删除或被 Steam 清理。如果 Mod 还启用着，应用时会重新放回去。"),
             _ => Trf($"{these}的原版备份不见了，还原时没法放回。需要原版的话，可以在 Steam 里右键游戏，选“属性 → 已安装文件 → 验证游戏文件的完整性”。"),
         };
     }

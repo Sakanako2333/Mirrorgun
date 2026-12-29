@@ -43,7 +43,7 @@ public class Ue4ssChoiceTests
             var choice = Ue4ssChoice.Of(Found(owner, problem, null, "x"), loader, true);
             Assert.Null(choice.Layout);
             Assert.Equal(BlockReason.Ue4ssBroken, choice.Block!.Reason);
-            Assert.Contains("整个 mod 都没有装进游戏", choice.Block.Message);
+            Assert.Contains("整个 Mod 都没有装进游戏", choice.Block.Message);
             Assert.Contains(advice, choice.Block.Message);
         }
     }

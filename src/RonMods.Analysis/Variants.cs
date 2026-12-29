@@ -139,7 +139,7 @@ internal static partial class Variants
                 continue;
             }
             var id = $"g{++before}";
-            List<VariantOption> options = [new($"{id}.o1", own.Count > 0 ? Tr("用 mod 自己的文件") : NoneTitle, [.. own.Select(i => i.Path)], true)];
+            List<VariantOption> options = [new($"{id}.o1", own.Count > 0 ? Tr("用 Mod 自己的文件") : NoneTitle, [.. own.Select(i => i.Path)], true)];
             options.AddRange(question.Parts.Select((p, n) => new VariantOption($"{id}.o{n + 2}", titles[p.Key], [.. p.Files.Select(i => i.Path)], false)));
             yield return new VariantGroup(id, Tr("和原版备份二选一"), SelectionMode.ExactlyOne, options);
         }

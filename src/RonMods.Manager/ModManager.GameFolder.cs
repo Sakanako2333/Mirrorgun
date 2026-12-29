@@ -8,7 +8,7 @@ public sealed partial class ModManager
     private string? _unreachableGame;
 
     private static string UnreachableMessage(string folder) =>
-        Trf($"读不到游戏文件夹：{folder}，但里面还装着 mod。如果它在移动硬盘上，请接好硬盘后点“刷新”；如果游戏已经换了地方，请在设置里选择现在的文件夹。");
+        Trf($"读不到游戏文件夹：{folder}，但里面还装着 Mod。如果它在移动硬盘上，请接好硬盘后点“刷新”；如果游戏已经换了地方，请在设置里选择现在的文件夹。");
 
     /// <summary>When the records cannot be read the answer is yes: switching by mistake would lose track of installed files.</summary>
     private bool HasInstalledFiles(string root)
@@ -72,7 +72,7 @@ public sealed partial class ModManager
             op.Notices.Add(Trf($"没能确认游戏是不是从 {old} 移到了 {next.RootPath}：{ex.Message}"));
             return false;
         }
-        op.Notices.Add(Trf($"游戏从 {old} 移到了 {next.RootPath}，已安装 mod 的记录也跟着换到了新位置。"));
+        op.Notices.Add(Trf($"游戏从 {old} 移到了 {next.RootPath}，已安装 Mod 的记录也跟着换到了新位置。"));
         return true;
     }
 
@@ -85,10 +85,10 @@ public sealed partial class ModManager
                 ? HasInstalledFiles(old)
                 : (await RequireEngine(op, CancellationToken.None).ConfigureAwait(false)).ManagedTargets.Count > 0;
             if (installed)
-                throw new ManagerException(Trf($"原来的游戏文件夹里还装着 mod，设置没有改动。请先点{(_game is null ? Tr("“刷新”，然后点") : string.Empty)}“移除所有 mod”，再更换游戏文件夹。"));
+                throw new ManagerException(Trf($"原来的游戏文件夹里还装着 Mod，设置没有改动。请先点{(_game is null ? Tr("“刷新”，然后点") : string.Empty)}“移除所有 Mod”，再更换游戏文件夹。"));
             return;
         }
         if (!HasInstalledFiles(old) || Follow(op, old, next, picked: true)) return;
-        op.Notices.Add(Trf($"原来的游戏文件夹 {old} 里还装着 mod，现在读不到它，所以没有取出来。以后想清理的话，请先接好硬盘，在设置里选回那个文件夹，再点“移除所有 mod”。"));
+        op.Notices.Add(Trf($"原来的游戏文件夹 {old} 里还装着 Mod，现在读不到它，所以没有取出来。以后想清理的话，请先接好硬盘，在设置里选回那个文件夹，再点“移除所有 Mod”。"));
     }
 }

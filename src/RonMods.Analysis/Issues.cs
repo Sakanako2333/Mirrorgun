@@ -81,14 +81,14 @@ internal static class Issues
         if (modBanks.Count > 0)
         {
             Add(IssueSeverity.Info, IssueCode.NeedsBankLoader,
-                Tr("ModBanks 文件夹里的音频文件游戏自己不会加载，要有 ronbank（Nexus 上的 9485 号 mod）才有声音。文件会照常安装，没有 ronbank 的话，可以在主界面点“下载 ronbank”。"), modBanks);
+                Tr("ModBanks 文件夹里的音频文件游戏自己不会加载，要有 ronbank（Nexus 上的 9485 号 Mod）才有声音。文件会照常安装，没有 ronbank 的话，可以在主界面点“下载 ronbank”。"), modBanks);
         }
 
         var bankLoader = Of(i => i.Kind == FileKind.BankLoader);
         if (bankLoader.Count > 0 && !isBankLoaderOnly)
         {
             Add(IssueSeverity.Info, IssueCode.ContainsInjector,
-                Tr("压缩包里自带 ronbank（dsound.dll）。它不算 mod 的内容，不会使用，也不会安装。所有 mod 共用另外安装的那一份 ronbank。"), bankLoader);
+                Tr("压缩包里自带 ronbank（dsound.dll）。它不算 Mod 的内容，不会使用，也不会安装。所有 Mod 共用另外安装的那一份 ronbank。"), bankLoader);
         }
 
         AddReShade(items, isReShadeOnly, Add);
@@ -105,25 +105,25 @@ internal static class Issues
         if (withGame.Count > 0)
         {
             Add(IssueSeverity.Warning, IssueCode.ContainsInjector,
-                Trf($"压缩包里带着游戏自己的程序，作者可能把整个游戏文件夹打包了。里面有 {withGame.Count} 个 dll 或游戏配置文件，分不清是不是 mod 需要的。启用这个 mod 时会问你装不装。"), withGame);
+                Trf($"压缩包里带着游戏自己的程序，作者可能把整个游戏文件夹打包了。里面有 {withGame.Count} 个 dll 或游戏配置文件，分不清是不是 Mod 需要的。启用这个 Mod 时会问你装不装。"), withGame);
         }
         var asked = Of(i => i is { AskedPlace: not null, Refused.Reason: RefusalReason.PlaceUnknown });
         if (asked.Count > 0)
         {
             Add(IssueSeverity.Warning, IssueCode.ContainsInjector,
-                Trf($"{string.Join(Tr("、"), asked.Select(i => i.Name).Take(4))} 要放在游戏程序旁边，但压缩包里没有写明放在哪个文件夹。启用这个 mod 时会问你放哪里；不选位置，整个 mod 都不会装进游戏。"), asked);
+                Trf($"{string.Join(Tr("、"), asked.Select(i => i.Name).Take(4))} 要放在游戏程序旁边，但压缩包里没有写明放在哪个文件夹。启用这个 Mod 时会问你放哪里；不选位置，整个 Mod 都不会装进游戏。"), asked);
         }
         var refused = Of(i => i is { Refused.OnlyAPart: false, AskedPlace: null });
         if (Refusals.Why(refused.Select(i => (i.Path, i.Refused)), false) is { Length: > 0 } stops)
         {
             Add(IssueSeverity.Warning, IssueCode.ContainsInjector, installable.Count > 0
-                ? Trf($"{stops}。所以不会装进游戏，其他文件照常安装，启用时会再提醒你。没有它，mod 可能不能正常使用；需要的话请按作者的说明手动安装。") : stops + Tr("。"), refused);
+                ? Trf($"{stops}。所以不会装进游戏，其他文件照常安装，启用时会再提醒你。没有它，Mod 可能不能正常使用；需要的话请按作者的说明手动安装。") : stops + Tr("。"), refused);
         }
         var ofTools = Of(i => i.Refused is { Reason: RefusalReason.OfATool });
         if (ofTools.Count > 0)
         {
             Add(IssueSeverity.Info, IssueCode.ContainsExecutable,
-                Trf($"{string.Join(Tr("、"), ofTools.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Take(4))} 旁边有 exe，是作者附带的工具自己用的。它们只存进 mod 库，不会装进游戏，启用时也不会问。"), ofTools);
+                Trf($"{string.Join(Tr("、"), ofTools.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Take(4))} 旁边有 exe，是作者附带的工具自己用的。它们只存进 Mod 库，不会装进游戏，启用时也不会问。"), ofTools);
         }
         var left = Of(i => i.Refused is { OnlyAPart: true, Reason: not RefusalReason.OfATool });
         if (Refusals.Why(left.Select(i => (i.Path, i.Refused)), true) is { Length: > 0 } skips)
@@ -132,7 +132,7 @@ internal static class Issues
         if (placed.Count > 0)
         {
             Add(IssueSeverity.Warning, IssueCode.ContainsCode,
-                Trf($"这个 mod 会把 {string.Join(Tr("、"), placed.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Take(4))} 放在游戏程序旁边，游戏每次启动都会运行里面的代码。请只使用你信任的来源。"), placed);
+                Trf($"这个 Mod 会把 {string.Join(Tr("、"), placed.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Take(4))} 放在游戏程序旁边，游戏每次启动都会运行里面的代码。请只使用你信任的来源。"), placed);
         }
 
         // The game reads that folder as well, and what an editor for maps has in it was not made for that.
@@ -152,7 +152,7 @@ internal static class Issues
         else if (injectors.Count > 0 && ue4ss.HasGameProgram)
         {
             Add(IssueSeverity.Warning, IssueCode.ContainsInjector,
-                Tr("作者把整个游戏文件夹打进了压缩包，里面有注入游戏的文件（如 dxgi.dll、dsound.dll 一类）。分不清哪些是 mod 需要的，所以不会安装。需要的话请按作者的说明手动安装。"), injectors);
+                Tr("作者把整个游戏文件夹打进了压缩包，里面有注入游戏的文件（如 dxgi.dll、dsound.dll 一类）。分不清哪些是 Mod 需要的，所以不会安装。需要的话请按作者的说明手动安装。"), injectors);
         }
         else if (injectors.Count > 0)
         {
@@ -185,7 +185,7 @@ internal static class Issues
         {
             var set = collidingPaths.ToHashSet(StringComparer.Ordinal);
             Add(IssueSeverity.Info, IssueCode.DuplicateTarget,
-                Tr("压缩包里有几个文件会装到游戏里的同一个位置，通常是同一个 mod 的不同版本。请在下面选一个，其余的不会安装。"),
+                Tr("压缩包里有几个文件会装到游戏里的同一个位置，通常是同一个 Mod 的不同版本。请在下面选一个，其余的不会安装。"),
                 items.Where(i => set.Contains(i.Path)));
         }
 
@@ -200,7 +200,7 @@ internal static class Issues
         {
             var set = doubtfulPaths.ToHashSet(StringComparer.Ordinal);
             Add(IssueSeverity.Warning, IssueCode.PossiblyExclusive,
-                Tr("这里面的几个 pak 可能互相排斥，作者可能要求只选其中一个，同时安装有可能让游戏出错。默认只勾选了一部分，请先看 mod 的说明再决定。"),
+                Tr("这里面的几个 pak 可能互相排斥，作者可能要求只选其中一个，同时安装有可能让游戏出错。默认只勾选了一部分，请先看 Mod 的说明再决定。"),
                 items.Where(i => set.Contains(i.Path)));
         }
 
@@ -221,7 +221,7 @@ internal static class Issues
         if (gameFiles.Count > 0)
         {
             Add(IssueSeverity.Info, IssueCode.ContainsGameFiles,
-                Tr("这些文件是游戏自己的，不是 mod 的内容，不会安装。"), gameFiles);
+                Tr("这些文件是游戏自己的，不是 Mod 的内容，不会安装。"), gameFiles);
         }
 
         var assets = Noted(Note.ProjectAsset);
@@ -256,7 +256,7 @@ internal static class Issues
         if (core.Count > 0 && !isReShadeOnly)
         {
             add(IssueSeverity.Info, IssueCode.BundledReShade, core.Any(i => i.Extension == ".dll")
-                ? Tr("压缩包里自带 ReShade。它不算 mod 的内容，不会使用，也不会安装。所有 mod 共用另外安装的那一份 ReShade。")
+                ? Tr("压缩包里自带 ReShade。它不算 Mod 的内容，不会使用，也不会安装。所有 Mod 共用另外安装的那一份 ReShade。")
                 : Tr("压缩包里有作者自己的 ReShade 设置或日志，不会使用，也不会安装。预设不受影响。"), core);
         }
     }
@@ -266,7 +266,7 @@ internal static class Issues
         var scripts = items.Where(i => i.IsScript).ToList();
         if (scripts.Count > 0)
         {
-            var message = Tr("这个 mod 含有会在你电脑上运行的代码，请只使用你信任的来源。");
+            var message = Tr("这个 Mod 含有会在你电脑上运行的代码，请只使用你信任的来源。");
             var programs = scripts.Where(i => i.Extension == ".exe").Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
             if (programs.Count > 0) message += Trf($"其中还有独立程序：{string.Join(Tr("、"), programs)}。");
             add(IssueSeverity.Info, IssueCode.ContainsCode, message, scripts);
@@ -274,13 +274,13 @@ internal static class Issues
 
         var dependent = items.Where(i => i.IsScript || i.Kind == FileKind.LogicModPak).ToList();
         if (dependent.Count > 0)
-            add(IssueSeverity.Info, IssueCode.NeedsUe4ss, Tr("这个 mod 需要 UE4SS 才能运行。没有 UE4SS 时，整个 mod 都不会装进游戏。"), dependent);
+            add(IssueSeverity.Info, IssueCode.NeedsUe4ss, Tr("这个 Mod 需要 UE4SS 才能运行。没有 UE4SS 时，整个 Mod 都不会装进游戏。"), dependent);
 
         var nameless = items.Where(i => (i.Notes & Note.NamelessScript) != 0).ToList();
         if (nameless.Count > 0)
         {
             add(IssueSeverity.Warning, IssueCode.UnknownFiles,
-                Tr("这些脚本没有自己的文件夹，UE4SS 靠文件夹的名字认 mod，所以不会安装。其余能识别的文件会照常安装，但缺少脚本时可能不起作用。"), nameless);
+                Tr("这些脚本没有自己的文件夹，UE4SS 靠文件夹的名字认 Mod，所以不会安装。其余能识别的文件会照常安装，但缺少脚本时可能不起作用。"), nameless);
         }
 
         if (facts.NamedFolder is { } named && scripts.Count > 0)
@@ -288,7 +288,7 @@ internal static class Issues
             // Without an enabled.txt it may just as well be a new main.lua for a mod the player has.
             var complete = scripts.Any(i => i.LowerName == Ue4ssPaths.EnabledFile);
             var message = Trf($"压缩包里的脚本没有自己的文件夹，已经用“{named}”作为文件夹名。");
-            if (!complete) message += Tr("如果它是用来替换另一个 mod 的脚本，请不要单独导入，按作者的说明处理。");
+            if (!complete) message += Tr("如果它是用来替换另一个 Mod 的脚本，请不要单独导入，按作者的说明处理。");
             add(complete ? IssueSeverity.Info : IssueSeverity.Warning, IssueCode.ScriptFolderNamed, message, scripts.Where(i => i.StartsScript));
         }
 
@@ -300,7 +300,7 @@ internal static class Issues
         if (native.Count > 0)
         {
             add(IssueSeverity.Warning, IssueCode.MayNeedExactUe4ss,
-                Tr("这个 mod 带有 dll，可能只能配合某一个版本的 UE4SS。如果启动游戏时出错，请看作者要求的是哪个版本。"), native);
+                Tr("这个 Mod 带有 dll，可能只能配合某一个版本的 UE4SS。如果启动游戏时出错，请看作者要求的是哪个版本。"), native);
         }
 
         var dotted = scripts.Where(i => i.ScriptFolder is not null && i.Segments[i.ScriptFolderDepth - 1].Contains('.')).ToList();
@@ -308,7 +308,7 @@ internal static class Issues
         {
             var names = dotted.Select(i => i.Segments[i.ScriptFolderDepth - 1]).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
             add(IssueSeverity.Warning, IssueCode.DotInScriptFolder,
-                Trf($"脚本文件夹的名字里有点（{string.Join(Tr("、"), names)}），UE4SS 会去掉最后一个点后面的部分，可能认不出这个 mod。文件会照常安装，名字不会改。"), dotted);
+                Trf($"脚本文件夹的名字里有点（{string.Join(Tr("、"), names)}），UE4SS 会去掉最后一个点后面的部分，可能认不出这个 Mod。文件会照常安装，名字不会改。"), dotted);
         }
 
         if (scripts.Count > 0 && facts.Loader is null && facts.ModsTxt is not null && facts.NamedFolder is null)
@@ -323,13 +323,13 @@ internal static class Issues
         var settings = core.Where(i => facts.Settings.ContainsKey(i.Path)).ToList();
         if (core.Count > settings.Count) add(IssueSeverity.Info, IssueCode.BundledUe4ss, facts.Loader switch
         {
-            { Complete: true } => Trf($"压缩包里自带 UE4SS（{(facts.Loader.Version is { } version ? version : Tr("版本不明"))}）。它不算 mod 的内容，不会随这个 mod 安装。"),
+            { Complete: true } => Trf($"压缩包里自带 UE4SS（{(facts.Loader.Version is { } version ? version : Tr("版本不明"))}）。它不算 Mod 的内容，不会随这个 Mod 安装。"),
             not null => Trf($"压缩包里自带的 UE4SS 不完整，{ScriptScan.WhatIsMissing(facts.Loader)}，不能使用，也不会安装。"),
-            null => Tr("压缩包里有几个 UE4SS 自己的文件。它们由 UE4SS 提供，不会随这个 mod 安装。"),
+            null => Tr("压缩包里有几个 UE4SS 自己的文件。它们由 UE4SS 提供，不会随这个 Mod 安装。"),
         }, core.Except(settings));
         if (settings.Count > 0)
             add(IssueSeverity.Info, IssueCode.BundledUe4ssSettings,
-                Tr("它带了自己的 UE4SS 设置（UE4SS-settings.ini）。启用后，管理器装的 UE4SS 会用这份设置，停用后换回来。几个 mod 都带设置时，用优先级最高的那个。"), settings);
+                Tr("它带了自己的 UE4SS 设置（UE4SS-settings.ini）。启用后，管理器装的 UE4SS 会用这份设置，停用后换回来。几个 Mod 都带设置时，用优先级最高的那个。"), settings);
     }
 
     private static string VoiceMessage(List<Item> voices)
@@ -374,7 +374,7 @@ internal static class Issues
         var refusedDlls = Refusals.Why(items.Where(i => i.Refused is not null).Select(i => (i.Path, i.Refused)), false);
         // A dxgi.dll alone is most likely a ReShade that could not be read; below is said what to do then.
         if (refusedDlls.Length > 0 && !Any(i => Classifier.IsProxyDll(i) && Classifier.MayBeReShade(i))) reason = refusedDlls;
-        else if (Any(i => (i.Notes & Note.NamelessScript) != 0)) reason = Tr("脚本直接放在最外层，没有自己的文件夹，UE4SS 靠文件夹的名字认 mod。请按作者的说明建好文件夹，再把整个文件夹拖进来");
+        else if (Any(i => (i.Notes & Note.NamelessScript) != 0)) reason = Tr("脚本直接放在最外层，没有自己的文件夹，UE4SS 靠文件夹的名字认 Mod。请按作者的说明建好文件夹，再把整个文件夹拖进来");
         else if (loader is not null) reason = Trf($"里面的 UE4SS 不完整，{ScriptScan.WhatIsMissing(loader)}。请下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来");
         else if (Any(i => i.Kind == FileKind.Ue4ssCore)) reason = Tr("里面只有 UE4SS 自己的一部分文件，这些文件由 UE4SS 提供，不会单独替换");
         else if (Any(i => (i.Notes & Note.IoStore) != 0)) reason = Tr("它用的是 .utoc / .ucas 格式，本程序还不支持");
@@ -388,7 +388,7 @@ internal static class Issues
             reason = Trf($"看不出里面的 {dll.Name} 是不是 ReShade。要装 ReShade，请从 {ReShadePaths.DownloadPage} 下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来");
         else if (Any(i => i.Kind == FileKind.Injector && i.Extension == ".ini")) reason = Tr("里面只有 ReShade 的设置，没有预设和着色器");
         else if (Any(i => i.Kind == FileKind.Injector)) reason = Tr("它要放在游戏程序旁边，但压缩包里没有写明是哪个文件夹（要在 ReadyOrNot\\Binaries\\Win64 里才认得出），需要手动安装");
-        else if (Any(i => i.LowerName == "ronbank.exe")) reason = Trf($"里面的 ronbank.exe 是给 mod 作者用的转换工具，这里用不着。要让声音 mod 有声音，需要的是 {RonbankPaths.DownloadName}，不用解压，直接拖进来");
+        else if (Any(i => i.LowerName == "ronbank.exe")) reason = Trf($"里面的 ronbank.exe 是给 Mod 作者用的转换工具，这里用不着。要让声音 Mod 有声音，需要的是 {RonbankPaths.DownloadName}，不用解压，直接拖进来");
         else if (Any(i => i.Kind == FileKind.Config)) reason = Tr("里面只有配置文件，没有写明放在游戏的 ReadyOrNot\\Config 文件夹里，本程序不改动其他游戏设置");
         else if (Any(i => i.Kind == FileKind.Executable)) reason = Tr("它是一个独立的工具程序，不是放进游戏的文件");
         else if (Any(i => (i.Notes & Note.ProjectAsset) != 0)) reason = Tr("里面是没有打包的制作素材，游戏不能直接使用");

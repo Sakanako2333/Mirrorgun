@@ -117,14 +117,14 @@ internal static class Gallery
         yield return new Scene("import-ronbank-unknown", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")));
         yield return new Scene("import-ronbank-trusted", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), async w => { Model(w).Trust = true; await Settle(); });
         yield return new Scene("enable-question", () => new ConfirmWindow(new ConfirmViewModel("启用前先看一下",
-            "“画质增强”、“自动瞄准修正”里的 version.dll、MyPlugin.dll 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。要装的在下面勾上；没有勾的不启用，一个文件都不装，下次启用时再问。\n\n“无人机”：dxgi.dll 这个文件名归 ReShade 用，装上会和它冲突。所以没有装进游戏，其他文件照常安装。没有它，mod 可能不能正常使用；需要的话请按作者的说明手动安装。", "启用", false)
+            "“画质增强”、“自动瞄准修正”里的 version.dll、MyPlugin.dll 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。要装的在下面勾上；没有勾的不启用，一个文件都不装，下次启用时再问。\n\n“无人机”：dxgi.dll 这个文件名归 ReShade 用，装上会和它冲突。所以没有装进游戏，其他文件照常安装。没有它，Mod 可能不能正常使用；需要的话请按作者的说明手动安装。", "启用", false)
             { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。要把 dll 放进游戏的，不勾选就不会启用。",
                 Items = [new("“画质增强”：放到游戏程序旁边（Win64）", "version.dll"), new("“自动瞄准修正”：放到游戏程序旁边（Win64）", "MyPlugin.dll")] }));
         yield return new Scene("enable-question-one", () => new ConfirmWindow(new ConfirmViewModel("启用前先看一下",
-            "“画质增强”里的 version.dll 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。放过去，整个 mod 才会装；取消的话，这个 mod 一个文件都不装，下次启用时再问。", "放到 Win64 并启用", false)
+            "“画质增强”里的 version.dll 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。放过去，整个 Mod 才会装；取消的话，这个 Mod 一个文件都不装，下次启用时再问。", "放到 Win64 并启用", false)
             { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。要把 dll 放进游戏的，不勾选就不会启用。" }));
-        yield return new Scene("remove-settings", () => new ConfirmWindow(new ConfirmViewModel("移除 mod", "移除“安静开门”？\n文件会先从游戏目录移出，再从 mod 库里删除。删除后不能恢复，以后要用得重新导入。\n\n这些文件会一起删掉（你改过的，或者 mod 自己生成的）：\nQuietDoors\\Scripts\\config.lua\nQuietDoors\\state.txt", "移除", true)));
-        yield return new Scene("remove-added-files", () => new ConfirmWindow(new ConfirmViewModel("移除 mod", "“安静开门”在 mod 库的文件夹里有 2 个文件是压缩包里没有的，可能是你自己放的：\n\ncolours\\mine.txt\n说明.txt\n\n移除会把它们一起删除，不能恢复。想留着的话，先点“取消”，把它们复制到别的地方再移除。", "移除并删除", true)));
+        yield return new Scene("remove-settings", () => new ConfirmWindow(new ConfirmViewModel("移除 Mod", "移除“安静开门”？\n文件会先从游戏目录移出，再从 Mod 库里删除。删除后不能恢复，以后要用得重新导入。\n\n这些文件会一起删掉（你改过的，或者 Mod 自己生成的）：\nQuietDoors\\Scripts\\config.lua\nQuietDoors\\state.txt", "移除", true)));
+        yield return new Scene("remove-added-files", () => new ConfirmWindow(new ConfirmViewModel("移除 Mod", "“安静开门”在 Mod 库的文件夹里有 2 个文件是压缩包里没有的，可能是你自己放的：\n\ncolours\\mine.txt\n说明.txt\n\n移除会把它们一起删除，不能恢复。想留着的话，先点“取消”，把它们复制到别的地方再移除。", "移除并删除", true)));
         yield return new Scene("trust-dll", () => new ConfirmWindow(new ConfirmViewModel("信任这个来源吗？", "“NeoAI”会把 dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。它是从分组文件导入的，当时没有勾选信任。", "启用", false) { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。不勾选就不会启用它。" }));
         yield return new Scene("import-dll", () => Import(Samples.WithDll()));
         yield return new Scene("import-ronbank-small-screen", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), null, new Size(500, 427));
@@ -182,11 +182,11 @@ internal static class Gallery
         yield return new Scene("settings-no-game", () => new SettingsWindow(new FakeManager(hasGame: false)),
             async w => { ((SettingsViewModel)w.DataContext!).DetectGameCommand.Execute(null); await Settle(); });
         yield return new Scene("settings-error", () => new SettingsWindow(new FakeManager()),
-            async w => { ((SettingsViewModel)w.DataContext!).GameMessage.Set(Tone.Danger, "旧的游戏文件夹里还装着 mod，现在不能更改。请先用下面的“还原游戏”移除它们，再更改文件夹。"); await Settle(); });
+            async w => { ((SettingsViewModel)w.DataContext!).GameMessage.Set(Tone.Danger, "旧的游戏文件夹里还装着 Mod，现在不能更改。请先用下面的“还原游戏”移除它们，再更改文件夹。"); await Settle(); });
         yield return new Scene("settings-restoring", () => new SettingsWindow(new FakeManager()),
-            async w => { var m = (SettingsViewModel)w.DataContext!; m.IsBusy = true; m.IsRestoring = true; m.IsProgressUnknown = false; m.ProgressValue = 42; m.ProgressText = "正在移除 mod 文件（1,260 / 3,000）"; await Settle(); });
+            async w => { var m = (SettingsViewModel)w.DataContext!; m.IsBusy = true; m.IsRestoring = true; m.IsProgressUnknown = false; m.ProgressValue = 42; m.ProgressText = "正在移除 Mod 文件（1,260 / 3,000）"; await Settle(); });
         yield return new Scene("settings-restored", () => new SettingsWindow(new FakeManager()),
-            async w => { ((SettingsViewModel)w.DataContext!).RestoreResult.Set(Tone.Success, "已完成：mod 已经从游戏里移除，游戏原文件已经放回。mod 库没有变化。现在用的是方案“原版”，切回原来的方案就能重新启用 mod。"); await Settle(); });
+            async w => { ((SettingsViewModel)w.DataContext!).RestoreResult.Set(Tone.Success, "已完成：Mod 已经从游戏里移除，游戏原文件已经放回。Mod 库没有变化。现在用的是方案“原版”，切回原来的方案就能重新启用 Mod。"); await Settle(); });
         yield return new Scene("settings-small-screen", () => new SettingsWindow(new FakeManager()), null, new Size(667, 427));
         yield return new Scene("settings-set-aside", () => new SettingsWindow(WithSetAside()), w => ShowSection(w, "SetAsideSection"));
         yield return new Scene("settings-old-files", () => new SettingsWindow(WithSetAside(), logs: new SomeLogs()), w => ShowSection(w, "LogsSection"));
@@ -215,7 +215,7 @@ internal static class Gallery
         yield return new Scene("confirm-untested-release", () => new ConfirmWindow(new ConfirmViewModel("下载还没试过的版本",
             new RonMods.Contracts.ToolRelease("UE4SS", "4.1.0", "", "", "", 1, false).Question(), "下载", destructive: true)));
         yield return new Scene("confirm-export-notes", () => new ConfirmWindow(new ConfirmViewModel("导出分组",
-            "把“周末联机”的 12 个 mod（共 3.4 GB）存成一个文件，只有本管理器能导入。\n发给别人之前，请先确认 mod 作者允许转发。", "选择保存位置…", destructive: false) { Option = "带上备注", OptionNote = "你给这些 mod 写的备注，拿到文件的人能看到。不勾的话，文件里没有备注。" }));
+            "把“周末联机”的 12 个 Mod（共 3.4 GB）存成一个文件，只有本管理器能导入。\n发给别人之前，请先确认 Mod 作者允许转发。", "选择保存位置…", destructive: false) { Option = "带上备注", OptionNote = "你给这些 Mod 写的备注，拿到文件的人能看到。不勾的话，文件里没有备注。" }));
         yield return new Scene("settings-restore-section", () => new SettingsWindow(new FakeManager()), w => ShowSection(w, "RestoreSection"));
         yield return new Scene("settings-put-back-partly", () => new SettingsWindow(WithSetAside(stay: 1)), async w =>
         {
@@ -225,7 +225,7 @@ internal static class Gallery
         });
         yield return new Scene("settings-library-moved", () => new SettingsWindow(new FakeManager()), async w =>
         {
-            ((SettingsViewModel)w.DataContext!).LibraryMessage.Set(Tone.Success, "已更改。mod 库放在你选的文件夹里面单独的一个文件夹：\nE:\\Games\\Library");
+            ((SettingsViewModel)w.DataContext!).LibraryMessage.Set(Tone.Success, "已更改。Mod 库放在你选的文件夹里面单独的一个文件夹：\nE:\\Games\\Library");
             await Settle();
         });
         yield return new Scene("settings-unreachable", () =>
@@ -265,11 +265,11 @@ internal static class Gallery
         yield return new Scene("health-checking", () => Health(null));
         yield return new Scene("health-failed", () => new HealthWindow(new HealthViewModel(new FakeManager { Health = _ => throw new RonMods.Contracts.ManagerException("现在读不到游戏文件夹。接好游戏所在的磁盘，再检查一次。") }, _ => Task.CompletedTask)));
         yield return new Scene("choose", () => new ChooseWindow(new ChooseViewModel("这些 pak 怎么导入",
-            "你一起拖进来 31 个 pak：\npakchunk999-95式gtsi951_P.pak\npakchunk999-CODSPEAR_P.pak\n……\n\n是各自独立的 mod，还是同一个 mod 的几个文件？独立的 mod 每个有自己的开关。", "每个单独导入", "合成一个 mod")));
+            "你一起拖进来 31 个 pak：\npakchunk999-95式gtsi951_P.pak\npakchunk999-CODSPEAR_P.pak\n……\n\n是各自独立的 Mod，还是同一个 Mod 的几个文件？独立的 Mod 每个有自己的开关。", "每个单独导入", "合成一个 Mod")));
         yield return new Scene("confirm-plain", () => new ConfirmWindow(new ConfirmViewModel(
-            "停用全部 mod", "要停用当前配置方案里的全部 12 个 mod 吗？\n它们会留在 mod 库里，点“应用”后才会从游戏里移除。", "全部停用", false)));
+            "停用全部 Mod", "要停用当前配置方案里的全部 12 个 Mod 吗？\n它们会留在 Mod 库里，点“应用”后才会从游戏里移除。", "全部停用", false)));
         yield return new Scene("confirm-destructive", () => new ConfirmWindow(new ConfirmViewModel(
-            "删除 mod", "要删除“Gunfighter Gameplay Improvement 6.2”吗？\n它会先从游戏里移除，再从 mod 库里删除，库里的文件无法恢复。原来的压缩包不受影响。", "删除", true)));
+            "删除 Mod", "要删除“Gunfighter Gameplay Improvement 6.2”吗？\n它会先从游戏里移除，再从 Mod 库里删除，库里的文件无法恢复。原来的压缩包不受影响。", "删除", true)));
         yield return new Scene("confirm-option", () => new ConfirmWindow(new ConfirmViewModel("信任这个来源吗？",
             "“无线电”的“Radio”会把 dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。你还没有确认过信任它的来源。", "使用", false)
             { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。不勾选就保持原来的选择。" }));
@@ -300,7 +300,7 @@ internal static class Gallery
 
     private static async Task<RonMods.Contracts.FullResetResult> Never(IProgress<RonMods.Contracts.OperationProgress>? progress, CancellationToken ct)
     {
-        progress?.Report(new("正在移除 mod 文件", 21, 37));
+        progress?.Report(new("正在移除 Mod 文件", 21, 37));
         await Task.Delay(Timeout.Infinite, ct);
         return new(null, true, []);
     }

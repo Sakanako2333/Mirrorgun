@@ -216,7 +216,7 @@ public sealed class ModZipTests : IDisposable
     {
         var mod = Mod(Pak("a.pak"));
         var guide = await GuideOf(mod with { Source = mod.Source with { IsPatch = true }, Version = null });
-        Assert.Contains("原 mod 一起安装", guide);
+        Assert.Contains("原 Mod 一起安装", guide);
         Assert.Contains("This is a patch", guide);
         Assert.DoesNotContain("Version", guide);
         Assert.DoesNotContain("patch", await GuideOf(mod with { Source = mod.Source with { IsPatch = false } }));

@@ -297,7 +297,7 @@ internal sealed partial class Planner
             if (file is null && !hasBackup)
             {
                 // Without it the game would lack a file that it had. For the same reason a bank stays.
-                _plan.Warnings.Add(Trf($"{slot.Path} 原来的游戏文件的备份找不到了（mod 库可能被移动或删除），所以这个文件连同你的改动留在了原处，免得游戏缺文件。管理器不再管理它；在 Steam 里“验证游戏文件的完整性”可以把它换回原文件。"));
+                _plan.Warnings.Add(Trf($"{slot.Path} 原来的游戏文件的备份找不到了（Mod 库可能被移动或删除），所以这个文件连同你的改动留在了原处，免得游戏缺文件。管理器不再管理它；在 Steam 里“验证游戏文件的完整性”可以把它换回原文件。"));
                 _plan.LeftInPlace.Add(new DirRef(slot.Target.Root, slot.Target.RelativePath));
                 return;
             }
@@ -385,7 +385,7 @@ internal sealed partial class Planner
             return;
         }
         if (entry!.HasBackup)
-            _plan.Warnings.Add(Trf($"{slot.Path} 原来的文件的备份找不到了（mod 库可能被移动或删除），所以没有放回去。备份又能读到时，“移除所有 mod”会把它放回。"));
+            _plan.Warnings.Add(Trf($"{slot.Path} 原来的文件的备份找不到了（Mod 库可能被移动或删除），所以没有放回去。备份又能读到时，“移除所有 Mod”会把它放回。"));
         _plan.Steps.Add(new DeployStep(DeployAction.Remove, slot.Target, entry.ModName, slot.Stat!.Size, false) { ModId = entry.ModId });
     }
 
@@ -752,7 +752,7 @@ internal sealed partial class Planner
             .Where(n => !PlayerStore.Same(n, PlayerStore.SharedFolder) && new ModsFolder(n, oldLayout, false).Place is var place && !_oldPlaces.ContainsKey(place) && inUse.Values.All(f => f.Place != place))
             .Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (others.Count == 0) return;
-        _plan.Warnings.Add(Trf($"{mods} 里还有不是管理器装的脚本 mod：{string.Join(Tr("、"), others)}。它们留在原处，但没有 UE4SS 时不会运行。"));
+        _plan.Warnings.Add(Trf($"{mods} 里还有不是管理器装的脚本 Mod：{string.Join(Tr("、"), others)}。它们留在原处，但没有 UE4SS 时不会运行。"));
         _quietFolders.Add(mods);
         _quietFolders.Add(Path.GetDirectoryName(mods)!);
     }
@@ -810,7 +810,7 @@ internal sealed partial class Planner
         var dll = files.Find(f => ProxyLoader.IsDll(f.Kind, f.Target)) ?? files[0] with { Target = InGame(loader.Dll) };
         var path = Resolve(dll.Target);
         var reason = !byKey.ContainsKey(dll.Target.Key) && _fs.Stat(path) is not null ? loader.PlaceIsTaken(path, dll.ModName)
-            : PathProblem(dll.Target, path) is { } problem ? Trf($"不能写入 {path}：{problem}。所以 {dll.ModName} 没有装进游戏，其他 mod 不受影响。")
+            : PathProblem(dll.Target, path) is { } problem ? Trf($"不能写入 {path}：{problem}。所以 {dll.ModName} 没有装进游戏，其他 Mod 不受影响。")
             : null;
         if (reason is not null)
         {
@@ -860,8 +860,8 @@ internal sealed partial class Planner
     private void SayKept(PlayerKey key, DesiredFile file) =>
         _plan.Warnings.Add(PlayerStore.Same(key.Folder, PlayerStore.LoaderFolder) && PlayerStore.Same(key.Path, PlayerStore.SettingsFile)
             // Not only a new version: a mod can bring settings too, or the one that did is off now.
-            ? Trf($"保留了你改过的 {key.Folder}/{key.Path}，UE4SS 用的是你这份。没有用上的那份在 mod 库里：{file.SourcePath}。")
-            : Trf($"保留了你改过的 {key.Folder}/{key.Path}。新版自带的那份在 mod 库里：{file.SourcePath}。"));
+            ? Trf($"保留了你改过的 {key.Folder}/{key.Path}，UE4SS 用的是你这份。没有用上的那份在 Mod 库里：{file.SourcePath}。")
+            : Trf($"保留了你改过的 {key.Folder}/{key.Path}。新版自带的那份在 Mod 库里：{file.SourcePath}。"));
 
     /// <summary>ReShade.ini in which only we chose a preset is kept like any other, but the player must not hear that they changed it.</summary>
     private void NoteIfOnlyOurs(PlayerKey key, string path)
@@ -888,7 +888,7 @@ internal sealed partial class Planner
         {
             var names = string.Join(Tr("、"), group.Take(3).Select(f => f.Path)) + (group.Count() > 3 ? Trf($" 等 {group.Count()} 个文件") : "");
             _plan.Warnings.Add(group.Key.Action == PlayerFileAction.Store
-                ? Trf($"{group.Key.Folder} 里你改过的或 mod 自己生成的文件（{names}）已经收好，放在 {Path.Combine(_playerRoot, group.Key.Folder)}。再次启用时会放回。")
+                ? Trf($"{group.Key.Folder} 里你改过的或 Mod 自己生成的文件（{names}）已经收好，放在 {Path.Combine(_playerRoot, group.Key.Folder)}。再次启用时会放回。")
                 : Trf($"之前收好的 {group.Key.Folder} 的文件（{names}）已经放回游戏。"));
         }
     }

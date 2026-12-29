@@ -165,8 +165,8 @@ internal static partial class HealthCheck
         if (same.Length == 0) return;
         var byHand = same.Any(g => g.Any(p => !p.Ours));
         items.Add(Item(HealthArea.Game, byHand ? HealthLevel.Warning : HealthLevel.Info, byHand
-            ? Trf($"有 {same.Length} 个 pak 的文件名在几个文件夹里都有，其中有的不是管理器放的。可能是同一个 mod 装了两次，游戏会两份都加载。如果是，请把自己放的那份移走。")
-            : Trf($"有 {same.Length} 个 pak 的文件名在几个文件夹里都有。可能是同一个 mod 的两个版本都启用了；如果是，停用其中一个。"),
+            ? Trf($"有 {same.Length} 个 pak 的文件名在几个文件夹里都有，其中有的不是管理器放的。可能是同一个 Mod 装了两次，游戏会两份都加载。如果是，请把自己放的那份移走。")
+            : Trf($"有 {same.Length} 个 pak 的文件名在几个文件夹里都有。可能是同一个 Mod 的两个版本都启用了；如果是，停用其中一个。"),
             same.SelectMany(g => g.Select(p => p.Path).Order(StringComparer.OrdinalIgnoreCase))));
     }
 
@@ -193,9 +193,9 @@ internal static partial class HealthCheck
             Add(level, message(files.Length), files.Select(Describe), mods.Length == 1 ? mods[0] : null);
         }
         AddDrift(d => d.Kind == DriftKind.Missing, HealthLevel.Problem, n => Trf($"有 {n} 个装进游戏的文件不见了，可能是被杀毒软件隔离了，或者被别的程序删掉了。点“应用”会重新放进去；如果又不见了，请在杀毒软件里允许它们。"));
-        AddDrift(d => d is { Kind: DriftKind.Changed, FixedByApply: true }, HealthLevel.Warning, n => Trf($"有 {n} 个装进游戏的文件和安装时不一样了，可能是 Steam 或别的程序换掉的。点“应用”会换回 mod 的文件。"));
-        AddDrift(d => d is { Kind: DriftKind.Changed, FixedByApply: false }, HealthLevel.Warning, n => Trf($"有 {n} 个装进游戏的文件被改写了，mod 库里的那份也跟着变了，点“应用”修不好。请重新导入这些 mod。"));
-        AddDrift(d => d.Kind == DriftKind.BackupMissing, HealthLevel.Warning, n => Trf($"有 {n} 个游戏原文件的备份找不到了。mod 不受影响，但停用后换不回原来的文件；到时候可以用“还原成原版”，让 Steam 重新下载。"));
+        AddDrift(d => d is { Kind: DriftKind.Changed, FixedByApply: true }, HealthLevel.Warning, n => Trf($"有 {n} 个装进游戏的文件和安装时不一样了，可能是 Steam 或别的程序换掉的。点“应用”会换回 Mod 的文件。"));
+        AddDrift(d => d is { Kind: DriftKind.Changed, FixedByApply: false }, HealthLevel.Warning, n => Trf($"有 {n} 个装进游戏的文件被改写了，Mod 库里的那份也跟着变了，点“应用”修不好。请重新导入这些 Mod。"));
+        AddDrift(d => d.Kind == DriftKind.BackupMissing, HealthLevel.Warning, n => Trf($"有 {n} 个游戏原文件的备份找不到了。Mod 不受影响，但停用后换不回原来的文件；到时候可以用“还原成原版”，让 Steam 重新下载。"));
 
         // A mod that is not installed for this reason is named with the mods.
         var blocked = facts.State.Mods.Where(r => r.Blocked is not null).Select(r => r.Mod.Id).ToHashSet();
@@ -204,13 +204,13 @@ internal static partial class HealthCheck
             // What is needed blocks the mod. That a file has another size than when it was imported says nothing: the player may have changed it.
             var gone = mod.Where(f => !File.Exists(f.Path)).Select(f => f.File.LibraryPath).ToArray();
             if (gone.Length > 0)
-                Add(HealthLevel.Warning, Trf($"mod 库里“{mod.Key.Name}”少了 {gone.Length} 个文件，现在用不上，这个 mod 照常使用。想补上，请找到原来的压缩包，重新导入一次。"), gone, mod.Key.Id);
+                Add(HealthLevel.Warning, Trf($"Mod 库里“{mod.Key.Name}”少了 {gone.Length} 个文件，现在用不上，这个 Mod 照常使用。想补上，请找到原来的压缩包，重新导入一次。"), gone, mod.Key.Id);
         }
 
         if (items.Count == before)
         {
             Add(HealthLevel.Good, facts.Owners.Count == 0 ? Tr("游戏里现在没有管理器装的文件。")
-                : Trf($"装进游戏的 {facts.Owners.Count} 个文件都在，没有发现被别的程序改过。启用的 mod 在 mod 库里也不缺文件。"));
+                : Trf($"装进游戏的 {facts.Owners.Count} 个文件都在，没有发现被别的程序改过。启用的 Mod 在 Mod 库里也不缺文件。"));
         }
         if (facts.State.PendingChanges > 0)
             Add(HealthLevel.Info, Trf($"有 {facts.State.PendingChanges} 处改动还没有写进游戏。点“应用”后，再玩一次，日志才说明现在的情况。"));
@@ -231,14 +231,14 @@ internal static partial class HealthCheck
         // Paks the manager cannot read are not mentioned: many of them work in the game.
         var conflicts = facts.State.Conflicts.Conflicts.Count(c => c.Kind != ConflictKind.Patch);
         if (conflicts > 0)
-            Add(HealthLevel.Info, Trf($"启用的 mod 之间有 {conflicts} 处冲突。同一个内容只有一个 mod 生效，不一定是问题。选中列表里的 mod 可以看到是和谁冲突。"));
+            Add(HealthLevel.Info, Trf($"启用的 Mod 之间有 {conflicts} 处冲突。同一个内容只有一个 Mod 生效，不一定是问题。选中列表里的 Mod 可以看到是和谁冲突。"));
 
         AddWithoutOriginal(facts, enabled, Add);
 
-        if (enabled.Length == 0) Add(HealthLevel.Good, Tr("现在没有启用的 mod。"));
+        if (enabled.Length == 0) Add(HealthLevel.Good, Tr("现在没有启用的 Mod。"));
         else if (facts.Usable && facts.LibraryProblem is null && enabled.All(r => r.Blocked is null))
-            Add(HealthLevel.Good, facts.State.PendingChanges > 0 ? Trf($"启用的 {enabled.Length} 个 mod 都能装进游戏。") : Trf($"启用的 {enabled.Length} 个 mod 都装进了游戏。这不代表它们一定适合现在的游戏版本。"));
-        else if (enabled.All(r => r.Blocked is null)) Add(HealthLevel.Info, Trf($"启用了 {enabled.Length} 个 mod，现在没法确认它们有没有装进游戏。"));
+            Add(HealthLevel.Good, facts.State.PendingChanges > 0 ? Trf($"启用的 {enabled.Length} 个 Mod 都能装进游戏。") : Trf($"启用的 {enabled.Length} 个 Mod 都装进了游戏。这不代表它们一定适合现在的游戏版本。"));
+        else if (enabled.All(r => r.Blocked is null)) Add(HealthLevel.Info, Trf($"启用了 {enabled.Length} 个 Mod，现在没法确认它们有没有装进游戏。"));
     }
 
     /// <summary>
@@ -288,31 +288,31 @@ internal static partial class HealthCheck
             if (found is not null) Add(ue4ss.Game.Usable ? HealthLevel.Good : needed ? HealthLevel.Problem : HealthLevel.Info, found.Message, found.Paths);
             else if (ue4ss.Game.Usable) Add(HealthLevel.Good, Trf($"游戏里有 {name}，文件是完整的。"));
             else if (ue4ss.Game.Owner != Ue4ssOwner.None || (needed && ue4ss.Game.Problem != Ue4ssProblem.None))
-                Add(needed ? HealthLevel.Problem : HealthLevel.Info, Tr("游戏里的 UE4SS 不完整，或者被别的工具占了位置，脚本类 mod 不会运行。选中需要它的 mod，可以看到怎么处理。"));
-            else if (!needed) Add(HealthLevel.Good, Tr("没有启用需要 UE4SS 的 mod。"));
-            else if (ue4ss.Loader is null) Add(HealthLevel.Problem, Trf($"有 {ue4ss.NeededBy} 个启用的 mod 需要 UE4SS，现在还没有。在主界面点“下载 UE4SS”。"));
-            else Add(HealthLevel.Info, Tr("UE4SS 在 mod 库里，还没有装进游戏。点“应用”会和需要它的 mod 一起装上。"));
+                Add(needed ? HealthLevel.Problem : HealthLevel.Info, Tr("游戏里的 UE4SS 不完整，或者被别的工具占了位置，脚本类 Mod 不会运行。选中需要它的 Mod，可以看到怎么处理。"));
+            else if (!needed) Add(HealthLevel.Good, Tr("没有启用需要 UE4SS 的 Mod。"));
+            else if (ue4ss.Loader is null) Add(HealthLevel.Problem, Trf($"有 {ue4ss.NeededBy} 个启用的 Mod 需要 UE4SS，现在还没有。在主界面点“下载 UE4SS”。"));
+            else Add(HealthLevel.Info, Tr("UE4SS 在 Mod 库里，还没有装进游戏。点“应用”会和需要它的 Mod 一起装上。"));
 
             var ronbank = facts.State.Ronbank;
-            if (ronbank.IsMissing) Add(HealthLevel.Warning, Trf($"有 {ronbank.NeededBy} 个启用的 mod 的声音要靠 ronbank 播放，现在还没有它，这些声音不会响。在主界面点“下载 ronbank”。"));
-            else if (ronbank.IsBlocked) Add(HealthLevel.Warning, Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。ronbank 要用同一个位置，所以有些 mod 的声音不会播放。"));
-            else if (ronbank.Game == RonbankFound.OtherTool) Add(HealthLevel.Info, Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。现在启用的 mod 用不到这个位置，不用处理。"));
+            if (ronbank.IsMissing) Add(HealthLevel.Warning, Trf($"有 {ronbank.NeededBy} 个启用的 Mod 的声音要靠 ronbank 播放，现在还没有它，这些声音不会响。在主界面点“下载 ronbank”。"));
+            else if (ronbank.IsBlocked) Add(HealthLevel.Warning, Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。ronbank 要用同一个位置，所以有些 Mod 的声音不会播放。"));
+            else if (ronbank.Game == RonbankFound.OtherTool) Add(HealthLevel.Info, Tr("游戏 Win64 文件夹里的 dsound.dll 是别的工具的，或者读不出来。现在启用的 Mod 用不到这个位置，不用处理。"));
             else if (ronbank.Game == RonbankFound.ByHand) Add(HealthLevel.Good, Tr("游戏里有 ronbank，不是管理器装的，会直接用它。"));
             else if (ronbank.Game == RonbankFound.Managed) Add(HealthLevel.Good, Tr("游戏里有 ronbank，是管理器装的。"));
-            else if (ronbank.NeededBy > 0) Add(HealthLevel.Info, Tr("ronbank 在 mod 库里，现在不在游戏里。点“应用”会放进去。"));
-            else Add(HealthLevel.Good, Tr("没有启用需要 ronbank 的 mod。"));
+            else if (ronbank.NeededBy > 0) Add(HealthLevel.Info, Tr("ronbank 在 Mod 库里，现在不在游戏里。点“应用”会放进去。"));
+            else Add(HealthLevel.Good, Tr("没有启用需要 ronbank 的 Mod。"));
 
             var reShade = facts.State.ReShade;
             var build = facts.Logs?.ReShade?.Version ?? (reShade.Game == ReShadeFound.Managed ? reShade.Core?.Version : null);
             var called = build is null ? "ReShade" : $"ReShade {build}";
-            if (reShade is { IsMissing: true, LacksStandard: true }) Add(HealthLevel.Warning, Trf($"ReShade 的公共着色器没有装全，{reShade.NeededBy} 个启用的画面 mod 里，有些效果可能不会出现。在主界面点“下载 ReShade”补上。"));
-            else if (reShade.IsMissing) Add(HealthLevel.Warning, Trf($"有 {reShade.NeededBy} 个启用的 mod 是给 ReShade 用的画面预设或着色器，现在还没有 ReShade，它们不会生效。在主界面点“下载 ReShade”。"));
+            if (reShade is { IsMissing: true, LacksStandard: true }) Add(HealthLevel.Warning, Trf($"ReShade 的公共着色器没有装全，{reShade.NeededBy} 个启用的画面 Mod 里，有些效果可能不会出现。在主界面点“下载 ReShade”补上。"));
+            else if (reShade.IsMissing) Add(HealthLevel.Warning, Trf($"有 {reShade.NeededBy} 个启用的 Mod 是给 ReShade 用的画面预设或着色器，现在还没有 ReShade，它们不会生效。在主界面点“下载 ReShade”。"));
             else if (reShade.IsBlocked) Add(HealthLevel.Warning, Tr("游戏 Win64 文件夹里的 dxgi.dll 是别的工具的，或者读不出来。ReShade 要用同一个位置，所以画面预设不会生效。"));
             else if (reShade.Game == ReShadeFound.OtherTool) Add(HealthLevel.Info, Tr("游戏 Win64 文件夹里的 dxgi.dll 是别的工具的，或者读不出来，游戏启动时会加载它。它不一定有问题；游戏闪退又找不到原因时，可以按那个工具的说明先停用它再试。"));
             else if (reShade.Game == ReShadeFound.ByHand) Add(HealthLevel.Good, Trf($"游戏里有 {called}，不是管理器装的，会直接用它。预设要进游戏按 Home 键自己选。"));
             else if (reShade.Game == ReShadeFound.Managed) Add(HealthLevel.Good, Trf($"游戏里有 {called}，是管理器装的。"));
-            else if (reShade.NeededBy > 0) Add(HealthLevel.Info, Tr("ReShade 在 mod 库里，现在不在游戏里。点“应用”会放进去。"));
-            else Add(HealthLevel.Good, Tr("没有启用需要 ReShade 的 mod。"));
+            else if (reShade.NeededBy > 0) Add(HealthLevel.Info, Tr("ReShade 在 Mod 库里，现在不在游戏里。点“应用”会放进去。"));
+            else Add(HealthLevel.Good, Tr("没有启用需要 ReShade 的 Mod。"));
         }
     }
 
@@ -343,12 +343,12 @@ internal static partial class HealthCheck
         var scripts = facts.Installed.Where(r => r.Mod.Ue4ss is { Folders.Count: > 0 }).Select(r => r.Mod).ToArray();
         if (log is null)
         {
-            if (scripts.Length > 0) add(HealthLevel.Info, Tr("没有 UE4SS 的日志，还不知道脚本类 mod 有没有启动。装好后先玩一次，再来检查。"), null, null);
+            if (scripts.Length > 0) add(HealthLevel.Info, Tr("没有 UE4SS 的日志，还不知道脚本类 Mod 有没有启动。装好后先玩一次，再来检查。"), null, null);
             return;
         }
         var outdated = scripts.Where(m => facts.Changed(m) > log.At).ToArray();
         if (outdated.Length > 0)
-            add(HealthLevel.Info, Trf($"UE4SS 的日志是 {When(log.At)} 的，这 {outdated.Length} 个脚本类 mod 是在那之后才装上或更新的，日志里看不出它们的情况。玩一次再来检查。"), outdated.Select(m => m.Name), null);
+            add(HealthLevel.Info, Trf($"UE4SS 的日志是 {When(log.At)} 的，这 {outdated.Length} 个脚本类 Mod 是在那之后才装上或更新的，日志里看不出它们的情况。玩一次再来检查。"), outdated.Select(m => m.Name), null);
 
         var started = log.StartedMods.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var running = 0;
@@ -364,8 +364,8 @@ internal static partial class HealthCheck
             else if (expected.Length > 0 && missing.Length == 0) running++;
         }
         if (started.Count == 0 && scripts.Length > outdated.Length)
-            add(HealthLevel.Warning, Tr("UE4SS 的日志里没有任何脚本启动的记录，它可能没有正常启动，脚本类 mod 可能都没有生效。"), log.Errors.Take(5).Select(Counted), null);
-        if (running > 0) add(HealthLevel.Good, Trf($"上次运行时，{running} 个脚本类 mod 都启动了。"), null, null);
+            add(HealthLevel.Warning, Tr("UE4SS 的日志里没有任何脚本启动的记录，它可能没有正常启动，脚本类 Mod 可能都没有生效。"), log.Errors.Take(5).Select(Counted), null);
+        if (running > 0) add(HealthLevel.Good, Trf($"上次运行时，{running} 个脚本类 Mod 都启动了。"), null, null);
 
         var unclear = new List<string>();
         foreach (var group in log.Errors.GroupBy(e => HealthSuspects.OwnerOf(facts, e.ModFolder)))
@@ -375,7 +375,7 @@ internal static partial class HealthCheck
                 add(HealthLevel.Warning, Language.Append(Trf($"上次运行时，“{mod.Name}”的脚本报了 {group.Count()} 种错误，它的一部分功能可能没有生效。"), Slowing(group)), group.Select(Counted), mod.Id);
         }
         if (unclear.Count > 0)
-            add(HealthLevel.Info, Trf($"UE4SS 的日志里还有 {unclear.Count} 种报错，对不上列表里启用的 mod。不一定影响游戏。"), unclear, null);
+            add(HealthLevel.Info, Trf($"UE4SS 的日志里还有 {unclear.Count} 种报错，对不上列表里启用的 Mod。不一定影响游戏。"), unclear, null);
         if (log.Errors.Count == 0) add(HealthLevel.Good, Tr("UE4SS 的日志里没有认出报错。没有报错不等于脚本一定正常。"), null, null);
         AddClashes(facts, log, add);
         AddRemarks(facts, log, add);
@@ -395,8 +395,8 @@ internal static partial class HealthCheck
             if (mod is not null && facts.Changed(mod) > log.At) continue;
             var name = mod?.Name ?? clash.ModFolder;
             add(HealthLevel.Warning, name is null
-                ? Trf($"上次联机时，你和房主有一个 mod 的版本不同（房主 {clash.HostVersion}，你 {clash.OwnVersion}），它的联机功能可能停用了。mod 没有坏，请两个人装同一个版本。")
-                : Trf($"上次联机时，你和房主的“{name}”版本不同（房主 {clash.HostVersion}，你 {clash.OwnVersion}），它的联机功能可能停用了。mod 没有坏，请两个人装同一个版本。"),
+                ? Trf($"上次联机时，你和房主有一个 Mod 的版本不同（房主 {clash.HostVersion}，你 {clash.OwnVersion}），它的联机功能可能停用了。Mod 没有坏，请两个人装同一个版本。")
+                : Trf($"上次联机时，你和房主的“{name}”版本不同（房主 {clash.HostVersion}，你 {clash.OwnVersion}），它的联机功能可能停用了。Mod 没有坏，请两个人装同一个版本。"),
                 [clash.Line], mod?.Id);
         }
     }
@@ -418,8 +418,8 @@ internal static partial class HealthCheck
             lines.Add(name is null ? line : remark.Line.StartsWith("[Lua] ", StringComparison.Ordinal) ? Trf($"“{name}”自己写的：{line}") : $"“{name}”: {line}");
         }
         if (lines.Count == 0) return;
-        var message = Trf($"UE4SS 的日志里有 {lines.Count} 种提示或警告，只供参考，不代表哪个 mod 坏了。有些是 mod 自己写的。");
-        add(HealthLevel.Info, missing ? Language.Append(message, Tr("其中有 mod 要用的游戏功能没有找到，多半是游戏更新后改了名，要等 mod 更新。")) : message, lines, null);
+        var message = Trf($"UE4SS 的日志里有 {lines.Count} 种提示或警告，只供参考，不代表哪个 Mod 坏了。有些是 Mod 自己写的。");
+        add(HealthLevel.Info, missing ? Language.Append(message, Tr("其中有 Mod 要用的游戏功能没有找到，多半是游戏更新后改了名，要等 Mod 更新。")) : message, lines, null);
     }
 
     private static void AddSounds(HealthFacts facts, RonbankLog? log, Action<HealthLevel, string, IEnumerable<string>?, Guid?> add)
@@ -437,7 +437,7 @@ internal static partial class HealthCheck
         foreach (var group in log.Failed.GroupBy(f => HealthSuspects.OwnerOfBank(facts, f.Bank)))
         {
             if (group.Key is not { } mod)
-                add(HealthLevel.Info, Trf($"上次运行时，ronbank 有 {group.Count()} 个声音文件没有加载，对不上列表里启用的 mod。"), group.Select(f => f.Line), null);
+                add(HealthLevel.Info, Trf($"上次运行时，ronbank 有 {group.Count()} 个声音文件没有加载，对不上列表里启用的 Mod。"), group.Select(f => f.Line), null);
             else if (facts.Changed(mod) <= log.At)
                 add(HealthLevel.Warning, Trf($"上次运行时，“{mod.Name}”有 {group.Count()} 个声音文件没有加载，这些声音可能没有响。"), group.Select(f => f.Line), mod.Id);
         }
@@ -518,19 +518,19 @@ internal static partial class HealthCheck
         if (facts.RanAgain(crash)) message = Language.Append(message, Tr("之后又运行过，没有留下新的闪退记录。"));
         if (HealthSuspects.WhileStarting(crash)) message = Language.Append(message, Tr("那次在启动阶段就闪退了，原因可能是启动时加载的 pak 或 dll，可以先停用最近加的 pak 试试。"));
         if (HealthSuspects.SameAs(crash, crashes) is var same and > 1) message = Language.Append(message, Trf($"最近 {crashes.Count} 次闪退里，有 {same} 次在同一个地方。"));
-        message = Language.Append(message, Tr("闪退不一定和 mod 有关。"));
+        message = Language.Append(message, Tr("闪退不一定和 Mod 有关。"));
         add(past ? HealthLevel.Info : HealthLevel.Warning, message, crashes.Select(c =>
         {
             var line = $"{When(c.At)}  {(c.Message.Length > 0 ? c.Message : Tr("没有错误信息"))}";
             return c.AfterSeconds is { } seconds ? Language.Append(line, Trf($"（启动后 {seconds} 秒）")) : line;
         }), null);
         if (past || suspects.Count > 0) return;
-        add(HealthLevel.Info, Tr("日志看不出是哪个 mod 引起闪退。想找出来，可以每次停用一半来试，步骤在下面。"),
+        add(HealthLevel.Info, Tr("日志看不出是哪个 Mod 引起闪退。想找出来，可以每次停用一半来试，步骤在下面。"),
         [
             Tr("1. 新建一个方案，复制现在的，这样原来的不会乱。"),
-            Tr("2. 先停用全部 mod，点“应用”，玩一次。还是闪退，就和这些 mod 无关，可以在 Steam 里验证游戏文件，再更新显卡驱动。"),
+            Tr("2. 先停用全部 Mod，点“应用”，玩一次。还是闪退，就和这些 Mod 无关，可以在 Steam 里验证游戏文件，再更新显卡驱动。"),
             Tr("3. 不闪退，就启用其中一半（最近加的先留着不启用），点“应用”，再玩一次。"),
-            Tr("4. 闪退，问题就在启用的这一半里；不闪退，就在另一半里。对有问题的那一半，再重复第 3 步。补丁要和它的原 mod 一起启用或停用。"),
+            Tr("4. 闪退，问题就在启用的这一半里；不闪退，就在另一半里。对有问题的那一半，再重复第 3 步。补丁要和它的原 Mod 一起启用或停用。"),
             Tr("5. 剩下一个时，看它有没有新版；没有就先停用它。"),
         ], null);
     }

@@ -60,8 +60,8 @@ public class WrongLibraryTests : Sandbox
         var before = Listing(LibraryDir);
 
         var wrong = Open();
-        Assert.Contains(wrong.LoadWarnings, w => w.Contains("另一个 mod 库"));
-        Assert.Contains("另一个 mod 库", Problem(wrong));
+        Assert.Contains(wrong.LoadWarnings, w => w.Contains("另一个 Mod 库"));
+        Assert.Contains("另一个 Mod 库", Problem(wrong));
         Assert.Equal([mine.Id], wrong.Mods.Select(m => m.Id));
         Assert.Contains(mine.Id, wrong.ActiveProfile.Enabled);
         AssertBlocked(wrong, mine, Path.Combine(LibraryDir, "staging", "x"));
@@ -69,7 +69,7 @@ public class WrongLibraryTests : Sandbox
         wrong.SaveSettings(wrong.Settings with { LastDeployedBuildId = "42" });
         Assert.Equal(before, Listing(LibraryDir));
         wrong.Dispose();
-        Assert.Contains("另一个 mod 库", Problem(Open())); // and the id of the other library was not taken over on the way
+        Assert.Contains("另一个 Mod 库", Problem(Open())); // and the id of the other library was not taken over on the way
         Assert.Equal(before, Listing(LibraryDir));
 
         SwapBack();
@@ -95,7 +95,7 @@ public class WrongLibraryTests : Sandbox
         SwapIn(otherLibrary);
         var before = Listing(LibraryDir);
 
-        Assert.Contains("另一个 mod 库", Problem(store));
+        Assert.Contains("另一个 Mod 库", Problem(store));
         AssertBlocked(store, mine, staging);
         Assert.Equal(before, Listing(LibraryDir));
 
@@ -129,7 +129,7 @@ public class WrongLibraryTests : Sandbox
         // The next start lists what is really there: their mod under its own id, and ours no longer points at their files.
         store.Dispose();
         var again = Open();
-        Assert.Contains(again.LoadWarnings, w => w.Contains("Weapons") && w.Contains("另一个 mod"));
+        Assert.Contains(again.LoadWarnings, w => w.Contains("Weapons") && w.Contains("另一个 Mod"));
         var listed = Assert.Single(again.Mods, m => m.FolderName == mine.FolderName);
         Assert.Equal(theirs.Id, listed.Id);
         Assert.Equal("their-pak-data", File.ReadAllText(again.GetSourcePath(listed, listed.Files[0])));
@@ -187,7 +187,7 @@ public class WrongLibraryTests : Sandbox
         Assert.False(wrong.IsOtherLibrary);
         Assert.Null(Problem(wrong));
         Assert.Equal(LibraryDir, wrong.LibraryRoot);
-        Assert.Contains(wrong.LoadWarnings, w => w.Contains("Weapons") && w.Contains("另一个 mod"));
+        Assert.Contains(wrong.LoadWarnings, w => w.Contains("Weapons") && w.Contains("另一个 Mod"));
         Assert.Contains(wrong.LoadWarnings, w => w.Contains("Only mine") && w.Contains("找不到"));
         Assert.Equal([onlyMine.Id, theirs.Id], wrong.Mods.Select(m => m.Id));
         var listed = wrong.Mods.Single(m => m.Id == theirs.Id);
@@ -200,7 +200,7 @@ public class WrongLibraryTests : Sandbox
         // Nothing of the player's own library was touched; it is the other one now.
         Assert.True(File.Exists(Path.Combine(LibraryDir + "-mine", "mods", mine.FolderName, "a.pak")));
         SwapBack();
-        Assert.Contains("另一个 mod 库", Problem(Open()));
+        Assert.Contains("另一个 Mod 库", Problem(Open()));
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public class WrongLibraryTests : Sandbox
         Directory.Move(LibraryDir, LibraryDir + "-unplugged");
 
         var away = Open();
-        Assert.Contains("找不到 mod 库文件夹", Problem(away));
+        Assert.Contains("找不到 Mod 库文件夹", Problem(away));
         Directory.Move(LibraryDir + "-unplugged", LibraryDir);
         // Back, but what Load skipped (interrupted updates, unregistered folders) has not been looked at yet.
         Assert.Contains("刷新", Problem(away));
@@ -237,7 +237,7 @@ public class WrongLibraryTests : Sandbox
         Assert.Null(Problem(store));
 
         Directory.Move(LibraryDir, LibraryDir + "-unplugged");
-        Assert.Contains("找不到 mod 库文件夹", Problem(store));
+        Assert.Contains("找不到 Mod 库文件夹", Problem(store));
         Assert.Contains("没有执行", Assert.Throws<InvalidOperationException>(() => store.RemoveMod(mod.Id)).Message);
         Assert.Contains("没有执行", Assert.Throws<InvalidOperationException>(() => store.CreateStagingFolder()).Message);
         Assert.False(Directory.Exists(LibraryDir));

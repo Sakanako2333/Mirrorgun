@@ -67,7 +67,7 @@ public sealed partial class MainViewModel
         _tagFilterFits = _tagFilter.Count > 0 && fits;
         foreach (var tag in Tags) tag.IsSelected = _tagFilter.Contains(tag.Name);
         HasTagFilter = _tagFilter.Count > 0;
-        TagButtonTip = HasTagFilter ? Trf($"正在看带标签{ChosenTagNames()}的 mod") : HasTags ? Tr("按标签找 mod") : Tr("给 mod 加上标签，以后可以按标签找");
+        TagButtonTip = HasTagFilter ? Trf($"正在看带标签{ChosenTagNames()}的 Mod") : HasTags ? Tr("按标签找 Mod") : Tr("给 Mod 加上标签，以后可以按标签找");
     }
 
     private IEnumerable<string> ChosenTags() => Tags.Where(t => _tagFilter.Contains(t.Name)).Select(t => t.Name);
@@ -108,7 +108,7 @@ public sealed partial class MainViewModel
         {
             var rows = _selectedRows.ToList();
             if (rows.Count == 0) return;
-            var label = rows.Count == 1 ? Trf($"给“{rows[0].Name}”加的标签") : Trf($"给选中的 {Texts.Count(rows.Count)} 个 mod 加的标签");
+            var label = rows.Count == 1 ? Trf($"给“{rows[0].Name}”加的标签") : Trf($"给选中的 {Texts.Count(rows.Count)} 个 Mod 加的标签");
             if (await _shell.PromptAsync(Tr("新建标签"), label, string.Empty, Tr("加上"), ValidateTag) is not { } text || ModTags.Clean(text) is not { } tag) return;
             if (await GuardAsync(Tr("没有加上标签"), () => _manager.AddTagAsync(rows.Select(r => r.Id).ToList(), tag))) ResultText = SaidTagged(rows, tag);
         });
@@ -134,11 +134,11 @@ public sealed partial class MainViewModel
         if (tag is null) return;
         var rows = _selectedRows.Where(r => HasTag(r, tag)).ToList();
         if (rows.Count > 0 && await RunLightAsync(() => _manager.RemoveTagAsync(rows.Select(r => r.Id).ToList(), tag), Tr("没有去掉标签")))
-            ResultText = rows.Count == 1 ? Trf($"已从“{rows[0].Name}”去掉标签“{tag}”。") : Trf($"已从 {Texts.Count(rows.Count)} 个 mod 去掉标签“{tag}”。");
+            ResultText = rows.Count == 1 ? Trf($"已从“{rows[0].Name}”去掉标签“{tag}”。") : Trf($"已从 {Texts.Count(rows.Count)} 个 Mod 去掉标签“{tag}”。");
     }
 
     private static string SaidTagged(List<ModRowViewModel> rows, string tag) =>
-        rows.Count == 1 ? Trf($"已给“{rows[0].Name}”加上标签“{tag}”。") : Trf($"已给 {Texts.Count(rows.Count)} 个 mod 加上标签“{tag}”。");
+        rows.Count == 1 ? Trf($"已给“{rows[0].Name}”加上标签“{tag}”。") : Trf($"已给 {Texts.Count(rows.Count)} 个 Mod 加上标签“{tag}”。");
 
     private bool CanChangeTag(TagViewModel? tag) => CanEdit;
 
@@ -150,11 +150,11 @@ public sealed partial class MainViewModel
         return ExclusiveAsync(async () =>
         {
             var old = tag.Name;
-            var text = await _shell.PromptAsync(Tr("重命名标签"), Trf($"{Texts.Count(tag.Count)} 个 mod 带着它。标签名称"), old, Tr("重命名"), ValidateTag);
+            var text = await _shell.PromptAsync(Tr("重命名标签"), Trf($"{Texts.Count(tag.Count)} 个 Mod 带着它。标签名称"), old, Tr("重命名"), ValidateTag);
             if (ModTags.Clean(text) is not { } name || name == old) return;
             if (!ModTags.Comparer.Equals(name, old) && _tagsByName.TryGetValue(name, out var other))
             {
-                var message = Trf($"已经有标签“{other.Name}”了。把“{old}”合并进去吗？\n带“{old}”的 mod 都会改成带“{other.Name}”，合并后分不开。");
+                var message = Trf($"已经有标签“{other.Name}”了。把“{old}”合并进去吗？\n带“{old}”的 Mod 都会改成带“{other.Name}”，合并后分不开。");
                 if (!await _shell.ConfirmAsync(Tr("合并标签"), message, Tr("合并"), destructive: true)) return;
             }
             _renamingTag = (old, name);
@@ -171,9 +171,9 @@ public sealed partial class MainViewModel
         return ExclusiveAsync(async () =>
         {
             var name = tag.Name;
-            var message = Trf($"删除标签“{name}”？\n会从 {Texts.Count(tag.Count)} 个 mod 上去掉它。mod 不会被删除，启用状态、顺序和分组也不变。");
+            var message = Trf($"删除标签“{name}”？\n会从 {Texts.Count(tag.Count)} 个 Mod 上去掉它。Mod 不会被删除，启用状态、顺序和分组也不变。");
             if (!await _shell.ConfirmAsync(Tr("删除标签"), message, Tr("删除"), destructive: true)) return;
-            if (await GuardAsync(Tr("没有删除成功"), () => _manager.DeleteTagAsync(name))) ResultText = Trf($"已删除标签“{name}”，mod 都还在。");
+            if (await GuardAsync(Tr("没有删除成功"), () => _manager.DeleteTagAsync(name))) ResultText = Trf($"已删除标签“{name}”，Mod 都还在。");
         });
     }
 

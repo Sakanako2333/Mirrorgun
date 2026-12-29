@@ -58,9 +58,9 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
         var voiceFolders = choices.VoiceFolders ?? new Dictionary<string, string>();
 
         foreach (var key in selectedOptions.Keys)
-            if (analysis.Variants.All(v => v.Id != key)) throw new ImportChoiceException(Trf($"选择里有这个 mod 没有的选项组“{key}”。请重新打开导入窗口再选一次。"));
+            if (analysis.Variants.All(v => v.Id != key)) throw new ImportChoiceException(Trf($"选择里有这个 Mod 没有的选项组“{key}”。请重新打开导入窗口再选一次。"));
         foreach (var key in voiceFolders.Keys)
-            if (analysis.VoiceQuestions.All(q => q.Id != key)) throw new ImportChoiceException(Trf($"选择里有这个 mod 没有的语音问题“{key}”。请重新打开导入窗口再选一次。"));
+            if (analysis.VoiceQuestions.All(q => q.Id != key)) throw new ImportChoiceException(Trf($"选择里有这个 Mod 没有的语音问题“{key}”。请重新打开导入窗口再选一次。"));
 
         // A file is left out as soon as one group lists it and none of the ticked options of that group contains it.
         var excluded = new HashSet<string>(StringComparer.Ordinal);

@@ -128,8 +128,8 @@ public class HealthSuspectTests : HealthTestBase
     [InlineData("GPU crash", "显卡")]
     [InlineData("Out of video memory trying to allocate a rendering resource", "显卡")]
     [InlineData("Ran out of memory allocating 65536 bytes", "内存不足")]
-    [InlineData("Corrupt data found, please verify your installation.", "游戏或 mod 的文件")]
-    [InlineData("IoStore: could not read a block", "游戏或 mod 的文件")]
+    [InlineData("Corrupt data found, please verify your installation.", "游戏或 Mod 的文件")]
+    [InlineData("IoStore: could not read a block", "游戏或 Mod 的文件")]
     public async Task What_the_game_says_itself_is_no_mod(string message, string name)
     {
         Pak("A", daysAgo: 0.1);

@@ -69,13 +69,13 @@ public sealed partial class DemoManager
 
     private ModPackage KeepBankLoader(IImportSession session, ImportChoices choices) => session.Ronbank is { IsKnown: true } || choices.TrustBankLoader
         ? _bankLoader = DemoData.BankLoader(session.Ronbank?.Version)
-        : throw new ManagerException(Tr("没有核对过这个版本的 ronbank，也没有勾选信任它，所以没有保存。mod 库没有改动。"));
+        : throw new ManagerException(Tr("没有核对过这个版本的 ronbank，也没有勾选信任它，所以没有保存。Mod 库没有改动。"));
 
     public ModExportPlan PlanModExport(Guid modId)
     {
-        if (!_mods.TryGetValue(modId, out var mod)) throw new ManagerException(Tr("这个 mod 已经不在列表里。"));
+        if (!_mods.TryGetValue(modId, out var mod)) throw new ManagerException(Tr("这个 Mod 已经不在列表里。"));
         var files = mod.InstallFiles.ToList();
-        if (files.Count == 0) throw new ManagerException(Trf($"“{mod.Name}”在 mod 库里没有可以导出的文件，要先重新导入。"));
+        if (files.Count == 0) throw new ManagerException(Trf($"“{mod.Name}”在 Mod 库里没有可以导出的文件，要先重新导入。"));
         var languages = files.Select(f => f.Language?.Language).OfType<string>().Distinct().ToList();
         return new ModExportPlan(Path.ChangeExtension(mod.Source.OriginalFileName ?? mod.FolderName, ".zip"), files.Sum(f => f.Size), languages.Count > 1 ? languages : [],
             // As if the Chinese voices were the ones in use; a mod that is off has none.

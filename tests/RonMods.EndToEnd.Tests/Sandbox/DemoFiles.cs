@@ -54,7 +54,7 @@ internal static class DemoFiles
         var sandbox = GameSandbox.Create(root, new SandboxOptions { WriteArchives = false, LibraryFolder = "SteamLibrary/Mirrorgun/Library" });
         Directory.Delete(sandbox.Downloads);
         foreach (var (name, bytes) in ByHand) FileTools.Write(sandbox.GameFile($"{GameFolders.Paks}/{name}"), bytes());
-        var downloads = Path.Combine(root, "下载好的mod");
+        var downloads = Path.Combine(root, "下载好的Mod");
         foreach (var archive in Downloads()) FileTools.Write(Path.Combine(downloads, archive.FileName), archive.ToZip());
 
         // The friend's file comes out of the program itself.

@@ -133,14 +133,14 @@ public sealed class LoadOrderPlanner : ILoadOrderPlanner
 
 internal static class PlannerMessages
 {
-    private static string NotInstalled => Tr("所以整个 mod 都没有装进游戏。");
+    private static string NotInstalled => Tr("所以整个 Mod 都没有装进游戏。");
 
     public static string TooManyMods(int limit) =>
-        Trf($"同时启用的 pak 类 mod 超过了 {limit} 个，无法继续编号。游戏目录没有被改动。请停用一部分 mod 后再应用。");
+        Trf($"同时启用的 pak 类 Mod 超过了 {limit} 个，无法继续编号。游戏目录没有被改动。请停用一部分 Mod 后再应用。");
 
     public static string PakOutsideManagedFolder(string path) =>
-        Trf($"这个 mod 里的 pak 没有被安排在 mod 专用文件夹下（{path}），管理器无法为它排序，{NotInstalled}请找到原来的压缩包，重新导入一次。");
+        Trf($"这个 Mod 里的 pak 没有被安排在 Mod 专用文件夹下（{path}），管理器无法为它排序，{NotInstalled}请找到原来的压缩包，重新导入一次。");
 
     public static string BadFolderName(string folderName) =>
-        Trf($"这个 mod 在库里的文件夹名“{folderName}”不能用作游戏目录里的文件夹名，{NotInstalled}请删除它，再用原来的压缩包重新导入。");
+        Trf($"这个 Mod 在库里的文件夹名“{folderName}”不能用作游戏目录里的文件夹名，{NotInstalled}请删除它，再用原来的压缩包重新导入。");
 }

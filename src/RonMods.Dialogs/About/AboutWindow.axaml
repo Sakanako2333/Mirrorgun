@@ -14,7 +14,7 @@
         <StackPanel Grid.Column="1" Spacing="4">
           <TextBlock Classes="title" Text="Mirrorgun" />
           <TextBlock Name="VersionText" Classes="muted" Text="{Binding Version}" />
-          <TextBlock Text="{l:Tr '《严阵以待》（Ready or Not）的 mod 管理器'}" TextWrapping="Wrap" Margin="0,4,0,0" />
+          <TextBlock Text="{l:Tr '《严阵以待》（Ready or Not）的 Mod 管理器'}" TextWrapping="Wrap" Margin="0,4,0,0" />
         </StackPanel>
         </Grid>
 

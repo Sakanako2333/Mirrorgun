@@ -208,13 +208,13 @@ public sealed partial class ModManager
 
     public Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Commit(session, choices, import => !replaceExisting ? null
-            : import.ExistingMod?.Id ?? throw new ManagerException(Tr("没有可以更新的同名 mod，库没有改动。可以作为新 mod 导入。")), progress, ct);
+            : import.ExistingMod?.Id ?? throw new ManagerException(Tr("没有可以更新的同名 Mod，库没有改动。可以作为新 Mod 导入。")), progress, ct);
 
     public Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, Guid? replaceModId, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Commit(session, choices, _ => replaceModId, progress, ct);
 
     private Task<ModPackage> Commit(IImportSession session, ImportChoices choices, Func<ImportSession, Guid?> toReplace, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Enqueue(Tr("导入 mod"), ct, async op =>
+        Enqueue(Tr("导入 Mod"), ct, async op =>
         {
             if (session is not ImportSession import || import.Disposed || import.Committed)
                 throw new ManagerException(Tr("这次导入已经结束，库没有改动。请重新选择文件导入。"));
@@ -274,7 +274,7 @@ public sealed partial class ModManager
             if (toReplace(import) is { } target)
             {
                 existing = store.Mods.FirstOrDefault(m => m.Id == target)
-                    ?? throw new ManagerException(Tr("要更新的 mod 已经不在库里，库没有改动。可以作为新 mod 导入。"));
+                    ?? throw new ManagerException(Tr("要更新的 Mod 已经不在库里，库没有改动。可以作为新 Mod 导入。"));
                 RequireNotExporting(existing, Tr("更新"));
                 needed = [.. needed.Select(f => InFolderOf(existing, f, analysis))];
                 files = [.. files.Select(f => InFolderOf(existing, f, analysis))];
@@ -334,12 +334,12 @@ public sealed partial class ModManager
                     store.SaveProfile(store.ActiveProfile with { Enabled = store.ActiveProfile.Enabled.Where(id => id != mod.Id).ToHashSet() });
                 static string Some(IReadOnlyList<string> paths) => string.Join(Tr("、"), paths.Take(3)) + (paths.Count > 3 ? "…" : string.Empty);
                 if (broken.Count > 0)
-                    op.Notices.Add(Trf($"“{name}”已经导入，但压缩包里有 {broken.Count} 个要装的文件坏了，解压不出来：{Some([.. broken.Order(StringComparer.Ordinal)])}。其余文件都存进了 mod 库。这个 mod 不完整，请重新下载，再导入一次。"));
+                    op.Notices.Add(Trf($"“{name}”已经导入，但压缩包里有 {broken.Count} 个要装的文件坏了，解压不出来：{Some([.. broken.Order(StringComparer.Ordinal)])}。其余文件都存进了 Mod 库。这个 Mod 不完整，请重新下载，再导入一次。"));
                 if (import.HasBrokenModsTxt)
                     op.Notices.Add(Trf($"“{name}”已经导入，但压缩包里的 {analysis.ModsTxtPath} 坏了，读不出来，所以按没有它处理。这些脚本可能没有打开，不会运行：{Some(ScriptsWithoutEnabledFile(files))}。请重新下载，再导入一次。"));
                 missing = [.. missing.Where(p => !broken.Contains(p) && !(import.HasBrokenModsTxt && p == analysis.ModsTxtPath))];
                 if (missing.Count > 0)
-                    op.Notices.Add(Trf($"“{name}”已经导入，但压缩包里有 {missing.Count} 个用不上的文件解压不出来，没有存进 mod 库：{Some(missing)}。外面的压缩包请先留着。"));
+                    op.Notices.Add(Trf($"“{name}”已经导入，但压缩包里有 {missing.Count} 个用不上的文件解压不出来，没有存进 Mod 库：{Some(missing)}。外面的压缩包请先留着。"));
                 if (choices.UseBundledLoader && import.CanUseBundledLoader && MayKeepBundledLoader(analysis))
                     await KeepBundledLoader(op, import, source, progress, ct).ConfigureAwait(false);
                 return mod;
@@ -477,7 +477,7 @@ public sealed partial class ModManager
         if (same?.Ue4ss?.Folders is [var folder]) return Named(folder, string.Empty);
         if (analysis.NamedScriptFolderInFull is not { } full) return analysis;
         var taken = library.SelectMany(m => m.Files).Where(f => f.Kind == FileKind.Ue4ssMod && f.Target is not null).Select(f => Ue4ssPaths.ModFolder(f.Target!)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return !taken.Contains(guess) || taken.Contains(full) ? analysis : Named(full, Trf($"另一个 mod 已经用了脚本文件夹“{guess}”，所以这个 mod 用完整的名字“{full}”。"));
+        return !taken.Contains(guess) || taken.Contains(full) ? analysis : Named(full, Trf($"另一个 Mod 已经用了脚本文件夹“{guess}”，所以这个 Mod 用完整的名字“{full}”。"));
 
         PackageAnalysis Named(string name, string why) => analysis with
         {

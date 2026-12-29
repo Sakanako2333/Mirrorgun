@@ -107,8 +107,8 @@ public sealed partial class ModManager
         EnvironmentReport? found = null;
         if (usable)
         {
-            managed = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedTargets);
-            if (managed is not null) owners = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedOwners);
+            managed = Guard(notices, Tr("读取已安装的 Mod 文件记录"), () => engine!.ManagedTargets);
+            if (managed is not null) owners = Guard(notices, Tr("读取已安装的 Mod 文件记录"), () => engine!.ManagedOwners);
             if (managed is not null) environment = Guard(notices, Tr("检查游戏目录"), () => inspector.Inspect(game!, settings, managed));
             found = environment;
             if (managed is not null && ModifiedGameFiles(game!, managed, notices) is { Count: > 0 } modified)
@@ -176,7 +176,7 @@ public sealed partial class ModManager
             if (_pakCache.Count > used.Count * 2 + 512)
                 foreach (var stale in _pakCache.Keys.Where(k => !used.Contains(k)).ToArray()) _pakCache.Remove(stale);
 
-            conflicts = Guard(notices, Tr("检查 mod 之间的冲突"), () =>
+            conflicts = Guard(notices, Tr("检查 Mod 之间的冲突"), () =>
                 conflictDetector.Detect([.. plan.All.Where(f => f.Kind != FileKind.ReShadeShader)], pakPriority.Sort(paks))) ?? EmptyConflicts;
             if (ShaderConflicts(plan, byId) is { Count: > 0 } shaders) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. shaders] };
             if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks)] };
@@ -185,13 +185,13 @@ public sealed partial class ModManager
 
         if (game is not null && settings.LastDeployedBuildId is { } lastBuild && game.BuildId is { } build && lastBuild != build
             && environment?.Findings.Any(f => f.Kind == EnvironmentFindingKind.GameUpdated) != true)
-            notices.Add(Tr("游戏在上次应用 mod 之后更新过，部分 mod 可能已经失效或让游戏出错。可以先看看这些 mod 有没有新版本，确认后点“应用”。"));
+            notices.Add(Tr("游戏在上次应用 Mod 之后更新过，部分 Mod 可能已经失效或让游戏出错。可以先看看这些 Mod 有没有新版本，确认后点“应用”。"));
 
         var lost = mods.Where(LostRecord).ToArray();
         if (lost.Length > 0)
         {
             static string Names(IEnumerable<ModPackage> list) => string.Join(Tr("、"), list.Select(m => $"“{m.Name}”"));
-            notices.Add(Trf($"这些 mod 的文件记录在数据损坏后丢失了，现在不能安装，需要重新导入：{Names(lost)}。"));
+            notices.Add(Trf($"这些 Mod 的文件记录在数据损坏后丢失了，现在不能安装，需要重新导入：{Names(lost)}。"));
             var folders = managed?.Select(ManagedPakFolder).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var installed = owners?.Values.ToHashSet();
             // A mod rebuilt from its folder alone has a new id, so only the folder name still connects it to its files.

@@ -20,7 +20,7 @@ internal static partial class SourceNames
     public static (string Name, string? Version, ModSource Source) Parse(string? sourceName)
     {
         var original = string.IsNullOrWhiteSpace(sourceName) ? null : sourceName.Trim();
-        if (original is null) return (Tr("未命名的 mod"), null, new ModSource(null, null, null, null, null));
+        if (original is null) return (Tr("未命名的 Mod"), null, new ModSource(null, null, null, null, null));
 
         var stem = original;
         foreach (var extension in KnownExtensions)

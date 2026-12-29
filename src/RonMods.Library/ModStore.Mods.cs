@@ -21,7 +21,7 @@ public sealed partial class ModStore
         ArgumentNullException.ThrowIfNull(mod);
         ArgumentNullException.ThrowIfNull(file);
         if (!_loaded) throw NotLoaded();
-        if (!FolderNames.IsValid(mod.FolderName)) throw new ArgumentException(Trf($"mod 的文件夹名不合规：{mod.FolderName}"), nameof(mod)).ForPlayer();
+        if (!FolderNames.IsValid(mod.FolderName)) throw new ArgumentException(Trf($"Mod 的文件夹名不合规：{mod.FolderName}"), nameof(mod)).ForPlayer();
         var relative = SafePath.Normalize(file.LibraryPath);
         return Path.Combine(LoaderKind.Of(mod.Id) is { } kind ? LoaderFolder(kind) : ModFolder(mod.FolderName), relative.Replace('/', Path.DirectorySeparatorChar));
     }
@@ -29,7 +29,7 @@ public sealed partial class ModStore
     public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(Tr("mod 需要一个名字。没有导入。"), nameof(name)).ForPlayer();
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(Tr("Mod 需要一个名字。没有导入。"), nameof(name)).ForPlayer();
         using var storeLock = Begin(LibraryName, ProfilesName);
         RequireLibrary();
         var staging = CheckStagingFolder(stagingFolder);
@@ -96,7 +96,7 @@ public sealed partial class ModStore
         using var storeLock = Begin(LibraryName);
         RequireLibrary();
         var index = _mods.FindIndex(m => m.Package.Id == id);
-        if (index < 0) throw new ArgumentException(Tr("找不到要更新的 mod，可能已经被删除。没有改动任何文件。"), nameof(id)).ForPlayer();
+        if (index < 0) throw new ArgumentException(Tr("找不到要更新的 Mod，可能已经被删除。没有改动任何文件。"), nameof(id)).ForPlayer();
         var staging = CheckStagingFolder(stagingFolder);
         var checkedFiles = CheckStagedFiles(staging, CheckNoLoaderFiles(files));
 
@@ -110,7 +110,7 @@ public sealed partial class ModStore
         if (hadOld && FolderMismatch(live, old) is { } mismatch) throw new InvalidOperationException(mismatch + Tr("这次没有更新，文件没有动。")).ForPlayer();
         // What is parked there is deleted afterwards, and that would then be somewhere else.
         if (Directory.Exists(ReplacedRoot) && SafeFolders.IsLink(ReplacedRoot))
-            throw new InvalidOperationException(Trf($"mod 库里的 {ReplacedRoot} 是一个链接，不是普通文件夹，所以没有更新，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
+            throw new InvalidOperationException(Trf($"Mod 库里的 {ReplacedRoot} 是一个链接，不是普通文件夹，所以没有更新，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
         // Not ours: somebody put it there. It stays, and the old version gets another name; its own record says which mod it is.
         if (Directory.Exists(parked) && !IsParked(parked, id)) parked = Path.Combine(ReplacedRoot, $"{folderName}-{Guid.NewGuid():N}");
         if (Directory.Exists(parked))
@@ -197,12 +197,12 @@ public sealed partial class ModStore
         ArgumentNullException.ThrowIfNull(mod);
         using var storeLock = Begin(LibraryName);
         var index = _mods.FindIndex(m => m.Package.Id == mod.Id);
-        if (index < 0) throw new ArgumentException(Tr("找不到这个 mod，可能已经被删除。没有保存。"), nameof(mod)).ForPlayer();
+        if (index < 0) throw new ArgumentException(Tr("找不到这个 Mod，可能已经被删除。没有保存。"), nameof(mod)).ForPlayer();
         var old = _mods[index];
         // Which files are in use is the business of the profiles, except for the answer about its dlls; a mod as one of them sees it must not become the one for all.
         if (old.Package.Choices.Count + old.Package.Voices.Count > 0) mod = mod with { Files = mod.HasPlacedDlls == old.Package.HasPlacedDlls ? old.Package.Files : old.Package.WithDlls(mod.HasPlacedDlls).Files, Choices = old.Package.Choices, Voices = old.Package.Voices };
-        if (mod.FolderName != old.Package.FolderName) throw new ArgumentException(Tr("mod 在库里的文件夹名导入后不能更改。没有保存。"), nameof(mod)).ForPlayer();
-        if (string.IsNullOrWhiteSpace(mod.Name)) throw new ArgumentException(Tr("mod 需要一个名字。没有保存。"), nameof(mod)).ForPlayer();
+        if (mod.FolderName != old.Package.FolderName) throw new ArgumentException(Tr("Mod 在库里的文件夹名导入后不能更改。没有保存。"), nameof(mod)).ForPlayer();
+        if (string.IsNullOrWhiteSpace(mod.Name)) throw new ArgumentException(Tr("Mod 需要一个名字。没有保存。"), nameof(mod)).ForPlayer();
 
         var stored = new StoredMod(mod with { Name = mod.Name.Trim(), Tags = StoreFormat.CleanTags(mod.Tags), Files = CheckFileList(CheckNoLoaderFiles(mod.Files)) }, old.Revision)
         {
@@ -223,7 +223,7 @@ public sealed partial class ModStore
         using var storeLock = Begin(LibraryName, ProfilesName);
         // Without the library folder the files could not be deleted, and the entry would come back with them later.
         RequireLibrary();
-        Remove(_mods.FirstOrDefault(m => m.Package.Id == id) ?? throw new ArgumentException(Tr("找不到这个 mod，可能已经被删除。"), nameof(id)).ForPlayer());
+        Remove(_mods.FirstOrDefault(m => m.Package.Id == id) ?? throw new ArgumentException(Tr("找不到这个 Mod，可能已经被删除。"), nameof(id)).ForPlayer());
     }
 
     public bool RemoveModIfUnchanged(ModPackage added)
@@ -257,7 +257,7 @@ public sealed partial class ModStore
         // Decide whether the folder may be deleted before anything changes.
         var hasFolder = Directory.Exists(folder) || SafeFolders.IsLink(folder);
         if (hasFolder && !SafeFolders.IsDirectChild(folder, ModsRoot))
-            throw new InvalidOperationException(Trf($"“{name}”的文件夹 {folder} 不在 mod 库里面，所以没有删除，记录和文件都没有动。")).ForPlayer();
+            throw new InvalidOperationException(Trf($"“{name}”的文件夹 {folder} 不在 Mod 库里面，所以没有删除，记录和文件都没有动。")).ForPlayer();
         if (hasFolder && SafeFolders.IsLink(folder))
             throw new InvalidOperationException(Trf($"“{name}”在库里的文件夹 {folder} 是一个指向别处的链接，不是普通文件夹。为了不误删别处的文件，没有删除，记录和文件都没有动。请先手动删除这个链接，再从列表里删除。")).ForPlayer();
         if (hasFolder && FolderMismatch(folder, stored) is { } mismatch) throw new InvalidOperationException(mismatch + Tr("这次没有删除，记录和文件都没有动。")).ForPlayer();
@@ -319,7 +319,7 @@ public sealed partial class ModStore
     private static IReadOnlyList<ModFile> CheckNoLoaderFiles(IReadOnlyList<ModFile> files)
     {
         if (files?.FirstOrDefault(f => f is not null && StoreFormat.IsInstalledLoader(f)) is { } file)
-            throw new ArgumentException(Trf($"{LoaderKind.Of(file.Kind)!.Name} 自己的文件不能作为 mod 的一部分安装：{file.LibraryPath}。没有改动任何文件。"), nameof(files)).ForPlayer();
+            throw new ArgumentException(Trf($"{LoaderKind.Of(file.Kind)!.Name} 自己的文件不能作为 Mod 的一部分安装：{file.LibraryPath}。没有改动任何文件。"), nameof(files)).ForPlayer();
         return files!;
     }
 
@@ -334,7 +334,7 @@ public sealed partial class ModStore
             if (!SafePath.TryNormalize(file.LibraryPath, out var path, out var reason)) throw new ArgumentException(reason + Tr("。没有改动任何文件。"), nameof(files)).ForPlayer();
             // The other two are written and removed on the way to it.
             if (new[] { "", ".tmp", ".bak" }.Any(end => path.Equals(StoreFormat.ModMetaFileName + end, StringComparison.OrdinalIgnoreCase)))
-                throw new ArgumentException(Trf($"{StoreFormat.ModMetaFileName} 这个文件名由管理器自己使用，mod 里不能有同名文件。没有改动任何文件。"), nameof(files)).ForPlayer();
+                throw new ArgumentException(Trf($"{StoreFormat.ModMetaFileName} 这个文件名由管理器自己使用，Mod 里不能有同名文件。没有改动任何文件。"), nameof(files)).ForPlayer();
             if (!seen.Add(path)) throw new ArgumentException(Trf($"文件列表里有重复的路径：{path}。没有改动任何文件。"), nameof(files)).ForPlayer();
             if (file.Size < 0) throw new ArgumentException(Trf($"文件大小不对：{path}。没有改动任何文件。"), nameof(files)).ForPlayer();
             result.Add(path == file.LibraryPath ? file : file with { LibraryPath = path });

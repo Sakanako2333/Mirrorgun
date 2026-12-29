@@ -61,7 +61,7 @@ internal sealed partial record ImportMatch
         else if (saysPatch && own.Count > 0 && !(existing is not null && relation == ExistingRelation.SameMod))
         {
             issues.Add(new AnalysisIssue(IssueSeverity.Info, IssueCode.PatchWithoutMod,
-                Tr("从名字看，这是补丁或更新包，但 mod 库里没有它要配合的 mod。如果作者要求先装完整的 mod，请先导入那个。"), []));
+                Tr("从名字看，这是补丁或更新包，但 Mod 库里没有它要配合的 Mod。如果作者要求先装完整的 Mod，请先导入那个。"), []));
         }
 
         if (existing is not null && relation == ExistingRelation.SameMod)

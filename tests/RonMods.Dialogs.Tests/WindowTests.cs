@@ -349,7 +349,7 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
     [Fact]
     public async Task The_box_of_a_question_starts_empty_and_a_cancelled_question_has_no_answer()
     {
-        var open = (Window owner) => _dialogs.ConfirmWithOptionAsync(owner, "移除 mod", "内容", "移除", true, "同时删除改过的设置", "说明");
+        var open = (Window owner) => _dialogs.ConfirmWithOptionAsync(owner, "移除 Mod", "内容", "移除", true, "同时删除改过的设置", "说明");
         async Task Confirm(DialogWindow w) { Named<Button>(w, "ConfirmButton").Command!.Execute(null); await Gallery.Settle(); }
         Assert.False(await Use(open, Confirm));
         Assert.True(await Use(open, async w =>

@@ -39,7 +39,7 @@ public class ReShadeTests
     {
         var (model, manager) = await StartAsync(DemoTool.Missing);
         Assert.True(Row(model, Cinematic) is { IsApplied: true, IsBlocked: false, IsSilent: true, SilentText: "还差 ReShade" });
-        Assert.StartsWith("有 3 个 mod 的画面效果不会出现", Notice(model).Text);
+        Assert.StartsWith("有 3 个 Mod 的画面效果不会出现", Notice(model).Text);
         var link = Assert.Single(Notice(model).Links);
         Assert.Equal("下载 ReShade", link.Text);
         Assert.Contains("reshade.me", link.Tip);
@@ -125,7 +125,7 @@ public class ReShadeTests
     {
         var (model, _) = await StartAsync(DemoTool.Missing, DemoTool.Missing, DemoUe4ss.Missing);
         var all = Notice(model);
-        Assert.Contains("还差 UE4SS、ronbank、ReShade：4 个 mod 没有装进游戏，1 个 mod 的声音不会播放，3 个 mod 的画面效果不会出现。", all.Text);
+        Assert.Contains("还差 UE4SS、ronbank、ReShade：4 个 Mod 没有装进游戏，1 个 Mod 的声音不会播放，3 个 Mod 的画面效果不会出现。", all.Text);
         Assert.Equal(["下载 UE4SS", "下载 ronbank", "下载 ReShade"], all.Links.Select(l => l.Text));
         Assert.Contains($"{RonbankPaths.DownloadName}、{ReShadePaths.DownloadName}", all.Text);
 
@@ -179,7 +179,7 @@ public class ReShadeTests
         var (model, manager) = await StartAsync(DemoTool.Installed);
         // Together with other changes it is not what matters.
         await SwapPresets(model, manager);
-        Assert.Contains("个 mod 的改动还没有应用", model.PendingText);
+        Assert.Contains("个 Mod 的改动还没有应用", model.PendingText);
         await model.ApplyCommand.ExecuteAsync(null);
         Assert.False(model.HasPending);
 

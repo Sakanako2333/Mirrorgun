@@ -109,7 +109,7 @@ public sealed partial class MainViewModel
         var ids = _selectedRows.Select(r => r.Id).ToList();
         if (ids.Count == 0) return;
         var moved = CountMoved(ids, null);
-        var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
+        var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 Mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
         if (name is null) return;
         if (await GuardAsync(Tr("没有建成分组"), () => _manager.CreateGroupAsync(name.Trim(), ids)))
             ResultText = Trf($"已建好分组“{name.Trim()}”，在左边的“分组”里可以一起启用或停用。{moved}");
@@ -124,7 +124,7 @@ public sealed partial class MainViewModel
         if (ids.Count == 0) return;
         var moved = CountMoved(ids, group);
         if (await RunLightAsync(() => _manager.AddToGroupAsync(group.Id, ids), Tr("没有加入分组")))
-            ResultText = Trf($"已把 {Texts.Count(ids.Count)} 个 mod 加入分组“{group.Name}”。{moved}");
+            ResultText = Trf($"已把 {Texts.Count(ids.Count)} 个 Mod 加入分组“{group.Name}”。{moved}");
     }
 
     private string CountMoved(IEnumerable<Guid> ids, GroupViewModel? target)
@@ -140,7 +140,7 @@ public sealed partial class MainViewModel
     {
         var ids = _selectedRows.Where(r => _groupByMod.ContainsKey(r.Id)).Select(r => r.Id).ToList();
         if (ids.Count > 0 && await RunLightAsync(() => _manager.RemoveFromGroupAsync(ids), Tr("没有移出分组")))
-            ResultText = Trf($"已把 {Texts.Count(ids.Count)} 个 mod 移出分组。mod 都还在，启用状态没有变。");
+            ResultText = Trf($"已把 {Texts.Count(ids.Count)} 个 Mod 移出分组。Mod 都还在，启用状态没有变。");
     }
 
     private Task RenameGroupAsync(GroupViewModel group)
@@ -159,10 +159,10 @@ public sealed partial class MainViewModel
         CloseGroupListRequested?.Invoke();
         return ExclusiveAsync(async () =>
         {
-            var message = Trf($"解散分组“{group.Name}”？\n里面的 mod 都会保留，启用状态和顺序也不变，只是不再编在一起。");
+            var message = Trf($"解散分组“{group.Name}”？\n里面的 Mod 都会保留，启用状态和顺序也不变，只是不再编在一起。");
             if (!await _shell.ConfirmAsync(Tr("解散分组"), message, Tr("解散"), destructive: true)) return;
             var name = group.Name;
-            if (await GuardAsync(Tr("没有解散成功"), () => _manager.DeleteGroupAsync(group.Id))) ResultText = Trf($"已解散分组“{name}”，mod 都还在。");
+            if (await GuardAsync(Tr("没有解散成功"), () => _manager.DeleteGroupAsync(group.Id))) ResultText = Trf($"已解散分组“{name}”，Mod 都还在。");
         });
     }
 
@@ -173,8 +173,8 @@ public sealed partial class MainViewModel
         {
             var members = group.Members;
             if (members.Count == 0) return;
-            var message = Trf($"把“{group.Name}”的 {Texts.Count(members.Count)} 个 mod（共 {Texts.Size(members.Sum(m => m.Row.Mod.TotalSize))}）存成一个文件，只有本管理器能导入。\n" +
-                $"发给别人之前，请先确认 mod 作者允许转发。");
+            var message = Trf($"把“{group.Name}”的 {Texts.Count(members.Count)} 个 Mod（共 {Texts.Size(members.Sum(m => m.Row.Mod.TotalSize))}）存成一个文件，只有本管理器能导入。\n" +
+                $"发给别人之前，请先确认 Mod 作者允许转发。");
             var scripts = members.Count(m => m.Row.Mod.Ue4ss is { Folders.Count: > 0 });
             if (scripts > 0) message += Trf($"\n其中 {Texts.Count(scripts)} 个含脚本。不会带上 UE4SS 和你改过的脚本设置，对方要自己准备 UE4SS。");
             var dlls = members.Count(m => m.Row.Mod.HasGameDll);

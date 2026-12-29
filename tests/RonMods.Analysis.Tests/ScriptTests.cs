@@ -24,7 +24,7 @@ public class ScriptFolderTests
         Assert.Empty(analysis.Variants);
         Assert.Equal(11, Installed(analysis).Length);
         Assert.Equal([IssueCode.ContainsCode, IssueCode.NeedsUe4ss], analysis.Issues.Select(i => i.Code));
-        Assert.Equal("这个 mod 含有会在你电脑上运行的代码，请只使用你信任的来源。其中还有独立程序：Helper.exe。", analysis.Issue(IssueCode.ContainsCode).Message);
+        Assert.Equal("这个 Mod 含有会在你电脑上运行的代码，请只使用你信任的来源。其中还有独立程序：Helper.exe。", analysis.Issue(IssueCode.ContainsCode).Message);
     }
 
     [Theory]

@@ -84,7 +84,7 @@ public sealed partial class MainViewModel
     private async Task OfferDownloadAsync(IProgramUpdates updates, ProgramRelease found)
     {
         var notes = found.Notes.Length > 0 ? "\n\n" + found.Notes : "";
-        if (!await _shell.ConfirmAsync(Trf($"有新版 {found.Version}"), Trf($"更新到 {found.Version}？\n会从 GitHub 下载并核对，然后关闭程序，换上新版再打开。mod 和设置都不变。{notes}"), Tr("更新"), destructive: false)) return;
+        if (!await _shell.ConfirmAsync(Trf($"有新版 {found.Version}"), Trf($"更新到 {found.Version}？\n会从 GitHub 下载并核对，然后关闭程序，换上新版再打开。Mod 和设置都不变。{notes}"), Tr("更新"), destructive: false)) return;
         if (await RunBusyAsync(Trf($"正在下载 Mirrorgun {found.Version}…"), Tr("没有更新成功"), cancellable: true, (progress, ct) => updates.DownloadAsync(progress, ct))) Restart();
     }
 
@@ -103,7 +103,7 @@ public sealed partial class MainViewModel
     private async Task OfferRestartAsync(ProgramRelease found)
     {
         var notes = found.Notes.Length > 0 ? "\n\n" + found.Notes : "";
-        if (await _shell.ConfirmAsync(Trf($"新版 {found.Version} 已经准备好"), Trf($"重启后就会换上，mod 和设置都不变。现在不重启也可以，以后点主窗口上方的“重启并更新”再换。{notes}"), Tr("现在重启"), destructive: false)) Restart();
+        if (await _shell.ConfirmAsync(Trf($"新版 {found.Version} 已经准备好"), Trf($"重启后就会换上，Mod 和设置都不变。现在不重启也可以，以后点主窗口上方的“重启并更新”再换。{notes}"), Tr("现在重启"), destructive: false)) Restart();
     }
 
     /// <summary>Not while something runs: closing the window would ask and cancel it.</summary>
@@ -144,7 +144,7 @@ public sealed partial class MainViewModel
     {
         if (Updates is not { } updates) yield break;
         if (updates.TakenBack is { } failed)
-            yield return ($"update-failed|{failed}", Trf($"新版 {failed} 没能正常打开，已经换回 {updates.CurrentVersion}。mod 和设置都没有变，以后不再提示这个版本。想再试一次，可以点“更多 → 检查程序更新”。"), true);
+            yield return ($"update-failed|{failed}", Trf($"新版 {failed} 没能正常打开，已经换回 {updates.CurrentVersion}。Mod 和设置都没有变，以后不再提示这个版本。想再试一次，可以点“更多 → 检查程序更新”。"), true);
         if (updates.JustInstalled is { } now)
             yield return ($"updated|{now.Version}", now.Notes.Length > 0 ? Trf($"已经更新到 {now.Version}：{now.Notes}") : Trf($"已经更新到 {now.Version}。"), false);
     }
@@ -160,14 +160,14 @@ public sealed partial class MainViewModel
     {
         if (State is not { LibraryMove: { } offer }) return;
         var time = offer.SameDrive ? Tr("在同一个硬盘上，马上就好。") : Trf($"要复制到另一个硬盘，大约 {Texts.Size(offer.Size)}，需要一些时间。每个文件都会核对，全部复制好以后才删除旧的，中途可以取消。");
-        var message = Trf($"把 mod 库搬到程序旁边？\n\n现在：{offer.From}\n搬到：{offer.To}\n\n{time}已经装进游戏的 mod 不受影响。");
-        if (!await _shell.ConfirmAsync(Tr("搬 mod 库"), message, Tr("搬过去"), destructive: false))
+        var message = Trf($"把 Mod 库搬到程序旁边？\n\n现在：{offer.From}\n搬到：{offer.To}\n\n{time}已经装进游戏的 Mod 不受影响。");
+        if (!await _shell.ConfirmAsync(Tr("搬 Mod 库"), message, Tr("搬过去"), destructive: false))
         {
             // Asked once; the menu still has it.
             if (!asked) await _manager.UpdateSettingsAsync(s => s with { LibraryStaysAt = offer.From });
             return;
         }
-        if (await RunBusyAsync(Tr("正在搬 mod 库…"), Tr("没有搬成功"), cancellable: true, (progress, ct) => _manager.MoveLibraryAsync(progress, ct)))
-            ResultText = Trf($"mod 库已经搬到 {State?.LibraryRoot}。");
+        if (await RunBusyAsync(Tr("正在搬 Mod 库…"), Tr("没有搬成功"), cancellable: true, (progress, ct) => _manager.MoveLibraryAsync(progress, ct)))
+            ResultText = Trf($"Mod 库已经搬到 {State?.LibraryRoot}。");
     }
 }

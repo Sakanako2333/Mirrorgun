@@ -73,7 +73,7 @@ public sealed partial class MainViewModel
         if (State is null) return;
         if (!Linked(State).Any())
         {
-            ResultText = Tr("还没有关联了 Nexus 页面的 mod，没有可以检查的。");
+            ResultText = Tr("还没有关联了 Nexus 页面的 Mod，没有可以检查的。");
             return;
         }
         var checking = Tr("正在检查更新…");
@@ -108,12 +108,12 @@ public sealed partial class MainViewModel
         var found = (sure, maybe) switch
         {
             (0, 0) => Tr("没有发现更新。"),
-            (_, 0) => Trf($"{Texts.Count(sure)} 个 mod 有更新。"),
-            (0, _) => Trf($"{Texts.Count(maybe)} 个 mod 可能有新版。"),
-            _ => Trf($"{Texts.Count(sure)} 个 mod 有更新，{Texts.Count(maybe)} 个可能有新版。"),
+            (_, 0) => Trf($"{Texts.Count(sure)} 个 Mod 有更新。"),
+            (0, _) => Trf($"{Texts.Count(maybe)} 个 Mod 可能有新版。"),
+            _ => Trf($"{Texts.Count(sure)} 个 Mod 有更新，{Texts.Count(maybe)} 个可能有新版。"),
         };
         var incomplete = Linked(state).Any(m => !state.Updates.TryGetValue(m.Id, out var info) || info.CheckedAt < started - FreshResult);
-        return incomplete ? Trf($"{found}有些 mod 这次没有查到，看到的是以前的结果。") : found;
+        return incomplete ? Trf($"{found}有些 Mod 这次没有查到，看到的是以前的结果。") : found;
     }
 
     // ---- pages ----------------------------------------------------------------------------------------------
@@ -123,7 +123,7 @@ public sealed partial class MainViewModel
     {
         if (page is null || !NexusPages.MayOpen(page))
         {
-            await _shell.ShowErrorAsync(Tr("没有打开下载页"), Tr("这个 mod 没有可以打开的 Nexus 页面。"));
+            await _shell.ShowErrorAsync(Tr("没有打开下载页"), Tr("这个 Mod 没有可以打开的 Nexus 页面。"));
             return;
         }
         var direct = page.Host == NexusPages.Host && TakesNexusLinks?.Invoke() == true;
@@ -153,7 +153,7 @@ public sealed partial class MainViewModel
     // ---- addresses ------------------------------------------------------------------------------------------
 
     private static string? ValidateAddress(string text) =>
-        text.Trim().Length == 0 ? Tr("请粘贴 mod 页面的地址。")
+        text.Trim().Length == 0 ? Tr("请粘贴 Mod 页面的地址。")
         : NexusPages.IsNexusAddress(text) ? null
         : Tr("这不是 Nexus 的地址。地址一般是 https://www.nexusmods.com/readyornot/mods/ 加上编号。");
 
@@ -166,7 +166,7 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanImport))]
     private Task PasteAddressAsync() => ExclusiveAsync(async () =>
     {
-        var address = await _shell.PromptAsync(Tr("粘贴 Nexus 地址"), Tr("mod 在 Nexus 上的页面地址"), await ClipboardAddressAsync(), Tr("查看"), ValidateAddress);
+        var address = await _shell.PromptAsync(Tr("粘贴 Nexus 地址"), Tr("Mod 在 Nexus 上的页面地址"), await ClipboardAddressAsync(), Tr("查看"), ValidateAddress);
         if (address is not null) await LookupCoreAsync(address.Trim());
     });
 
@@ -179,7 +179,7 @@ public sealed partial class MainViewModel
     private async Task LookupCoreAsync(string address)
     {
         NexusLookup? lookup = null;
-        if (!await RunBusyAsync(Tr("正在查询 Nexus…"), Tr("没有查到这个 mod"), cancellable: true, async (_, ct) => lookup = await _manager.LookupNexusAsync(address, ct))) return;
+        if (!await RunBusyAsync(Tr("正在查询 Nexus…"), Tr("没有查到这个 Mod"), cancellable: true, async (_, ct) => lookup = await _manager.LookupNexusAsync(address, ct))) return;
         if (lookup is null || State is not { } state) return;
         var linkable = state.Mods.Select(m => m.Mod).Where(m => m.Source.NexusModId is null).ToList();
         switch (await _shell.ShowNexusModAsync(lookup, linkable))
@@ -223,7 +223,7 @@ public sealed partial class MainViewModel
     {
         if (_selectedRows.Count != 1) return;
         var row = _selectedRows[0];
-        var message = Trf($"取消“{row.Name}”和 Nexus 页面的关联？\n以后不再检查它的更新。mod 和它的文件都不变。");
+        var message = Trf($"取消“{row.Name}”和 Nexus 页面的关联？\n以后不再检查它的更新。Mod 和它的文件都不变。");
         if (!await _shell.ConfirmAsync(Tr("取消关联"), message, Tr("取消关联"), destructive: false)) return;
         await GuardAsync(Tr("没有取消成功"), () => _manager.LinkNexusAsync(row.Id, null, CancellationToken.None));
     });

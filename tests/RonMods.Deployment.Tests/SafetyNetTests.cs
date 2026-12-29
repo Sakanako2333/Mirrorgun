@@ -612,11 +612,11 @@ public class SafetyNetTests
         Assert.Contains(left.Warnings, w => w.Contains("留在了原处"));
         // Applying with nothing wanted is "remove all mods"; with something wanted it only says what that would do.
         var pak = box.Pak(1, "A");
-        Assert.DoesNotContain((await box.Engine().ApplyAsync([pak], null, Ct)).Warnings, w => w.Contains("移除所有 mod"));
+        Assert.DoesNotContain((await box.Engine().ApplyAsync([pak], null, Ct)).Warnings, w => w.Contains("移除所有 Mod"));
 
         Directory.Move(away, Path.Combine(box.Library, "originals"));
         var back = await box.Engine().ApplyAsync([pak], null, Ct);
-        Assert.Contains(back.Warnings, w => w.Contains("Weapons.bank") && w.Contains("移除所有 mod"));
+        Assert.Contains(back.Warnings, w => w.Contains("Weapons.bank") && w.Contains("移除所有 Mod"));
         Assert.Equal("MOD GunSounds/Weapons.bank", File.ReadAllText(box.G(Sandbox.WeaponsBank)));
 
         var restored = await box.Engine().RestoreAllAsync(null, Ct);

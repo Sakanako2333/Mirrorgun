@@ -49,7 +49,7 @@ public class RonbankTests
         var model = new ImportViewModel(SamplesRonbank.Gun());
         Assert.Equal(2, model.InstallCount);
         Assert.False(model.AsksForTrust);
-        Assert.Contains(model.CreateFileList().Rows, r => r.Source.EndsWith("dsound.dll") && !r.Installed && r.Outcome.Contains("不算 mod"));
+        Assert.Contains(model.CreateFileList().Rows, r => r.Source.EndsWith("dsound.dll") && !r.Installed && r.Outcome.Contains("不算 Mod"));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class RonbankTests
         var ours = SamplesRonbank.Installed();
         return new()
         {
-            { new(RonbankFound.None, null, 2), "还没有 ronbank", "2 个启用的 mod 需要它", true, true },
+            { new(RonbankFound.None, null, 2), "还没有 ronbank", "2 个启用的 Mod 需要它", true, true },
             { new(RonbankFound.None, null, 0), "还没有 ronbank", RonbankPaths.DownloadName, false, true },
             { new(RonbankFound.None, ours, 2), "ronbank 0.1.0，已就绪", "一起装进游戏", false, false },
             { new(RonbankFound.Managed, ours, 0), "ronbank 0.1.0，已就绪", "不会装进游戏", false, false },
@@ -124,7 +124,7 @@ public class RonbankTests
         var manager = SamplesRonbank.Manager(new(RonbankFound.Managed, SamplesRonbank.Installed(), 2));
         var refused = new Host(confirm: false);
         await new SettingsViewModel(manager, refused).Ronbank.RemoveCommand.ExecuteAsync(null);
-        Assert.Contains("2 个启用的 mod", refused.Asked);
+        Assert.Contains("2 个启用的 Mod", refused.Asked);
         Assert.Contains("声音不会播放", refused.Asked);
         Assert.Empty(manager.Calls);
 

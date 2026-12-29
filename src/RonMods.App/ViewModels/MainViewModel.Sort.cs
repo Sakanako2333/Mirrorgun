@@ -16,7 +16,7 @@ public sealed partial class MainViewModel
         if (State is not { } state) return;
         if (_manager.PlanOrder([]).Pairs.Count == 0)
         {
-            ResultText = Tr("启用的 mod 之间没有靠顺序决定的覆盖，不用排序。");
+            ResultText = Tr("启用的 Mod 之间没有靠顺序决定的覆盖，不用排序。");
             return;
         }
         var names = state.Mods.ToDictionary(r => r.Mod.Id, r => r.Mod.Name);

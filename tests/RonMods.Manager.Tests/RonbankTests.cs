@@ -62,7 +62,7 @@ public class RonbankTests : TestBase
         Assert.False(session.Ronbank!.IsKnown);
         var choices = ImportChoices.Defaults(session.Analysis);
         var error = await Assert.ThrowsAsync<ManagerException>(() => M.CommitImportAsync(session, choices, false, null, Ct));
-        Assert.Contains("mod 库没有改动", error.Message);
+        Assert.Contains("Mod 库没有改动", error.Message);
         Assert.Null(W.Store.BankLoader);
 
         await M.CommitImportAsync(session, choices with { TrustBankLoader = true }, false, null, Ct);
@@ -343,7 +343,7 @@ public class RonbankTests : TestBase
         await Apply();
         Directory.Move(W.Store.LibraryRoot, W.Store.LibraryRoot + ".away");
         await M.RefreshAsync(Ct);
-        Assert.Contains("找不到 mod 库文件夹", Assert.Single(W.State.Notices));
+        Assert.Contains("找不到 Mod 库文件夹", Assert.Single(W.State.Notices));
         Assert.NotNull(W.State.Ronbank.Loader);
     }
 

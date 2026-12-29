@@ -3,7 +3,7 @@
         xmlns:vm="using:RonMods.App.ViewModels" xmlns:a="using:RonMods.App"
         x:Class="RonMods.App.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="{l:Tr 'Mirrorgun：Ready or Not mod 管理器'}"
+        Title="{l:Tr 'Mirrorgun：Ready or Not Mod 管理器'}"
         Icon="avares://RonMods.Ui/Assets/Mirrorgun.ico"
         Width="1180" Height="760"
         MinWidth="1000" MinHeight="640"
@@ -109,12 +109,12 @@
         <Grid ColumnDefinitions="*,Auto" Height="26">
           <TextBlock Classes="label navlabel" Text="{l:Tr '分组'}" />
           <Button Grid.Column="1" Classes="icon navadd" Command="{Binding NewGroupCommand}" ToolTip.ShowOnDisabled="True"
-                  AutomationProperties.Name="{l:Tr '把选中的 mod 编成一组'}" ToolTip.Tip="{l:Tr '把选中的 mod 编成一组。先在列表里选中 mod'}">
+                  AutomationProperties.Name="{l:Tr '把选中的 Mod 编成一组'}" ToolTip.Tip="{l:Tr '把选中的 Mod 编成一组。先在列表里选中 Mod'}">
             <Path Classes="icon" Data="{StaticResource IconPlus}" Width="11" Height="11" />
           </Button>
         </Grid>
         <ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource GroupLine}" />
-        <TextBlock Classes="caption navhint" IsVisible="{Binding !HasGroups}" Text="{l:Tr '还没有分组。选中几个 mod，再点加号，就能一起启用或停用。'}" />
+        <TextBlock Classes="caption navhint" IsVisible="{Binding !HasGroups}" Text="{l:Tr '还没有分组。选中几个 Mod，再点加号，就能一起启用或停用。'}" />
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="TagSection" x:DataType="vm:MainViewModel">
@@ -124,12 +124,12 @@
           <Button Grid.Column="1" Classes="link small" Content="{l:Tr '清除'}" Command="{Binding ClearTagFilterCommand}" IsVisible="{Binding HasTagFilter}" VerticalAlignment="Center"
                   AutomationProperties.Name="{l:Tr '清除标签筛选'}" ToolTip.Tip="{l:Tr '清除标签筛选'}" />
           <Button Grid.Column="2" Classes="icon navadd" Command="{Binding NewTagCommand}" ToolTip.ShowOnDisabled="True"
-                  AutomationProperties.Name="{l:Tr '给选中的 mod 新建标签'}" ToolTip.Tip="{l:Tr '给选中的 mod 新建标签。先在列表里选中 mod'}">
+                  AutomationProperties.Name="{l:Tr '给选中的 Mod 新建标签'}" ToolTip.Tip="{l:Tr '给选中的 Mod 新建标签。先在列表里选中 Mod'}">
             <Path Classes="icon" Data="{StaticResource IconPlus}" Width="11" Height="11" />
           </Button>
         </Grid>
         <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource TagLine}" />
-        <TextBlock Classes="caption navhint" IsVisible="{Binding !HasTags}" Text="{l:Tr '还没有标签。标签是你自己写的词，比如“枪械”“夜战”，以后能按它找。选中 mod，再点加号。'}" />
+        <TextBlock Classes="caption navhint" IsVisible="{Binding !HasTags}" Text="{l:Tr '还没有标签。标签是你自己写的词，比如“枪械”“夜战”，以后能按它找。选中 Mod，再点加号。'}" />
       </StackPanel>
     </DataTemplate>
   </Window.Resources>
@@ -151,7 +151,7 @@
                       IsEnabled="{Binding CanEdit}"
                       HorizontalAlignment="Stretch" VerticalAlignment="Center"
                       AutomationProperties.Name="{l:Tr '方案'}"
-                      ToolTip.Tip="{l:Tr '方案。每个方案记着自己启用了哪些 mod 和它们的顺序'}">
+                      ToolTip.Tip="{l:Tr '方案。每个方案记着自己启用了哪些 Mod 和它们的顺序'}">
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:ProfileItemViewModel">
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
@@ -167,7 +167,7 @@
                   <MenuItem Header="{l:Tr '复制当前方案…'}" Command="{Binding CopyProfileCommand}" />
                   <Separator />
                   <MenuItem Header="{l:Tr '重命名…'}" Command="{Binding RenameProfileCommand}" />
-                  <MenuItem Name="ExportProfileMenu" Header="{l:Tr '导出启用的 mod…'}" Command="{Binding ExportProfileCommand}" />
+                  <MenuItem Name="ExportProfileMenu" Header="{l:Tr '导出启用的 Mod…'}" Command="{Binding ExportProfileCommand}" />
                   <MenuItem Header="{l:Tr '删除…'}" Command="{Binding DeleteProfileCommand}" />
                 </MenuFlyout>
               </Button.Flyout>
@@ -176,7 +176,7 @@
         </Decorator>
 
         <StackPanel DockPanel.Dock="Bottom" Name="SidebarFoot" Classes="foot">
-          <Button Name="HealthButton" Classes="icon foot" Command="{Binding OpenHealthCommand}" AutomationProperties.Name="{l:Tr '游戏体检'}" ToolTip.Tip="{l:Tr '游戏体检：看看 mod 和游戏有没有问题'}">
+          <Button Name="HealthButton" Classes="icon foot" Command="{Binding OpenHealthCommand}" AutomationProperties.Name="{l:Tr '游戏体检'}" ToolTip.Tip="{l:Tr '游戏体检：看看 Mod 和游戏有没有问题'}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <Path Classes="icon" Data="{StaticResource IconHealth}" />
               <TextBlock Text="{l:Tr '体检'}" />
@@ -195,16 +195,16 @@
             </StackPanel>
             <Button.Flyout>
               <MenuFlyout Placement="TopEdgeAlignedLeft">
-                <MenuItem Header="{l:Tr '检查 mod 更新'}" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !IsCheckingUpdates}" />
+                <MenuItem Header="{l:Tr '检查 Mod 更新'}" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !IsCheckingUpdates}" />
                 <MenuItem Header="{l:Tr '停止检查更新'}" Command="{Binding StopCheckingUpdatesCommand}" IsVisible="{Binding IsCheckingUpdates}" />
                 <MenuItem Header="{l:Tr '刷新'}" Command="{Binding RefreshCommand}" InputGesture="F5" />
                 <Separator />
-                <MenuItem Header="{l:Tr '移除所有 mod…'}" Command="{Binding RestoreAllCommand}" />
+                <MenuItem Header="{l:Tr '移除所有 Mod…'}" Command="{Binding RestoreAllCommand}" />
                 <MenuItem Header="{l:Tr '还原成原版…'}" Command="{Binding FullResetCommand}" />
                 <Separator />
                 <MenuItem Name="LightMenu" Header="{l:Tr '换成浅色'}" Command="{Binding ToggleThemeCommand}" IsVisible="{Binding IsDark}" ToolTip.Tip="{l:Tr '想跟随 Windows，在设置里选'}" />
                 <MenuItem Name="DarkMenu" Header="{l:Tr '换成深色'}" Command="{Binding ToggleThemeCommand}" IsVisible="{Binding !IsDark}" ToolTip.Tip="{l:Tr '想跟随 Windows，在设置里选'}" />
-                <MenuItem Header="{l:Tr '把 mod 库搬到程序旁边…'}" Command="{Binding MoveLibraryCommand}" IsVisible="{Binding CanMoveLibrary}" />
+                <MenuItem Header="{l:Tr '把 Mod 库搬到程序旁边…'}" Command="{Binding MoveLibraryCommand}" IsVisible="{Binding CanMoveLibrary}" />
                 <MenuItem Header="{l:Tr '检查程序更新'}" Command="{Binding UpdateProgramCommand}" IsVisible="{Binding HasUpdates}" />
                 <MenuItem Header="{l:Tr '打开日志文件夹'}" Command="{Binding OpenLogFolderCommand}" IsVisible="{Binding HasLog}" />
                 <MenuItem Name="AboutMenu" Header="{l:Tr '关于 Mirrorgun…'}" Command="{Binding OpenAboutCommand}" />
@@ -217,7 +217,7 @@
           <ScrollViewer Name="SidebarLists" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="10,0,10,8" Spacing="12">
               <StackPanel>
-                <TextBlock Classes="label navlabel" Text="mod" Height="26" />
+                <TextBlock Classes="label navlabel" Text="{l:Tr 'Mod'}" Height="26" />
                 <ListBox Name="FilterList"
                          ItemsSource="{Binding Filters}"
                          SelectedItem="{Binding SelectedFilter}"
@@ -286,7 +286,7 @@
                IsEnabled="{Binding CanBrowse}"
                PlaceholderText="{l:Tr '搜索名称、标签或备注'}"
                VerticalAlignment="Center"
-               AutomationProperties.Name="{l:Tr '搜索 mod'}"
+               AutomationProperties.Name="{l:Tr '搜索 Mod'}"
                ToolTip.Tip="{l:Tr '搜索名称、标签、来源文件和备注（Ctrl+F），按 Esc 清空'}">
         <TextBox.InnerLeftContent>
           <Path Classes="icon" Data="{StaticResource IconSearch}" Margin="10,0,0,0" />
@@ -332,7 +332,7 @@
         </ToggleButton>
         <StackPanel Orientation="Horizontal">
           <Button Name="ImportButton" Command="{Binding ImportCommand}" CornerRadius="4,0,0,4"
-                  ToolTip.Tip="{l:Tr '导入压缩包、mod 文件或分组文件（Ctrl+I）。也可以直接把文件拖进窗口'}">
+                  ToolTip.Tip="{l:Tr '导入压缩包、Mod 文件或分组文件（Ctrl+I）。也可以直接把文件拖进窗口'}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Path Classes="icon strong" Data="{StaticResource IconImport}" />
               <TextBlock Text="{l:Tr '导入…'}" />
@@ -421,7 +421,7 @@
 
       <!-- Starting up -->
       <StackPanel IsVisible="{Binding ShowLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" Width="260">
-        <TextBlock Text="{l:Tr '正在读取 mod 库…'}" Classes="muted" HorizontalAlignment="Center" />
+        <TextBlock Text="{l:Tr '正在读取 Mod 库…'}" Classes="muted" HorizontalAlignment="Center" />
         <ProgressBar IsIndeterminate="True" Height="4" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource LineBrush}" />
       </StackPanel>
 
@@ -443,11 +443,11 @@
 
       <!-- No mods yet -->
       <StackPanel IsVisible="{Binding ShowNoMods}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
-        <TextBlock Classes="title" Text="{l:Tr '还没有 mod'}" />
+        <TextBlock Classes="title" Text="{l:Tr '还没有 Mod'}" />
         <TextBlock TextWrapping="Wrap" Classes="muted"
                    Text="{l:Tr '把下载好的压缩包（zip、7z、rar）或 pak 文件拖进这个窗口，也可以点下面的按钮来选。'}" />
-        <Button Name="EmptyImportButton" Classes="primary" Content="{l:Tr '导入 mod…'}" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
-        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '导入只是放进 mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
+        <Button Name="EmptyImportButton" Classes="primary" Content="{l:Tr '导入 Mod…'}" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
+        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '导入只是放进 Mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
       </StackPanel>
 
       <!-- The game folder is known, but cannot be read. The list below stays, for looking only -->
@@ -458,7 +458,7 @@
           <StackPanel Grid.Column="1" Spacing="4">
             <TextBlock Text="{l:Tr '现在读不到游戏文件夹'}" FontWeight="SemiBold" />
             <TextBlock Classes="path" Text="{Binding UnreachableFolder}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding UnreachableFolder}" />
-            <TextBlock TextWrapping="Wrap" Text="{l:Tr '里面还装着 mod。如果游戏在移动硬盘或另一个盘上，接好后点“重试”；游戏换了地方，就重新选择文件夹。'}" />
+            <TextBlock TextWrapping="Wrap" Text="{l:Tr '里面还装着 Mod。如果游戏在移动硬盘或另一个盘上，接好后点“重试”；游戏换了地方，就重新选择文件夹。'}" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
             <Button Name="RetryGameButton" Classes="primary" Content="{l:Tr '重试'}" Command="{Binding RefreshCommand}" />
@@ -567,7 +567,7 @@
                           <TextBlock Classes="cell accent" Text="{l:Tr '有更新'}" IsVisible="{Binding !HasHint}" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding MayHaveUpdate}"
-                                    ToolTip.Tip="{l:Tr 'Nexus 页面上有更新的文件，但分不清是不是用来替换这个 mod 的。选中这一行可以看详情。'}">
+                                    ToolTip.Tip="{l:Tr 'Nexus 页面上有更新的文件，但分不清是不是用来替换这个 Mod 的。选中这一行可以看详情。'}">
                           <Path Classes="icon" Data="{StaticResource IconUpdate}" Width="11" Height="11" IsVisible="{Binding HasHint}" />
                           <TextBlock Classes="cell" Text="{l:Tr '可能有新版'}" IsVisible="{Binding !HasHint}" />
                         </StackPanel>
@@ -642,7 +642,7 @@
                                 <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" MaxWidth="200" ToolTip.Tip="{Binding}" />
                                 <Button Grid.Column="1" Classes="icon" Padding="5" CommandParameter="{Binding}"
                                         Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveTagCommand}"
-                                        AutomationProperties.Name="{Binding ., StringFormat={l:Tr '去掉标签 {0}'}}" ToolTip.Tip="{l:Tr '从这个 mod 去掉'}">
+                                        AutomationProperties.Name="{Binding ., StringFormat={l:Tr '去掉标签 {0}'}}" ToolTip.Tip="{l:Tr '从这个 Mod 去掉'}">
                                   <Path Classes="icon" Data="{StaticResource IconClose}" Width="9" Height="9" />
                                 </Button>
                               </Grid>
@@ -966,8 +966,8 @@
     <!-- ===== The selected mod in the whole window, instead of everything above the bottom bar ===== -->
     <Grid Grid.Row="0" Name="DetailPage" RowDefinitions="Auto,*" IsVisible="False" Margin="16,12,16,12">
       <DockPanel Margin="0,0,0,10">
-        <Button Name="LeaveFullButton" DockPanel.Dock="Right" Content="{l:Tr '退出全屏'}" Command="{Binding ToggleDetailFullCommand}" ToolTip.Tip="{l:Tr '回到 mod 列表（Esc）'}" />
-        <TextBlock Classes="title" Text="{l:Tr 'mod 详情'}" VerticalAlignment="Center" />
+        <Button Name="LeaveFullButton" DockPanel.Dock="Right" Content="{l:Tr '退出全屏'}" Command="{Binding ToggleDetailFullCommand}" ToolTip.Tip="{l:Tr '回到 Mod 列表（Esc）'}" />
+        <TextBlock Classes="title" Text="{l:Tr 'Mod 详情'}" VerticalAlignment="Center" />
       </DockPanel>
       <Border Grid.Row="1" Name="DetailPageHost" Classes="panel" ClipToBounds="True" />
     </Grid>
@@ -1009,7 +1009,7 @@
         <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" StrokeDashArray="6,4" RadiusX="8" RadiusY="8" />
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
           <TextBlock Name="DropTitle" Classes="title" Text="{l:Tr '松开鼠标，导入这些文件'}" HorizontalAlignment="Center" />
-          <TextBlock Name="DropHint" Classes="muted" Text="{l:Tr '每个压缩包算一个 mod，会一个一个地导入。分组文件也可以。'}" HorizontalAlignment="Center" />
+          <TextBlock Name="DropHint" Classes="muted" Text="{l:Tr '每个压缩包算一个 Mod，会一个一个地导入。分组文件也可以。'}" HorizontalAlignment="Center" />
         </StackPanel>
       </Panel>
     </Border>
@@ -1020,11 +1020,11 @@
     <Grid RowDefinitions="*,Auto">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560" Margin="24" Spacing="14">
-          <TextBlock Name="LockTitle" Classes="title" Text="{l:Tr 'Vortex 装的 mod 还在游戏里，Mirrorgun 先锁住了'}" TextWrapping="Wrap" />
+          <TextBlock Name="LockTitle" Classes="title" Text="{l:Tr 'Vortex 装的 Mod 还在游戏里，Mirrorgun 先锁住了'}" TextWrapping="Wrap" />
           <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr 'Vortex 和 Mirrorgun 会替换同样的游戏文件。两边一起用，各自的备份会互相打乱，可能没法还原成原版。'}" />
-          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '要用 Mirrorgun，请先在 Vortex 里清除部署（Purge），再回到这个窗口，会自动解锁。想把 Vortex 里的 mod 搬过来，要在清除部署之前先点“从 Vortex 迁移”。'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '要用 Mirrorgun，请先在 Vortex 里清除部署（Purge），再回到这个窗口，会自动解锁。想把 Vortex 里的 Mod 搬过来，要在清除部署之前先点“从 Vortex 迁移”。'}" />
           <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '继续用 Vortex 的话，这里不用管，从 Vortex 或 Steam 启动游戏就行。'}" />
-          <TextBlock Name="InterruptedNote" IsVisible="{Binding InterruptedRunWaits}" TextWrapping="Wrap" LineHeight="22" FontWeight="SemiBold" Text="{l:Tr '上一次应用到一半时被意外中断，还没有处理完。现在不会动游戏文件，等 Vortex 的 mod 清除后会自动接着处理。'}" />
+          <TextBlock Name="InterruptedNote" IsVisible="{Binding InterruptedRunWaits}" TextWrapping="Wrap" LineHeight="22" FontWeight="SemiBold" Text="{l:Tr '上一次应用到一半时被意外中断，还没有处理完。现在不会动游戏文件，等 Vortex 的 Mod 清除后会自动接着处理。'}" />
           <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,6,0,0">
             <Button Name="CheckVortexButton" Classes="primary" Content="{l:Tr '重新检查'}" Command="{Binding RefreshCommand}" ToolTip.Tip="{l:Tr '清除部署以后没有自动解锁，就点这里（F5）'}" />
             <Button Name="MigrateButton" Content="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" />

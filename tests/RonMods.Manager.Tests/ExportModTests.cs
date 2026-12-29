@@ -118,7 +118,7 @@ public class ExportModTests : TestBase
             await Assert.ThrowsAsync<ManagerException>(() => M.ExportModAsync(id, null, Zip, null, Ct));
         }
         await Assert.ThrowsAsync<ManagerException>(() => M.ExportModAsync(good.Id, null, " ", null, Ct));
-        W.Store.Problem = "找不到 mod 库文件夹。";
+        W.Store.Problem = "找不到 Mod 库文件夹。";
         await Assert.ThrowsAsync<ManagerException>(() => M.ExportModAsync(good.Id, null, Zip, null, Ct));
         Assert.Equal(0, W.Probe.Count("packs.ExportZip"));
     }

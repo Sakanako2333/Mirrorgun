@@ -26,14 +26,14 @@ public sealed partial class ModManager
         var next = stored.With(picks);
         // Voices are picked first, and then the character for them.
         if (!next.InstallFiles.Any() && !next.WaitsForPlace && !VoiceGroups.Waiting(next).Any())
-            throw new ManagerException(Tr("至少要留一项，不然这个 mod 里就没有要装的文件了。什么都没有改动。不想用它时，停用它就可以。"));
+            throw new ManagerException(Tr("至少要留一项，不然这个 Mod 里就没有要装的文件了。什么都没有改动。不想用它时，停用它就可以。"));
         if (ModChoices.Clash(next) is var (one, other))
             throw new ManagerException(Trf($"{one.LibraryPath} 和 {other.LibraryPath} 会装到游戏里的同一个位置，不能一起用。什么都没有改动，请只留一个。"));
         if (next.NeedsTrust && !now.NeedsTrust)
             throw new ManagerException(Trf($"“{stored.Name}”的这个选项带有 dll，还没有确认信任它的来源。什么都没有改动。"));
         // Nobody looks at the files that are not in use, so one that is gone comes to light here.
         if (!LibraryMissing && next.InstallFiles.FirstOrDefault(f => !File.Exists(store.GetSourcePath(next, f))) is { } gone)
-            throw new ManagerException(Trf($"mod 库里少了这个配置的文件 {Path.GetFileName(gone.LibraryPath)}，可能被杀毒软件隔离了。什么都没有改动。请找到原来的压缩包，重新导入一次。"));
+            throw new ManagerException(Trf($"Mod 库里少了这个配置的文件 {Path.GetFileName(gone.LibraryPath)}，可能被杀毒软件隔离了。什么都没有改动。请找到原来的压缩包，重新导入一次。"));
 
         SavePicks(op, profile, modId, picks);
     });
@@ -57,7 +57,7 @@ public sealed partial class ModManager
         if (ModChoices.Clash(next) is var (one, other))
             throw new ManagerException(Trf($"{one.LibraryPath} 和 {other.LibraryPath} 会装到游戏里的同一个位置，不能一起用。什么都没有改动，请只留一个。"));
         if (!LibraryMissing && voices.Files.FirstOrDefault(p => next.InstallFiles.FirstOrDefault(f => f.LibraryPath == p) is { } file && !File.Exists(store.GetSourcePath(next, file))) is { } gone)
-            throw new ManagerException(Trf($"mod 库里少了这个配置的文件 {Path.GetFileName(gone)}，可能被杀毒软件隔离了。什么都没有改动。请找到原来的压缩包，重新导入一次。"));
+            throw new ManagerException(Trf($"Mod 库里少了这个配置的文件 {Path.GetFileName(gone)}，可能被杀毒软件隔离了。什么都没有改动。请找到原来的压缩包，重新导入一次。"));
         SavePicks(op, profile, stored.Id, picks);
     }
 
@@ -115,6 +115,6 @@ public sealed partial class ModManager
             }
         }
         if (lost.Count > 0)
-            op.Notices.Add(Trf($"“{after.Name}”更新后，这些方案里原来选的配置对不上了，改成了这次导入时选的：{string.Join(Tr("、"), lost.Select(n => $"“{n}”"))}。切换到那个方案后，可以在 mod 的详情里重新选。"));
+            op.Notices.Add(Trf($"“{after.Name}”更新后，这些方案里原来选的配置对不上了，改成了这次导入时选的：{string.Join(Tr("、"), lost.Select(n => $"“{n}”"))}。切换到那个方案后，可以在 Mod 的详情里重新选。"));
     }
 }

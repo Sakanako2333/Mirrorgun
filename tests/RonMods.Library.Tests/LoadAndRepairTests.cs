@@ -119,7 +119,7 @@ public class LoadAndRepairTests : Sandbox
         File.WriteAllText(Data("library.json.bak"), damaged);
 
         var again = Open();
-        Assert.Contains(again.LoadWarnings, w => w.Contains("mod 库记录和它的备份都已损坏"));
+        Assert.Contains(again.LoadWarnings, w => w.Contains("Mod 库记录和它的备份都已损坏"));
         Assert.Equal(2, Directory.GetFiles(Paths.DataRoot, "library.json*.damaged-*").Length);
         Assert.Equal(new[] { first, second }.OrderBy(m => m.FolderName), again.Mods.OrderBy(m => m.FolderName).Select(m => m with { Files = m.FolderName == first.FolderName ? first.Files : second.Files }));
         Assert.Equal(first.Files, again.Mods.Single(m => m.Id == first.Id).Files);

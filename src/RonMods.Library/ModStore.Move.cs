@@ -77,9 +77,9 @@ public sealed partial class ModStore
         var from = _libraryRoot;
         var to = LibraryLocation.Full(destination);
         if (SafeFolders.SamePath(from, to)) return;
-        if (_libraryId is not { } id) throw new InvalidOperationException(Tr("mod 库的标记文件读不出来，所以没有搬，文件没有动。请点“刷新”后再试。")).ForPlayer();
+        if (_libraryId is not { } id) throw new InvalidOperationException(Tr("Mod 库的标记文件读不出来，所以没有搬，文件没有动。请点“刷新”后再试。")).ForPlayer();
         if (LibraryLocation.IsInside(to, from) || LibraryLocation.IsInside(from, to))
-            throw new InvalidOperationException(Trf($"新位置 {to} 和现在的 mod 库互相包含，所以没有搬，文件没有动。")).ForPlayer();
+            throw new InvalidOperationException(Trf($"新位置 {to} 和现在的 Mod 库互相包含，所以没有搬，文件没有动。")).ForPlayer();
         if (!SafeFolders.SamePath(LibraryLocation.Resolve(to, _settings.GameRoot, _paths.GameLocalAppData, out var marker), to) || marker.Exists)
             throw new InvalidOperationException(Trf($"{to} 里已经有别的文件，所以没有搬，文件没有动。")).ForPlayer();
 
@@ -108,7 +108,7 @@ public sealed partial class ModStore
             ForgetMove(note);
             LoadLocked();
             if (e is OperationCanceledException or InvalidOperationException) throw;
-            throw new IOException(Trf($"mod 库没有搬成，还在原来的位置 {from}：{e.Message} 可以关掉正在使用这些文件的程序后再试。"), e).ForPlayer();
+            throw new IOException(Trf($"Mod 库没有搬成，还在原来的位置 {from}：{e.Message} 可以关掉正在使用这些文件的程序后再试。"), e).ForPlayer();
         }
         try { LoadLocked(OpenMove.GoOn); }
         // An IOException makes the manager load again. If this window went on with a copy that the settings do not name, the next start would delete what it put there.
@@ -122,7 +122,7 @@ public sealed partial class ModStore
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return; }
         var needed = Files(from).Sum(f => f.Length) + (1L << 30);
         if (free < needed)
-            throw new InvalidOperationException(Trf($"{Path.GetPathRoot(to)} 的空间不够：需要大约 {needed >> 30} GB，现在剩 {free >> 30} GB。mod 库没有搬，文件没有动。")).ForPlayer();
+            throw new InvalidOperationException(Trf($"{Path.GetPathRoot(to)} 的空间不够：需要大约 {needed >> 30} GB，现在剩 {free >> 30} GB。Mod 库没有搬，文件没有动。")).ForPlayer();
     }
 
     /// <summary>What has to come along: everything but half-unpacked archives and what is being deleted.</summary>
@@ -156,7 +156,7 @@ public sealed partial class ModStore
                     ct.ThrowIfCancellationRequested();
                     hash.AppendData(buffer, 0, read);
                     output.Write(buffer, 0, read);
-                    progress?.Report(new OperationProgress(Tr("正在把 mod 库复制到程序旁边…"), done += read, total));
+                    progress?.Report(new OperationProgress(Tr("正在把 Mod 库复制到程序旁边…"), done += read, total));
                 }
                 output.Flush(flushToDisk: true);
                 expected = hash.GetHashAndReset();
@@ -306,7 +306,7 @@ public sealed partial class ModStore
             return true;
         }
         // Installed files are then recognised by their content and only need another "apply".
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add(Trf($"mod 库换了位置，但安装记录没能一起更新（{e.Message}）。如果有 mod 显示“待更新”，点一次“应用”就好。")); return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add(Trf($"Mod 库换了位置，但安装记录没能一起更新（{e.Message}）。如果有 Mod 显示“待更新”，点一次“应用”就好。")); return false; }
     }
 
     /// <summary>The new place is in the settings now; the old folder is not needed any more.</summary>
@@ -326,7 +326,7 @@ public sealed partial class ModStore
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            warnings.Add(Trf($"mod 库已经搬好，但旧文件夹没能全部删除：{move.From}。里面的东西已经用不到了，可以自己删掉。"));
+            warnings.Add(Trf($"Mod 库已经搬好，但旧文件夹没能全部删除：{move.From}。里面的东西已经用不到了，可以自己删掉。"));
         }
         File.Delete(DataFile(MoveName));
     }

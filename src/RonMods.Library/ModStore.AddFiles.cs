@@ -11,11 +11,11 @@ public sealed partial class ModStore
         using var storeLock = Begin(LibraryName);
         RequireLibrary();
         var index = _mods.FindIndex(m => m.Package.Id == id);
-        if (index < 0) throw new ArgumentException(Tr("找不到这个 mod，可能已经被删除。没有保存。"), nameof(id)).ForPlayer();
+        if (index < 0) throw new ArgumentException(Tr("找不到这个 Mod，可能已经被删除。没有保存。"), nameof(id)).ForPlayer();
         var old = _mods[index];
         var folder = ModFolder(old.Package.FolderName);
         if (!Directory.Exists(folder) || SafeFolders.IsLink(folder) || FolderMismatch(folder, old) is not null)
-            throw new IOException(Trf($"mod 库里的 {folder} 不是这个 mod 的文件夹。没有补文件。")).ForPlayer();
+            throw new IOException(Trf($"Mod 库里的 {folder} 不是这个 Mod 的文件夹。没有补文件。")).ForPlayer();
         var added = CheckStagedFiles(folder, CheckNoLoaderFiles(files)).ToDictionary(f => f.LibraryPath, StringComparer.OrdinalIgnoreCase);
         if (added.Values.Any(f => old.Package.Files.FirstOrDefault(o => o.LibraryPath.Equals(f.LibraryPath, StringComparison.OrdinalIgnoreCase)) is not { Target: null, Kept: false }))
             throw new ArgumentException(Tr("要补的文件和库里的记录对不上。没有补文件。"), nameof(files)).ForPlayer();
@@ -57,11 +57,11 @@ public sealed partial class ModStore
         using var storeLock = Begin(LibraryName);
         RequireLibrary();
         var index = _mods.FindIndex(m => m.Package.Id == id);
-        if (index < 0) throw new ArgumentException(Tr("找不到这个 mod，可能已经被删除。没有保存。"), nameof(id)).ForPlayer();
+        if (index < 0) throw new ArgumentException(Tr("找不到这个 Mod，可能已经被删除。没有保存。"), nameof(id)).ForPlayer();
         var old = _mods[index];
         var folder = ModFolder(old.Package.FolderName);
         if (!Directory.Exists(folder) || SafeFolders.IsLink(folder) || FolderMismatch(folder, old) is not null)
-            throw new IOException(Trf($"mod 库里的 {folder} 不是这个 mod 的文件夹。没有补文件。")).ForPlayer();
+            throw new IOException(Trf($"Mod 库里的 {folder} 不是这个 Mod 的文件夹。没有补文件。")).ForPlayer();
         var stored = new StoredMod(change(old.Package, folder), old.Revision) { Extra = old.Extra, FileExtra = old.FileExtra, Others = old.Others };
         WriteMeta(folder, stored);
         var mods = new List<StoredMod>(_mods) { [index] = stored };

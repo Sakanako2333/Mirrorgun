@@ -288,7 +288,7 @@ public sealed class FakePlanner(Probe probe) : ILoadOrderPlanner
         foreach (var mod in enabledInOrder)
         {
             number++;
-            if (mod.Name == Refuse) { refused.Add(new RefusedMod(mod.Id, "路径太长，所以整个 mod 都没有装进游戏。")); continue; }
+            if (mod.Name == Refuse) { refused.Add(new RefusedMod(mod.Id, "路径太长，所以整个 Mod 都没有装进游戏。")); continue; }
             foreach (var file in mod.InstallFiles)
             {
                 var target = Ue4ssPaths.ToLayout(file.Target!, layout);
@@ -372,7 +372,7 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
     public bool HasInterruptedRun => Interrupted is not null;
 
     public IReadOnlyList<RefusedMod> FindTooLong(IReadOnlyList<DesiredFile> desired) => TooLong is null ? [] : desired.Where(d => d.Target.RelativePath.Contains(TooLong))
-        .GroupBy(d => d.ModId).Select(g => new RefusedMod(g.Key, $"路径太长：{g.First().Target.RelativePath}，所以整个 mod 都没有装进游戏。")).ToArray();
+        .GroupBy(d => d.ModId).Select(g => new RefusedMod(g.Key, $"路径太长：{g.First().Target.RelativePath}，所以整个 Mod 都没有装进游戏。")).ToArray();
 
     public IReadOnlyList<RefusedMod> FindUnreadable(IReadOnlyList<DesiredFile> desired) => Unreadable is null ? [] : desired.Where(d => d.Target.RelativePath.Contains(Unreadable))
         .GroupBy(d => d.ModId).Select(g => new RefusedMod(g.Key, $"读不了 {g.First().Target.RelativePath}。")).ToArray();
@@ -561,14 +561,14 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     public bool MoveUnfinished { get; set; }
     private bool _ready = true;
     private string? Diagnose() => Problem ?? ((_mods.Count > 0 && !Directory.Exists(Path.Combine(LibraryRoot, "mods"))) || (Loader is not null && !Directory.Exists(LibraryRoot))
-        ? $"找不到 mod 库文件夹 {LibraryRoot}。请接好硬盘后点“刷新”。" : null);
+        ? $"找不到 Mod 库文件夹 {LibraryRoot}。请接好硬盘后点“刷新”。" : null);
     /// <summary>Like the real one: a library that is back can be used only after the next load.</summary>
-    public string? LibraryProblem => Diagnose() ?? (_ready ? null : "mod 库现在可以访问了，但还没有重新读取它。请点“刷新”。");
+    public string? LibraryProblem => Diagnose() ?? (_ready ? null : "Mod 库现在可以访问了，但还没有重新读取它。请点“刷新”。");
     public void AdoptLibrary()
     {
         probe.Hit("store.AdoptLibrary");
         (Problem, IsOtherLibrary) = (null, false);
-        LoadWarnings = ["已经改用现在的 mod 库"];
+        LoadWarnings = ["已经改用现在的 Mod 库"];
         _ready = true;
     }
     /// <summary>Runs before an import is undone, like another window that was faster.</summary>
@@ -597,7 +597,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
             settings = settings with { LibraryRoot = Path.Combine(wanted, IAppPaths.LibraryFolderName) };
             Directory.CreateDirectory(Path.Combine(settings.LibraryRoot!, "mods"));
             if (FoundInNewLibrary is { } found) { _mods.Clear(); _mods.AddRange(found); }
-            LoadWarnings = ["新的 mod 库已经读取"];
+            LoadWarnings = ["新的 Mod 库已经读取"];
             _ready = true;
         }
         Settings = settings;

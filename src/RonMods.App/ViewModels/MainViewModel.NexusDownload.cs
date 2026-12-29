@@ -45,7 +45,7 @@ public sealed partial class MainViewModel
         }
         if (_manager.ParseDownloadLink(text) is not { } link)
         {
-            await _shell.ShowErrorAsync(Tr("没有下载"), Tr("这个链接不是 Ready or Not 的单个 mod 文件，也没有找到能打开它的其他程序。什么都没有改动。"));
+            await _shell.ShowErrorAsync(Tr("没有下载"), Tr("这个链接不是 Ready or Not 的单个 Mod 文件，也没有找到能打开它的其他程序。什么都没有改动。"));
             return;
         }
         string? path = null;

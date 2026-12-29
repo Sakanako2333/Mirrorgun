@@ -134,20 +134,20 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             {
                 Add(EnvironmentFindingKind.IoStoreGame, IssueSeverity.Warning,
                     Tr("游戏本体的 Paks 文件夹里有 .utoc / .ucas 文件，说明这个版本的游戏换了一种资源打包格式（IoStore）。"
-                    + "普通的 .pak mod 在这种格式下可能不生效，本管理器也读不了这种文件，冲突检查可能不完整。"
-                    + "如果 mod 没有效果，请到 mod 的发布页确认它是否支持当前的游戏版本。"),
+                    + "普通的 .pak Mod 在这种格式下可能不生效，本管理器也读不了这种文件，冲突检查可能不完整。"
+                    + "如果 Mod 没有效果，请到 Mod 的发布页确认它是否支持当前的游戏版本。"),
                     gameIoStore);
             }
 
             if (foreign.Count > 0)
             {
                 var message =
-                    Trf($"游戏的 Paks 文件夹里有 {foreign.Count} 个不是本管理器安装的 mod 文件（.pak），可能是手动放进去的，或是其他工具安装的。"
+                    Trf($"游戏的 Paks 文件夹里有 {foreign.Count} 个不是本管理器安装的 Mod 文件（.pak），可能是手动放进去的，或是其他工具安装的。"
                     + $"游戏会照常加载它们；平时本管理器不会改动这些文件，也没法单独停用它们，只有“还原成原版”可以把它们移出游戏文件夹。"
                     + $"想在这里统一管理的话，可以把对应的压缩包导入本管理器，再把这些文件从游戏文件夹里移走。");
                 if (foreignWithIoStore > 0)
                 {
-                    message += Trf($"其中 {foreignWithIoStore} 个带有同名的 .utoc / .ucas 文件（另一种打包格式），本管理器读不了这种格式，没法检查它们和其他 mod 是否冲突。");
+                    message += Trf($"其中 {foreignWithIoStore} 个带有同名的 .utoc / .ucas 文件（另一种打包格式），本管理器读不了这种格式，没法检查它们和其他 Mod 是否冲突。");
                 }
 
                 Add(EnvironmentFindingKind.ForeignPak, IssueSeverity.Info, message, foreign);
@@ -176,7 +176,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             Add(EnvironmentFindingKind.LooseVoiceFolder, IssueSeverity.Info,
                 Trf($"VO_MOD 文件夹里有 {count} 个不是本管理器安装的语音文件，分布在 {folders.Count} 个文件夹里。"
                 + $"游戏会照常使用它们，本管理器不会改动。"
-                + $"之后启用的语音 mod 如果带有同名文件，原来的文件会先被备份，停用那个 mod 后再放回去。"),
+                + $"之后启用的语音 Mod 如果带有同名文件，原来的文件会先被备份，停用那个 Mod 后再放回去。"),
                 folders);
         }
 
@@ -197,14 +197,14 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             const string oldMods = @"ReadyOrNot\Binaries\Win64\Mods";
             var place = _ue4ss.Layout switch
             {
-                Ue4ssLayout.New => Trf($"，它的 mod 放在 {newMods}"),
-                Ue4ssLayout.Old => Trf($"，它是旧版的目录结构，mod 放在 {oldMods}"),
+                Ue4ssLayout.New => Trf($"，它的 Mod 放在 {newMods}"),
+                Ue4ssLayout.Old => Trf($"，它是旧版的目录结构，Mod 放在 {oldMods}"),
                 _ => string.Empty,
             };
-            var message = Trf($"游戏里装了 {name}（脚本类 mod 需要的加载器），{source}{place}。");
+            var message = Trf($"游戏里装了 {name}（脚本类 Mod 需要的加载器），{source}{place}。");
             if (_ue4ss.Usable)
             {
-                message += Tr("需要 UE4SS 的 mod 会直接使用它，本管理器不会改动它原有的文件。"
+                message += Tr("需要 UE4SS 的 Mod 会直接使用它，本管理器不会改动它原有的文件。"
                     + "游戏更新后如果一启动就崩溃，可以先把 Win64 文件夹里的 dwmapi.dll 暂时移到别处再试，用来判断是不是 UE4SS 引起的。");
             }
             else
@@ -216,10 +216,10 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
                     _ when look.Unclear => Tr("但是它的文件夹打不开，没法确认它是否完整。"),
                     _ => Trf($"但是它不完整，缺少 {string.Join(Tr("、"), look.Missing)}，可能是没有解压完整，也可能被杀毒软件隔离了。"),
                 };
-                message += Tr("需要 UE4SS 的 mod 会先不装进游戏，现有的文件没有改动。") + (look.Unclear, _ue4ss.Owner) switch
+                message += Tr("需要 UE4SS 的 Mod 会先不装进游戏，现有的文件没有改动。") + (look.Unclear, _ue4ss.Owner) switch
                 {
                     (true, _) => Tr("请关掉正在使用这个文件夹的程序，或者检查访问权限，然后刷新。"),
-                    (_, Ue4ssOwner.Vortex) => Tr("请先在 Vortex 里清除已部署的 mod（Purge），再回来刷新。"),
+                    (_, Ue4ssOwner.Vortex) => Tr("请先在 Vortex 里清除已部署的 Mod（Purge），再回来刷新。"),
                     _ => Tr("可以让本管理器接管：现有的 UE4SS 会整套移到一边，以后可以放回，然后装上完整的一份。也可以自己重新安装 UE4SS，再回来刷新。"),
                 };
             }
@@ -263,9 +263,9 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
         {
             if (_modIoPaks == 0) return;
             Add(EnvironmentFindingKind.ModIoFolder, IssueSeverity.Info,
-                Trf($"发现 {_modIoPaks} 个可能是通过游戏内置的 mod 功能（mod.io）下载的 mod 文件。"
-                + $"这类 mod 请在游戏里的 mod 菜单中订阅或取消，本管理器不会改动它们。"
-                + $"同一个 mod 不要在两边都装，否则游戏会加载两份，可能出问题。"),
+                Trf($"发现 {_modIoPaks} 个可能是通过游戏内置的 Mod 功能（mod.io）下载的 Mod 文件。"
+                + $"这类 Mod 请在游戏里的 Mod 菜单中订阅或取消，本管理器不会改动它们。"
+                + $"同一个 Mod 不要在两边都装，否则游戏会加载两份，可能出问题。"),
                 _modIoFolders);
         }
 
@@ -291,9 +291,9 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
 
             if (_vortexManifests.Count == 0) return;
             Add(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning,
-                Tr("游戏文件夹里有 Vortex 的部署记录，说明 Vortex 也在管理这个游戏的 mod。"
+                Tr("游戏文件夹里有 Vortex 的部署记录，说明 Vortex 也在管理这个游戏的 Mod。"
                 + "两个管理器替换同一个文件时，各自的备份和还原会互相打乱，可能没法还原回原版。"
-                + "建议只用其中一个：继续用 Vortex，就不要在这里启用 mod；改用本管理器，可先点“导入”旁的箭头，选择“从 Vortex 迁移”，核对后在 Vortex 里清除部署（Purge），再回来启用。"),
+                + "建议只用其中一个：继续用 Vortex，就不要在这里启用 Mod；改用本管理器，可先点“导入”旁的箭头，选择“从 Vortex 迁移”，核对后在 Vortex 里清除部署（Purge），再回来启用。"),
                 _vortexManifests.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }
 
@@ -316,9 +316,9 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             var current = game.BuildId?.Trim();
             if (string.IsNullOrEmpty(deployed) || string.IsNullOrEmpty(current) || deployed == current) return;
             Add(EnvironmentFindingKind.GameUpdated, IssueSeverity.Warning,
-                Trf($"游戏更新过了：上次应用 mod 时游戏的版本号是 {deployed}，现在是 {current}。"
-                + $"游戏更新后 mod 常会失效，表现为启动崩溃或提示数据损坏。"
-                + $"如果游戏出了问题，可以先停用全部 mod，确认游戏本身正常后再逐个启用，并到 mod 的发布页看看有没有适配新版本的更新。"),
+                Trf($"游戏更新过了：上次应用 Mod 时游戏的版本号是 {deployed}，现在是 {current}。"
+                + $"游戏更新后 Mod 常会失效，表现为启动崩溃或提示数据损坏。"
+                + $"如果游戏出了问题，可以先停用全部 Mod，确认游戏本身正常后再逐个启用，并到 Mod 的发布页看看有没有适配新版本的更新。"),
                 []);
         }
 

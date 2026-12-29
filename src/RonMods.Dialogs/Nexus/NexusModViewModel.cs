@@ -39,7 +39,7 @@ public sealed partial class NexusModViewModel : ObservableObject
         var inLibrary = lookup.InLibrary;
         var linked = inLibrary is { Source.NexusModId: not null };
         LibraryText = linked
-            ? Trf($"mod 库里已经有“{inLibrary!.Name}”{(string.IsNullOrWhiteSpace(inLibrary.Version) ? string.Empty : Trf($"，版本 {inLibrary.Version}"))}。")
+            ? Trf($"Mod 库里已经有“{inLibrary!.Name}”{(string.IsNullOrWhiteSpace(inLibrary.Version) ? string.Empty : Trf($"，版本 {inLibrary.Version}"))}。")
             : null;
         DownloadText = linked
             ? Tr("想更新的话，在浏览器里下载新的压缩包，再把它拖进本管理器的窗口，不用解压。")
@@ -66,7 +66,7 @@ public sealed partial class NexusModViewModel : ObservableObject
     /// <summary>A mod of the library has the same name, so linking is probably what the player came for.</summary>
     public bool LikelyInstalled { get; }
 
-    public string LinkTitle => LikelyInstalled ? Tr("mod 库里好像已经有它了") : Tr("已经装过这个 mod？");
+    public string LinkTitle => LikelyInstalled ? Tr("Mod 库里好像已经有它了") : Tr("已经装过这个 Mod？");
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(LinkCommand))]

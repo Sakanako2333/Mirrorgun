@@ -56,8 +56,8 @@ internal static partial class HealthText
         Line(Trf($"系统：{RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture}，{CultureInfo.CurrentCulture.Name}"));
         Line(state.Game is { } game ? Trf($"游戏：{game.RootPath}，版本号 {game.BuildId ?? "?"}") : Tr("游戏：没有找到"));
 
-        Section(Tr("可能有问题的 mod"));
-        if (suspects.Count == 0) Line(Tr("日志里没有指向哪个 mod 的线索。"));
+        Section(Tr("可能有问题的 Mod"));
+        if (suspects.Count == 0) Line(Tr("日志里没有指向哪个 Mod 的线索。"));
         foreach (var suspect in suspects)
         {
             Line($"* [{(suspect.Confidence == SuspectConfidence.Likely ? Tr("很可能") : Tr("可能"))}] {suspect.Name}");
@@ -68,13 +68,13 @@ internal static partial class HealthText
         }
 
         var enabled = state.Mods.Where(r => r.Enabled).ToArray();
-        Section(Trf($"启用的 mod：{enabled.Length} 个（按优先级从低到高排列，有冲突时优先级更高的生效）"));
+        Section(Trf($"启用的 Mod：{enabled.Length} 个（按优先级从低到高排列，有冲突时优先级更高的生效）"));
         List(enabled, limits.Mods, row => Line(string.Join(" | ", new[]
         {
             $"{row.Order}. {row.Mod.Name}", row.Mod.Version ?? Tr("版本不明"), row.Mod.Source.NexusModId is { } nexus ? $"Nexus {nexus}" : Tr("没有 Nexus 编号"), Kinds(row.Mod),
             row.Blocked is not null ? Tr("没有装进游戏") : row.Applied ? null : Tr("还没有应用"),
-        }.OfType<string>())), n => Trf($"（还有 {n} 个 mod 没有写出来）"));
-        Line(Trf($"停用的 mod：{state.Mods.Count - enabled.Length} 个"));
+        }.OfType<string>())), n => Trf($"（还有 {n} 个 Mod 没有写出来）"));
+        Line(Trf($"停用的 Mod：{state.Mods.Count - enabled.Length} 个"));
 
         var conflicts = state.Conflicts.Conflicts.Where(c => c.Participants.Count > 1).ToArray();
         Section(Trf($"冲突和补丁：{conflicts.Length} 处"));

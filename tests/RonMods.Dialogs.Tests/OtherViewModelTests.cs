@@ -190,14 +190,14 @@ public class SettingsViewModelTests
     [Fact]
     public async Task A_refused_folder_shows_the_managers_message_and_keeps_the_old_one()
     {
-        var manager = new FakeManager { Failure = new ManagerException("旧文件夹里还装着 mod。") };
+        var manager = new FakeManager { Failure = new ManagerException("旧文件夹里还装着 Mod。") };
         var model = new SettingsViewModel(manager, new Host { Folder = @"E:\Other" });
 
         await model.ChangeGameCommand.ExecuteAsync(null);
         await model.ChangeLibraryCommand.ExecuteAsync(null);
 
-        Assert.Equal("旧文件夹里还装着 mod。", model.GameMessage.Text);
-        Assert.Equal("旧文件夹里还装着 mod。", model.LibraryMessage.Text);
+        Assert.Equal("旧文件夹里还装着 Mod。", model.GameMessage.Text);
+        Assert.Equal("旧文件夹里还装着 Mod。", model.LibraryMessage.Text);
         Assert.Equal(FakeManager.GameRoot, model.GameFolder);
         Assert.Equal(@"D:\Mirrorgun\Library", model.LibraryFolder);
         Assert.True(model.IsIdle);
@@ -274,9 +274,9 @@ public class SettingsViewModelTests
         await new SettingsViewModel(manager, host).RestoreCommand.ExecuteAsync(null);
 
         Assert.Empty(manager.Calls);
-        Assert.Contains("所有 mod 会从游戏里移除", host.Asked);
+        Assert.Contains("所有 Mod 会从游戏里移除", host.Asked);
         Assert.Contains("原文件会放回", host.Asked);
-        Assert.Contains("mod 库保留", host.Asked);
+        Assert.Contains("Mod 库保留", host.Asked);
         Assert.Contains("切换到空方案“原版”（名字被占用时叫“原版 2”），原来的方案不变", host.Asked);
     }
 
@@ -343,7 +343,7 @@ public class SettingsViewModelTests
 
         var plain = new SettingsViewModel(new FakeManager(), new Host { Folder = @"E:\Library\" });
         await plain.ChangeLibraryCommand.ExecuteAsync(null);
-        Assert.Equal("已更改 mod 库文件夹。", plain.LibraryMessage.Text);
+        Assert.Equal("已更改 Mod 库文件夹。", plain.LibraryMessage.Text);
     }
 
     [Fact]

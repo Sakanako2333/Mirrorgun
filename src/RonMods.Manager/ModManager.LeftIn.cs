@@ -124,7 +124,7 @@ public sealed partial class ModManager
             if (mod.Where(Matters).ToArray() is { Length: > 0 } needed)
             {
                 var names = string.Join(Tr("、"), needed.Select(f => HolderOf(f.Target)!.Value).Distinct().Select(id => $"“{store.Mods.FirstOrDefault(m => m.Id == id)?.Name ?? LoaderName}”"));
-                blocks.TryAdd(mod.Key, new(BlockReason.Conflict, Trf($"{names}的文件移不走，还在游戏里占着 {NamesOf([.. needed.Select(f => ScriptFolderOf(f.Target) ?? f.Target).Distinct()])}，所以这个 mod 整个没有装进游戏。请先处理好移不走的文件，再停用{names}，点“应用”。")));
+                blocks.TryAdd(mod.Key, new(BlockReason.Conflict, Trf($"{names}的文件移不走，还在游戏里占着 {NamesOf([.. needed.Select(f => ScriptFolderOf(f.Target) ?? f.Target).Distinct()])}，所以这个 Mod 整个没有装进游戏。请先处理好移不走的文件，再停用{names}，点“应用”。")));
                 continue;
             }
             foreach (var file in mod)

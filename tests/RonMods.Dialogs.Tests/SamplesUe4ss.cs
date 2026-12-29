@@ -6,7 +6,7 @@ namespace RonMods.Dialogs.Tests;
 internal static class SamplesUe4ss
 {
     private const string NewRoot = GameFolders.Binaries + "/ue4ss";
-    public const string CodeSentence = "这个 mod 含有会在你电脑上运行的代码，请只使用你信任的来源。";
+    public const string CodeSentence = "这个 Mod 含有会在你电脑上运行的代码，请只使用你信任的来源。";
 
     private static InstallTarget Game(string path) => InstallTarget.Create(TargetRoot.Game, path);
 
@@ -25,16 +25,16 @@ internal static class SamplesUe4ss
     private static IEnumerable<PlannedFile> Untargeted(BundledLoader loader) => loader.Files.Select(f => f with { Target = null });
 
     /// <summary>A pak, a LogicMods pak and a script, with or without its own UE4SS.</summary>
-    public const string SettingsSentence = "它带了自己的 UE4SS 设置（UE4SS-settings.ini）。启用后，管理器装的 UE4SS 会用这份设置，停用后换回来。几个 mod 都带设置时，用优先级最高的那个。";
+    public const string SettingsSentence = "它带了自己的 UE4SS 设置（UE4SS-settings.ini）。启用后，管理器装的 UE4SS 会用这份设置，停用后换回来。几个 Mod 都带设置时，用优先级最高的那个。";
 
     public static PackageAnalysis Mixed(BundledLoader? loader = null)
     {
         List<AnalysisIssue> issues =
         [
-            Samples.Issue(IssueSeverity.Info, IssueCode.NeedsUe4ss, "这个 mod 需要 UE4SS 才能运行。"),
+            Samples.Issue(IssueSeverity.Info, IssueCode.NeedsUe4ss, "这个 Mod 需要 UE4SS 才能运行。"),
             Samples.Issue(IssueSeverity.Info, IssueCode.ContainsCode, CodeSentence),
         ];
-        if (loader is not null) issues.Add(Samples.Issue(IssueSeverity.Info, IssueCode.BundledUe4ss, "压缩包里自带 UE4SS，它不算 mod 的一部分，不会随 mod 导入。"));
+        if (loader is not null) issues.Add(Samples.Issue(IssueSeverity.Info, IssueCode.BundledUe4ss, "压缩包里自带 UE4SS，它不算 Mod 的一部分，不会随 Mod 导入。"));
         if (loader is not null) issues.Add(Samples.Issue(IssueSeverity.Info, IssueCode.BundledUe4ssSettings, SettingsSentence));
         return Samples.Analysis("RPG-7", "2.0", "RPG-7-9339-2-0-1797480690.zip",
         [

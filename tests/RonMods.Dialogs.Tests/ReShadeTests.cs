@@ -108,7 +108,7 @@ public class ReShadeTests
         var ours = SamplesReShade.Installed();
         return new()
         {
-            { new(ReShadeFound.None, null, 2, null), "还没有 ReShade", "2 个启用的 mod 需要它", true, true, true },
+            { new(ReShadeFound.None, null, 2, null), "还没有 ReShade", "2 个启用的 Mod 需要它", true, true, true },
             { new(ReShadeFound.None, null, 0, null), "还没有 ReShade", ReShadePaths.DownloadName, false, true, true },
             { new(ReShadeFound.None, ours, 2, "a.ini"), "ReShade 6.9.1，已就绪", "按 Home 键", false, false, true },
             { new(ReShadeFound.Managed, ours, 0, null), "ReShade 6.9.1，已就绪", "不会装进游戏", false, false, true },
@@ -138,7 +138,7 @@ public class ReShadeTests
         Assert.Equal("ReShade", Assert.Single(model.PlayerFiles).Name);
         Assert.Equal(("下载 ReShade", "打开官网"), (model.ReShade.DownloadText, model.ReShade.PageText));
         await model.ReShade.DownloadCommand.ExecuteAsync(null);
-        Assert.Equal((Tone.Success, "ReShade 6.9.1 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。"), (model.ReShade.Message.Tone, model.ReShade.Message.Text));
+        Assert.Equal((Tone.Success, "ReShade 6.9.1 已就绪。有启用的 Mod 需要它时，点“应用”会一起装进游戏。"), (model.ReShade.Message.Tone, model.ReShade.Message.Text));
         Assert.False(model.Ronbank.Message.HasText);
         Assert.True(model.Ronbank.CanDownload);
 

@@ -156,12 +156,12 @@ public sealed partial class ModManager
                 // The next start tries again. Until then the mod is what it was.
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
                 {
-                    op.Notices.Add(Trf($"“{mod.Name}”以前漏装了文件，这次没能从 mod 库里补上：{ex.Message}"));
+                    op.Notices.Add(Trf($"“{mod.Name}”以前漏装了文件，这次没能从 Mod 库里补上：{ex.Message}"));
                 }
             }
-            if (added.Count > 0) op.Notices.Add(Trf($"这一版能认出更多 mod 要用的文件，已经给这些 mod 补上：{string.Join(Tr("、"), added)}。启用着的，点“应用”后生效。"));
-            if (withVoices.Count > 0) op.Notices.Add(Trf($"这些 mod 里有还没选角色的语音，现在可以在详情的“配置”里选了，不用重新导入：{string.Join(Tr("、"), withVoices)}。"));
-            if (withSettings.Count > 0) op.Notices.Add(Trf($"这些 mod 带了自己的 UE4SS 设置，以前没有用，现在启用时会用它们的：{string.Join(Tr("、"), withSettings)}。启用着的，点“应用”后生效。"));
+            if (added.Count > 0) op.Notices.Add(Trf($"这一版能认出更多 Mod 要用的文件，已经给这些 Mod 补上：{string.Join(Tr("、"), added)}。启用着的，点“应用”后生效。"));
+            if (withVoices.Count > 0) op.Notices.Add(Trf($"这些 Mod 里有还没选角色的语音，现在可以在详情的“配置”里选了，不用重新导入：{string.Join(Tr("、"), withVoices)}。"));
+            if (withSettings.Count > 0) op.Notices.Add(Trf($"这些 Mod 带了自己的 UE4SS 设置，以前没有用，现在启用时会用它们的：{string.Join(Tr("、"), withSettings)}。启用着的，点“应用”后生效。"));
         });
     }
 
@@ -177,6 +177,6 @@ public sealed partial class ModManager
             names.Add($"“{rows[i].Mod.Name}”");
         }
         if (names.Count > 0)
-            notices.Add(Trf($"以前的版本给这些 mod 漏装了文件，它们可能没有效果：{string.Join(Tr("、"), names)}。只有这几个要重新导入，其他 mod 不用管。选中它们可以看到怎么处理。"));
+            notices.Add(Trf($"以前的版本给这些 Mod 漏装了文件，它们可能没有效果：{string.Join(Tr("、"), names)}。只有这几个要重新导入，其他 Mod 不用管。选中它们可以看到怎么处理。"));
     }
 }

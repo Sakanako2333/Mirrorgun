@@ -28,6 +28,6 @@ public sealed partial class TagViewModel : ObservableObject
     {
         Name = name;
         Count = count;
-        Tip = Trf($"{name}\n{Texts.Count(count)} 个 mod。点一下只看它们；选几个标签时，只显示同时带有这些标签的 mod");
+        Tip = Trf($"{name}\n{Texts.Count(count)} 个 Mod。点一下只看它们；选几个标签时，只显示同时带有这些标签的 Mod");
     }
 }

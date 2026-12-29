@@ -433,7 +433,7 @@ public sealed class Ue4ssTests : Sandbox
 
         var away = Open();
         Assert.Equal("4.0.0", away.Loader!.Version);
-        Assert.Contains(away.LoadWarnings, w => w.Contains("找不到 mod 库文件夹"));
+        Assert.Contains(away.LoadWarnings, w => w.Contains("找不到 Mod 库文件夹"));
         Assert.Throws<InvalidOperationException>(away.RemoveLoader);
         Assert.Throws<InvalidOperationException>(() => away.SetLoader("x", null, NoSource, []));
         Assert.Throws<InvalidOperationException>(() => away.EmptyFile);

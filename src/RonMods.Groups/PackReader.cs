@@ -92,7 +92,7 @@ internal sealed class PackReader : IDisposable
     private static FileStream OpenFile(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.Asynchronous);
 
-    private static ArchiveException NotAPack() => new(Tr("这不是本软件导出的分组文件，没有安装任何内容。如果它是普通的 mod 压缩包，请用导入 mod 的方式添加。"));
+    private static ArchiveException NotAPack() => new(Tr("这不是本软件导出的分组文件，没有安装任何内容。如果它是普通的 Mod 压缩包，请用导入 Mod 的方式添加。"));
 
     private static bool IsOurFormat(JsonElement root) => root.ValueKind == JsonValueKind.Object
         && root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String && format.GetString() == PackFormat.FormatName;

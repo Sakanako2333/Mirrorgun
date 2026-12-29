@@ -43,7 +43,7 @@ public static class Refusals
         }
         Add(RefusalReason.OfTheGame, n => Trf($"{n} 是游戏自己的文件，本程序不替换它"));
         Add(RefusalReason.PlaceUnknown, n => Trf($"{n} 要放在游戏程序旁边，但压缩包里没有写明放在哪个文件夹（要在 ReadyOrNot\\Binaries\\Win64 里才认得出）"));
-        Add(RefusalReason.WithTheGame, n => Trf($"{n} 和游戏自己的程序打包在一起，作者可能把整个游戏文件夹都放进来了，分不清是不是 mod 需要的"));
+        Add(RefusalReason.WithTheGame, n => Trf($"{n} 和游戏自己的程序打包在一起，作者可能把整个游戏文件夹都放进来了，分不清是不是 Mod 需要的"));
         Add(RefusalReason.OfATool, n => Trf($"{n} 旁边有 exe，是作者附带的工具自己用的，不用装进游戏"));
         return string.Join(Tr("；"), why);
     }
@@ -53,7 +53,7 @@ public static class Refusals
 
     /// <summary>For files of the main part that are left out while the rest is installed; null when there is none.</summary>
     public static string? LeftOut(IEnumerable<ModFile> files) => Why(files, false) is { Length: > 0 } why
-        ? Trf($"{why}。所以没有装进游戏，其他文件照常安装。没有它，mod 可能不能正常使用；需要的话请按作者的说明手动安装。") : null;
+        ? Trf($"{why}。所以没有装进游戏，其他文件照常安装。没有它，Mod 可能不能正常使用；需要的话请按作者的说明手动安装。") : null;
 
     /// <summary>Names of the dlls whose place only the player can say.</summary>
     public static string Unplaced(ModPackage mod) => string.Join(Tr("、"), mod.Files.Where(f => f is { AskedPlace: not null, Refused: not null })
@@ -61,7 +61,7 @@ public static class Refusals
 
     /// <summary>What to say about a mod with files that are not installed, one entry each.</summary>
     public static IEnumerable<string> Remarks(ModPackage mod) => mod.WaitsForPlace
-        ? [Trf($"压缩包里没有写明 {Unplaced(mod)} 放在哪个文件夹，所以整个 mod 都不会装进游戏。启用时会问你放哪里。")]
+        ? [Trf($"压缩包里没有写明 {Unplaced(mod)} 放在哪个文件夹，所以整个 Mod 都不会装进游戏。启用时会问你放哪里。")]
         : new[] { LeftOut(mod.Files), PartLeftOut(mod.Files) }.OfType<string>();
 
     /// <summary>For files in optional parts that are left out; null when there is none.</summary>

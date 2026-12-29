@@ -26,9 +26,9 @@ public sealed class PackModRow(PackModPreview preview)
 
     public string StatusTip { get; } = Append((preview.Status, preview.Existing) switch
     {
-        (PackModStatus.AlreadyInLibrary, { } name) => Trf($"mod 库里的“{name}”和它的文件完全一样，不会再存一份。"),
-        (PackModStatus.OtherVersionInLibrary, { } name) => Trf($"mod 库里已经有“{name}”。它保持不变，这个版本会作为另一个 mod 添加。"),
-        (PackModStatus.New, _) => Tr("会放进 mod 库。"),
+        (PackModStatus.AlreadyInLibrary, { } name) => Trf($"Mod 库里的“{name}”和它的文件完全一样，不会再存一份。"),
+        (PackModStatus.OtherVersionInLibrary, { } name) => Trf($"Mod 库里已经有“{name}”。它保持不变，这个版本会作为另一个 Mod 添加。"),
+        (PackModStatus.New, _) => Tr("会放进 Mod 库。"),
         _ => string.Empty,
     }, preview.Mod.Settings.Count > 0 ? Tr("它带了自己的 UE4SS 设置，启用后会用它的。") : string.Empty);
 
@@ -51,13 +51,13 @@ public sealed partial class PackImportViewModel : ObservableObject
 
         var path = pack.FilePath.TrimEnd('/', '\\');
         SourceLine = Trf($"来自 {path[(path.LastIndexOfAny(['/', '\\']) + 1)..]}");
-        ModsLabel = Trf($"里面的 mod（{Format.Count(Rows.Count)} 个，共 {Format.Size(pack.Contents.TotalSize)}）");
+        ModsLabel = Trf($"里面的 Mod（{Format.Count(Rows.Count)} 个，共 {Format.Size(pack.Contents.TotalSize)}）");
         OtherVersionNote = pack.Mods.Any(m => m.Status == PackModStatus.OtherVersionInLibrary)
-            ? Tr("另外添加的 mod 会和你原来的版本同时在列表里。两个都启用时可能互相冲突，可以停用其中一个。")
+            ? Tr("另外添加的 Mod 会和你原来的版本同时在列表里。两个都启用时可能互相冲突，可以停用其中一个。")
             : null;
         var code = pack.Mods.Count(m => m.NeedsTrust);
         AsksForTrust = code > 0;
-        TrustNote = Trf($"这次要启用的 mod 里有 {Format.Count(code)} 个含脚本或 dll，会在你的电脑上运行代码。不勾选时，它们只留在 mod 库里，先不启用。")
+        TrustNote = Trf($"这次要启用的 Mod 里有 {Format.Count(code)} 个含脚本或 dll，会在你的电脑上运行代码。不勾选时，它们只留在 Mod 库里，先不启用。")
             + (pack.Mods.Any(m => m.NeedsTrust && m.Mod.Files.Any(f => f.Kind == FileKind.GameDll)) ? Tr("带 dll 的，以后第一次启用时会再问。") : string.Empty);
     }
 

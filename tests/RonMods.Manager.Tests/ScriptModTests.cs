@@ -121,7 +121,7 @@ public class ScriptModTests : TestBase
         Assert.True(row.Enabled);
         Assert.False(row.Applied);
         Assert.Equal(reason, row.Blocked?.Reason);
-        Assert.Contains("整个 mod 都没有装进游戏", row.Blocked!.Message);
+        Assert.Contains("整个 Mod 都没有装进游戏", row.Blocked!.Message);
     }
 
     [Fact]

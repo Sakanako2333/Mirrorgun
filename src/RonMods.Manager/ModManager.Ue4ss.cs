@@ -195,7 +195,7 @@ public sealed partial class ModManager
     {
         var languages = new Dictionary<Guid, IReadOnlyList<string>>();
         enabledInOrder = ImportMatch.OnlyLanguagesInUse(enabledInOrder, Library(), languages);
-        var plan = OneOfEachEffect(PatchedPaks.LeaveOutReplaced(PatchedPaks.PreferPatches(PlanWithGaps(enabledInOrder, layout, leftOut, pins), enabledInOrder), enabledInOrder, id => store.Mods.FirstOrDefault(m => m.Id == id)));
+        var plan = OneOfEachEffect(PatchedPaks.LeaveOutReplaced(PlanWithGaps(enabledInOrder, layout, leftOut, pins), enabledInOrder, id => store.Mods.FirstOrDefault(m => m.Id == id)));
         return plan with { Languages = languages };
     }
 

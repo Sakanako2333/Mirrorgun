@@ -53,6 +53,7 @@ public sealed class LanguageTests : Sandbox
     public void How_the_window_looks_is_kept()
     {
         Assert.Null(ModStore.ReadTheme(Paths.DataRoot));
+        Assert.Null(ModStore.ReadWindow(Paths.DataRoot));
         var store = Open();
         store.SaveSettings(store.Settings with { Theme = "dark", HighestPriorityFirst = true, ColumnWidths = new Dictionary<string, double> { ["name"] = 212.5 } });
         Assert.Equal("dark", ModStore.ReadTheme(Paths.DataRoot));

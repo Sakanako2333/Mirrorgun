@@ -48,9 +48,10 @@ public sealed partial class ModManager
         public Func<ModPackage, IReadOnlyList<string>>? FindChangedSettings { get; init; }
         private readonly Dictionary<Guid, IReadOnlyList<string>> _changed = [];
         public IReadOnlyList<string> ChangedSettings => FindChanged();
-        public IReadOnlyList<string> FindChanged()
+        public IReadOnlyList<string> FindChanged() => ExistingMod is { } mod ? FindChanged(mod) : [];
+        private IReadOnlyList<string> FindChanged(ModPackage mod)
         {
-            if (ExistingMod is not { } mod || FindChangedSettings is not { } find) return [];
+            if (FindChangedSettings is not { } find) return [];
             lock (_changed) return _changed.TryGetValue(mod.Id, out var known) ? known : _changed[mod.Id] = find(mod);
         }
         public volatile bool Committed;
@@ -64,6 +65,17 @@ public sealed partial class ModManager
         public ExistingRelation Relation => SameArchive is null ? match.Relation : ExistingRelation.SameMod;
         public IReadOnlyDictionary<string, PatchedMod> PatchFor => match.PatchFor;
         public IReadOnlyList<VariantGroup> PatchVariants => match.PatchVariants;
+        public IReadOnlyList<ModPackage> UpdateCandidates => [.. new[] { ExistingMod }.OfType<ModPackage>().Concat(match.Candidates).DistinctBy(m => m.Id)];
+        public bool MayBePatch => match.MayBePatch;
+        public IReadOnlyList<ModPackage> Library => library;
+        public required Func<ModPackage, IReadOnlyList<VariantGroup>> FindVariants { get; init; }
+        public IReadOnlyList<VariantGroup> VariantsFor(ModPackage mod) => mod.Id == match.Existing?.Id ? Analysis.Variants : FindVariants(mod);
+        public IReadOnlyList<string> ChangedSettingsOf(ModPackage mod) => FindChanged(mod);
+        /// <summary>
+        /// The files may be noted as a patch without the player saying so. Not when they take the place of a mod they looked like a patch for: then
+        /// they are all there is of it.
+        /// </summary>
+        public bool MayNotePatch(ModPackage? updated) => updated is null || (updated.Id == ExistingMod?.Id && Relation == ExistingRelation.SameMod && !match.MayBeNewVersion);
 
         public async Task<ModPackage?> FindExistingAsync(CancellationToken ct)
         {
@@ -168,6 +180,7 @@ public sealed partial class ModManager
             ct.ThrowIfCancellationRequested();
             var session = new ImportSession(sources, match, library, hash, hashCancel)
             {
+                FindVariants = mod => Compare(sources, analysis, library, mod).Analysis.Variants,
                 FindChangedSettings = mod => [.. ChangedFilesOf(mod).Where(f => f is { IsSettings: true, WasThere: false }).Select(f => $"{f.Folder}/{f.Path}")],
                 Stamp = stamp, Readable = readable, Ignored = listing.Ignored, BundledScripts = bundled, Temporary = temporary, CurrentLoader = store.Loader, CanUseBundledLoader = MayKeepBundledLoader(analysis),
                 RonbankDll = ronbank, Ronbank = analysis.IsBankLoaderOnly && ronbank is not null ? CheckOf(ronbank.Sha256) : null, CurrentBankLoader = store.BankLoader,
@@ -284,9 +297,9 @@ public sealed partial class ModManager
 
             var sha = await import.Hash.WaitAsync(ct).ConfigureAwait(false);
             var source = analysis.Source with { Sha256 = sha ?? analysis.Source.Sha256 };
-            source = existing is not null ? KeepLink(existing.Source, source) : source with { IsPatch = choices.AsPatch, PatchOf = choices.AsPatch == true ? choices.PatchOf : null };
+            source = existing is not null ? KeepLink(existing.Source, source) : source with { IsPatch = choices.AsPatch, PatchOf = choices.AsPatch == true ? choices.PatchOf : null, AlsoPatchOf = choices.AsPatch == true ? choices.AlsoPatchOf : [], PatchOfOnly = choices is { AsPatch: true, PatchOfOnly: true } };
             // Nobody was asked, or it was imported before 0.5.1.
-            if (source.IsPatch is null && import.PatchFor.Count > 0) source = source with { IsPatch = true };
+            if (source.IsPatch is null && import.PatchFor.Count > 0 && import.MayNotePatch(existing)) source = source with { IsPatch = true };
             // What is asked before a mod is enabled is not asked here, so it stays off until then. An update goes on with the answers it has.
             var asWhole = new ModPackage(Guid.Empty, name, string.Empty, null, source, default, files, null);
             var keepsAnswer = existing is not null && KeepsAnswer(existing, asWhole);

@@ -337,6 +337,9 @@ internal static class Gallery
         var release = new Contracts.ProgramRelease("0.7.1", Contracts.Language.IsEnglish ? "Fixes two problems with importing." : "修了两个导入的问题。");
         yield return new("about-update-found-1000", Small, Both, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Available = release });
         yield return new("about-update-ready-1000", Small, Light, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Ready = release });
+        var formatted = new Contracts.ProgramRelease("9.9.9", Contracts.Language.IsEnglish ? "## Fixed\n- A **new version** without a Nexus number is asked about\n- Patches are recognised by their name\n\n## Changed\n- Patches follow the priority like every other mod" : "## 修复\n- 没有 Nexus 编号的**新版本**会问你是不是更新\n- 能按名字认出补丁\n\n## 改动\n- 补丁和别的 Mod 一样看优先级，排在原 Mod 之下时会提醒");
+        yield return new("notes-strip-1000", Small, Both, instant, w => { w.Model.NoticesExpanded = true; return Task.CompletedTask; }, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Available = formatted, JustInstalled = formatted });
+        yield return new("notes-window-1000", Small, Both, instant, async w => { _ = w.Model.InstallUpdateCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Available = formatted });
         yield return new("about-menu-1000", Small, Both, instant, w => Open(w, "MoreButton"));
         yield return new("about-window-1000", Small, Both, instant, async w => { _ = w.Model.OpenAboutCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
         async Task Health(MainWindow w) { _ = w.Model.OpenHealthCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows is [Dialogs.Health.HealthWindow { DataContext: Dialogs.Health.HealthViewModel { HasReport: true } }], "report"); }

@@ -336,7 +336,11 @@
         </Border>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
           <TextBlock Classes="updatetitle" Text="{Binding UpdateBanner.Title}" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding UpdateBanner.Notes}" IsVisible="{Binding UpdateBanner.HasNotes}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding UpdateBanner.Notes}" />
+          <TextBlock Name="UpdateLine" Text="{Binding UpdateBanner.Line}" IsVisible="{Binding UpdateBanner.HasNotes}" TextTrimming="CharacterEllipsis" MaxLines="1">
+            <ToolTip.Tip>
+              <r:MarkdownView Text="{Binding UpdateBanner.Notes}" MaxWidth="520" />
+            </ToolTip.Tip>
+          </TextBlock>
         </StackPanel>
         <Button Grid.Column="2" Name="UpdateButton" Classes="primary" Command="{Binding UpdateBanner.Command}" ToolTip.Tip="{Binding UpdateBanner.Tip}" Padding="18,9" Margin="16,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="{Binding UpdateBanner.Button}" />
@@ -359,6 +363,7 @@
                   <Path Grid.Column="0" Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,6,10,0" VerticalAlignment="Top" />
                   <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="0,4,0,0" Spacing="4">
                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                    <r:MarkdownView Text="{Binding Notes}" IsVisible="{Binding HasNotes}" MaxWidth="860" HorizontalAlignment="Left" />
                     <ItemsControl ItemsSource="{Binding Files}" IsVisible="{Binding ShowFiles}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="x:String">

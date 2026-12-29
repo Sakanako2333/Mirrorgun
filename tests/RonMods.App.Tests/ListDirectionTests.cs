@@ -470,4 +470,28 @@ public class ListDirectionTests
         Assert.InRange(list.GetRealizedContainers().Count(), 5, 40);
         window.Close();
     });
+
+    /// <summary>What to do is the opposite in the two directions.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public Task A_patch_below_its_mod_is_told_with_the_way_to_move_it(bool highestFirst) => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync(highestFirst);
+        var before = Order(manager);
+        var (patch, mod) = (manager.State!.Mods.First(r => r.Enabled), manager.State.Mods.Last(r => r.Enabled));
+        var covered = true;
+        manager.Adjust = s => s with { Mods = [.. s.Mods.Select(r => r.Mod.Id == patch.Mod.Id && covered ? r with { CoveredByPatched = [mod.Mod.Name] } : r)] };
+        await manager.UpdateSettingsAsync(s => s with { AutoCheckMods = false });
+        await Headless.Settle();
+        var notice = Assert.Single(model.Notices, n => n.Key.StartsWith("patch-below|", StringComparison.Ordinal));
+        Assert.Contains(patch.Mod.Name, notice.Text);
+        Assert.Contains(highestFirst ? "移到它上面" : "移到它下面", notice.Text);
+        Assert.True(model.NoticesExpanded);
+        Assert.Contains("补丁被", model.Rows.Single(r => r.Id == patch.Mod.Id).ConflictText);
+        // Only told: nothing is moved.
+        Assert.Equal(before, Order(manager));
+        covered = false;
+        await manager.UpdateSettingsAsync(s => s with { AutoCheckMods = true });
+        await Headless.Settle();
+        Assert.DoesNotContain(model.Notices, n => n.Key.StartsWith("patch-below|", StringComparison.Ordinal));
+    });
 }

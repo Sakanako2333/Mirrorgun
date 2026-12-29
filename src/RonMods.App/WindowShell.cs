@@ -24,6 +24,10 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive) =>
         dialogs.ConfirmAsync(owner, title, message, confirmText, destructive);
 
+    public Task<bool> ConfirmWithNotesAsync(string title, string message, string notes, string confirmText) =>
+        notes.Length == 0 ? ConfirmAsync(title, message, confirmText, destructive: false)
+            : dialogs.ConfirmAsync(owner, title, message, confirmText, destructive: false, new Reading.MarkdownView { Name = "ReleaseNotes", Text = notes });
+
     public Task<Answer?> AskAsync(Question question) => dialogs.AskAsync(owner, question);
 
     public Task<bool?> ConfirmWithOptionAsync(string title, string message, string confirmText, bool destructive, string option, string note) =>

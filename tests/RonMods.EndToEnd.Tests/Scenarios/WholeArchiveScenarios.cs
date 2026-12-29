@@ -168,6 +168,128 @@ public sealed class WholeArchiveScenarios
         Assert.Equal(("speed=1", "speed=1", "written by the script"), (File.ReadAllText(InGame("AK", "settings.txt")), File.ReadAllText(InGame("AK 12", "settings.txt")), File.ReadAllText(InGame("AK 12", "saved.bin"))));
     }
 
+    /// <summary>
+    /// Authors also hand out their mods outside of Nexus: the download has no number then, and the version is part of the name. The first
+    /// two are the files a player had. Without a question both versions end up in the library, and one keeps the other out of the game.
+    /// </summary>
+    [Theory(DisplayName = "坏了的话：不是从 Nexus 下载的新版本不问是不是更新，直接当成新 mod 导入")]
+    [InlineData("SpectateDirector v1.1.1 10178 1.1.1 2026-12-26T08-00Z AHhotn62r.zip", "SpectateDirector v1.2.5.zip", true)]
+    [InlineData("SpectateDirector v1.1.1 10178 1.1.1 2026-12-26T08-00Z AHhotn62r.zip", "SpectateDirector-v1.2.5-Personal.zip", true)]
+    [InlineData("SpectateDirector v1.1.1.zip", "SpectateDirector v1.2.5.zip", true)]
+    [InlineData("SpectateDirector v1.1.1.zip", "SpectateDirector-10178-1-2-5-1797999991.zip", true)]
+    [InlineData("SpectateDirector-10178-1-1-1-1797480690.zip", "SpectateDirector v1.2.5-10999-1-2-5-1797999991.zip", false)]
+    public async Task A_new_version_without_the_number_of_its_page_is_recognised(string had, string dropped, bool same)
+    {
+        await using var world = await World.CreateAsync(scenario: $"no-number-{had.Length}-{dropped.Length}");
+        const string root = "ReadyOrNot/Binaries/Win64/ue4ss/Mods/SpectateDirector";
+        string[] scripts = ["main", "sd_camera", "sd_core", "sd_menu", "sd_night", "sd_rig"];
+        ArchiveEntry[] Scripts(string text, params string[] more) => [new($"{root}/enabled.txt", [], FileKind.Ue4ssMod, Place.GameFile), .. scripts.Concat(more).Select(n => Script($"{root}/Scripts/{n}.lua", $"-- {n} {text}"))];
+        var other = await DropAsync(world, "Quiet Steps v1.1.1.zip", Archive("x", Script("ReadyOrNot/Binaries/Win64/ue4ss/Mods/QuietSteps/Scripts/main.lua", "print(1)")).ToZip());
+        var old = await DropAsync(world, had, Archive("x", Scripts("1.1.1")).ToZip());
+        var zip = Archive("x", [.. Scripts("1.2.5", "sd_bodycam", "sd_ir"), Pak("ReadyOrNot/Content/Paks/pakchunk99-SpectateDirectorLens_176_P.pak", "Lens")]).ToZip();
+        var now = await DropAsync(world, dropped, zip, s =>
+        {
+            Assert.Equal(same ? old.Id : null, s.ExistingMod?.Id);
+            if (same) Assert.Equal(ExistingRelation.SameMod, s.Relation);
+        });
+        Assert.Equal(same, now.Id == old.Id);
+        Assert.Equal(same ? 2 : 3, world.State.Mods.Count);
+        // What it is linked to does not get lost with an archive that has no number.
+        if (had.Contains("10178", StringComparison.Ordinal) && same) Assert.Equal(10178, now.Source.NexusModId);
+        Assert.NotEqual(other.Id, now.Id);
+    }
+
+    [Theory(DisplayName = "坏了的话：只有一个 pak 的 mod，新版本不问；或者只因为 pak 的名字很普通，就把不相关的当成新版本")]
+    [InlineData("Night Kit v1.0.zip", "Night Kit v1.1.zip", true)]
+    [InlineData("Night Kit v1.0.zip", "Night-Kit-v1.1-Personal.zip", true)]
+    [InlineData("Night Kit v1.0.zip", "Cat Posters v1.1.zip", false)]
+    public async Task One_pak_of_the_same_name_needs_a_name_that_fits(string had, string dropped, bool same)
+    {
+        await using var world = await World.CreateAsync(scenario: $"one-pak-{dropped.Length}");
+        var old = await DropAsync(world, had, Archive("x", Pak("pakchunk99-Mods_P.pak", "A", 1)).ToZip());
+        await DropAsync(world, dropped, Archive("x", Pak("pakchunk99-Mods_P.pak", "A", 2)).ToZip(), s => Assert.Equal(same ? old.Id : null, s.ExistingMod?.Id));
+    }
+
+    /// <summary>ChemlightThrowOverhaul 1.3 left out the big log of 1.2.1. By its files alone it looks like a patch.</summary>
+    [Theory(DisplayName = "坏了的话：变小很多的新版本被当成补丁，没有“更新”可选；或者更新以后，完整的 mod 被记成了补丁")]
+    [InlineData("Throw Overhaul V1.2.1 9858 1.2.1 2026-12-20T08-00Z AHhotn62r.zip", "Throw Overhaul V1.3 9858 1.3 2026-12-21T08-00Z Si3RLuoZl.zip")]
+    [InlineData("Throw Overhaul V1.2.1 9858 1.2.1 2026-12-20T08-00Z AHhotn62r.zip", "Throw Overhaul V1.3.zip")]
+    [InlineData("Throw Overhaul V1.2.1.zip", "Throw Overhaul V1.3.zip")]
+    public async Task A_new_version_that_became_much_smaller_is_asked_about(string had, string dropped)
+    {
+        await using var world = await World.CreateAsync(scenario: $"smaller-{had.Length}-{dropped.Length}");
+        const string root = "ReadyOrNot/Binaries/Win64/ue4ss/Mods/ThrowOverhaul";
+        await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
+        var old = await DropAsync(world, had, Archive("x", Script($"{root}/Scripts/main.lua", "print(121)"), Script($"{root}/Scripts/config.lua", "x=1"), Script($"{root}/Trace.log", new string('x', 9000))).ToZip());
+        var zip = Archive("x", Script($"{root}/Scripts/main.lua", "print(13)"), Script($"{root}/Scripts/config.lua", "x=2"), Script($"{root}/Scripts/replay.lua", "print(1)")).ToZip();
+        var now = await DropAsync(world, dropped, zip, s => Assert.Equal((old.Id, ExistingRelation.SameMod), (s.ExistingMod!.Id, s.Relation)));
+        Assert.Equal(old.Id, now.Id);
+        Assert.NotEqual(true, world.Row(now).Mod.Source.IsPatch);
+        await World.Within(world.Manager.ApplyAsync(null, World.Ct), "ApplyAsync");
+        Assert.Equal("print(13)", File.ReadAllText(world.Sandbox.GameFile($"{root}/Scripts/main.lua")));
+        Assert.False(File.Exists(world.Sandbox.GameFile($"{root}/Trace.log")));
+    }
+
+    /// <summary>An update deletes the mod it replaces, so the one in the question has to be the right one.</summary>
+    [Fact(DisplayName = "坏了的话：库里有同一页面的两个版本时，更新 4K 却让我把 HD 的换掉")]
+    public async Task Of_two_files_of_a_page_the_one_with_the_same_name_is_updated()
+    {
+        await using var world = await World.CreateAsync();
+        var big = await DropAsync(world, "Loading Screens 4K V1.3 9085 1.3 2026-12-20T08-00Z AHhotn62r.zip", Archive("x", Pak("pakchunk99-Screens_1.3_P.pak", "A", 1)).ToZip());
+        var small = await DropAsync(world, "Loading Screens HD V1.4 9085 1.4 2026-12-21T08-00Z AHhotn62r.zip", Archive("x", Pak("pakchunk99-Screens_1.4_P.pak", "A", 2)).ToZip(), asNew: true);
+        await DropAsync(world, "Loading Screens 4K V1.4 9085 1.4 2026-12-21T09-00Z AHhotn62r.zip", Archive("x", Pak("pakchunk99-Screens_1.4_P.pak", "A", 3)).ToZip(), s => Assert.Equal(big.Id, s.ExistingMod?.Id));
+        Assert.Equal(new[] { big.Id, small.Id }.Order(), world.State.Mods.Select(m => m.Mod.Id).Order());
+    }
+
+    [Theory(DisplayName = "坏了的话：直接拖 pak 和拖压缩包互相认不出是同一个 mod")]
+    [InlineData(true, "pakchunk99-Mods_FemaleSuspects_P.pak", true)]
+    [InlineData(false, "pakchunk99-Mods_FemaleSuspects_P.pak", true)]
+    [InlineData(true, "pakchunk99-Mods_P.pak", false)]
+    [InlineData(false, "pakchunk99-Mods_P.pak", false)]
+    public async Task A_loose_pak_and_its_archive_are_the_same_mod(bool pakFirst, string pak, bool same)
+    {
+        await using var world = await World.CreateAsync(scenario: $"loose-{pakFirst}-{same}");
+        const string archive = "Ladies Pack 7971 10 2026-12-21T09-00Z AHhotn62r.zip";
+        byte[] Bytes(int seed) => Pak(pak, "A", seed).Data;
+        byte[] Zip(int seed) => Archive("x", Pak(pak, "A", seed)).ToZip();
+        var old = pakFirst ? await DropAsync(world, pak, Bytes(1)) : await DropAsync(world, archive, Zip(1));
+        void Look(IImportSession s) => Assert.Equal(same ? old.Id : null, s.ExistingMod?.Id);
+        await (pakFirst ? DropAsync(world, archive, Zip(2), Look) : DropAsync(world, pak, Bytes(2), Look));
+    }
+
+    [Theory(DisplayName = "坏了的话：补丁的原 mod 明明在库里，却说没有找到")]
+    [InlineData("Black Uniform V1.0 9658 1.0 2026-12-20T08-00Z AHhotn62r.zip", "Black Uniform - Patch 9658 1 2026-12-21T08-00Z AHhotn62r.zip", false)]
+    [InlineData("Black Uniform V1.0.zip", "Black Uniform Hotfix 2.zip", false)]
+    [InlineData("Quiet Steps.zip", "Black Uniform Hotfix 2.zip", true)]
+    public async Task A_patch_with_files_of_its_own_finds_its_mod(string had, string dropped, bool missing)
+    {
+        await using var world = await World.CreateAsync(scenario: $"patch-hint-{had.Length}-{dropped.Length}");
+        await DropAsync(world, had, Archive("x", Pak("pakchunk99-Uniform_P.pak", "A", 1)).ToZip());
+        await DropAsync(world, dropped, Archive("x", Pak("pakchunk999-Extra_P.pak", "B", 2)).ToZip(), s => Assert.Equal(missing, s.Analysis.Issues.Any(i => i.Code == IssueCode.PatchWithoutMod)), asNew: true);
+    }
+
+    /// <summary>35 of 37 patches on Nexus have paks with names of their own. The name says what they are, and the page or the name whose.</summary>
+    [Theory(DisplayName = "坏了的话：名字写明是补丁，窗口却预选成另一个 mod，或者找错了是给谁的")]
+    [InlineData("Black Uniform Gloves 9658 1.0 2026-12-20T08-00Z AHhotn62r.zip", "Black Uniform Gloves - Darker Patch 9658 1 2026-12-21T08-00Z AHhotn62r.zip", true)]
+    [InlineData("Black Uniform Gloves.zip", "Black Uniform Gloves Patch 2.zip", true)]
+    [InlineData("Black Uniform Gloves 9658 1.0 2026-12-20T08-00Z AHhotn62r.zip", "Black Uniform Gloves Patch 9700 1 2026-12-21T08-00Z AHhotn62r.zip", true)]
+    [InlineData("Black Uniform Gloves 9658 1.0 2026-12-20T08-00Z AHhotn62r.zip", "Loadout Compatibility Fix.zip", false)]
+    [InlineData("Black Uniform Gloves 9658 1.0 2026-12-20T08-00Z AHhotn62r.zip", "Red Uniform 9658 1 2026-12-21T08-00Z AHhotn62r.zip", null)]
+    public async Task A_patch_with_paks_of_its_own_is_recognised_by_its_name(string had, string dropped, bool? patch)
+    {
+        await using var world = await World.CreateAsync(scenario: $"named-patch-{had.Length}-{dropped.Length}");
+        await DropAsync(world, "Black Uniform.zip", Archive("x", Pak("pakchunk99-Uniform_P.pak", "U", 5)).ToZip());
+        var mod = await DropAsync(world, had, Archive("x", Pak("pakchunk99-Gloves_P.pak", "A", 1)).ToZip(), asNew: true);
+        await DropAsync(world, dropped, Archive("x", Pak("pakchunk999-Extra_P.pak", "A", 2)).ToZip(), s =>
+        {
+            Assert.Equal(patch == true, s is { ExistingMod: not null, Relation: ExistingRelation.PatchedByThis });
+            if (patch == true) Assert.Equal(mod.Id, s.ExistingMod!.Id);
+            // The words that mods of their own use as well only open the choice.
+            Assert.Equal(patch is not null, s.MayBePatch);
+            Assert.Equal(2, s.Library.Count);
+        }, asNew: true);
+    }
+
     /// <summary>Two copies of one script would both run. Under one name the rule for folders of the same name decides.</summary>
     [Theory(DisplayName = "坏了的话：同一个脚本 mod 作为另一个再加一份，两份同时运行")]
     [InlineData(false)]

@@ -77,6 +77,9 @@ public sealed class DemoDialogs : IDialogs
     public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive) =>
         AskAsync(owner, title, message, confirmText, destructive);
 
+    public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive, Control details) =>
+        new RonMods.Dialogs.Dialogs().ConfirmAsync(owner, title, message, confirmText, destructive, details);
+
     public async Task<bool?> ConfirmWithOptionAsync(Window owner, string title, string message, string confirmText, bool destructive, string option, string note)
     {
         var box = new CheckBox { Content = option };

@@ -44,6 +44,18 @@ public sealed partial class ImportWindow : DialogWindow
 
     protected override void OnEscape() => Close(null);
 
+    /// <summary>The box only hands over; what was picked goes into the list above it.</summary>
+    private void OnOtherModPicked(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: UpdateTarget target } box) return;
+        // Not while the box is still busy with its own list.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            box.SelectedIndex = -1;
+            _model?.AddPatchTarget(target);
+        });
+    }
+
     private async void OnShowFiles(object? sender, RoutedEventArgs e)
     {
         if (_model is null) return;

@@ -252,6 +252,12 @@ public sealed record ImportChoices(
     /// <summary>For <see cref="AsPatch"/>: the mod the window named, see <see cref="ModSource.PatchOf"/>.</summary>
     public Guid? PatchOf { get; init; }
 
+    /// <summary>See <see cref="ModSource.AlsoPatchOf"/>.</summary>
+    public IReadOnlyList<Guid> AlsoPatchOf { get; init; } = [];
+
+    /// <summary>See <see cref="ModSource.PatchOfOnly"/>.</summary>
+    public bool PatchOfOnly { get; init; }
+
     /// <summary>For an update: those of <see cref="IModManager.ListAddedFilesAsync"/> the player agreed to lose. When there are others, nothing is changed.</summary>
     public IReadOnlyCollection<string> AddedFilesToDelete { get; init; } = [];
 

@@ -1,3 +1,6 @@
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using RonMods.App.Demo;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
 
@@ -170,7 +173,7 @@ public class UpdateTests
     public Task After_an_update_and_after_a_failed_one() => Headless.Run(async () =>
     {
         var (done, _, _) = await StartAsync(new FakeUpdates { IsCheckDue = false, JustInstalled = new ProgramRelease("0.6.0", "可以自动更新了") });
-        Assert.Contains(done.Notices, n => n.Text == "已经更新到 0.6.0：可以自动更新了" && !n.Serious);
+        Assert.Contains(done.Notices, n => n is { Text: "已经更新到 0.6.0。", Notes: "可以自动更新了", Serious: false });
         var (back, _, _) = await StartAsync(new FakeUpdates { IsCheckDue = false, TakenBack = "0.6.1" });
         Assert.Contains(back.Notices, n => n.Text.Contains("0.6.1 没能正常打开") && n.Serious);
     });
@@ -210,5 +213,30 @@ public class UpdateTests
             await model.MoveLibraryCommand.ExecuteAsync(null);
             Assert.Contains("65", Assert.Single(_shell.Confirms));
         }
+    });
+
+    /// <summary>The strip has one line and shows the words; the window and the notice show the layout.</summary>
+    [Fact]
+    public Task What_is_new_is_shown_with_its_layout() => Headless.Run(async () =>
+    {
+        const string notes = "## 修复\n- **补丁**能认出来了\n- 更新会先问你";
+        var release = new ProgramRelease("9.9.9", notes);
+        var window = new MainWindow(new HookedManager(), new DemoDialogs(), new DemoPageOpener(), updates: new FakeUpdates { IsCheckDue = false, Available = release, JustInstalled = new ProgramRelease("9.9.8", notes) });
+        window.Show();
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        window.Model.NoticesExpanded = true;
+        await Headless.Settle();
+        Assert.Equal("修复  补丁能认出来了  更新会先问你", window.FindControl<TextBlock>("UpdateLine")!.Text);
+        var notice = Assert.Single(window.Model.Notices, n => n.HasNotes);
+        Assert.Equal(("已经更新到 9.9.8。", notes), (notice.Text, notice.Notes));
+        Assert.Contains(window.GetVisualDescendants().OfType<Reading.MarkdownView>(), v => v is { IsPlain: false, IsEffectivelyVisible: true } && v.Text == notes);
+
+        _ = window.Model.InstallUpdateCommand.ExecuteAsync(null);
+        await Headless.WaitFor(() => window.OwnedWindows.Count > 0, "window");
+        var shown = Assert.Single(window.OwnedWindows[0].GetVisualDescendants().OfType<Reading.MarkdownView>());
+        Assert.Equal(notes, shown.Text);
+        Assert.DoesNotContain(window.OwnedWindows[0].GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("**", StringComparison.Ordinal) == true);
+        window.OwnedWindows[0].Close();
+        window.Close();
     });
 }

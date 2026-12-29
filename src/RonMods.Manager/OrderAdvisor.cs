@@ -16,6 +16,8 @@ public static class OrderAdvisor
     {
         public int Shared;
         public readonly List<string> Examples = [];
+        /// <summary>See <see cref="ModConflict.PatchLost"/>.</summary>
+        public Guid? Patch;
     }
 
     /// <param name="choices">The first ones count when they contradict each other.</param>
@@ -31,6 +33,11 @@ public static class OrderAdvisor
 
         var above = new Dictionary<Guid, HashSet<Guid>>();
         var unmet = choices.Where(c => !place.ContainsKey(c.Loser) || !place.ContainsKey(c.Winner) || !Require(above, c.Loser, c.Winner)).ToList();
+        // A patch that is above its mod already is no question, but nothing else may put it below.
+        foreach (var (mod, patch) in state.Conflicts.Conflicts.Where(c => c is { Kind: ConflictKind.Patch, Participants.Count: 2 })
+                     .Select(c => (Mod: c.Participants[0].ModId, Patch: c.Participants[1].ModId)).Where(p => p.Mod is { } a && p.Patch is { } b && place.ContainsKey(a) && place.ContainsKey(b))
+                     .Select(p => (p.Mod!.Value, p.Patch!.Value)).Distinct().Order())
+            Require(above, mod, patch);
         // Not all may be possible together. Which ones are followed must not depend on the order there is, or sorting twice would give two results.
         foreach (var (said, _) in pairs.Select((p, i) => (Said: advice[i], p.Overlap.Shared)).Where(a => a.Said is not null)
                      .OrderBy(a => a.Said!.Value.Reason).ThenByDescending(a => a.Shared).ThenBy(a => a.Said!.Value.Loser).ThenBy(a => a.Said!.Value.Winner))
@@ -65,6 +72,7 @@ public static class OrderAdvisor
                     var pair = ids[i].CompareTo(ids[j]) < 0 ? (ids[i], ids[j]) : (ids[j], ids[i]);
                     if (!result.TryGetValue(pair, out var overlap)) result[pair] = overlap = new Overlap();
                     overlap.Shared += conflict.Items.Count;
+                    if (conflict.PatchLost) overlap.Patch = conflict.Participants[0].ModId;
                     overlap.Examples.AddRange(conflict.Items.Take(MaxExamples - overlap.Examples.Count));
                 }
         }
@@ -79,7 +87,7 @@ public static class OrderAdvisor
         var even = new Dictionary<Guid, int>();
         foreach (var (low, high, overlap) in pairs)
         {
-            var (lowPatches, highPatches) = (ImportMatch.IsPatchOf(mods[low], mods[high]), ImportMatch.IsPatchOf(mods[high], mods[low]));
+            var (lowPatches, highPatches) = overlap.Patch is { } patch ? (patch == low, patch == high) : (ImportMatch.IsPatchOf(mods[low], mods[high]), ImportMatch.IsPatchOf(mods[high], mods[low]));
             if (lowPatches != highPatches)
             {
                 result.Add(lowPatches ? (high, low, OrderReason.Patch) : (low, high, OrderReason.Patch));

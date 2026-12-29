@@ -80,6 +80,9 @@ public interface IDialogs
     Task ShowEnvironmentAsync(Window owner, EnvironmentReport report);
 
     Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive);
+    /// <param name="details">Shown below the message, for what is more than plain text.</param>
+    Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive, Control details) =>
+        ConfirmAsync(owner, title, message, confirmText, destructive);
     /// <summary>A question with a box that can be ticked; it starts empty.</summary>
     /// <param name="note">What ticking it means, below it.</param>
     /// <returns>Null = cancelled, otherwise whether the box was ticked.</returns>

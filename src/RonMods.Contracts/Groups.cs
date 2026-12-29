@@ -44,6 +44,12 @@ public sealed record PackMod(string Name, string? Version, ModSource Source, str
     /// <summary><see cref="ModSource.PatchOf"/> as the place of that mod in the pack, because ids are not handed on. Null when it is not in there.</summary>
     public int? PatchOf { get; init; }
 
+    /// <summary><see cref="ModSource.AlsoPatchOf"/> in the same way. Unknown to 1.3.5, for which it is a patch all the same.</summary>
+    public IReadOnlyList<int> AlsoPatchOf { get; init; } = [];
+
+    /// <summary><see cref="ModSource.PatchOfOnly"/>.</summary>
+    public bool PatchOfOnly { get; init; }
+
     /// <summary>Same meaning as <see cref="ModPackage.HasCode"/>.</summary>
     public bool HasCode => Files.Any(f => f.Selected && f.Kind is FileKind.Ue4ssMod or FileKind.GameDll);
 }

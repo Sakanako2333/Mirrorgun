@@ -196,6 +196,16 @@ public sealed record ModSource(string? OriginalFileName, string? Sha256, int? Ne
     /// </summary>
     public Guid? PatchOf { get; init; }
 
+    /// <summary>More mods it is a patch for, as the import window listed them. A mod in here counts like <see cref="PatchOf"/>.</summary>
+    // Always the same empty list, so that two sources without one are equal.
+    public IReadOnlyList<Guid> AlsoPatchOf { get; init => field = value.Count == 0 ? [] : value; } = [];
+
+    /// <summary>The player picked the mods in the window, so it is a patch for these and no others, whatever names and pages suggest.</summary>
+    public bool PatchOfOnly { get; init; }
+
+    /// <summary>All the mods it was said to be a patch for.</summary>
+    public IEnumerable<Guid> SaidPatchOf => IsPatch != true ? [] : PatchOf is { } first ? AlsoPatchOf.Prepend(first) : AlsoPatchOf;
+
     /// <summary>
     /// Came in a group file, and the player did not say that they trust its sender. Only matters for a mod with a dll
     /// (<see cref="ModPackage.NeedsTrust"/>). Or was imported from an archive with a dll without a yes; it is in the library and stays off until
@@ -333,6 +343,13 @@ public sealed record Profile(Guid Id, string Name, IReadOnlyList<Guid> Order, IR
     public string? KeptInRun { get; init; }
 }
 
+/// <summary>The main window as the player left it, in units that do not depend on the scaling of the screen.</summary>
+public sealed record WindowSize(double Width, double Height, bool Maximized)
+{
+    /// <summary>Somebody may have typed it in.</summary>
+    public bool IsUsable => double.IsFinite(Width) && double.IsFinite(Height) && Width is > 0 and < 20_000 && Height is > 0 and < 20_000;
+}
+
 public sealed record AppSettings
 {
     /// <summary>The "Ready Or Not" folder. Null until found or picked.</summary>
@@ -353,6 +370,9 @@ public sealed record AppSettings
     /// <summary>Widths the player dragged the columns of the main list to, by column name. Null = as designed.</summary>
     public IReadOnlyDictionary<string, double>? ColumnWidths { get; init; }
 
+    /// <summary>Null = as designed.</summary>
+    public WindowSize? Window { get; init; }
+
     /// <summary>"dark", "light", or null to follow Windows.</summary>
     public string? Theme { get; init; }
 
@@ -370,4 +390,9 @@ public sealed record AppSettings
 
     /// <summary>Names of notices above the main list that the player dismissed and that would still be shown otherwise. Null = none.</summary>
     public IReadOnlyList<string>? DismissedNotices { get; init; }
+
+    /// <summary>
+    /// False = last used by a version up to 1.3.5, where some patches counted wherever they were in the list. Their places are put right once.
+    /// </summary>
+    public bool PatchesFollowOrder { get; init; }
 }

@@ -134,7 +134,10 @@ public sealed class ModPackService : IModPackService
                 PackFormat.RefusedOf(m).Select(f => (RefusedDto?)new RefusedDto(f.LibraryPath, f.Size, f.Refused!.Reason.ToString(), f.Refused.OnlyAPart)).ToList() is { Count: > 0 } refused ? refused : null,
                 settingsPath is null ? null : SettingsOf(m, f => settingsPath(m, f)) is { Count: > 0 } settings ? settings : null,
                 m.Source.PatchOf is { } original && mods.Index().FirstOrDefault(o => o.Item.Id == original) is { Item: not null } found ? found.Index : null,
-                m.IsMapProject ? m.Files.First(f => f.LibraryPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)).LibraryPath : null))]);
+                m.IsMapProject ? m.Files.First(f => f.LibraryPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)).LibraryPath : null,
+                mods.Index().Where(o => m.Source.AlsoPatchOf.Contains(o.Item.Id)).Select(o => o.Index).ToList() is { Count: > 0 } more ? more : null,
+                // When none of them comes along, "only these" would mean none at all.
+                m.Source.PatchOfOnly && mods.Any(o => m.Source.SaidPatchOf.Contains(o.Id)) ? true : null))]);
 
     /// <summary>What the mod has for UE4SS. As it is in the library now, and without a word when it is gone: the mod works without it too.</summary>
     private static List<SettingsDto?> SettingsOf(ModPackage mod, Func<ModFile, string> sourcePath) =>

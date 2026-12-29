@@ -161,6 +161,7 @@ public sealed partial class MainViewModel
             var enabled = _enabledOverrides.TryGetValue(id, out var over) ? over.Enabled : row.Enabled;
             var (text, tip, conflict) = ConflictHint(
                 [.. row.OverriddenBy, .. foreignWinners.GetValueOrDefault(id) ?? []], [.. row.Overrides, .. foreignLosers.GetValueOrDefault(id) ?? []]);
+            if (row.CoveredByPatched.Count > 0) (text, tip) = (Trf($"补丁被 {Texts.Names(row.CoveredByPatched)} 盖住"), CoveredPatch(row));
             if (conflict == RowConflict.None && (row.PatchedBy.Count > 0 || row.Patches.Count > 0)) (text, tip) = PatchHint(row);
             var status = HasGame ? StatusOf(row, enabled, stepsByMod) : RowStatus.Unknown;
             var skipped = skippedByMod[id].ToList();
@@ -253,6 +254,15 @@ public sealed partial class MainViewModel
         return losers.Count > 0
             ? (Trf($"覆盖了 {Texts.Names(losers)}"), Trf($"和 {Texts.Names(losers)} 改了同样的文件，现在生效的是这个 Mod。选中这一行可以看详情。"), RowConflict.Wins)
             : (string.Empty, string.Empty, RowConflict.None);
+    }
+
+    /// <summary>Where to move it depends on which end of the list wins.</summary>
+    private string CoveredPatch(ModRow row)
+    {
+        var names = Texts.Names(row.CoveredByPatched);
+        return State?.Settings.HighestPriorityFirst == true
+            ? Trf($"“{row.Mod.Name}”是 {names} 的补丁，但优先级更低，两个都改到的内容现在用的不是补丁的。列表里靠上的生效，把补丁移到它上面，就用补丁的。")
+            : Trf($"“{row.Mod.Name}”是 {names} 的补丁，但优先级更低，两个都改到的内容现在用的不是补丁的。列表里靠下的生效，把补丁移到它下面，就用补丁的。");
     }
 
     /// <summary>A patch at work is worth saying but no conflict: no warning, and not in that filter.</summary>

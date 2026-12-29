@@ -72,6 +72,7 @@ internal static class Gallery
         var found = Samples.Mod("Gunfighter Sounds", "2.0");
         yield return new Scene("import-patch", () => new ImportWindow(new ImportViewModel(Samples.UpdatePack(), patchFor: Samples.UpdatePackIsFor())));
         yield return new Scene("import-other-file", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Voices", "2.0"), relation: RonMods.Contracts.ExistingRelation.OtherFileOfPage)));
+        yield return new Scene("import-choose-target", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Loading Screens HD", "1.4"), candidates: [Samples.Mod("Loading Screens 4K", "1.3"), Samples.Mod("Loading Screens Ultrawide with a very long name that does not fit into one line of this window", "1.3")])));
         yield return new Scene("import-late-match", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Pack", "1.0"), findExisting: () => found)),
             async w => { Model(w).ImportCommand.Execute(null); await Settle(); });
         yield return new Scene("import-add-as-new", () => Import(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")),

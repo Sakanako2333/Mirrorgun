@@ -176,9 +176,11 @@ public sealed partial class ModStore : IModStore, IDisposable
                 Theme = settingsFile.Theme,
                 HighestPriorityFirst = settingsFile.HighestPriorityFirst,
                 ColumnWidths = settingsFile.ColumnWidths,
+                Window = WindowDto.Read(settingsFile.Window),
                 AutoUpdate = settingsFile.AutoUpdate ?? true,
                 AutoCheckMods = settingsFile.AutoCheckMods ?? true,
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
+                PatchesFollowOrder = settingsFile.PatchesFollowOrder,
                 IgnoredVortexRecords = settingsFile.IgnoredVortexRecords,
                 DismissedNotices = settingsFile.DismissedNotices?.OfType<string>().ToArray(),
             };
@@ -789,10 +791,12 @@ public sealed partial class ModStore : IModStore, IDisposable
             Language = settings.Language,
             Theme = settings.Theme,
             HighestPriorityFirst = settings.HighestPriorityFirst,
+            Window = settings.Window is { } window ? JsonSerializer.SerializeToElement(new WindowDto(window.Width, window.Height, window.Maximized), StoreJsonContext.Readable.WindowDto) : null,
             ColumnWidths = settings.ColumnWidths is { } widths ? new Dictionary<string, double>(widths) : null,
             AutoUpdate = settings.AutoUpdate,
             AutoCheckMods = settings.AutoCheckMods,
             LibraryStaysAt = settings.LibraryStaysAt,
+            PatchesFollowOrder = settings.PatchesFollowOrder,
             IgnoredVortexRecords = settings.IgnoredVortexRecords,
             DismissedNotices = settings.DismissedNotices is { Count: > 0 } dismissed ? [.. dismissed] : null,
             LibraryId = _libraryId,
@@ -822,12 +826,17 @@ public sealed partial class ModStore : IModStore, IDisposable
     /// <summary>The same for the theme, so that the window does not open in the wrong colours first.</summary>
     public static string? ReadTheme(string dataRoot) => ReadEarly(dataRoot, "theme");
 
-    private static string? ReadEarly(string dataRoot, string name)
+    /// <summary>And for the size of the window.</summary>
+    public static WindowSize? ReadWindow(string dataRoot) => ReadEarly(dataRoot, "mainWindow", v => WindowDto.Read(v));
+
+    private static string? ReadEarly(string dataRoot, string name) => ReadEarly(dataRoot, name, v => v.GetString());
+
+    private static T? ReadEarly<T>(string dataRoot, string name, Func<JsonElement, T?> read) where T : class
     {
         try
         {
             using var file = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dataRoot, SettingsName)));
-            return file.RootElement.TryGetProperty(name, out var value) ? value.GetString() : null;
+            return file.RootElement.TryGetProperty(name, out var value) ? read(value) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }

@@ -51,14 +51,18 @@ public sealed record LoadOrderPlan(IReadOnlyList<DesiredFile> Files, IReadOnlyLi
     /// </summary>
     public IReadOnlyList<RefusedMod> Refused { get; init; } = [];
 
-    /// <summary>Paks left out of the game because a patch brings a new one of the same name. Added by the manager; also in Overridden.</summary>
+    /// <summary>Paks left out of the game because a patch and its mod have one of the same name. Added by the manager; also in Overridden.</summary>
     public IReadOnlyList<ReplacedPak> ReplacedPaks { get; init; } = [];
 
     /// <summary>See <see cref="ModRow.Languages"/>. Files in the other languages are in none of the lists.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<string>> Languages { get; init; } = new Dictionary<Guid, IReadOnlyList<string>>();
 }
 
-public sealed record ReplacedPak(DesiredFile Old, DesiredFile By);
+public sealed record ReplacedPak(DesiredFile Old, DesiredFile By)
+{
+    /// <summary>The old one is that of the patch: its mod has the higher priority.</summary>
+    public bool PatchLost { get; init; }
+}
 
 /// <param name="Message">Chinese: which file, that nothing of the mod was installed, what to do.</param>
 public sealed record RefusedMod(Guid ModId, string Message)

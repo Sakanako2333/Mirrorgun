@@ -121,7 +121,7 @@ public sealed class RivalScenarios
         Assert.Equal((null, "other camera"), (world.Row(other).Blocked?.Reason, Read(world, Mods + "Camera/Scripts/main.lua")));
     }
 
-    [Theory(DisplayName = "坏了的话：脚本 mod 的补丁和原来的 mod 不能一起装，或者补丁排在下面时用了旧文件")]
+    [Theory(DisplayName = "坏了的话：脚本 mod 的补丁和原来的 mod 不能一起装，或者用谁的文件没有按顺序来")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task A_patch_and_its_mod_share_a_script_folder(bool patchLast)
@@ -134,8 +134,9 @@ public sealed class RivalScenarios
         await world.OrderLastAsync(patchLast ? [mod, patch] : [patch, mod]);
         await ApplyAsync(world);
         Assert.True(world.Row(mod).Applied && world.Row(patch).Applied);
-        Assert.Equal(("main", "new data, longer"), (Read(world, Mods + "Camera/Scripts/main.lua"), Read(world, Mods + "Camera/Scripts/data.lua")));
-        Assert.Equal(ConflictKind.Patch, Assert.Single(world.State.Conflicts.Conflicts).Kind);
+        Assert.Equal(("main", patchLast ? "new data, longer" : "old data"), (Read(world, Mods + "Camera/Scripts/main.lua"), Read(world, Mods + "Camera/Scripts/data.lua")));
+        Assert.Equal(patchLast ? ConflictKind.Patch : ConflictKind.SameTarget, Assert.Single(world.State.Conflicts.Conflicts).Kind);
+        Assert.Equal(patchLast ? [] : [mod.Name], world.Row(patch).CoveredByPatched);
         Assert.Empty(world.Row(mod).OverriddenBy);
         Assert.False(world.State.Preview.NeedsApply);
         await world.DisableAsync(patch);

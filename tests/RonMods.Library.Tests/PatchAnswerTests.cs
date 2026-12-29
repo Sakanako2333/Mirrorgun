@@ -38,6 +38,34 @@ public class PatchAnswerTests : Sandbox
         Assert.False(Entry(json, mod).ContainsKey("patchOf"));
     }
 
+    /// <summary>New in 1.4.0, where 1.3.5 keeps what it does not know.</summary>
+    [Fact]
+    public void Several_mods_survive_a_restart_and_damage_only_costs_itself()
+    {
+        Guid patch;
+        ModPackage one, two;
+        using (var store = Open())
+        {
+            (one, two) = (Add(store, "One"), Add(store, "Two"));
+            var (folder, files) = Stage(store, ("a.pak", "patched"));
+            patch = store.AddMod(folder, "Patch", null, NoSource with { IsPatch = true, PatchOf = one.Id, AlsoPatchOf = [two.Id], PatchOfOnly = true }, files, true).Id;
+        }
+        using (var store = Open())
+        {
+            var source = store.Mods.Single(m => m.Id == patch).Source;
+            Assert.Equal([one.Id, two.Id], source.SaidPatchOf);
+            Assert.True(source.PatchOfOnly);
+        }
+        var json = JsonNode.Parse(File.ReadAllText(Data("library.json")))!;
+        var entry = json["mods"]!.AsArray().Single(m => (Guid)m!["id"]! == patch)!.AsObject();
+        Assert.False(entry["source"]!.AsObject().ContainsKey("alsoPatchOf"));
+        (entry["alsoPatchOf"], entry["patchOfOnly"]) = (JsonNode.Parse("[7, \"nobody\"]"), JsonNode.Parse("\"yes\""));
+        File.WriteAllText(Data("library.json"), json.ToJsonString());
+        var damaged = Open().Mods.Single(m => m.Id == patch).Source;
+        Assert.Equal([one.Id], damaged.SaidPatchOf);
+        Assert.False(damaged.PatchOfOnly);
+    }
+
     [Theory, InlineData(null), InlineData("7"), InlineData("\"nobody\""), InlineData("[]")]
     public void Missing_or_damaged_it_only_costs_itself(string? value)
     {

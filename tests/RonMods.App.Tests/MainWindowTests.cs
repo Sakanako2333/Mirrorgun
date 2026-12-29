@@ -483,4 +483,61 @@ public class MainWindowTests
         Assert.Equal((w, h, minW, minH), (window.Width, window.Height, window.MinWidth, window.MinHeight));
         return Task.CompletedTask;
     });
+
+    private static MainWindow Opened(HookedManager manager, Contracts.WindowSize? size = null)
+    {
+        var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener(), size: size);
+        window.Show();
+        return window;
+    }
+
+    [Fact]
+    public Task The_window_opens_as_big_as_it_was_left() => Headless.Run(async () =>
+    {
+        var manager = new HookedManager { Adjust = s => s with { Preview = new([], []) } };
+        var window = Opened(manager);
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        // Opening it is no change.
+        await Task.Delay(700);
+        Assert.Null(manager.State!.Settings.Window);
+        (window.Width, window.Height) = (1300, 720);
+        await Headless.WaitFor(() => manager.State!.Settings.Window is not null, "size");
+        Assert.Equal(new Contracts.WindowSize(1300, 720, false), manager.State!.Settings.Window);
+        // Closed before the edge came to rest.
+        (window.Width, window.Height) = (1200, 700);
+        await Headless.WaitFor(() => window.ClientSize.Width == 1200, "resize");
+        window.Close();
+        await Headless.WaitFor(() => !window.IsVisible, "close");
+        Assert.Equal(new Contracts.WindowSize(1200, 700, false), manager.State!.Settings.Window);
+
+        var again = Opened(new HookedManager(), new Contracts.WindowSize(1200, 700, false));
+        Assert.Equal((1200, 700), (again.Width, again.Height));
+        again.Close();
+    });
+
+    [Fact]
+    public Task A_maximised_window_keeps_the_size_to_go_back_to() => Headless.Run(async () =>
+    {
+        var manager = new HookedManager();
+        var window = Opened(manager, new Contracts.WindowSize(1250, 700, true));
+        Assert.Equal((WindowState.Maximized, 1250), (window.WindowState, window.Width));
+        window.WindowState = WindowState.Normal;
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        await Headless.WaitFor(() => manager.State!.Settings.Window is { Maximized: false }, "size");
+        window.WindowState = WindowState.Maximized;
+        await Headless.WaitFor(() => manager.State!.Settings.Window is { Maximized: true }, "maximised");
+        window.Close();
+    });
+
+    /// <summary>Saved on a big screen, or typed in.</summary>
+    [Fact]
+    public Task A_size_that_does_not_fit_is_put_right() => Headless.Run(() =>
+    {
+        var small = new MainWindow(new HookedManager(), new DemoDialogs(), new DemoPageOpener(), size: new Contracts.WindowSize(300, 200, false));
+        Assert.Equal((small.MinWidth, small.MinHeight), (small.Width, small.Height));
+        var big = new MainWindow(new HookedManager(), new DemoDialogs(), new DemoPageOpener(), size: new Contracts.WindowSize(3800, 2000, false));
+        big.FitInto(new Size(1920, 1040));
+        Assert.Equal((1904, 1000), (big.Width, big.Height));
+        return Task.CompletedTask;
+    });
 }

@@ -51,6 +51,9 @@ public abstract class VariantGroupViewModel : ObservableObject
 
     public IEnumerable<string> SelectedIds => Options.Where(o => o.IsSelected).Select(o => o.Id);
 
+    /// <summary>Starts again with the answers of another mod.</summary>
+    internal abstract void StartWith(IReadOnlySet<string> ids);
+
     /// <summary>Raised once per user action, also when many options change together.</summary>
     public event Action? Changed;
 
@@ -85,6 +88,11 @@ public sealed class SingleChoiceGroupViewModel : VariantGroupViewModel
     }
 
     public override bool IsMissing => _selectedOption is null;
+
+    internal override void StartWith(IReadOnlySet<string> ids)
+    {
+        if (Options.Where(o => ids.Contains(o.Id)).ToList() is [var only]) SelectedOption = only;
+    }
 
     private SingleChoiceGroupViewModel? _twin;
 
@@ -133,6 +141,12 @@ public sealed partial class MultiChoiceGroupViewModel : VariantGroupViewModel
     private void SetAll(bool selected)
     {
         foreach (var option in Options) option.IsSelected = selected;
+        Notify();
+    }
+
+    internal override void StartWith(IReadOnlySet<string> ids)
+    {
+        foreach (var option in Options) option.IsSelected = ids.Contains(option.Id);
         Notify();
     }
 

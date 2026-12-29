@@ -114,7 +114,7 @@ public sealed class ModPackTests : IDisposable
                 ("x_WorldGen_12.sav", FileKind.WorldGenSave, Save("x_WorldGen_12.sav"), 900, true)),
         ];
         // A patch is still one on the friend's PC.
-        mods[1] = mods[1] with { Source = mods[1].Source with { IsPatch = true, PatchOf = mods[2].Id } };
+        mods[1] = mods[1] with { Source = mods[1].Source with { IsPatch = true, PatchOf = mods[2].Id, AlsoPatchOf = [mods[0].Id, Guid.NewGuid()], PatchOfOnly = true } };
         await Export(mods);
         Assert.True(_service.IsPack(Pack));
 
@@ -127,8 +127,10 @@ public sealed class ModPackTests : IDisposable
             Assert.Equal(mods[i].Files, contents.Mods[i].Files);
             Assert.Equal(("1.2", "备注\n第二行"), (contents.Mods[i].Version, contents.Mods[i].Notes));
             // Ids mean nothing on another PC: the place in the pack does.
-            Assert.Equal(mods[i].Source with { OriginalFileName = "原包.zip", PatchOf = null }, contents.Mods[i].Source);
+            Assert.Equal(mods[i].Source with { OriginalFileName = "原包.zip", PatchOf = null, AlsoPatchOf = [], PatchOfOnly = false }, contents.Mods[i].Source);
             Assert.Equal(i == 1 ? 2 : null, contents.Mods[i].PatchOf);
+            Assert.Equal((i == 1 ? 1 : 0, i == 1), (contents.Mods[i].AlsoPatchOf.Count, contents.Mods[i].PatchOfOnly));
+            if (i == 1) Assert.Equal([0], contents.Mods[i].AlsoPatchOf);
             var target = _folder.At($"out{i}");
             await _service.ExtractModAsync(Pack, i, target, null, Ct);
             Assert.Equal(mods[i].Files.Count, Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length);

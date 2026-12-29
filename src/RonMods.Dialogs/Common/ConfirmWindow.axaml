@@ -10,6 +10,7 @@
     <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="24,22,28,22" Spacing="14">
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" LineHeight="22" />
+        <ContentPresenter Name="DetailsHost" IsVisible="False" />
         <ItemsControl Name="ChoiceList" ItemsSource="{Binding Choices}" IsVisible="{Binding HasChoices}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ConfirmChoice">

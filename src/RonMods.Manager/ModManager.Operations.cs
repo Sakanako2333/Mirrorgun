@@ -25,6 +25,7 @@ public sealed partial class ModManager
         // Recovery comes before the first Preview/Inspect, so nothing reads a half-finished game folder.
         await Recover(op, ct).ConfigureAwait(false);
         TickKeptLater(op);
+        PutPatchesAboveOnce(op);
         _started = true;
         _startError = null;
         await MoveLibraryByItself(op, ct).ConfigureAwait(false);

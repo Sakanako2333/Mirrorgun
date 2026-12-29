@@ -1,4 +1,7 @@
 {
+ "调整补丁的优先级": "Adjusting the priority of patches",
+ "“{0}”（方案“{1}”）": "“{0}” (profile “{1}”)",
+ "从这一版起，补丁和别的 Mod 一样看优先级。为了保持原来的效果，已经把这些补丁的优先级调到它们的原 Mod 之上：{0}。只调整这一次，以后按你排的顺序来。": "From this version on the priority decides for patches as for every other mod. To keep things as they were, these patches now have a higher priority than their mods: {0}. This was done once; from now on the order is up to you.",
  "上一次改动游戏目录还没有处理完，Mod 库现在不能搬。请先点“刷新”。": "The last change to the game folder has not been completed, so the mod library cannot be moved now. Choose “Refresh” first.",
  "现在不能把 Mod 库搬到程序旁边：那里已经有别的文件，或者程序所在的文件夹不适合。文件没有动。": "The mod library cannot be moved next to the program now: there are other files, or the program's folder is not suitable. No file was changed.",
  "Mod 库已经搬到程序旁边：{0}。以后移动程序时，整个文件夹一起移动就行。": "The mod library is now next to the program: {0}. When you move the program later, move the whole folder.",
@@ -184,8 +187,8 @@
  "可以由管理器接管：把游戏里现在的 UE4SS 移到一边，换成 Mod 库里的那份。": "Mirrorgun can take over: it moves the UE4SS that is now in the game aside and replaces it with the one from the mod library.",
  "请检查 Win64 文件夹里的 UE4SS，补全或者整套删掉，再点“刷新”。": "Check the UE4SS in the Win64 folder. Add what is missing or delete all of it, then click “Refresh”.",
  "{0}，{1}{2}": "{0}, {1} {2}",
- "从名字看，这是补丁或更新包，但 Mod 库里没有它要配合的 Mod。如果作者要求先装完整的 Mod，请先导入那个。": "Going by its name this is a patch or update pack, but the mod library has no mod it belongs to. If the author asks for the full mod first, import that one first.",
- "{0}像是给现在这个版本的补丁。更新以后它仍然生效，会用旧文件盖过新版本。更新后请停用它，除非作者说新版本还要用。": "{0} looks like a patch for the version you have now. After the update it would still be active and cover the new version with old files. Disable it after updating, unless the author says the new version still needs it.",
+ "从名字看，这是补丁或更新包，Mod 库里没有找到它要配合的 Mod。": "Going by its name this is a patch or update pack. The mod it belongs to was not found in the mod library.",
+ "{0}像是给现在这个版本的补丁。更新以后它仍然启用，优先级不变；它的优先级更高时，两个都改到的内容用它的，不用新版本的。": "{0} looks like a patch for the version you have now. After the update it stays enabled with the same priority; if that is the higher one, what both change is taken from it and not from the new version.",
  "自动：跟着启用的语音包换（现在是{0}）": "Automatic: follows the voice pack that is enabled (now {0})",
  "自动：跟着启用的语音包换（现在没有启用对应的语音包）": "Automatic: follows the voice pack that is enabled (none is at the moment)",
  "这个压缩包里没有找到可以用的 ronbank，Mod 库没有改动。请下载 {0}，不用解压，直接拖进来。": "No usable ronbank was found in this archive. The mod library was not changed. Download {0} and drag it in without extracting it.",

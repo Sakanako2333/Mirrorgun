@@ -25,10 +25,12 @@ public sealed partial class MainWindow : Window
     public MainWindow(IModManager manager, IDialogs dialogs) : this(manager, dialogs, null) { }
 
     /// <param name="pages">Null = the player's browser. Tests and the demo pass their own, so they never open one.</param>
+    /// <param name="size">As it was left. Null = as designed.</param>
     /// <param name="log">Null = nothing is logged, as in the demo.</param>
-    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null, NexusFeature? nexus = null)
+    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null, NexusFeature? nexus = null, WindowSize? size = null)
     {
         InitializeComponent();
+        InitializeSize(size);
         if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is { } screen)
             FitInto(new Size(screen.WorkingArea.Width / screen.Scaling, screen.WorkingArea.Height / screen.Scaling));
         // Posted, never run in place: the manager may raise its events on any thread, and controls must not be
@@ -85,6 +87,7 @@ public sealed partial class MainWindow : Window
     protected override async void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        WatchSize();
         await _model.StartAsync();
         _nexus?.Inbox.Open(link => Dispatcher.UIThread.Post(() => OpenLink(link)));
         // Ready for the keyboard, without a focus frame nobody asked for.
@@ -94,6 +97,8 @@ public sealed partial class MainWindow : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
+        // Resized a moment ago. Saving it counts as work that closing waits for.
+        KeepSize();
         // Windows is shutting down: there is no time to ask, and the deployment engine recovers on the next start.
         if (_closeAllowed || e.CloseReason == WindowCloseReason.OSShutdown || _model.CanCloseNow) return;
         e.Cancel = true;

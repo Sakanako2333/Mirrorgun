@@ -31,6 +31,7 @@ public sealed partial class MainWindow
     {
         base.OnPropertyChanged(change);
         if (change.Property == ClientSizeProperty && _model is not null) ArrangeForWidth();
+        if (change.Property == ClientSizeProperty || change.Property == WindowStateProperty) OnSizeChanged();
     }
 
     private void ArrangeForWidth()

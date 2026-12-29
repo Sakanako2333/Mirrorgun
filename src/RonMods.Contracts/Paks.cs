@@ -37,7 +37,11 @@ public enum ConflictKind
 /// <param name="DecidedByFileName">
 /// True when the winner follows from the pak file names (_P, _1_P, ...), so changing the mod order does not change it.
 /// </param>
-public sealed record ModConflict(ConflictKind Kind, IReadOnlyList<ConflictParticipant> Participants, IReadOnlyList<string> Items, bool DecidedByFileName);
+public sealed record ModConflict(ConflictKind Kind, IReadOnlyList<ConflictParticipant> Participants, IReadOnlyList<string> Items, bool DecidedByFileName)
+{
+    /// <summary>The first one is a patch for the last, and does not count because of its lower priority.</summary>
+    public bool PatchLost { get; init; }
+}
 
 public sealed record ConflictParticipant(Guid? ModId, string DisplayName, string FilePath);
 

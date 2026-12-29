@@ -120,10 +120,15 @@ public sealed partial class ModManager
                 ct.ThrowIfCancellationRequested();
                 // Only now, because the mod can come after its patch. What was here before keeps what it was.
                 for (var i = 0; i < here.Count; i++)
-                    if (contents.Mods[i].PatchOf is { } original && here[original] != here[i] && added.FindIndex(m => m.Id == here[i]) is >= 0 and var at)
+                    if ((contents.Mods[i].PatchOf is not null || contents.Mods[i].AlsoPatchOf.Count > 0) && added.FindIndex(m => m.Id == here[i]) is >= 0 and var at)
                     {
                         var now = store.Mods.First(m => m.Id == here[i]);
-                        store.UpdateMod(now with { Source = now.Source with { PatchOf = here[original] } });
+                        store.UpdateMod(now with { Source = now.Source with 
+                        {
+                            PatchOf = contents.Mods[i].PatchOf is { } original && here[original] != here[i] ? here[original] : null,
+                            AlsoPatchOf = [.. contents.Mods[i].AlsoPatchOf.Select(m => here[m]).Where(id => id != here[i]).Distinct()],
+                            PatchOfOnly = contents.Mods[i].PatchOfOnly,
+                        } });
                         added[at] = store.Mods.First(m => m.Id == here[i]);
                     }
 

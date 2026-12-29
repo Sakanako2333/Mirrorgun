@@ -62,8 +62,12 @@ public sealed class SaidPatchScenarios
         if (stranger is not null) Assert.Empty(world.Row(stranger).PatchedBy);
         Assert.True(world.Manager.PlanModExport(patch.Id).IsPatch);
 
-        // Below its mod in the list it wins all the same, and still after a new start.
+        // With the lower priority it is the mod's pak, and the player hears why.
         await world.OrderLastAsync(mod);
+        await ApplyAsync(world);
+        Assert.Equal([.. strangers, "Night Kit"], InGame(world, pak));
+        Assert.Equal(["Night Kit"], world.Row(patch).CoveredByPatched);
+        await world.OrderLastAsync(patch);
         await ApplyAsync(world);
         await world.RestartAppAsync();
         Assert.False(world.State.Preview.NeedsApply);
@@ -130,7 +134,8 @@ public sealed class SaidPatchScenarios
         await ApplyAsync(friends);
         var there = friends.State.Mods.Single(r => r.Mod.Name == patch.Name).Mod;
         Assert.True(there.Source.IsPatch);
-        Assert.Equal(["Night Kit（补丁）"], InGame(friends, Common));
+        // In the order it was sent in.
+        Assert.Equal([patchComesFirst ? "Night Kit" : "Night Kit（补丁）"], InGame(friends, Common));
         Assert.Equal(withItsMod ? friends.State.Mods.Single(r => r.Mod.Name == mod.Name).Mod.Id : null, there.Source.PatchOf);
         Assert.NotEqual(mod.Id, there.Source.PatchOf);
         await friends.RestartAppAsync();
@@ -276,13 +281,45 @@ public sealed class SaidPatchScenarios
         Assert.All(world.State.Mods, r => Assert.Equal((null, null), (r.Mod.Source.IsPatch, r.Mod.Source.PatchOf)));
     }
 
+    [Theory(DisplayName = "坏了的话：窗口里勾了几个 mod，补丁却只对其中一个有效；或者没勾的也被换掉了")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task It_is_for_the_mods_that_were_picked(bool samePage)
+    {
+        const string pak = "pakchunk99-Camera_P.pak";
+        string File_(string name, int id) => samePage ? $"{name} 9001 1.0 2026-12-20T08-00Z AHhotn6{id}r.zip" : $"{name}.zip";
+        await using var world = await World.CreateAsync(scenario: $"picked-{samePage}");
+        var mods = new List<ModPackage>();
+        foreach (var (name, i) in new[] { "Alpha", "Bravo", "Delta" }.Select((n, i) => (n, i)))
+        {
+            await using var session = await world.Manager.BeginImportAsync([Download(world, Archive(File_(name, i), i, (pak, $"{name}/A")), i)], World.Ct);
+            mods.Add(await world.Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), (Guid?)null, null, World.Ct));
+        }
+        ModPackage patch;
+        await using (var session = await world.Manager.BeginImportAsync([Download(world, Archive(File_("Fix", 9), 9, (pak, "Fix/A")), 9)], World.Ct))
+        {
+            Assert.Equal(mods.Select(m => m.Id).Order(), session.UpdateCandidates.Select(m => m.Id).Order());
+            patch = await world.Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis) with { AsPatch = true, PatchOf = mods[0].Id, AlsoPatchOf = [mods[1].Id], PatchOfOnly = true }, (Guid?)null, null, World.Ct);
+        }
+        await world.EnableAsync([.. mods, patch]);
+        await ApplyAsync(world);
+        Assert.Equal(["Delta", "Fix"], InGame(world, pak));
+        Assert.Equal(["Alpha", "Bravo"], world.Row(patch).Patches.Order());
+        await world.RestartAppAsync();
+        Assert.False(world.State.Preview.NeedsApply);
+        await world.DisableAsync(patch);
+        await ApplyAsync(world);
+        Assert.Equal(["Alpha", "Bravo", "Delta"], InGame(world, pak));
+    }
+
     [Fact(DisplayName = "坏了的话：我说了是 A 的补丁，却把不相关的 B 里同名的 pak 也拿掉")]
     public async Task It_leaves_a_mod_alone_that_it_is_not_for()
     {
         const string pak = "Camera_P.pak";
         await using var world = await World.CreateAsync();
         var mod = await DropAsync(world, "Alpha.zip", 1, null, (pak, "Alpha/A"));
-        var stranger = await DropAsync(world, "Bravo.zip", 2, null, (pak, "Bravo/A"));
+        // The name of the pak says something, so the player is asked, and says that it is another mod.
+        var stranger = await DropAsync(world, "Bravo.zip", 2, "new", (pak, "Bravo/A"));
         async Task<ModPackage> Patch(string name, int seed)
         {
             await using var session = await world.Manager.BeginImportAsync([Download(world, Archive(name, seed, (pak, "Alpha/A")), seed)], World.Ct);

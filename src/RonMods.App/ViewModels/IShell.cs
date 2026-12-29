@@ -21,6 +21,9 @@ public interface IShell
     /// <summary>Looks at everything and shows what was found. The mod the player wants to see in the list, or null.</summary>
     Task<Guid?> ShowHealthAsync();
     Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive);
+    /// <param name="notes">Markdown, below the message.</param>
+    Task<bool> ConfirmWithNotesAsync(string title, string message, string notes, string confirmText) =>
+        ConfirmAsync(title, notes.Length > 0 ? $"{message}\n\n{notes}" : message, confirmText, destructive: false);
     /// <summary>With a box to tick, which starts empty. Null = cancelled, otherwise whether it was ticked.</summary>
     Task<bool?> ConfirmWithOptionAsync(string title, string message, string confirmText, bool destructive, string option, string note);
     /// <summary>With ways to choose from, a box to tick, or both. Null = cancelled.</summary>

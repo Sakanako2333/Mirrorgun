@@ -219,4 +219,21 @@ public class SettingsAndProfileTests : Sandbox
         Assert.Throws<InvalidOperationException>(() => store.RemoveMod(Guid.NewGuid()));
         Assert.False(Directory.Exists(Paths.DataRoot));
     }
+
+    [Fact]
+    public void The_size_of_the_window_is_kept_and_nonsense_is_not_used()
+    {
+        var size = new WindowSize(1400, 900, true);
+        using (var store = Open()) store.SaveSettings(store.Settings with { Window = size });
+        using (var store = Open()) Assert.Equal(size, store.Settings.Window);
+        Assert.Equal(size, ModStore.ReadWindow(Paths.DataRoot));
+        foreach (var bad in new[] { "7", "\"big\"", "{}", "{\"width\":-5,\"height\":900}", "{\"width\":\"wide\",\"height\":900}", "{\"width\":1e9,\"height\":900}" })
+        {
+            File.WriteAllText(Data("settings.json"), $"{{\"format\":1,\"theme\":\"dark\",\"mainWindow\":{bad}}}");
+            Assert.Null(ModStore.ReadWindow(Paths.DataRoot));
+            using var store = Open();
+            // It costs nothing else.
+            Assert.Equal((null, "dark"), (store.Settings.Window, store.Settings.Theme));
+        }
+    }
 }

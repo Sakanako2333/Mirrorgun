@@ -44,6 +44,9 @@ public sealed class Dialogs : IDialogs
     public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive) =>
         Show<bool>(owner, new ConfirmWindow(new ConfirmViewModel(title, message, confirmText, destructive)));
 
+    public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive, Control details) =>
+        Show<bool>(owner, new ConfirmWindow(new ConfirmViewModel(title, message, confirmText, destructive)) { Details = details });
+
     public async Task<bool?> ConfirmWithOptionAsync(Window owner, string title, string message, string confirmText, bool destructive, string option, string note)
     {
         var model = new ConfirmViewModel(title, message, confirmText, destructive) { Option = option, OptionNote = note };

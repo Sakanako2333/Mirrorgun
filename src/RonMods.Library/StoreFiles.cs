@@ -8,6 +8,15 @@ namespace RonMods.Library;
 // The on-disk format. These types are deliberately separate from the contract records and every property has an
 // explicit JSON name, so renaming something in Contracts can never change what is written to a player's disk.
 
+internal sealed record WindowDto([property: JsonPropertyName("width")] double Width, [property: JsonPropertyName("height")] double Height, [property: JsonPropertyName("maximized")] bool Maximized)
+{
+    public static WindowSize? Read(JsonElement? json)
+    {
+        try { return json is { ValueKind: JsonValueKind.Object } value && value.Deserialize(StoreJsonContext.Readable.WindowDto) is { } dto && new WindowSize(dto.Width, dto.Height, dto.Maximized) is { IsUsable: true } size ? size : null; }
+        catch (JsonException) { return null; }
+    }
+}
+
 internal sealed class SettingsFile
 {
     [JsonPropertyName("format")] public int Format { get; set; }
@@ -19,9 +28,12 @@ internal sealed class SettingsFile
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Language { get; set; }
     [JsonPropertyName("highestPriorityFirst"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool HighestPriorityFirst { get; set; }
     [JsonPropertyName("columnWidths"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, double>? ColumnWidths { get; set; }
+    /// <summary><see cref="AppSettings.Window"/>: <see cref="WindowDto"/>. Any value passes.</summary>
+    [JsonPropertyName("mainWindow"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Window { get; set; }
     [JsonPropertyName("theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Theme { get; set; }
     [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
     [JsonPropertyName("autoCheckMods")] public bool? AutoCheckMods { get; set; }
+    [JsonPropertyName("patchesFollowOrder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PatchesFollowOrder { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
     [JsonPropertyName("ignoredVortexRecords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? IgnoredVortexRecords { get; set; }
     [JsonPropertyName("dismissedNotices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string?>? DismissedNotices { get; set; }
@@ -91,6 +103,10 @@ internal sealed class ModDto
     [JsonPropertyName("otherFiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? OtherFiles { get; set; }
     /// <summary><see cref="ModSource.PatchOf"/>, new in 1.3.5. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>.</summary>
     [JsonPropertyName("patchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOf { get; set; }
+    /// <summary><see cref="ModSource.AlsoPatchOf"/>, a list of ids, new in 1.4.0. Any value passes. Older versions keep it as an unknown field.</summary>
+    [JsonPropertyName("alsoPatchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? AlsoPatchOf { get; set; }
+    /// <summary>True for <see cref="ModSource.PatchOfOnly"/>, new in 1.4.0.</summary>
+    [JsonPropertyName("patchOfOnly"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOfOnly { get; set; }
     /// <summary>True for <see cref="ModPackage.IsSettled"/>, new in 1.3.5.</summary>
     [JsonPropertyName("settled"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Settled { get; set; }
     /// <summary>True for <see cref="ModSource.Untrusted"/>. Not inside <see cref="Source"/>: older versions keep unknown fields only here.</summary>
@@ -249,6 +265,7 @@ internal sealed class ProfileDto
 
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never)]
 [JsonSerializable(typeof(SettingsFile))]
+[JsonSerializable(typeof(WindowDto))]
 [JsonSerializable(typeof(LibraryFile))]
 [JsonSerializable(typeof(ModMetaFile))]
 [JsonSerializable(typeof(LibraryMoveFile))]
@@ -396,6 +413,8 @@ internal static class StoreFormat
             },
             OtherFiles = stored.Others.Count == 0 ? null : JsonSerializer.SerializeToElement(stored.Others, StoreJsonContext.Readable.IReadOnlyListString),
             PatchOf = mod.Source.PatchOf is { } original ? Element(original.ToString()) : null,
+            AlsoPatchOf = mod.Source.AlsoPatchOf.Count == 0 ? null : JsonSerializer.SerializeToElement([.. mod.Source.AlsoPatchOf.Select(id => id.ToString())], StoreJsonContext.Readable.IReadOnlyListString),
+            PatchOfOnly = mod.Source.PatchOfOnly ? True : null,
             Untrusted = mod.Source.Untrusted ? True : null,
             Settled = mod.IsSettled ? True : null,
             Files = mod.Files.Select(f => (FileDto?)new FileDto
@@ -598,7 +617,7 @@ internal static class StoreFormat
             string.IsNullOrWhiteSpace(dto.Name) ? dto.Folder! : dto.Name,
             dto.Folder!,
             dto.Version,
-            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch, PatchOf = dto.PatchOf is { } patched && Guid.TryParse(TextOf(patched), out var original) ? original : null, Untrusted = dto.Untrusted is { ValueKind: JsonValueKind.True } },
+            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch, PatchOf = dto.PatchOf is { } patched && Guid.TryParse(TextOf(patched), out var original) ? original : null, AlsoPatchOf = ReadIds(dto.AlsoPatchOf), PatchOfOnly = dto.PatchOfOnly is { ValueKind: JsonValueKind.True }, Untrusted = dto.Untrusted is { ValueKind: JsonValueKind.True } },
             dto.ImportedAt,
             CopyMarks.Repair(files),
             dto.Notes) { Tags = ReadTags(dto.Tags) };
@@ -618,6 +637,9 @@ internal static class StoreFormat
         if (json is not { ValueKind: JsonValueKind.Array } list) return [];
         return CleanTags(list.EnumerateArray().Select(TextOf));
     }
+
+    private static IReadOnlyList<Guid> ReadIds(JsonElement? json) =>
+        json is { ValueKind: JsonValueKind.Array } list ? [.. list.EnumerateArray().Select(e => Guid.TryParse(TextOf(e), out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct()] : [];
 
     private static string? TextOf(JsonElement value)
     {

@@ -12,6 +12,11 @@ public sealed record ModRow(ModPackage Mod, bool Enabled, int Order, bool Applie
     public IReadOnlyList<string> PatchedBy { get; init; } = [];
     /// <summary>Enabled mods whose paks this patch replaces.</summary>
     public IReadOnlyList<string> Patches { get; init; } = [];
+    /// <summary>
+    /// Enabled mods this one is a patch for, but that win against it: they change the same content and have the higher priority. The order is
+    /// the player's, so this is only told.
+    /// </summary>
+    public IReadOnlyList<string> CoveredByPatched { get; init; } = [];
     /// <summary>For an enabled mod that has files in several languages and follows the others: the ones in the game now. Null for every other mod.</summary>
     public IReadOnlyList<string>? Languages { get; init; }
     /// <summary>
@@ -133,6 +138,18 @@ public interface IImportSession : IAsyncDisposable
     ModPackage? ExistingMod { get; }
     /// <summary>For <see cref="ExistingRelation.SameMod"/> there is no answer to start with: whether to update is for the player to say.</summary>
     ExistingRelation Relation => ExistingRelation.SameMod;
+    /// <summary>What an update may replace, the likeliest first. The player can pick another one than <see cref="ExistingMod"/>.</summary>
+    IReadOnlyList<ModPackage> UpdateCandidates => ExistingMod is { } one ? [one] : [];
+    /// <summary>What this may be a patch for, besides the mods of <see cref="PatchFor"/>.</summary>
+    IReadOnlyList<ModPackage> PatchCandidates => UpdateCandidates;
+    /// <summary>The name has a word that patches use, so that answer is offered even when no mod was found that it is for.</summary>
+    bool MayBePatch => false;
+    /// <summary>Every mod there is, for a patch whose mod was not found.</summary>
+    IReadOnlyList<ModPackage> Library => [];
+    /// <summary>The questions with the answers to start with when <paramref name="mod"/> is updated: every mod has its own from last time.</summary>
+    IReadOnlyList<VariantGroup> VariantsFor(ModPackage mod) => Analysis.Variants;
+    /// <summary><see cref="ChangedSettings"/> of another candidate.</summary>
+    IReadOnlyList<string> ChangedSettingsOf(ModPackage mod) => mod.Id == ExistingMod?.Id ? ChangedSettings : [];
     /// <summary>Settings of <see cref="ExistingMod"/> the player changed. An update deletes them; the author's new ones take their place.</summary>
     IReadOnlyList<string> ChangedSettings => [];
     /// <summary>

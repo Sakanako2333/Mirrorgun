@@ -106,11 +106,11 @@ public sealed partial class ModManager
     {
         if (clashes.Count + patches.Count == 0) return conflicts;
         static ConflictParticipant Of(ModPackage mod) => new(mod.Id, mod.Name, string.Empty);
-        static ModConflict As(ConflictKind kind, Rivals.Clash clash) => new(kind, [Of(clash.Loser), Of(clash.Winner)], [.. clash.Items.Select(i => i.RelativePath)], false);
+        static ModConflict As(ConflictKind kind, Rivals.Clash clash) => new(kind, [Of(clash.Loser), Of(clash.Winner)], [.. clash.Items.Select(i => i.RelativePath)], false) { PatchLost = clash.PatchLost };
         // A patch at work is no conflict.
         var rest = conflicts.Where(c => c is not { Kind: ConflictKind.SameTarget, Participants.Count: 2 } || !patches.Any(p => c.Items.Any(i => p.Items.Any(t => t.RelativePath.Equals(i, StringComparison.OrdinalIgnoreCase)))
             && c.Participants.All(who => who.ModId == p.Loser.Id || who.ModId == p.Winner.Id)));
-        return [.. rest, .. clashes.Select(c => As(ConflictKind.NotTogether, c)), .. patches.Select(c => As(ConflictKind.Patch, c))];
+        return [.. rest, .. clashes.Select(c => As(ConflictKind.NotTogether, c)), .. patches.Select(c => As(c.PatchLost ? ConflictKind.SameTarget : ConflictKind.Patch, c))];
     }
 
     // ---- why a mod with a dll cannot be installed ----

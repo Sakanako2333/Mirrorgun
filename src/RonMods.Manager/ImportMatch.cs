@@ -21,11 +21,26 @@ internal sealed partial record ImportMatch
     public ModPackage? Existing { get; private init; }
     public ExistingRelation Relation { get; private init; }
     public IReadOnlyDictionary<string, PatchedMod> PatchFor { get; private init; } = new Dictionary<string, PatchedMod>();
+    /// <summary>
+    /// The files alone look like a patch for <see cref="Existing"/>, but it has the same name and nobody calls it a patch: a new version that
+    /// became smaller looks just like that. The player says which it is.
+    /// </summary>
+    public bool MayBeNewVersion { get; private init; }
+    /// <summary>All that <see cref="Existing"/> was picked from, the likeliest first, then the mods this looks like a patch for.</summary>
+    public IReadOnlyList<ModPackage> Candidates { get; private init; } = [];
+    /// <summary>See <see cref="IImportSession.MayBePatch"/>.</summary>
+    public bool MayBePatch { get; private init; }
     /// <summary>See <see cref="IImportSession.PatchVariants"/>.</summary>
     public IReadOnlyList<VariantGroup> PatchVariants { get; private init; } = [];
 
     [GeneratedRegex(@"\b(update\s*pack|patch|hotfix)\b|补丁|補丁|增量|更新包|修复包", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PatchWord();
+
+    /// <summary>
+    /// Also used by mods of their own ("Arrest Fix", "Add-on Only"), four times as often as by patches. Enough to offer the answer, not to tick it.
+    /// </summary>
+    [GeneratedRegex(@"\b(fix|compat\w*|add\s?on)\b|兼容|修复|修正", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MaybePatchWord();
 
     [GeneratedRegex(@"\b(v|ver|version)\s?\d+(\.\d+)*[a-z]?\b|\b\d+(\.\d+)+[a-z]?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VersionInName();
@@ -45,11 +60,14 @@ internal sealed partial record ImportMatch
         var saysPatch = hints.Append(name).Any(h => PatchWord().IsMatch(Spaced(h)));
 
         var patched = Patched(own, saysPatch, known);
-        var (existing, relation) = known.FirstOrDefault(k => k.Mod.Id == exact) is { } same ? (same, ExistingRelation.SameMod) : FindExisting(analysis, name, own, known, patched);
+        IReadOnlyList<Known> candidates = [];
+        var (existing, relation) = known.FirstOrDefault(k => k.Mod.Id == exact) is { } same ? (same, ExistingRelation.SameMod) : FindExisting(analysis, name, own, known, patched, out candidates);
+
+        var mayBeNewVersion = existing is not null && relation == ExistingRelation.SameMod && patched.Contains(existing);
 
         var issues = analysis.Issues.ToList();
         var variants = analysis.Variants;
-        if (patched.Count > 0)
+        if (patched.Count > 0 && !mayBeNewVersion)
         {
             variants = variants.Select(v => TickKnown(v, analysis, known)).ToList();
             // The doubt was about paks that may exclude each other. These are in use together already.
@@ -58,10 +76,11 @@ internal sealed partial record ImportMatch
             if (known.Any(k => string.Equals(k.Mod.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)) && !PatchWord().IsMatch(Spaced(name)))
                 analysis = analysis with { SuggestedName = Trf($"{name}（补丁）") };
         }
-        else if (saysPatch && own.Count > 0 && !(existing is not null && relation == ExistingRelation.SameMod))
+        // Patches often bring only files with names of their own. What is of the same page or name may well be the mod, so nobody can say that it is missing.
+        else if (saysPatch && own.Count > 0 && patched.Count == 0 && existing is null && !known.Any(k => IsNamedIn(k.Mod.Name, name)))
         {
             issues.Add(new AnalysisIssue(IssueSeverity.Info, IssueCode.PatchWithoutMod,
-                Tr("从名字看，这是补丁或更新包，但 Mod 库里没有它要配合的 Mod。如果作者要求先装完整的 Mod，请先导入那个。"), []));
+                Tr("从名字看，这是补丁或更新包，Mod 库里没有找到它要配合的 Mod。"), []));
         }
 
         if (existing is not null && relation == ExistingRelation.SameMod)
@@ -74,13 +93,13 @@ internal sealed partial record ImportMatch
             if (stale.Count > 0)
             {
                 issues.Add(new AnalysisIssue(IssueSeverity.Warning, IssueCode.OldPatchStaysOnTop,
-                    Trf($"{Names(stale)}像是给现在这个版本的补丁。更新以后它仍然生效，会用旧文件盖过新版本。更新后请停用它，除非作者说新版本还要用。"), []));
+                    Trf($"{Names(stale)}像是给现在这个版本的补丁。更新以后它仍然启用，优先级不变；它的优先级更高时，两个都改到的内容用它的，不用新版本的。"), []));
             }
         }
         var related = known.Where(k => patched.Contains(k) || IsRelated(k, analysis, name)).ToList();
         IReadOnlyList<VariantGroup> asPatch = [];
         // One that only the player called a patch goes on being one: the files alone do not show it.
-        if (patched.Count > 0 || (existing is { Mod.Source.IsPatch: true } && relation == ExistingRelation.SameMod))
+        if ((patched.Count > 0 && !mayBeNewVersion) || (existing is { Mod.Source.IsPatch: true } && relation == ExistingRelation.SameMod))
         {
             // Whoever picked one language for the patch before gets that one again.
             var picked = existing is { Mod.Source.IsPatch: not null } && relation == ExistingRelation.SameMod && !HasLanguages(existing.Mod);
@@ -95,7 +114,7 @@ internal sealed partial record ImportMatch
 
         static bool HasLanguage(VariantGroup group) => group.Options.Any(o => o.Language is not null);
 
-        return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>(), PatchVariants = asPatch };
+        return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, MayBeNewVersion = mayBeNewVersion, MayBePatch = own.Count > 0 && (saysPatch || MaybePatchWord().IsMatch(Spaced(name))), Candidates = [.. candidates.Concat(patched).Select(k => k.Mod).DistinctBy(m => m.Id)], PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>(), PatchVariants = asPatch };
     }
 
     private static Known KnownOf(ModPackage mod, bool enabled, params string[] names) =>
@@ -115,13 +134,14 @@ internal sealed partial record ImportMatch
     }
 
     /// <summary>The player answered "a patch" when the import window asked about this other mod.</summary>
-    public static bool IsSaidPatchOf(ModPackage mod, ModPackage other) => mod.Source is { IsPatch: true, PatchOf: { } id } && id == other.Id;
+    public static bool IsSaidPatchOf(ModPackage mod, ModPackage other) => mod.Source.SaidPatchOf.Contains(other.Id);
 
     /// <summary>Whether <paramref name="mod"/> is a patch for just this other one, by what the player said, its name or its files.</summary>
     public static bool IsPatchOf(ModPackage mod, ModPackage other)
     {
         if (mod.Source.IsPatch == false || other.Source.IsPatch == true) return false;
         if (IsSaidPatchOf(mod, other)) return true;
+        if (mod.Source.PatchOfOnly) return false;
         static Known Of(ModPackage m) => KnownOf(m, true, m.Source.OriginalFileName is { Length: > 0 } original ? [m.Name.Trim(), original] : [m.Name.Trim()]);
         var (self, whole) = (Of(mod), Of(other));
         if (whole.SaysPatch) return false;
@@ -130,16 +150,19 @@ internal sealed partial record ImportMatch
         if (!says && !samePage) return false;
         if (Patched(self.Files, says, [whole]).Count > 0) return true;
         // Its paks can have names of their own: then the page or the name has to say what it is for.
-        var name = WithoutVersion(other.Name);
-        return says && (samePage || (name.Length >= 5 && WithoutVersion(mod.Name).Contains(name, StringComparison.Ordinal)));
+        return says && (samePage || IsNamedIn(other.Name, mod.Name));
     }
+
+    /// <summary>"Night Kit" in "Night Kit Hotfix 2".</summary>
+    private static bool IsNamedIn(string mod, string name) =>
+        WithoutVersion(mod) is { Length: >= 5 } whole && WithoutVersion(name).Contains(whole, StringComparison.Ordinal);
 
     /// <summary>
     /// The same, but not because of what the program noted by itself on import: there any mod with some of the files of another one may count. Here
     /// a wrong guess would mix two mods that cannot work together, so the player, the name or the page has to say it.
     /// </summary>
     public static bool IsClearlyPatchOf(ModPackage mod, ModPackage other) =>
-        IsSaidPatchOf(mod, other) || (mod.Source is { PatchOf: null, IsPatch: not false } && IsPatchOf(mod with { Source = mod.Source with { IsPatch = null } }, other));
+        IsSaidPatchOf(mod, other) || (mod.Source is { PatchOf: null, PatchOfOnly: false, IsPatch: not false } && IsPatchOf(mod with { Source = mod.Source with { IsPatch = null } }, other));
 
     private static string Names(IEnumerable<Known> mods) => string.Join(Tr("、"), mods.Select(m => Trf($"“{m.Mod.Name}”")));
 
@@ -197,7 +220,7 @@ internal sealed partial record ImportMatch
         return result;
     }
 
-    private static (Known? Mod, ExistingRelation Relation) FindExisting(PackageAnalysis analysis, string name, Dictionary<string, long> own, List<Known> known, List<Known> patched)
+    private static (Known? Mod, ExistingRelation Relation) FindExisting(PackageAnalysis analysis, string name, Dictionary<string, long> own, List<Known> known, List<Known> patched, out IReadOnlyList<Known> all)
     {
         var line = WithoutVersion(name);
         var presets = PresetsOf(own.Keys);
@@ -205,30 +228,49 @@ internal sealed partial record ImportMatch
         bool SameName(Known k) => string.Equals(k.Mod.Name.Trim(), name, StringComparison.OrdinalIgnoreCase);
         bool SameLine(Known k) => line.Length > 0 && k.Names.Any(n => WithoutVersion(n) == line);
         int Shared(Known k) => k.Files.Keys.Count(own.ContainsKey);
+        var saysPatch = PatchWord().IsMatch(Spaced(name));
+        // Most patches have paks with names of their own, so it is the name that says whose they are.
+        int Named(Known k) => saysPatch && !k.SaysPatch ? k.Names.Where(n => IsNamedIn(n, name)).Select(n => WithoutVersion(n).Length).DefaultIfEmpty().Max() : 0;
         int LooselyShared(Known k) => k.Files.Keys.Count(f => loose.Contains(Loose(f)));
         ExistingRelation Judge(Known k)
         {
-            if (patched.Contains(k)) return ExistingRelation.PatchedByThis;
+            var sameName = SameName(k) || SameLine(k);
+            if (patched.Contains(k) && (!sameName || saysPatch)) return ExistingRelation.PatchedByThis;
             var alike = LooselyShared(k);
             // An author puts one look after the other on the page; "Look 2" is none that replaces "Look 1". In doubt both are kept.
             if (alike == 0 && presets.Length > 0 && PresetsOf(k.Files.Keys) is { Length: > 0 } theirs && !presets.Select(WithoutVersion).Intersect(theirs.Select(WithoutVersion)).Any())
                 return ExistingRelation.OtherFileOfPage;
-            if (SameName(k) || SameLine(k))
-                return alike == 0 && own.Values.Sum() * 4 < k.Size ? ExistingRelation.OtherFileOfPage : ExistingRelation.SameMod;
+            // Also when it is much smaller or no file has its name any more. The window asks, and says what an update would lose.
+            if (sameName) return ExistingRelation.SameMod;
             // Renamed by the author. Most files have to agree both ways: a small mod can be contained in a patch for many.
-            return patched.Count == 0 && alike * 2 > k.Files.Count && alike * 2 > own.Count ? ExistingRelation.SameMod : ExistingRelation.OtherFileOfPage;
+            if (patched.Count == 0 && alike * 2 > k.Files.Count && alike * 2 > own.Count) return ExistingRelation.SameMod;
+            return saysPatch && !k.SaysPatch && own.Count > 0 && (Named(k) > 0 || k.Mod.Source.NexusModId is { } its && its == analysis.Source.NexusModId) ? ExistingRelation.PatchedByThis : ExistingRelation.OtherFileOfPage;
         }
 
         var page = analysis.Source.NexusModId is { } id ? known.Where(k => k.Mod.Source.NexusModId == id).ToList() : [];
-        var candidates = page.Count > 0 ? page : known.Where(SameName).ToList();
-        var best = candidates.Select(k => (Mod: k, Relation: Judge(k)))
+        // Not every download comes from Nexus. Without the number the name without its version or the files have to tell; two different numbers are two mods.
+        // One file of the same name is enough when it is a pak whose name says something: players often drop the pak without its archive. With
+        // "pakchunk99-Mods_P.pak" or a sound bank of the game, which unrelated mods share, the names of the mods have to be alike as well.
+        bool SharesTellingPak(Known k) => k.Files.Keys.Any(f => f.EndsWith(".pak", StringComparison.Ordinal) && loose.Contains(Loose(f)) && PatchedPaks.IsTelling(f));
+        bool WithoutNumber(Known k) => (analysis.Source.NexusModId is null || k.Mod.Source.NexusModId is null) && Judge(k) == ExistingRelation.SameMod
+            && (SameLine(k) || LooselyShared(k) > 1 || IsRelated(k, analysis, name) || SharesTellingPak(k));
+        var candidates = page.Count > 0 ? page : known.Where(k => SameName(k) || WithoutNumber(k) || Named(k) > 0).ToList();
+        var sorted = candidates.Select(k => (Mod: k, Relation: Judge(k)))
+            // An update deletes what it replaces. Of several files of one page the one with the name of this one is meant, even when another shares more files.
+            .OrderByDescending(c => c.Relation == ExistingRelation.SameMod && (SameName(c.Mod) || SameLine(c.Mod)))
             // A patch that is there already comes before the mod it belongs to.
-            .OrderByDescending(c => c.Relation == ExistingRelation.SameMod && Shared(c.Mod) > 0)
+            .ThenByDescending(c => c.Relation == ExistingRelation.SameMod && Shared(c.Mod) > 0)
             .ThenByDescending(c => c.Relation == ExistingRelation.SameMod)
             .ThenByDescending(c => SameName(c.Mod)).ThenByDescending(c => SameLine(c.Mod))
             .ThenByDescending(c => c.Relation == ExistingRelation.PatchedByThis)
+            // "Black Uniform Gloves Patch" is for "Black Uniform Gloves" rather than for "Black Uniform".
+            .ThenByDescending(c => c.Relation == ExistingRelation.PatchedByThis ? Named(c.Mod) : 0)
+            .ThenByDescending(c => c.Relation == ExistingRelation.PatchedByThis && c.Mod.Enabled)
             .ThenByDescending(c => c.Mod.Enabled && SameLine(c.Mod))
-            .ThenByDescending(c => c.Mod.Mod.ImportedAt).FirstOrDefault();
+            .ThenByDescending(c => c.Mod.Mod.ImportedAt).ToList();
+        // Offered as well: the player may have another version without a number beside the files of the page.
+        all = [.. sorted.Select(c => c.Mod), .. known.Where(k => !candidates.Contains(k) && (SameName(k) || WithoutNumber(k) || Named(k) > 0)).OrderByDescending(k => k.Mod.ImportedAt)];
+        var best = sorted.FirstOrDefault();
         return (best.Mod, best.Mod is null ? ExistingRelation.SameMod : best.Relation);
     }
 

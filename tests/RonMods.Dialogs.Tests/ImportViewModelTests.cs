@@ -332,7 +332,8 @@ public class ImportViewModelTests
         Assert.True(model.AddAsPatch);
         Assert.False(model.AddAsNew || model.ReplaceExisting);
         Assert.Null(model.BuildDecision().ReplaceModId);
-        Assert.StartsWith("不建议", model.UpdateHint);
+        Assert.Contains("不能恢复", model.UpdateHint);
+        Assert.Contains("“Gunfighter Sounds”保留不变", model.PatchHint);
 
         model.AddAsNew = true;
         Assert.False(model.AddAsPatch);
@@ -352,6 +353,94 @@ public class ImportViewModelTests
         Assert.Equal("My own name", model.BuildDecision().Choices.Name);
     }
 
+    /// <summary>The program can be wrong. What it holds for likely shows in what is ticked and what comes first, and the words are the same every time.</summary>
+    [Theory]
+    [InlineData(ExistingRelation.SameMod, 0, 1, 2)]
+    [InlineData(ExistingRelation.PatchedByThis, 2, 0, 1)]
+    [InlineData(ExistingRelation.OtherFileOfPage, 2, 1, 0)]
+    public void The_answers_say_what_they_do_and_not_which_one_to_take(ExistingRelation relation, int update, int patch, int add)
+    {
+        var model = new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0"), relation: relation);
+        Assert.Equal((update, patch, add), (model.UpdateRow, model.PatchRow, model.AddRow));
+        Assert.Equal((false, patch == 0, add == 0), (model.ReplaceExisting, model.AddAsPatch, model.AddAsNew));
+        Assert.Equal(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")).UpdateHint, model.UpdateHint);
+        foreach (var text in new[] { model.ExistingText, model.UpdateHint, model.PatchHint })
+            foreach (var word in new[] { "建议", "推荐", "只有", "才选", "才有用", "最好" }) Assert.DoesNotContain(word, text);
+        // Nothing moves under the pointer when another one is ticked.
+        model.ReplaceExisting = true;
+        Assert.Equal((update, patch, add), (model.UpdateRow, model.PatchRow, model.AddRow));
+    }
+
+    [Fact]
+    public void An_update_names_its_mod_and_another_one_can_be_picked()
+    {
+        var (first, second) = (Samples.Mod("Screens HD", "1.4"), Samples.Mod("Screens 4K", "1.3"));
+        var group = Samples.TwoVersions().Variants[0];
+        VariantGroup With(int picked) => group with { Options = [.. group.Options.Select((o, i) => o with { SelectedByDefault = i == picked })] };
+        var model = new ImportViewModel(Samples.TwoVersions() with { Variants = [With(0)] }, first, candidates: [first, second],
+            variantsFor: m => [With(m.Id == second.Id ? 1 : 0)], changedSettings: () => [], changedSettingsOf: m => m.Id == second.Id ? ["Screens/config.lua"] : []);
+        Assert.Equal(["Screens HD（版本 1.4）", "Screens 4K（版本 1.3）"], model.UpdateTargets.Select(t => t.Title));
+        Assert.Equal("更新“Screens HD（版本 1.4）”", model.UpdateTitle);
+        Assert.StartsWith("“Screens HD”会换成这次的文件", model.UpdateHint);
+
+        model.UpdateTarget = model.UpdateTargets[1];
+        Assert.Equal("更新“Screens 4K（版本 1.3）”", model.UpdateTitle);
+        Assert.Contains("config.lua", model.UpdateHint);
+        Assert.False(model.CanImport || model.UpdatesExisting);
+        // What was picked for that mod last time.
+        Assert.Equal([group.Options[1].Id], model.Groups[0].SelectedIds);
+        model.ReplaceExisting = true;
+        Assert.Equal((second.Id, "Screens 4K"), (model.BuildDecision().ReplaceModId!.Value, model.BuildDecision().Choices.Name));
+        // One mod is nothing to choose from.
+        Assert.False(new ImportViewModel(Samples.Simple(), first).HasUpdateChoice);
+    }
+
+    [Fact]
+    public void The_mods_a_patch_is_for_can_be_picked()
+    {
+        var model = new ImportViewModel(Samples.UpdatePack(), patchFor: Samples.UpdatePackIsFor());
+        Guid Id(string part) => model.PatchTargets.Single(t => t.Mod.Name.Contains(part)).Mod.Id;
+        var asFound = model.BuildDecision().Choices;
+        Assert.Equal((null, false), (asFound.PatchOf, asFound.PatchOfOnly));
+        Assert.Equal(new[] { Id("Char"), Id("VoiceJP") }.Order(), asFound.AlsoPatchOf.Order());
+
+        model.PatchTargets.Single(t => t.Mod.Name.Contains("VoiceJP")).IsPicked = false;
+        Assert.Equal("作为“AsteriaRedOne_Char_V10”的补丁导入", model.PatchTitle);
+        var picked = model.BuildDecision().Choices;
+        Assert.Equal((Id("Char"), 0, true), (picked.PatchOf!.Value, picked.AlsoPatchOf.Count, picked.PatchOfOnly));
+        // It stays as the player left it when something else is answered.
+        var voices = (SingleChoiceGroupViewModel)model.Groups[0];
+        voices.SelectedOption = voices.Options[0];
+        Assert.Equal([Id("Char")], model.PatchTargets.Where(t => t.IsPicked).Select(t => t.Mod.Id));
+
+        foreach (var target in model.PatchTargets) target.IsPicked = false;
+        Assert.False(model.CanImport);
+        Assert.Equal("请选这是哪个 Mod 的补丁。", model.BlockReason);
+        model.AddAsNew = true;
+        Assert.True(model.CanImport);
+        Assert.Equal((null, 0, false), (model.BuildDecision().Choices.PatchOf, model.BuildDecision().Choices.AlsoPatchOf.Count, model.BuildDecision().Choices.PatchOfOnly));
+    }
+
+    [Fact]
+    public void A_patch_whose_mod_was_not_found_can_be_given_one_from_the_library()
+    {
+        var (one, two) = (Samples.Mod("Alpha"), Samples.Mod("Bravo"));
+        Assert.False(new ImportViewModel(Samples.Simple(), library: [one, two]).HasImportKinds);
+        Assert.False(new ImportViewModel(Samples.Simple(), mayBePatch: true, library: []).HasImportKinds);
+        var model = new ImportViewModel(Samples.Simple(), mayBePatch: true, library: [two, one]);
+        // Offered, and not ticked: such names are more often mods of their own.
+        Assert.True(model is { HasImportKinds: true, AddAsNew: true, CanUpdate: false, HasPatchChoice: false, HasOtherMods: true, CanImport: true });
+        Assert.Equal(["Alpha", "Bravo"], model.OtherMods.Select(m => m.Mod.Name));
+        model.AddAsPatch = true;
+        Assert.Equal("请选这是哪个 Mod 的补丁。", model.BlockReason);
+        model.AddPatchTarget(model.OtherMods[1]);
+        Assert.Equal("作为“Bravo”的补丁导入", model.PatchTitle);
+        Assert.True(model.CanImport && model.HasPatchChoice);
+        Assert.Equal(["Alpha"], model.OtherMods.Select(m => m.Mod.Name));
+        var choices = model.BuildDecision().Choices;
+        Assert.Equal((true, two.Id, true), (choices.AsPatch, choices.PatchOf, choices.PatchOfOnly));
+    }
+
     [Fact]
     public void Another_file_of_the_same_page_does_not_replace_the_mod()
     {
@@ -364,11 +453,13 @@ public class ImportViewModelTests
     }
 
     [Fact]
-    public void A_patch_for_several_mods_offers_no_update_and_names_them()
+    public void A_patch_for_several_mods_names_them()
     {
         var model = new ImportViewModel(Samples.UpdatePack(), patchFor: Samples.UpdatePackIsFor());
         Assert.True(model.HasImportKinds);
         Assert.False(model.HasExisting);
+        // It may be a new version after all.
+        Assert.True(model.CanUpdate);
         Assert.True(model.AddAsPatch);
         Assert.True(model.BuildDecision().Choices.AsPatch);
         model.AddAsNew = true;
@@ -377,7 +468,7 @@ public class ImportViewModelTests
         // Nobody was asked.
         Assert.Null(new ImportViewModel(Samples.Simple()).BuildDecision().Choices.AsPatch);
         // The Japanese voices are chosen; the Chinese ones are neither named nor missed.
-        Assert.StartsWith("给“AsteriaRedOne_Char_V10”、“AsteriaRedOne_VoiceJP_V10”的补丁", model.PatchHint);
+        Assert.Equal("作为“AsteriaRedOne_Char_V10”、“AsteriaRedOne_VoiceJP_V10”的补丁导入", model.PatchTitle);
         Assert.DoesNotContain("没有启用", model.PatchHint);
 
         var changed = new List<string?>();
@@ -385,8 +476,8 @@ public class ImportViewModelTests
         var voices = (SingleChoiceGroupViewModel)model.Groups[0];
         voices.SelectedOption = voices.Options[0];
         Assert.Contains(nameof(model.PatchHint), changed);
-        Assert.StartsWith("给“AsteriaRedOne_Char_V10”、“AsteriaRedOne_VoiceCN_V10”的补丁", model.PatchHint);
-        Assert.Contains("现在“AsteriaRedOne_VoiceCN_V10”没有启用", model.PatchHint);
+        Assert.Equal("作为“AsteriaRedOne_Char_V10”、“AsteriaRedOne_VoiceCN_V10”的补丁导入", model.PatchTitle);
+        Assert.Contains("“AsteriaRedOne_VoiceCN_V10”现在没有启用", model.PatchHint);
         Assert.False(new ImportViewModel(Samples.Simple()).HasImportKinds);
     }
 
@@ -399,7 +490,7 @@ public class ImportViewModelTests
         pack = pack with { Variants = [group with { Options = [automatic, .. group.Options.Select(o => o with { SelectedByDefault = false })] }] };
         var model = new ImportViewModel(pack, patchFor: Samples.UpdatePackIsFor());
         Assert.Equal(4, model.InstallCount);
-        Assert.StartsWith("给“AsteriaRedOne_Char_V10”、“AsteriaRedOne_VoiceJP_V10”的补丁", model.PatchHint);
+        Assert.Equal("作为“AsteriaRedOne_Char_V10”、“AsteriaRedOne_VoiceJP_V10”的补丁导入", model.PatchTitle);
         Assert.DoesNotContain("没有启用", model.PatchHint);
         Assert.Equal(["g1.auto"], model.BuildDecision().Choices.SelectedOptions["g1"]);
     }

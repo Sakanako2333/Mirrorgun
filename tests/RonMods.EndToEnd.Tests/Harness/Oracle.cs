@@ -88,8 +88,8 @@ internal static class Oracle
                 return Has(installed, mark) || (!Has(installed, twin) && mark.Contains("Chat", StringComparison.Ordinal) && !Has(state.Mods.Select(r => r.Mod), mark) && Has(installed, mark.Replace("Chat", "", StringComparison.Ordinal)));
             }
             static bool IsPatch(ModPackage m) => m.Source.IsPatch ?? (m.Name.Contains("增量", StringComparison.Ordinal) || m.Name.Contains("Update Pack", StringComparison.Ordinal));
-            // Unpacking a patch over its mod leaves one pak of each name. These are the old ones.
-            var replaced = installed.Where(other => other != mod && IsPatch(other) && (!IsPatch(mod) || installed.IndexOf(other) > installed.IndexOf(mod)))
+            // Of a patch and its mod one pak of each name is left, the one with the higher priority. These are the others.
+            var replaced = installed.Where(other => other != mod && (IsPatch(other) || IsPatch(mod)) && installed.IndexOf(other) > installed.IndexOf(mod))
                 .SelectMany(later => later.InstallFiles).Where(f => f.Kind == FileKind.Pak).Select(f => Path.GetFileName(f.LibraryPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // Script folders are never mixed, so they are added as a whole below.
             foreach (var file in mod.InstallFiles.Where(f => f.Kind != FileKind.Ue4ssMod || Ue4ssPaths.ModFolder(f.Target!) is null))

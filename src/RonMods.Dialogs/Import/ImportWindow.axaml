@@ -29,12 +29,58 @@
         <!-- an update, a patch, or a mod of its own -->
         <StackPanel Spacing="4" IsVisible="{Binding HasImportKinds}">
           <TextBlock Text="{Binding ExistingText}" IsVisible="{Binding HasExisting}" TextWrapping="Wrap" LineHeight="22" Margin="0,0,0,4" />
-          <RadioButton Name="UpdateRadio" GroupName="existing" IsVisible="{Binding HasExisting}" IsChecked="{Binding ReplaceExisting}" Content="{l:Tr '更新现有的 Mod'}" />
-          <TextBlock Classes="caption" Margin="28,-4,0,4" IsVisible="{Binding HasExisting}" TextWrapping="Wrap" Text="{Binding UpdateHint}" />
-          <RadioButton Name="PatchRadio" GroupName="existing" IsChecked="{Binding AddAsPatch}" Content="{l:Tr '这是补丁包'}" />
-          <TextBlock Classes="caption" Margin="28,-4,0,4" TextWrapping="Wrap" Text="{Binding PatchHint}" />
-          <RadioButton Name="AddRadio" GroupName="existing" IsChecked="{Binding AddAsNew}" Content="{l:Tr '作为另一个 Mod 添加'}" />
-          <TextBlock Classes="caption" Margin="28,-4,0,0" TextWrapping="Wrap" Text="{l:Tr '现有的 Mod 不变，Mod 库里会多出一个 Mod。'}" />
+          <Grid RowDefinitions="Auto,Auto,Auto" KeyboardNavigation.TabNavigation="Local">
+            <StackPanel Grid.Row="{Binding UpdateRow}" Margin="0,0,0,8" IsVisible="{Binding CanUpdate}">
+              <RadioButton Name="UpdateRadio" GroupName="existing" TabIndex="{Binding UpdateRow}" IsChecked="{Binding ReplaceExisting}">
+                <TextBlock Text="{Binding UpdateTitle}" TextWrapping="Wrap" />
+              </RadioButton>
+              <TextBlock Classes="caption" Margin="28,0,0,0" TextWrapping="Wrap" Text="{Binding UpdateHint}" />
+              <Grid ColumnDefinitions="Auto,*" Margin="28,6,0,0" IsVisible="{Binding HasUpdateChoice}">
+                <TextBlock Text="{l:Tr '更新哪个 Mod'}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <ComboBox Name="UpdateTargetBox" Grid.Column="1" TabIndex="{Binding UpdateRow}" ItemsSource="{Binding UpdateTargets}" SelectedItem="{Binding UpdateTarget}"
+                          HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.Name="{l:Tr '更新哪个 Mod'}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="vm:UpdateTarget">
+                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </Grid>
+            </StackPanel>
+            <StackPanel Grid.Row="{Binding PatchRow}" Margin="0,0,0,8">
+              <RadioButton Name="PatchRadio" GroupName="existing" TabIndex="{Binding PatchRow}" IsChecked="{Binding AddAsPatch}">
+                <TextBlock Text="{Binding PatchTitle}" TextWrapping="Wrap" />
+              </RadioButton>
+              <TextBlock Classes="caption" Margin="28,0,0,0" TextWrapping="Wrap" Text="{Binding PatchHint}" />
+              <StackPanel Margin="28,6,0,0" IsVisible="{Binding HasPatchChoice}">
+                <TextBlock Text="{l:Tr '是哪些 Mod 的补丁，可以选多个'}" />
+                <ScrollViewer MaxHeight="136">
+                  <ItemsControl Name="PatchTargetList" ItemsSource="{Binding PatchTargets}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="vm:PatchTargetViewModel">
+                        <CheckBox IsChecked="{Binding IsPicked}">
+                          <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                        </CheckBox>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+              <ComboBox Name="OtherModBox" Margin="28,6,0,0" TabIndex="{Binding PatchRow}" IsVisible="{Binding HasOtherMods}" ItemsSource="{Binding OtherMods, Mode=OneWay}"
+                        PlaceholderText="{l:Tr '从 Mod 库里选别的 Mod'}" HorizontalAlignment="Stretch" MaxDropDownHeight="240" SelectionChanged="OnOtherModPicked"
+                        AutomationProperties.Name="{l:Tr '从 Mod 库里选别的 Mod'}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate DataType="vm:UpdateTarget">
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Row="{Binding AddRow}" Margin="0,0,0,8">
+              <RadioButton Name="AddRadio" GroupName="existing" TabIndex="{Binding AddRow}" IsChecked="{Binding AddAsNew}" Content="{l:Tr '作为另一个 Mod 添加'}" />
+              <TextBlock Classes="caption" Margin="28,0,0,0" TextWrapping="Wrap" Text="{l:Tr '现有的 Mod 不变，Mod 库里会多出一个 Mod。'}" />
+            </StackPanel>
+          </Grid>
         </StackPanel>
 
         <!-- name -->

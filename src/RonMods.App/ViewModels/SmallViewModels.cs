@@ -29,6 +29,8 @@ public enum NoticeAction { None, Environment, Preview, GameFiles, LostBackup, Do
 public sealed record UpdateBanner(string Key, string Title, string Notes, string Button, string Tip, ICommand Command)
 {
     public bool HasNotes => Notes.Length > 0;
+    /// <summary>The words without the marks of Markdown, for the one line there is.</summary>
+    public string Line { get; } = string.Join("  ", Reading.MarkdownText.Beginning(Notes).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 }
 
 /// <summary>Something the player can do about a notice.</summary>
@@ -53,6 +55,9 @@ public sealed partial class NoticeViewModel : ObservableObject
 
     public string Key { get; }
     public string Text { get; }
+    /// <summary>Markdown, below the text. Empty for nearly all.</summary>
+    public string Notes { get; internal init; } = string.Empty;
+    public bool HasNotes => Notes.Length > 0;
     /// <summary>Something is wrong, as opposed to something worth knowing.</summary>
     public bool Serious { get; }
     /// <summary>Opens the notices when it is new.</summary>

@@ -177,10 +177,10 @@ public sealed partial class MainViewModel
         LoadDismissed(state.Settings);
         _standingNotices.Clear();
         var wanted = new List<NoticeViewModel>();
-        void Add(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files = null, IReadOnlyList<HelperTool>? downloads = null)
+        void Add(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files = null, IReadOnlyList<HelperTool>? downloads = null, string notes = "")
         {
             if (IsDismissed(key) || wanted.Any(n => n.Key == key)) return;
-            wanted.Add(Notices.FirstOrDefault(n => n.Key == key && n.Text == text) ?? CreateNotice(key, text, serious, action, files, downloads));
+            wanted.Add(Notices.FirstOrDefault(n => n.Key == key && n.Text == text) ?? CreateNotice(key, text, serious, action, files, downloads, notes));
         }
 
         foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Blocking && f.Kind != EnvironmentFindingKind.GameFilesModified))
@@ -193,8 +193,8 @@ public sealed partial class MainViewModel
             Add($"env|{finding.Kind}|{string.Join('|', files)}", finding.Message, true, NoticeAction.GameFiles, files);
         }
         ShowUpdateBanner();
-        foreach (var (key, text, serious) in UpdateNotices())
-            Add(key, text, serious, NoticeAction.None);
+        foreach (var (key, text, serious, notes) in UpdateNotices())
+            Add(key, text, serious, NoticeAction.None, notes: notes);
         foreach (var (key, text, action, downloads) in ToolNotices(state))
             Add(key, text, false, action, downloads: downloads);
         if (NexusLinksWereTaken)
@@ -207,6 +207,9 @@ public sealed partial class MainViewModel
             // The message names the versions as well, but in the language of this run.
             Add(finding.Kind == EnvironmentFindingKind.GameUpdated ? $"env|{finding.Kind}|{state.Settings.LastDeployedBuildId}|{state.Game?.BuildId}" : $"env|{finding.Kind}|{finding.Message}",
                 finding.Message, false, NoticeAction.Environment);
+        // Gone as soon as the order is another one. The same patch below another mod is news.
+        foreach (var row in state.Mods.Where(r => r.CoveredByPatched.Count > 0))
+            Add($"patch-below|{row.Mod.Id}|{string.Join('|', row.CoveredByPatched)}", CoveredPatch(row), false, NoticeAction.None);
         // A changed pak that only a new import repairs is told at the mod (ModRow.Blocked).
         var lost = state.Preview.Drifted.Where(d => d is { FixedByApply: false, Kind: not DriftKind.Changed }).Select(d => d.Target.RelativePath.Replace('/', '\\')).ToList();
         if (lost.Count > 0)
@@ -256,10 +259,10 @@ public sealed partial class MainViewModel
         _ = SaveDismissedAsync();
     }
 
-    private NoticeViewModel CreateNotice(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files, IReadOnlyList<HelperTool>? downloads)
+    private NoticeViewModel CreateNotice(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files, IReadOnlyList<HelperTool>? downloads, string notes)
     {
         // Mods that do not work until something is downloaded are worth interrupting for, too.
-        var notice = new NoticeViewModel(key, text, serious, DismissNotice, files) { Urgent = serious || action == NoticeAction.Download };
+        var notice = new NoticeViewModel(key, text, serious, DismissNotice, files) { Notes = notes, Urgent = serious || action == NoticeAction.Download || key.StartsWith("patch-below|", StringComparison.Ordinal) };
         var showFiles = new NoticeLink(Tr("查看文件"), Tr("看看是哪些文件"), new RelayCommand(() => notice.ShowFiles = !notice.ShowFiles));
         notice.Links = action switch
         {

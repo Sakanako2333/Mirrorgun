@@ -16,6 +16,8 @@ public sealed partial class MainViewModel
 
     private bool _directionChosen;
     private bool _viewUnsaved, _savingView;
+    /// <summary>Null until the player changes it in this run.</summary>
+    private WindowSize? _windowSize;
 
     public bool LowestPriorityFirst => !HighestPriorityFirst;
     public string DirectionText => HighestPriorityFirst ? Tr("靠上的生效") : Tr("靠下的生效");
@@ -49,6 +51,12 @@ public sealed partial class MainViewModel
         _directionChosen = true;
         HighestPriorityFirst = highestFirst;
         return SaveViewAsync();
+    }
+
+    internal void KeepWindowSize(WindowSize size)
+    {
+        _windowSize = size;
+        _ = SaveViewAsync();
     }
 
     [RelayCommand(CanExecute = nameof(HasOwnWidths))]
@@ -86,8 +94,8 @@ public sealed partial class MainViewModel
             while (_viewUnsaved && !_exclusive && !_disposed)
             {
                 _viewUnsaved = false;
-                var (highestFirst, widths) = (HighestPriorityFirst, Columns.ToSettings());
-                await RunLightAsync(() => _manager.UpdateSettingsAsync(s => s with { HighestPriorityFirst = highestFirst, ColumnWidths = widths }), Tr("没有记住列表的显示方式"));
+                var (highestFirst, widths, size) = (HighestPriorityFirst, Columns.ToSettings(), _windowSize);
+                await RunLightAsync(() => _manager.UpdateSettingsAsync(s => s with { HighestPriorityFirst = highestFirst, ColumnWidths = widths, Window = size ?? s.Window }), Tr("没有记住列表的显示方式"));
             }
         }
         finally

@@ -56,7 +56,8 @@ public sealed partial class ImportViewModel : ObservableObject
 
     public ImportViewModel(IImportSession session)
         : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor,
-            session.Ronbank, session.CurrentBankLoader, session.ReShade, session.CurrentReShade, session.PatchVariants, () => session.ChangedSettings)
+            session.Ronbank, session.CurrentBankLoader, session.ReShade, session.CurrentReShade, session.PatchVariants, () => session.ChangedSettings,
+            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.MayBePatch, session.Library)
     {
     }
 
@@ -66,8 +67,12 @@ public sealed partial class ImportViewModel : ObservableObject
         ModPackage? currentLoader = null, bool canUseBundledLoader = false, Func<ModPackage?>? findExisting = null,
         ExistingRelation relation = ExistingRelation.SameMod, IReadOnlyDictionary<string, PatchedMod>? patchFor = null,
         RonbankCheck? ronbank = null, ModPackage? currentBankLoader = null, ReShadeCheck? reShade = null, ModPackage? currentReShade = null,
-        IReadOnlyList<VariantGroup>? patchVariants = null, Func<IReadOnlyList<string>>? changedSettings = null)
+        IReadOnlyList<VariantGroup>? patchVariants = null, Func<IReadOnlyList<string>>? changedSettings = null,
+        IReadOnlyList<ModPackage>? candidates = null, Func<ModPackage, IReadOnlyList<VariantGroup>>? variantsFor = null, Func<ModPackage, IReadOnlyList<string>>? changedSettingsOf = null,
+        bool mayBePatch = false, IReadOnlyList<ModPackage>? library = null)
     {
+        _variantsFor = variantsFor;
+        _changedSettingsOf = changedSettingsOf;
         _changedSettings = changedSettings;
         _analysis = analysis;
         _patchAnalysis = patchVariants is { Count: > 0 } ? analysis with { Variants = patchVariants } : analysis;
@@ -81,6 +86,12 @@ public sealed partial class ImportViewModel : ObservableObject
         _patchFor = patchFor ?? new Dictionary<string, PatchedMod>();
         _looksLikePatch = _patchFor.Count > 0 || (existingMod is not null && relation == ExistingRelation.PatchedByThis);
         _asPatch = _looksLikePatch && !_mustChoose;
+        var found = toolOnly ? [] : new[] { existingMod }.OfType<ModPackage>().Concat(candidates ?? []).Concat(_patchFor.Values.Select(p => p.Mod)).DistinctBy(m => m.Id).ToList();
+        UpdateTargets = [.. found.Select(m => new UpdateTarget(m))];
+        _updateTarget = UpdateTargets.FirstOrDefault();
+        PatchTargets = [.. found.Select(m => new PatchTargetViewModel(m, OnPatchTargetPicked))];
+        _library = toolOnly ? [] : [.. (library ?? []).OrderBy(m => m.Name, StringComparer.CurrentCulture)];
+        _mayBePatch = mayBePatch && _library.Count > 0;
 
         var files = new Dictionary<string, PlannedFile>(StringComparer.Ordinal);
         foreach (var file in analysis.Files) files.TryAdd(file.SourcePath, file);
@@ -304,47 +315,161 @@ public sealed partial class ImportViewModel : ObservableObject
 
     // ---- existing mod ----
 
+    /// <summary>One mod was recognised, and the window says so.</summary>
     public bool HasExisting => _existing is not null;
     /// <summary>What the files are: an update, a patch, or a mod of their own. Asked only when there is something in the library to compare with.</summary>
-    public bool HasImportKinds => HasExisting || (_looksLikePatch && IsNormal);
-    public string ExistingName => _existing?.Name ?? string.Empty;
+    public bool HasImportKinds => HasExisting || ((_looksLikePatch || _mayBePatch) && IsNormal);
+    public string ExistingName => _updateTarget?.Mod.Name ?? string.Empty;
     public string ExistingText => _existing is null ? string.Empty : _relation switch
     {
-        ExistingRelation.PatchedByThis => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次的文件像是它的补丁。"),
-        ExistingRelation.OtherFileOfPage => Trf($"Mod 库里的“{_existing.Name}”{ExistingVersion}和它来源相同，但文件对不上，看起来不是同一个 Mod。"),
+        ExistingRelation.PatchedByThis => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次有一部分文件和它同名。"),
+        ExistingRelation.OtherFileOfPage => Trf($"Mod 库里的“{_existing.Name}”{ExistingVersion}和这次的文件来自同一个页面，或者名字相同，但文件对不上。"),
         _ => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这个压缩包看起来是同一个 Mod。")
             + (_existingChanged ? Tr("这是刚刚才认出来的，和前面显示的不一样，请重新选一次。") : string.Empty),
     };
     private string ExistingVersion => string.IsNullOrWhiteSpace(_existing?.Version) ? string.Empty : Trf($"（版本 {_existing.Version}）");
 
-    /// <summary>Says which mods the patch is for, so that a wrong guess can be seen. Follows the answers: with the Japanese voices it is not for the Chinese ones.</summary>
-    public string PatchHint
+    // The three answers only say what they do. What the program holds for likely shows in the answer that is ticked and in the order, never in words
+    // such as "recommended": it can be wrong, and the player decides.
+
+    /// <summary>The likeliest answer is at the top. Fixed by what was found, so nothing moves when one is ticked.</summary>
+    private (int Update, int Patch, int Add) Order =>
+        _existing is not null && _relation == ExistingRelation.SameMod ? (0, 1, 2) : _looksLikePatch ? (2, 0, 1) : (2, 1, 0);
+    public int UpdateRow => Order.Update;
+    public int PatchRow => Order.Patch;
+    public int AddRow => Order.Add;
+
+    // ---- which mod an update replaces ----
+
+    private readonly Func<ModPackage, IReadOnlyList<VariantGroup>>? _variantsFor;
+    private readonly Func<ModPackage, IReadOnlyList<string>>? _changedSettingsOf;
+    private UpdateTarget? _updateTarget;
+
+    public IReadOnlyList<UpdateTarget> UpdateTargets { get; private set; }
+    public bool CanUpdate => _updateTarget is not null;
+    public bool HasUpdateChoice => UpdateTargets.Count > 1;
+
+    /// <summary>The likeliest one to start with. Picking another one is no answer to whether it is an update at all.</summary>
+    public UpdateTarget? UpdateTarget
     {
-        get
+        get => _updateTarget;
+        set
         {
-            static string Join(IEnumerable<string> names) => string.Join(Tr("、"), names.Select(n => Trf($"“{n}”")));
-            var mods = _patchFor.Where(p => IsIncluded(p.Key) && (p.Value.Enabled || !FollowsLanguage(p.Key))).Select(p => p.Value).DistinctBy(m => m.Mod.Id).OrderBy(m => m.Mod.Name, StringComparer.CurrentCulture).ToList();
-            var text = mods.Count > 0 ? Trf($"给{Join(mods.Select(m => m.Mod.Name))}的补丁。启用后游戏里同名的文件只留补丁的，停用补丁就换回原来的。")
-                : _existing is not null ? Trf($"给{Join([_existing.Name])}的补丁。启用后游戏里同名的文件只留补丁的，停用补丁就换回原来的。")
-                : Tr("现在选中的内容和 Mod 库里的 Mod 没有同名的文件。");
-            var off = mods.Where(m => !m.Enabled).ToList();
-            return off.Count == 0 ? text : Append(text, Trf($"要和原来的 Mod 一起启用才有用，现在{Join(off.Select(m => m.Mod.Name))}没有启用。"));
+            // The list says null while its items are exchanged.
+            if (value is null || value == _updateTarget) return;
+            _updateTarget = value;
+            // Every mod has its own answers from last time.
+            if (_variantsFor?.Invoke(value.Mod) is { } groups)
+                foreach (var group in groups) _plain.Groups.FirstOrDefault(g => g.Id == group.Id)?.StartWith(group.Options.Where(o => o.SelectedByDefault).Select(o => o.Id).ToHashSet());
+            OnPropertyChanged();
+            ShowTarget();
+            Recompute();
         }
     }
 
-    /// <summary>What an update does, beside its button. Says what is lost where it would be the wrong answer.</summary>
-    public string UpdateHint => WhatItDoes + (_changedSettings?.Invoke() is { Count: > 0 } changed
+    private void ShowTarget()
+    {
+        OnPropertyChanged(nameof(CanUpdate));
+        OnPropertyChanged(nameof(HasUpdateChoice));
+        OnPropertyChanged(nameof(ExistingName));
+        OnPropertyChanged(nameof(UpdateTitle));
+        OnPropertyChanged(nameof(UpdateHint));
+    }
+
+    public string UpdateTitle => _updateTarget is { } target ? Trf($"更新“{target.Title}”") : string.Empty;
+
+    /// <summary>What an update does, beside its button. The same words whatever was found.</summary>
+    public string UpdateHint => _updateTarget is not { } target ? string.Empty
+        : Trf($"“{target.Mod.Name}”会换成这次的文件，它原来的文件从 Mod 库删除，不能恢复。启用状态和加载顺序不变。")
+        + (ChangedSettings(target.Mod) is { Count: > 0 } changed
         ? "\n" + Trf($"更新后会换成作者新版的设置，你改过的会删掉：{string.Join(Tr("、"), changed.Take(MaxChangedSettings).Select(f => Format.KeptFolder(f).Replace('/', '\\')))}{(changed.Count > MaxChangedSettings ? Trf($" 等 {changed.Count} 个文件") : string.Empty)}。") : string.Empty);
 
     private const int MaxChangedSettings = 8;
     private readonly Func<IReadOnlyList<string>>? _changedSettings;
+    private IReadOnlyList<string>? ChangedSettings(ModPackage mod) => mod.Id == _existing?.Id ? _changedSettings?.Invoke() : _changedSettingsOf?.Invoke(mod);
 
-    private string WhatItDoes => _relation switch
+    // ---- which mods a patch is for ----
+
+    /// <summary>The player changed the ticks, so the patch is for these and no others.</summary>
+    private bool _pickedPatchTargets;
+
+    public IReadOnlyList<PatchTargetViewModel> PatchTargets { get; private set; }
+    public bool HasPatchChoice => PatchTargets.Count > 1 || (_pickedPatchTargets && PatchTargets.Count > 0);
+
+    private readonly bool _mayBePatch;
+    private readonly IReadOnlyList<ModPackage> _library;
+
+    /// <summary>The rest of the library, for a patch whose mod was not recognised.</summary>
+    public IReadOnlyList<UpdateTarget> OtherMods => [.. _library.Where(m => PatchTargets.All(t => t.Mod.Id != m.Id)).Select(m => new UpdateTarget(m))];
+    public bool HasOtherMods => _library.Count > PatchTargets.Count;
+
+    public void AddPatchTarget(UpdateTarget other)
     {
-        ExistingRelation.PatchedByThis => Tr("不建议。它会被换成这几个文件，补丁里没有的内容就没有了。"),
-        ExistingRelation.OtherFileOfPage => Tr("它会被这次的文件换掉。只有这是它的新版本时才选。"),
-        _ => Tr("用这次的文件替换它，启用状态和加载顺序保持不变。"),
-    };
+        if (PatchTargets.Any(t => t.Mod.Id == other.Mod.Id)) return;
+        var target = new PatchTargetViewModel(other.Mod, OnPatchTargetPicked);
+        PatchTargets = [.. PatchTargets, target];
+        OnPropertyChanged(nameof(PatchTargets));
+        OnPropertyChanged(nameof(OtherMods));
+        OnPropertyChanged(nameof(HasOtherMods));
+        target.IsPicked = true;
+    }
+
+    private void OnPatchTargetPicked(PatchTargetViewModel target)
+    {
+        _pickedPatchTargets = true;
+        OnPropertyChanged(nameof(HasPatchChoice));
+        Recompute();
+        ShowPatch();
+    }
+
+    private void ShowPatch()
+    {
+        OnPropertyChanged(nameof(PatchTitle));
+        OnPropertyChanged(nameof(PatchHint));
+    }
+
+    /// <summary>The files that a mod has as well, with that mod. With the Japanese voices the patch is not for the Chinese ones.</summary>
+    private List<KeyValuePair<string, PatchedMod>> SharedFiles() => [.. _patchFor.Where(p => IsIncluded(p.Key) && (p.Value.Enabled || !FollowsLanguage(p.Key)))];
+
+    private void FollowAnswers()
+    {
+        if (_pickedPatchTargets) return;
+        var shared = SharedFiles().Select(p => p.Value.Mod.Id).ToHashSet();
+        if (shared.Count == 0 && _patchFor.Count == 0 && _existing is not null) shared.Add(_existing.Id);
+        foreach (var target in PatchTargets) target.Follow(shared.Contains(target.Mod.Id));
+    }
+
+    private List<ModPackage> PatchedMods => [.. PatchTargets.Where(t => t.IsPicked).Select(t => t.Mod)];
+
+    public string PatchTitle => PatchedMods is { Count: > 0 } mods ? Trf($"作为{Names(mods)}的补丁导入") : Tr("作为补丁导入");
+
+    /// <summary>What it means for the mods it is for. How many files that concerns comes last.</summary>
+    public string PatchHint
+    {
+        get
+        {
+            var mods = PatchedMods;
+            if (mods.Count == 0) return NeedsPatchTarget ? Tr("还没有选是哪个 Mod 的补丁。") : Tr("现在选中的内容和 Mod 库里的 Mod 没有同名的文件。");
+            var text = Trf($"{Names(mods)}保留不变。和补丁一起启用时，两个都改到的内容用优先级高的，新导入的优先级最高；停用补丁就换回原来的。");
+            var shared = SharedFiles().Where(p => mods.Any(m => m.Id == p.Value.Mod.Id)).ToList();
+            var off = shared.Where(p => !p.Value.Enabled).Select(p => p.Value.Mod).DistinctBy(m => m.Id).ToList();
+            if (off.Count > 0) text = Append(text, Trf($"{Names(off)}现在没有启用。"));
+            return shared.Count == 0 ? text : Append(text, Trf($"同名的文件有 {shared.Count} 个。"));
+        }
+    }
+
+    /// <summary>What was found goes together with the other answers and may be nothing for now. Otherwise only the player can say.</summary>
+    private bool NeedsPatchTarget => PatchedMods.Count == 0 && (_pickedPatchTargets || _patchFor.Count == 0);
+
+    private static string Names(IEnumerable<ModPackage> mods) => string.Join(Tr("、"), mods.OrderBy(m => m.Name, StringComparer.CurrentCulture).Select(m => Trf($"“{m.Name}”")));
+
+    private ImportChoices WithPatchTargets(ImportChoices choices)
+    {
+        var mods = PatchedMods.Select(m => m.Id).ToList();
+        // The one the window is about stands for its whole page, as long as the player did not pick.
+        var first = _pickedPatchTargets ? mods.FirstOrDefault() : _existing is not null && mods.Contains(_existing.Id) ? _existing.Id : Guid.Empty;
+        return choices with { PatchOf = first == Guid.Empty ? null : first, AlsoPatchOf = [.. mods.Where(m => m != first)], PatchOfOnly = _pickedPatchTargets };
+    }
 
     private bool _existingChanged;
 
@@ -388,14 +513,14 @@ public sealed partial class ImportViewModel : ObservableObject
         }
     }
 
-    public bool UpdatesExisting => _existing is not null && ReplaceExisting;
+    public bool UpdatesExisting => _updateTarget is not null && ReplaceExisting;
 
     // ---- content ----
 
     public IReadOnlyList<NoticeViewModel> Issues { get; }
     public bool HasIssues => Issues.Count > 0;
     /// <summary>Also for the update of a patch that follows the voices, when the archive was recognised as that one only now.</summary>
-    private bool AsksAsPatch => AddAsPatch || (UpdatesExisting && _existing!.FollowsLanguage);
+    private bool AsksAsPatch => AddAsPatch || (UpdatesExisting && _updateTarget!.Mod.FollowsLanguage);
 
     /// <summary>Others for a patch, see <see cref="IImportSession.PatchVariants"/>.</summary>
     public IReadOnlyList<VariantGroupViewModel> Groups { get; private set; }
@@ -445,10 +570,25 @@ public sealed partial class ImportViewModel : ObservableObject
         _mustChoose = found is not null;
         ReplaceExisting = false;
         OnPropertyChanged(nameof(HasExisting));
-        OnPropertyChanged(nameof(ExistingName));
         OnPropertyChanged(nameof(ExistingText));
-        OnPropertyChanged(nameof(UpdateHint));
-        OnPropertyChanged(nameof(PatchHint));
+        if (found is not null)
+        {
+            var target = new UpdateTarget(found);
+            UpdateTargets = [target, .. UpdateTargets.Where(t => t.Mod.Id != found.Id)];
+            _updateTarget = target;
+            PatchTargets = [.. UpdateTargets.Select(t => PatchTargets.FirstOrDefault(p => p.Mod.Id == t.Mod.Id) ?? new PatchTargetViewModel(t.Mod, OnPatchTargetPicked))];
+            _pickedPatchTargets = false;
+            OnPropertyChanged(nameof(UpdateTargets));
+            // The list on screen has kept the old one, and may have said so.
+            _updateTarget = target;
+            OnPropertyChanged(nameof(UpdateTarget));
+            OnPropertyChanged(nameof(PatchTargets));
+            OnPropertyChanged(nameof(HasPatchChoice));
+        }
+        ShowTarget();
+        OnPropertyChanged(nameof(UpdateRow));
+        OnPropertyChanged(nameof(PatchRow));
+        OnPropertyChanged(nameof(AddRow));
         ShowChoice();
         return false;
     }
@@ -482,8 +622,9 @@ public sealed partial class ImportViewModel : ObservableObject
                 _ => choices with { UseBundledLoader = true },
             }, null);
         }
-        var name = UpdatesExisting ? _existing!.Name : Name.Trim();
-        return new ImportDecision(Answers(name) with { TrustGameDll = InstallsDll && Trust, UseBundledLoader = CanUseBundledLoader && UseBundledLoader, AsPatch = UpdatesExisting ? null : AddAsPatch ? true : _looksLikePatch ? false : null, PatchOf = AddAsPatch ? _existing?.Id : null }, UpdatesExisting ? _existing!.Id : null);
+        var name = UpdatesExisting ? _updateTarget!.Mod.Name : Name.Trim();
+        var answers = AddAsPatch ? WithPatchTargets(Answers(name)) : Answers(name);
+        return new ImportDecision(answers with { TrustGameDll = InstallsDll && Trust, UseBundledLoader = CanUseBundledLoader && UseBundledLoader, AsPatch = UpdatesExisting ? null : AddAsPatch ? true : _looksLikePatch ? false : null }, UpdatesExisting ? _updateTarget!.Mod.Id : null);
     }
 
     private ImportChoices Answers(string name) => new(name,
@@ -600,6 +741,8 @@ public sealed partial class ImportViewModel : ObservableObject
             OnPropertyChanged(nameof(Groups));
         }
         foreach (var question in VoiceQuestions) question.IsApplicable = question.SourcePaths.Any(IsIncluded);
+        FollowAnswers();
+        OnPropertyChanged(nameof(PatchTitle));
 
         var installed = _analysis.Files.Where(WillInstall).ToList();
         InstallCount = installed.Count;
@@ -627,6 +770,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (IsNothingInstallable) return Tr("这个压缩包里没有可以安装的内容。");
         if (IsBlocked) return Tr("有问题需要先解决，原因见上面标着“无法导入”的说明。");
         if (_mustChoose) return Trf($"请选择更新“{ExistingName}”，还是作为补丁包或另一个 Mod 添加。");
+        if (AddAsPatch && NeedsPatchTarget) return Tr("请选这是哪个 Mod 的补丁。");
         if (IsNameEditable && string.IsNullOrWhiteSpace(Name)) return Tr("请填写名称。");
         foreach (var group in Groups)
             if (group.IsMissing) return Trf($"请先在“{group.Title}”里选一项。");

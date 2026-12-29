@@ -83,8 +83,7 @@ public sealed partial class MainViewModel
     /// <summary>One question for all of it: download, close, open again.</summary>
     private async Task OfferDownloadAsync(IProgramUpdates updates, ProgramRelease found)
     {
-        var notes = found.Notes.Length > 0 ? "\n\n" + found.Notes : "";
-        if (!await _shell.ConfirmAsync(Trf($"有新版 {found.Version}"), Trf($"更新到 {found.Version}？\n会从 GitHub 下载并核对，然后关闭程序，换上新版再打开。Mod 和设置都不变。{notes}"), Tr("更新"), destructive: false)) return;
+        if (!await _shell.ConfirmWithNotesAsync(Trf($"有新版 {found.Version}"), Trf($"更新到 {found.Version}？\n会从 GitHub 下载并核对，然后关闭程序，换上新版再打开。Mod 和设置都不变。"), found.Notes, Tr("更新"))) return;
         if (await RunBusyAsync(Trf($"正在下载 Mirrorgun {found.Version}…"), Tr("没有更新成功"), cancellable: true, (progress, ct) => updates.DownloadAsync(progress, ct))) Restart();
     }
 
@@ -102,8 +101,7 @@ public sealed partial class MainViewModel
 
     private async Task OfferRestartAsync(ProgramRelease found)
     {
-        var notes = found.Notes.Length > 0 ? "\n\n" + found.Notes : "";
-        if (await _shell.ConfirmAsync(Trf($"新版 {found.Version} 已经准备好"), Trf($"重启后就会换上，Mod 和设置都不变。现在不重启也可以，以后点主窗口上方的“重启并更新”再换。{notes}"), Tr("现在重启"), destructive: false)) Restart();
+        if (await _shell.ConfirmWithNotesAsync(Trf($"新版 {found.Version} 已经准备好"), Tr("重启后就会换上，Mod 和设置都不变。现在不重启也可以，以后点主窗口上方的“重启并更新”再换。"), found.Notes, Tr("现在重启"))) Restart();
     }
 
     /// <summary>Not while something runs: closing the window would ask and cancel it.</summary>
@@ -140,13 +138,13 @@ public sealed partial class MainViewModel
         return true;
     }
 
-    private IEnumerable<(string Key, string Text, bool Serious)> UpdateNotices()
+    private IEnumerable<(string Key, string Text, bool Serious, string Notes)> UpdateNotices()
     {
         if (Updates is not { } updates) yield break;
         if (updates.TakenBack is { } failed)
-            yield return ($"update-failed|{failed}", Trf($"新版 {failed} 没能正常打开，已经换回 {updates.CurrentVersion}。Mod 和设置都没有变，以后不再提示这个版本。想再试一次，可以点“更多 → 检查程序更新”。"), true);
+            yield return ($"update-failed|{failed}", Trf($"新版 {failed} 没能正常打开，已经换回 {updates.CurrentVersion}。Mod 和设置都没有变，以后不再提示这个版本。想再试一次，可以点“更多 → 检查程序更新”。"), true, string.Empty);
         if (updates.JustInstalled is { } now)
-            yield return ($"updated|{now.Version}", now.Notes.Length > 0 ? Trf($"已经更新到 {now.Version}：{now.Notes}") : Trf($"已经更新到 {now.Version}。"), false);
+            yield return ($"updated|{now.Version}", Trf($"已经更新到 {now.Version}。"), false, now.Notes);
     }
 
     // ---- the library beside the program ---------------------------------------------------------------------

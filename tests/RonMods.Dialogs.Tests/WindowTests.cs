@@ -29,6 +29,11 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         public IReadOnlyList<string> SourcePaths => [];
         public PackageAnalysis Analysis => analysis;
         public ModPackage? ExistingMod { get; set; } = existing;
+        public ExistingRelation Relation { get; init; }
+        public IReadOnlyList<ModPackage> Others { get; init; } = [];
+        public bool MayBePatch { get; init; }
+        public IReadOnlyList<ModPackage> Library { get; init; } = [];
+        public IReadOnlyList<ModPackage> UpdateCandidates => [.. new[] { ExistingMod }.OfType<ModPackage>(), .. Others];
         public IReadOnlyList<VariantGroup> PatchVariants { get; init; } = [];
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -93,6 +98,62 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
             await Press(window, PhysicalKey.Enter);
         });
         Assert.Equal(updates ? existing.Id : null, decision!.ReplaceModId);
+    }
+
+    [Theory]
+    [InlineData(ExistingRelation.SameMod, "UpdateRadio", "PatchRadio", "AddRadio")]
+    [InlineData(ExistingRelation.PatchedByThis, "PatchRadio", "AddRadio", "UpdateRadio")]
+    [InlineData(ExistingRelation.OtherFileOfPage, "AddRadio", "PatchRadio", "UpdateRadio")]
+    public async Task Import_the_likeliest_answer_is_at_the_top(ExistingRelation relation, params string[] order)
+    {
+        await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")) { Relation = relation }), async window =>
+        {
+            Assert.Equal(order, order.OrderBy(n => Named<RadioButton>(window, n).TranslatePoint(default, window)!.Value.Y));
+            Assert.Equal([0, 1, 2], order.Select(n => Named<RadioButton>(window, n).TabIndex));
+            await Press(window, PhysicalKey.Escape);
+        });
+    }
+
+    /// <summary>With the controls on screen: the mod to update, and the ticks of the mods a patch is for.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Import_the_mod_it_is_about_can_be_changed(bool update)
+    {
+        var (one, two) = (Samples.Mod("Screens HD", "1.4"), Samples.Mod("Screens 4K", "1.3"));
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple(), one) { Others = [two] }), async window =>
+        {
+            var box = Named<ComboBox>(window, "UpdateTargetBox");
+            Assert.Equal((2, one.Id), (box.ItemCount, ((UpdateTarget)box.SelectedItem!).Mod.Id));
+            box.SelectedIndex = 1;
+            await Gallery.Settle();
+            // That alone is no answer.
+            Assert.False(Named<Button>(window, "ImportButton").IsEffectivelyEnabled);
+            Assert.Contains("Screens 4K", window.GetVisualDescendants().OfType<TextBlock>().First(t => t.FindAncestorOfType<RadioButton>()?.Name == "UpdateRadio").Text);
+            if (!update)
+                foreach (var tick in Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>().ToList()) tick.IsChecked = !tick.IsChecked;
+            Named<RadioButton>(window, update ? "UpdateRadio" : "PatchRadio").IsChecked = true;
+            await Gallery.Settle();
+            await Press(window, PhysicalKey.Enter);
+        });
+        Assert.Equal(update ? two.Id : null, decision!.ReplaceModId);
+        if (!update) Assert.Equal((two.Id, 0, true), (decision.Choices.PatchOf!.Value, decision.Choices.AlsoPatchOf.Count, decision.Choices.PatchOfOnly));
+    }
+
+    [Fact]
+    public async Task Import_a_mod_from_the_library_goes_from_the_box_into_the_list()
+    {
+        var mod = Samples.Mod("Bravo");
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple()) { MayBePatch = true, Library = [Samples.Mod("Alpha"), mod] }), async window =>
+        {
+            var box = Named<ComboBox>(window, "OtherModBox");
+            box.SelectedIndex = 1;
+            await Gallery.Settle();
+            Assert.Equal((-1, 1), (box.SelectedIndex, box.ItemCount));
+            Assert.True(Assert.Single(Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>()).IsChecked);
+            Named<RadioButton>(window, "PatchRadio").IsChecked = true;
+            await Gallery.Settle();
+            await Press(window, PhysicalKey.Enter);
+        });
+        Assert.Equal((true, mod.Id), (decision!.Choices.AsPatch, decision.Choices.PatchOf));
     }
 
     /// <summary>The list on screen is exchanged with the answer. A list that goes away must not take the pick along.</summary>

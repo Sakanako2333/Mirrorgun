@@ -12,13 +12,17 @@ namespace RonMods.Manager;
 internal sealed class Rivals(Func<(ModPackage Mod, ModFile File), (ModPackage Mod, ModFile File), bool> sameContent)
 {
     /// <param name="Items">Targets in the game: files, or script folders as a whole.</param>
-    public sealed record Clash(ModPackage Loser, ModPackage Winner, IReadOnlyList<InstallTarget> Items);
+    public sealed record Clash(ModPackage Loser, ModPackage Winner, IReadOnlyList<InstallTarget> Items)
+    {
+        /// <summary>The loser is a patch for the winner.</summary>
+        public bool PatchLost { get; init; }
+    }
 
     /// <summary>What one mod has in one place: a file, or everything in a script folder by the path below it.</summary>
     private sealed record Claim(InstallTarget Place, bool IsFolder, IReadOnlyDictionary<string, ModFile> Files);
 
     /// <param name="inOrder">Mods in load order that nothing else keeps out of the game.</param>
-    /// <param name="patches">Gets the pairs of a mod and its patch that share such files. Both are installed, with the patch's files.</param>
+    /// <param name="patches">Gets the pairs of a mod and its patch that share such files. Both are installed, with the files of the higher priority.</param>
     public List<Clash> Find(IReadOnlyList<ModPackage> inOrder, List<Clash>? patches = null)
     {
         var clashes = new List<Clash>();
@@ -32,7 +36,7 @@ internal sealed class Rivals(Func<(ModPackage Mod, ModFile File), (ModPackage Mo
                          .GroupBy(c => c.Mod.Id).Select(g => (g.First().Mod, (IReadOnlyList<InstallTarget>)[.. g.Select(c => c.Place)])))
             {
                 if (ImportMatch.IsClearlyPatchOf(winner, mod)) patches?.Add(new Clash(mod, winner, items));
-                else if (ImportMatch.IsClearlyPatchOf(mod, winner)) patches?.Add(new Clash(winner, mod, items));
+                else if (ImportMatch.IsClearlyPatchOf(mod, winner)) patches?.Add(new Clash(mod, winner, items) { PatchLost = true });
                 else lost.Add(new Clash(mod, winner, items));
             }
             clashes.AddRange(lost);

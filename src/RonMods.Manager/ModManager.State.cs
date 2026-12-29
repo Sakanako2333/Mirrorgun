@@ -263,6 +263,7 @@ public sealed partial class ModManager
         var overrides = new Dictionary<Guid, List<ConflictParticipant>>();
         var patchedBy = new Dictionary<Guid, List<ConflictParticipant>>();
         var patches = new Dictionary<Guid, List<ConflictParticipant>>();
+        var coveredByPatched = new Dictionary<Guid, List<ConflictParticipant>>();
         foreach (var conflict in conflicts.Conflicts)
         {
             if (conflict.Participants.Count < 2) continue;
@@ -272,6 +273,8 @@ public sealed partial class ModManager
                 if (loser.ModId is not null && loser.ModId == winner.ModId) continue;
                 var isPatch = conflict.Kind == ConflictKind.Patch;
                 if (loser.ModId is { } loserId) Add(isPatch ? patchedBy : overriddenBy, loserId, winner);
+                if (conflict.Kind is ConflictKind.SameAsset or ConflictKind.SameTarget && !conflict.DecidedByFileName && loser.ModId is { } patch && winner.ModId is { } mod
+                    && byId.TryGetValue(patch, out var patching) && byId.TryGetValue(mod, out var patched) && (conflict.PatchLost || ImportMatch.IsPatchOf(patching, patched))) Add(coveredByPatched, patch, winner);
                 if (winner.ModId is { } winnerId) Add(isPatch ? patches : overrides, winnerId, loser);
             }
         }
@@ -295,7 +298,7 @@ public sealed partial class ModManager
             var block = wanted?.Blocks.GetValueOrDefault(id);
             return new ModRow(mod, enabled, index + 1, block is null && IsApplied(mod, enabled), Names(overriddenBy, id), Names(overrides, id)) 
             {
-                Blocked = block, PatchedBy = Names(patchedBy, id), Patches = Names(patches, id), Languages = wanted?.Plan.Languages.GetValueOrDefault(id),
+                Blocked = block, PatchedBy = Names(patchedBy, id), Patches = Names(patches, id), CoveredByPatched = Names(coveredByPatched, id), Languages = wanted?.Plan.Languages.GetValueOrDefault(id),
             };
         }).ToList();
     }

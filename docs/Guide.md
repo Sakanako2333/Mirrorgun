@@ -136,13 +136,16 @@ When a later version recognises more files, it adds them from the mod library by
 
 ## Updates and patches
 
-When an archive looks like a mod in your library, the import window asks what it is. The program does not choose for you, and you cannot import before you do:
+When what you import has to do with a mod in your library, the import window asks what it is. If it looks like the same mod, the program does not choose for you, and you cannot import before you do. If it looks like a patch or like another mod, that answer is already chosen. The likeliest answer is at the top, and you can change it:
 
-- Update the existing mod: a new version of it. The old files are replaced.
-- This is a patch: the author published only some of the files, to be used together with the original mod. The window says which mods the patch is for. The original stays as it is and has to stay enabled. The patch gets its own line.
-  While the patch is enabled, only its version of files with the same name is in the game, just as if you had unpacked it over the old files. Disable it to get the old files back. If the program did not see that it is a patch and you choose this, it is treated as one all the same.
-  Mods that look for duplicate files, such as FaceDirector, therefore start normally. It does not matter where the patch is in the list.
+- Update a mod: its old files are deleted from the mod library and cannot be restored. The window names the mod; when several are possible, you can pick another one from the list.
+- Import as a patch for a mod: the original stays as it is and has to stay enabled. The patch gets its own line. The window names the mods the patch is for. You can change them and pick any number, and if a mod was not recognised you can pick it from the library.
+  A patch follows the priority like every other mod: what both change is taken from the one with the higher priority. A patch that was just imported has the highest, so it works; disabling it brings the old files back.
+  If the patch later has a lower priority than its mod, its content is covered. The program tells you and does not change the order itself. If you import a new voice pack after the patch, for example, move the patch up again.
+  When a patch and its mod have a pak of the same name, only the one with the higher priority is in the game. Mods that look for duplicate files, such as FaceDirector, therefore start normally.
 - Add as another mod: the two are not related, for example another file from the same Nexus page.
+
+In 1.3.5 and earlier, a patch with files of the same names as its mod's worked wherever it was in the list. The first time you open the program after updating from such a version, it gives those patches a higher priority than their mods and tells you which ones. It does this only once.
 
 A newly imported mod has the highest priority. After the import, the bottom line and the notices tell you which enabled mods it overrides.
 
@@ -150,7 +153,7 @@ If an archive contains several languages (such as VoiceCN and VoiceJP), only one
 Patches are different: every language is kept in the mod library, and the game gets the one that matches the voice pack you have enabled. Switch from the Chinese to the Japanese voice pack and the patch follows, without importing it again. To fix one language, pick it during the import.
 A pak whose name ends in “_P (1).pak”, because the browser downloaded it twice, goes into the game without the number. With it, the pak would lose every conflict.
 Patches imported with 0.5.0 contain only the language chosen then. Drop the patch in again and choose “Update”; from then on it switches by itself.
-When you later update to a new full version, disable the old patch. Otherwise it would cover the new version with old files. The program reminds you during the import.
+When you later update to a new full version, the old patch stays enabled with the same priority. If that is higher, it covers the new version with old files; disable it then. The program reminds you during the import.
 
 ## Mods with several configurations
 
@@ -183,7 +186,7 @@ Some things cannot be used together: when two mods have a script folder, DLL, ga
 Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
 
 Click “Lower one wins” next to the search box and choose “Sort automatically…”: the program finds the enabled mods that change the same files and lists them in pairs, so that you can choose which one wins. In each pair one is already selected, so that as little as possible is covered:
-- A patch covers the original mod.
+- A patch covers the original mod. Sorting other mods does not put a patch below its mod either.
 - A small mod covers a big one. The other way round you might not see the small one at all.
 - A mod that shares files with several others goes below them, so only that one is covered.
 - When both are about equal, it stays as it is. Choose the one you like.

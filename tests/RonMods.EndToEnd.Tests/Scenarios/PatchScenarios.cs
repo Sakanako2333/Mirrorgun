@@ -296,6 +296,10 @@ public sealed class PatchScenarios
         voiceJp ??= await DropAsync(world, japanese);
         await world.DisableAsync(voice);
         await world.EnableAsync(voiceJp);
+        // Imported after the patch, the voices have the higher priority. That is told, and the player puts the patch above them.
+        if (!japaneseWasThere) Assert.Equal([voiceJp.Name], world.Row(patch).CoveredByPatched);
+        await world.OrderLastAsync(patch);
+        Assert.Empty(world.Row(patch).CoveredByPatched);
         await world.ApplyAsync();
         AssertFaceDirectorStarts(world);
         Assert.Equal(["ja"], world.Row(patch).Languages);
@@ -416,6 +420,7 @@ public sealed class PatchScenarios
         var mJp = await DropAsync(world, jp);
         await world.DisableAsync(mCn);
         await world.EnableAsync(mJp);
+        await world.OrderLastAsync(patch);
         await ApplyAndLook("ja");
 
         // Off and on, with files of the patch in the game.
@@ -467,17 +472,57 @@ public sealed class PatchScenarios
         }
     }
 
-    [Fact(DisplayName = "坏了的话：补丁排在原 mod 上面时，同一个分包又有两份，或补丁悄悄不生效")]
-    public async Task Patch_above_its_mod()
+    [Fact(DisplayName = "坏了的话：补丁的优先级低于原 mod 时，同一个分包又有两份，或者没有按顺序来、也没有提醒")]
+    public async Task Patch_below_its_mod()
     {
         await using var world = await World.CreateAsync();
         var (looks, voice, patch, full, update) = await AsReportedAsync(world);
         await world.OrderLastAsync(looks, voice);
         await world.ApplyAsync();
         AssertFaceDirectorStarts(world);
+        AssertLoads(world, [.. Chinese(update), .. full.SelectMany(a => a.Entries)]);
+        Assert.Equal(new[] { looks.Name, voice.Name }.Order(), world.Row(patch).CoveredByPatched.Order());
+        Assert.Empty(world.Row(patch).Patches);
+        await world.RestartAppAsync();
+        // The order is the player's: it stays, also after a new start.
+        Assert.False(world.State.Preview.NeedsApply);
+        Assert.Equal(2, world.Row(patch).CoveredByPatched.Count);
+
+        // Sorting by itself knows what to do, and leaves it alone afterwards.
+        var proposal = RonMods.Manager.OrderAdvisor.Propose(world.State, []);
+        Assert.Equal(patch.Id, proposal.Order[^1]);
+        Assert.All(proposal.Pairs.Where(p => p.Winner == patch.Id), p => Assert.Equal(OrderReason.Patch, p.Reason));
+        await world.OrderLastAsync(patch);
+        await world.ApplyAsync();
         AssertLoads(world, [.. full.SelectMany(a => a.Entries), .. Chinese(update)]);
-        Assert.Empty(world.Row(patch).OverriddenBy);
-        Assert.Equal(2, world.Row(patch).Patches.Count);
+        Assert.Empty(world.Row(patch).CoveredByPatched);
+        Assert.Equal(world.State.ActiveProfile.Order, RonMods.Manager.OrderAdvisor.Propose(world.State, []).Order);
+    }
+
+    /// <summary>1.3.5 used the patch wherever it was. Who comes from there keeps what they had, once.</summary>
+    [Fact(DisplayName = "坏了的话：从旧版升级后，排在原 mod 下面的补丁突然不生效了；或者以后每次打开都改我排的顺序")]
+    public async Task Patches_below_their_mods_are_moved_once_after_an_old_version()
+    {
+        await using var world = await World.CreateAsync();
+        var (looks, voice, patch, _, _) = await AsReportedAsync(world);
+        await world.OrderLastAsync(looks, voice);
+        var own = await DropAsync(world, new ModArchive("Own Name Patch.zip", "own", "", [new Pack("own", 9).Pak("pakchunk99-Own_P.pak", ModArchiveCatalog.RootMount, ["ReadyOrNot/Content/Own.uasset"], 900)]));
+        await world.EnableAsync(own);
+        var before = world.State.ActiveProfile.Order;
+        var settings = Directory.GetFiles(world.Sandbox.DataRoot, "settings.json*", SearchOption.AllDirectories);
+        Assert.NotEmpty(settings);
+        await world.CloseAppAsync();
+        foreach (var file in settings) File.WriteAllText(file, File.ReadAllText(file).Replace("\"patchesFollowOrder\": true,", "", StringComparison.Ordinal));
+        await world.StartAppAsync();
+        Assert.Equal([.. before.Where(id => id != patch.Id && id != own.Id), patch.Id, own.Id], world.State.ActiveProfile.Order);
+        Assert.Contains(world.State.Notices, n => n.Contains(patch.Name, StringComparison.Ordinal) && n.Contains("只调整这一次", StringComparison.Ordinal) && !n.Contains(own.Name, StringComparison.Ordinal));
+        Assert.Empty(world.Row(patch).CoveredByPatched);
+
+        await world.OrderLastAsync(looks, voice);
+        var mine = world.State.ActiveProfile.Order;
+        await world.RestartAppAsync();
+        Assert.Equal(mine, world.State.ActiveProfile.Order);
+        Assert.DoesNotContain(world.State.Notices, n => n.Contains("只调整这一次", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "坏了的话：补丁把不相关 mod 的同名文件也拿掉了")]

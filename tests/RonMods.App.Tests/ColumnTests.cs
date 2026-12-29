@@ -105,7 +105,9 @@ public class ColumnTests
         var layout = new ColumnLayout();
         layout.Load(new Dictionary<string, double> { ["name"] = 480, ["type"] = 160, ["size"] = 120, ["status"] = 150 });
         var start = layout.Measure(list);
-        layout.Drag(column, by, start, list);
+        // As the mouse does it: pixel by pixel.
+        var exact = start;
+        for (var i = 0; i < Math.Abs(by); i++) exact = layout.Drag(column, Math.Sign(by), exact, list);
         var now = layout.Measure(list);
         Assert.Equal(list, now.Sum());
         // The line is where the mouse is.
@@ -115,33 +117,72 @@ public class ColumnTests
         foreach (var side in new[] { all.Where(c => c <= column).ToList(), all.Where(c => c > column).ToList() })
         {
             var scale = side.Sum(c => At(now, c)) / side.Sum(c => At(start, c));
-            Assert.All(side, c => Assert.Equal(At(start, c) * scale, At(now, c), 2.0));
+            Assert.All(side, c => Assert.Equal(At(start, c) * scale, At(now, c), 1.01));
         }
-        layout.Drag(column, 0, start, list);
-        Assert.Equal(start, layout.Measure(list));
     }
 
     [Fact]
-    public void A_column_at_its_smallest_leaves_the_rest_to_the_others_and_nothing_gets_stuck()
+    public void A_column_at_its_smallest_leaves_the_rest_to_the_others_and_dragging_back_goes_by_the_new_proportions()
     {
         const double list = 900;
+        ListColumn[] left = [ListColumn.Name, ListColumn.Type, ListColumn.Size], right = [ListColumn.Status, ListColumn.Hint];
         var layout = new ColumnLayout();
         var start = layout.Measure(list);
-        for (var by = -900.0; by <= 900; by += 37)
+        var exact = start;
+        void Go(int pixels)
         {
-            layout.Drag(ListColumn.Size, by, start, list);
-            var now = layout.Measure(list);
-            Assert.Equal(list, now.Sum());
-            Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(now, c) >= ColumnLayout.MinOf(c), $"{by} {c}: {At(now, c)}"));
+            for (var i = 0; i < Math.Abs(pixels); i++)
+            {
+                exact = layout.Drag(ListColumn.Size, Math.Sign(pixels), exact, list);
+                var now = layout.Measure(list);
+                Assert.Equal(list, now.Sum());
+                Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(now, c) >= ColumnLayout.MinOf(c), $"{c}: {At(now, c)}"));
+            }
         }
-        // As far as it goes, on both ends.
-        layout.Drag(ListColumn.Size, -5000, start, list);
-        Assert.All(new[] { ListColumn.Name, ListColumn.Type, ListColumn.Size }, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
-        layout.Drag(ListColumn.Size, 5000, start, list);
-        Assert.All(new[] { ListColumn.Status, ListColumn.Hint }, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
-        layout.Drag(ListColumn.Size, 0, start, list);
-        Assert.Equal(start, layout.Measure(list));
+        // The size stops first; the name and the type go on giving way.
+        Go(-60);
+        var squeezed = layout.Measure(list);
+        Assert.Equal(ColumnLayout.MinOf(ListColumn.Size), At(squeezed, ListColumn.Size));
+        Assert.True(At(squeezed, ListColumn.Name) < At(start, ListColumn.Name) && At(squeezed, ListColumn.Type) < At(start, ListColumn.Type));
+
+        // As far as it goes, then back to where the line was.
+        Go(-1000);
+        Assert.All(left, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
+        var back = (int)Math.Round(left.Sum(c => At(start, c)) - left.Sum(ColumnLayout.MinOf));
+        Go(back);
+        var after = layout.Measure(list);
+        Assert.Equal(left.Sum(c => At(start, c)), left.Sum(c => At(after, c)));
+        var scale = left.Sum(c => At(start, c)) / left.Sum(ColumnLayout.MinOf);
+        Assert.All(left, c => Assert.Equal(ColumnLayout.MinOf(c) * scale, At(after, c), 1.01));
+        Assert.NotEqual(At(start, ListColumn.Name), At(after, ListColumn.Name));
+
+        Go(1000);
+        Assert.All(right, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
     }
+
+    [Fact]
+    public Task The_line_waits_for_the_mouse_after_it_was_pulled_too_far() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync();
+        var splitter = Splitter(window, ListColumn.Name);
+        var from = Middle(window, splitter);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from.WithX(from.X - 2000));
+        await Headless.Settle();
+        var end = Middle(window, splitter).X;
+        Assert.True(end < from.X);
+        window.MouseMove(from.WithX(end - 50));
+        await Headless.Settle();
+        Assert.Equal(end, Middle(window, splitter).X, 0.6);
+        window.MouseMove(from.WithX(end + 30));
+        await Headless.Settle();
+        Assert.Equal(end + 30, Middle(window, splitter).X, 1.1);
+        window.MouseUp(from.WithX(end + 30), MouseButton.Left);
+        await Headless.Settle();
+        Assert.Equal(1, Saves(manager));
+        AssertAligned(window);
+        window.Close();
+    });
 
     /// <summary>The detail panel opens and closes, the window changes: the list is laid out for the room it has.</summary>
     [Fact]

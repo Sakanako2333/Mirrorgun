@@ -21,11 +21,10 @@ public sealed class ColumnSplitter : Border
     private const double KeyStep = 8;
 
     private IPointer? _pointer;
-    private double _startX;
-    private double[] _start = [];
-    /// <summary>The key that is held down, and how often it was counted: also one drag.</summary>
-    private Key? _key;
-    private int _keySteps;
+    /// <summary>From the line to where it was taken hold of.</summary>
+    private double _hold;
+    /// <summary>The widths in the course of a drag, or while a key is held down, not rounded; null = none is going on.</summary>
+    private double[]? _widths;
 
     public ColumnSplitter()
     {
@@ -50,8 +49,8 @@ public sealed class ColumnSplitter : Border
             return;
         }
         _pointer = e.Pointer;
-        _startX = e.GetPosition(line).X;
-        _start = columns.Measure(line.Bounds.Width);
+        _widths = columns.Measure(line.Bounds.Width);
+        _hold = e.GetPosition(line).X - Edge(_widths);
         e.Pointer.Capture(this);
         PseudoClasses.Set(":dragging", true);
     }
@@ -69,7 +68,17 @@ public sealed class ColumnSplitter : Border
         base.OnPointerMoved(e);
         if (_pointer is null || !ReferenceEquals(e.Pointer, _pointer) || Line is not { Columns: { } columns } line) return;
         // Measured in the header, not in this control, which moves along.
-        columns.Drag(Column, e.GetPosition(line).X - _startX, _start, line.Bounds.Width);
+        Move(columns, line, widths => e.GetPosition(line).X - _hold - Edge(widths));
+    }
+
+    /// <summary>Where the line stands.</summary>
+    private double Edge(double[] widths) => widths.Take((int)Column + 1).Sum();
+
+    private void Move(ColumnLayout columns, ColumnsPanel line, Func<double[], double> by)
+    {
+        // The list itself may have changed in the meantime.
+        if (_widths is null || Math.Abs(_widths.Sum() - line.Bounds.Width) > 0.5) _widths = columns.Measure(line.Bounds.Width);
+        _widths = columns.Drag(Column, by(_widths), _widths, line.Bounds.Width);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -90,6 +99,7 @@ public sealed class ColumnSplitter : Border
     {
         if (_pointer is not { } pointer) return;
         _pointer = null;
+        _widths = null;
         PseudoClasses.Set(":dragging", false);
         if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
         Line?.Columns?.Settle();
@@ -100,24 +110,24 @@ public sealed class ColumnSplitter : Border
         base.OnKeyDown(e);
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) || Line is not { Columns: { } columns } line) return;
         e.Handled = true;
-        if (_key != e.Key) (_key, _keySteps, _start) = (e.Key, 0, columns.Measure(line.Bounds.Width));
-        _keySteps++;
-        columns.Drag(Column, (e.Key == Key.Left ? -KeyStep : KeyStep) * _keySteps, _start, line.Bounds.Width);
+        // During a drag the mouse decides.
+        if (_pointer is null) Move(columns, line, _ => e.Key == Key.Left ? -KeyStep : KeyStep);
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (e.Key is not (Key.Left or Key.Right)) return;
-        _key = null;
+        if (_pointer is not null || e.Key is not (Key.Left or Key.Right)) return;
+        _widths = null;
         Line?.Columns?.Settle();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
-        _key = null;
-        if (_pointer is null) Line?.Columns?.Settle();
+        if (_pointer is not null) return;
+        _widths = null;
+        Line?.Columns?.Settle();
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);

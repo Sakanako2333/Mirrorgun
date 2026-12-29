@@ -120,45 +120,59 @@ public sealed class ColumnLayout
     }
 
     /// <summary>
-    /// Moves the separator to the right of a column. All columns before it share the room they get or lose in the proportions they had, and so do
-    /// all behind it; one that is at its smallest leaves its part to the others of its side. Counted from where the drag began, so
-    /// dragging back gives everything back.
+    /// Moves the separator to the right of a column. All columns before it share the room they get or lose in the proportions they have now, and so
+    /// do all behind it; one that is at its smallest leaves its part to the others of its side. A drag is many small moves, each from
+    /// the widths the last one led to: after a column was stopped at its smallest, dragging back goes by the new proportions.
     /// </summary>
-    /// <param name="start">The widths when the drag began.</param>
-    public void Drag(ListColumn column, double by, IReadOnlyList<double> start, double available)
+    /// <param name="from">The widths now: <see cref="Measure"/> when the drag begins, then what the last move returned.</param>
+    /// <returns>
+    /// The widths before they were rounded to whole pixels. Going on from rounded ones would give a move of one pixel to a single column,
+    /// and the proportions would be lost.
+    /// </returns>
+    public double[] Drag(ListColumn column, double by, double[] from, double available)
     {
-        if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(by)) return;
+        if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(by)) return from;
         var shown = Resizable.Append(ListColumn.Hint).Where(c => IsShown(c, available)).ToList();
         var (before, behind) = (shown.Where(c => c <= column).ToList(), shown.Where(c => c > column).ToList());
-        double Spare(List<ListColumn> side) => side.Sum(c => Math.Max(0, start[(int)c] - MinOf(c)));
-        by = Math.Clamp(Math.Round(by), -Math.Floor(Spare(before)), Math.Floor(Spare(behind)));
-        double[] widths = [.. start];
-        Share(before, before.Sum(c => start[(int)c]) + by, start, widths);
-        Share(behind, behind.Sum(c => start[(int)c]) - by, start, widths);
-        Take(widths, available);
+        double Spare(List<ListColumn> side) => side.Sum(c => Math.Max(0, from[(int)c] - MinOf(c)));
+        by = Math.Clamp(by, -Spare(before), Spare(behind));
+        double[] exact = [.. from];
+        Share(before, before.Sum(c => from[(int)c]) + by, exact);
+        Share(behind, behind.Sum(c => from[(int)c]) - by, exact);
+        // The separators are rounded, not the widths, so that each of them only ever moves the way the mouse does.
+        double[] whole = [.. exact];
+        var (edge, last) = (0.0, 0.0);
+        for (var i = 0; i < whole.Length - 1; i++)
+        {
+            edge += exact[i];
+            var at = Math.Floor(edge + 0.5 + 1e-6);
+            (whole[i], last) = (at - last, at);
+        }
+        whole[^1] = edge + exact[^1] - last;
+        Take(whole, available);
+        return exact;
     }
 
-    /// <summary>Divides the room among the columns in the proportions of <paramref name="start"/>, but gives none less than its smallest width.</summary>
-    private static void Share(List<ListColumn> side, double room, IReadOnlyList<double> start, double[] widths)
+    /// <summary>Divides the room among the columns in the proportions of their widths, but gives none less than its smallest width.</summary>
+    private static void Share(List<ListColumn> side, double room, double[] widths)
     {
         var open = side.ToList();
         // Every round fixes the ones that would be too small, which changes what is left for the others.
-        while (true)
+        while (open.Count > 0)
         {
-            var scale = room / open.Sum(c => start[(int)c]);
-            var small = open.Where(c => start[(int)c] * scale < MinOf(c)).ToList();
-            if (small.Count == 0 || small.Count == open.Count) break;
+            var scale = room / open.Sum(c => widths[(int)c]);
+            var small = open.Where(c => widths[(int)c] * scale < MinOf(c)).ToList();
+            if (small.Count == 0)
+            {
+                foreach (var column in open) widths[(int)column] *= scale;
+                return;
+            }
             foreach (var column in small)
             {
-                widths[(int)column] = MinOf(column);
-                room -= MinOf(column);
+                room -= widths[(int)column] = MinOf(column);
                 open.Remove(column);
             }
         }
-        // Whole pixels, and what rounding leaves over goes to the widest, where nobody sees it.
-        var (total, wanted) = (open.Sum(c => start[(int)c]), room);
-        foreach (var column in open) room -= widths[(int)column] = Math.Max(MinOf(column), Math.Round(wanted * start[(int)column] / total));
-        widths[(int)open.MaxBy(c => widths[(int)c])] += room;
     }
 
     /// <summary>

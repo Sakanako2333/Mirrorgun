@@ -29,7 +29,7 @@ public static class NexusPages
             && uri.Host.ToLowerInvariant() is "www.nexusmods.com" or "nexusmods.com";
     }
 
-    /// <summary>The only pages this program ever opens.</summary>
+    /// <summary>The only pages this program opens by itself. For links in the guides of authors see <see cref="MainViewModel.OpenLinkCommand"/>.</summary>
     public static bool MayOpen(Uri page) =>
         page is { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0 }
         && (page.Host == Host || page.AbsoluteUri is Contracts.Ue4ssPaths.DownloadPage or Contracts.RonbankPaths.DownloadPage or Contracts.ReShadePaths.DownloadPage or ProjectPages.Releases);

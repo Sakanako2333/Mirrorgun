@@ -178,7 +178,16 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private bool _canFetchAgain;
     /// <summary>What the author wrote, the one to show first at the front.</summary>
     [ObservableProperty] private IReadOnlyList<DocumentViewModel> _documents = [];
-    [ObservableProperty] private DocumentViewModel? _selectedDocument;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedText), nameof(PlainText), nameof(IsFormatted))]
+    private DocumentViewModel? _selectedDocument;
+    /// <summary>Markdown as it was written, with its marks.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedText), nameof(PlainText), nameof(IsFormatted))]
+    private bool _showDocumentSource;
+    public bool IsFormatted => SelectedDocument is { IsMarkdown: true } && !ShowDocumentSource;
+    public string FormattedText => IsFormatted ? SelectedDocument!.Text : string.Empty;
+    public string PlainText => IsFormatted ? string.Empty : SelectedDocument?.Text ?? string.Empty;
     [ObservableProperty] private bool _hasDocuments;
     [ObservableProperty] private bool _hasSeveralDocuments;
     /// <summary>How many of them the list marks as not or not completely shown; empty when the list is not there or marks none.</summary>

@@ -2,7 +2,25 @@
 
 Manages mods for the Steam version of Ready or Not. A mirrorgun is the tool the game gives you for looking under doors. This is an unofficial tool and is not connected with VOID Interactive or Nexus Mods.
 
-## Getting started
+## Quick start
+
+1. **Extract** the whole archive to a permanent folder such as `D:\Mirrorgun`. Do not open the program inside the archive.
+2. **Open** `Mirrorgun.exe`. It finds the game by itself; if not, choose the `Ready Or Not` folder of the game when it asks.
+3. **Import**: drag the archive of a mod into the window, without extracting it, and click “Import”.
+4. **Tick**: a tick in the box before its name means that you want to use the mod. A mod you have just imported usually has one.
+5. **Apply**: click “Apply” at the bottom right. Only now is the mod put into the game. When its status is “Applied”, it is done. “Launch game” at the top right applies first and then starts the game.
+
+To stop using a mod, clear its tick and click “Apply” again.
+
+Where people get stuck:
+
+- **Nothing changes in the game**: see whether the status of the mod is “Applied”. “To enable” means that you have not clicked “Apply” yet.
+- **UE4SS, ronbank or ReShade is missing**: some mods need them to run. Click the download button in the notice.
+- **A mod is not installed**: click it, and the right side says why and what to do.
+- **Mods seem to be gone from the list**: when the strip above the list says “Showing … of …”, click “Show all”.
+- **It still does not work**: click the “Health” icon at the bottom left. It looks for the reason.
+
+## More about the first steps
 
 1. Extract the archive to a permanent folder such as `D:\Mirrorgun` and double-click `Mirrorgun.exe` there. There is nothing to install. Your mods are kept in the `Library` folder next to it, so choose a drive with enough space. Every mod is kept twice, once in the library and once in the game, so that a damaged or changed file in the game can be brought back. For safety and stability, the former “Save space” option was removed in 1.3.0.
    The program is not digitally signed, so Windows may show a warning.
@@ -150,7 +168,7 @@ After an update of the mod, every profile goes on with its configuration. If the
 
 ## Reading what the author wrote
 
-The guides in an archive (txt and md files) are kept in the library with the mod. Select the mod: “From the author” on the right shows the first lines, and “Read it all” opens the whole text. The button beside the name does the same and works for every mod: the details fill the window until you press Esc.
+The guides in an archive (txt and md files) are kept in the library with the mod. Files in Markdown (md) are shown with their layout, and “Source” shows them as they were written. Pictures on the web are not downloaded, only their description is shown. A link shows its whole address first and opens in your browser when you agree. Select the mod: “From the author” on the right shows the first lines, and “Read it all” opens the whole text. The button beside the name does the same and works for every mod: the details fill the window until you press Esc.
 When there are several, an English one is shown first (a Chinese one when the program is in Chinese), otherwise whatever is there. Pick another one from the list.
 - They are only there to be read and change nothing about what is installed. Every file in a script folder is installed as before, and texts for the script itself, such as `settings.txt`, are not taken for a guide.
 - Licences and the manuals that come with UE4SS and shaders are not listed. PDF is not supported.

@@ -100,6 +100,8 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
     public Task<bool> OpenPageAsync(Uri page) => NexusPages.MayOpen(page) ? pages.OpenAsync(page) : Task.FromResult(false);
 
     public Task<bool> OpenTextAsync(string file) => pages.OpenTextAsync(file);
+
+    public Task<bool> OpenLinkAsync(Uri page) => Reading.MarkdownText.PageOf(page.AbsoluteUri) is null ? Task.FromResult(false) : pages.OpenAsync(page);
 }
 
 /// <summary>The player's default browser, and Notepad.</summary>

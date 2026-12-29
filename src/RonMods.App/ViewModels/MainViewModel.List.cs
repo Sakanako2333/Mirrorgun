@@ -31,7 +31,6 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _orderHint = string.Empty;
     /// <summary>What narrows the list down at the moment, and how much of it is left.</summary>
     [ObservableProperty] private string _shownText = string.Empty;
-    [ObservableProperty] private string _shownNote = string.Empty;
     [ObservableProperty] private string _filterButtonTip = string.Empty;
 
     [ObservableProperty] private int _selectedCount;
@@ -335,7 +334,6 @@ public sealed partial class MainViewModel
             ? Trf($"正在只看 {Texts.Count(Rows.Count)} / {Texts.Count(_allRows.Count)} 个：{string.Join(" + ", parts)}")
             : Trf($"正在按标签筛选（{Texts.Count(Rows.Count)} / {Texts.Count(_allRows.Count)} 个）");
         ListSync.Apply(ShownTags, Tags.Where(t => t.IsSelected).ToList());
-        ShownNote = ShowUnreachable ? OrderHint : Tr("其他 Mod 都还在，只是没有显示。显示全部后才能调整顺序。");
     }
 
     // ---- selection ------------------------------------------------------------------------------------------

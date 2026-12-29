@@ -60,6 +60,9 @@ public interface IShell
     /// <summary>Opens a text file of the library in Notepad; false when that did not work.</summary>
     Task<bool> OpenTextAsync(string file) => Task.FromResult(false);
 
+    /// <summary>Any page of the web, after the player has seen its address and agreed.</summary>
+    Task<bool> OpenLinkAsync(Uri page) => Task.FromResult(false);
+
     /// <summary>Shows the folder with the log files in the file manager; false when that did not work.</summary>
     Task<bool> OpenLogFolderAsync() => Task.FromResult(false);
 }

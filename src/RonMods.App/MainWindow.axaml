@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
-        xmlns:vm="using:RonMods.App.ViewModels" xmlns:a="using:RonMods.App"
+        xmlns:vm="using:RonMods.App.ViewModels" xmlns:a="using:RonMods.App" xmlns:r="using:RonMods.App.Reading"
         x:Class="RonMods.App.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="{l:Tr 'Mirrorgun：Ready or Not Mod 管理器'}"
@@ -463,7 +463,7 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </Grid>
-                <TextBlock Classes="caption" Text="{Binding ShownNote}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="caption" Text="{Binding OrderHint}" IsVisible="{Binding ShowUnreachable}" TextTrimming="CharacterEllipsis" />
               </StackPanel>
               <Button Grid.Column="1" Name="LeaveFilterButton" Classes="small" Command="{Binding ShowAllCommand}" Margin="12,0,0,0" VerticalAlignment="Center" ToolTip.Tip="{l:Tr '清掉分组、标签、筛选和搜索，回到全部 Mod'}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -938,11 +938,13 @@
               <!-- Only when the panel fills the window -->
               <Border Name="DocumentReader" Grid.Column="1" Grid.RowSpan="2" IsVisible="False" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0">
                 <Grid RowDefinitions="Auto,Auto,*" DataContext="{Binding Detail}" x:DataType="vm:DetailViewModel">
-                  <Grid ColumnDefinitions="Auto,*" Margin="24,14,24,10" MinHeight="34">
+                  <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,14,24,10" MinHeight="34">
                     <TextBlock Classes="label" Text="{l:Tr '作者的说明'}" VerticalAlignment="Center" Margin="0,0,16,0" />
                     <ComboBox Grid.Column="1" Name="ReaderDocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
                               IsVisible="{Binding HasSeveralDocuments}" MinWidth="260" MaxWidth="520" HorizontalAlignment="Left" MaxDropDownHeight="420" AutomationProperties.Name="{l:Tr '选择要看的说明'}" />
                     <TextBlock Grid.Column="1" Classes="muted" Text="{Binding SelectedDocument.Title, FallbackValue=''}" IsVisible="{Binding !HasSeveralDocuments}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <ToggleButton Grid.Column="2" Name="SourceButton" Classes="link small" Content="{l:Tr '看原文'}" IsChecked="{Binding ShowDocumentSource}" IsVisible="{Binding SelectedDocument.IsMarkdown, FallbackValue=False}"
+                                  VerticalAlignment="Center" Margin="12,0,0,0" ToolTip.Tip="{l:Tr '显示没有排版的原文，可以整篇选中复制'}" />
                   </Grid>
                   <!-- Above the text: at its end nobody would find it -->
                   <StackPanel Grid.Row="1" Spacing="8" Margin="24,0,24,12" IsVisible="{Binding SelectedDocument.IsCut, FallbackValue=False}">
@@ -951,7 +953,11 @@
                             Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenDocumentCommand}" />
                   </StackPanel>
                   <ScrollViewer Grid.Row="2" Name="DocumentScroll" HorizontalScrollBarVisibility="Disabled">
-                    <SelectableTextBlock Name="DocumentText" Text="{Binding SelectedDocument.Text, FallbackValue=''}" TextWrapping="Wrap" LineHeight="22" MaxWidth="860" HorizontalAlignment="Left" Margin="24,0,24,24" />
+                    <Panel Margin="24,0,24,24">
+                      <SelectableTextBlock Name="DocumentText" Text="{Binding PlainText, FallbackValue=''}" IsVisible="{Binding !IsFormatted}" TextWrapping="Wrap" LineHeight="22" MaxWidth="860" HorizontalAlignment="Left" />
+                      <r:MarkdownView Name="FormattedDocument" Text="{Binding FormattedText, FallbackValue=''}" IsVisible="{Binding IsFormatted, FallbackValue=False}" MaxWidth="860" HorizontalAlignment="Left"
+                                      LinkCommand="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenLinkCommand}" />
+                    </Panel>
                   </ScrollViewer>
                 </Grid>
               </Border>

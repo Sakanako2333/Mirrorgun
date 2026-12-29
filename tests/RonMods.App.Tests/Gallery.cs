@@ -65,6 +65,19 @@ internal static class Gallery
         yield return new("document-cut-side-1000", Small, Both, instant, w => Cut(w, 1, false));
         yield return new("document-cut-large-1000", Small, Light, instant, w => Cut(w, 2, false));
         yield return new("document-cut-full-1440", Large, Both, instant, w => Cut(w, 1, true));
+        async Task Laid(MainWindow w, string text, double down = 0)
+        {
+            await Read(w, "Forest House");
+            w.Model.Detail!.Documents = DocumentViewModel.Of([new Contracts.ModDocument("README.md", text, "en")]);
+            w.Model.Detail.HasSeveralDocuments = false;
+            w.Model.Detail.SelectedDocument = w.Model.Detail.Documents[0];
+            await Headless.Settle();
+            w.Find<ScrollViewer>("DocumentScroll")!.Offset = new Vector(0, down);
+            await Headless.Settle();
+        }
+        yield return new("markdown-1440", Large, Both, instant, w => Laid(w, MarkdownTests.Guide));
+        yield return new("markdown-1000", Small, Both, instant, w => Laid(w, MarkdownTests.Guide));
+        yield return new("markdown-end-1000", Small, Light, instant, w => Laid(w, MarkdownTests.Guide, 420));
         yield return new("document-full-one-1000", Small, Light, instant, w => Read(w, "自由视角"));
         yield return new("document-incomplete-1000", Small, Both, instant, w => Select(w, "HK416D"), Adjust: s => s with { Mods = [.. s.Mods.Select(m => m.Mod.Name.Contains("HK416D") ? m with { MayBeIncomplete = true } : m)] });
         yield return new("document-full-none-1440", Large, Dark, instant, w => Read(w, "LSPD SWAT"));

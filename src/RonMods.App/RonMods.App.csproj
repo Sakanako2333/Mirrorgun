@@ -13,6 +13,7 @@
     <InternalsVisibleTo Include="RonMods.App.Tests" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Markdig" />
     <ProjectReference Include="../RonMods.Ui/RonMods.Ui.csproj" />
     <ProjectReference Include="../RonMods.Dialogs/RonMods.Dialogs.csproj" />
     <ProjectReference Include="../RonMods.Game/RonMods.Game.csproj" />

@@ -12,6 +12,8 @@ public sealed record DocumentViewModel(string Title, string Path, string Text, s
     /// <summary>What of it is not shown here, and why; empty when all of it is. The button to open the file stands beside this.</summary>
     public string Missing { get; init; } = string.Empty;
     public bool IsCut => Missing.Length > 0;
+    /// <summary>Has marks for headings, lists and the like, see <see cref="Reading.MarkdownView"/>.</summary>
+    public bool IsMarkdown => Text.Length > 0 && Reading.MarkdownText.IsMarkdown(Path);
     public bool HasText => Text.Length > 0 || Preview.Length > 0;
 
     public static IReadOnlyList<DocumentViewModel> Of(IReadOnlyList<ModDocument> documents)
@@ -25,7 +27,7 @@ public sealed record DocumentViewModel(string Title, string Path, string Text, s
             var name = d.Path[common..];
             var title = documents.Count > 1 && d.Language is { } language ? Trf($"{name}（{ModLanguage.DisplayName(language)}）") : name;
             if (documents.Count > 1) title += d.Limit != DocumentLimit.None ? Tr("（没有显示）") : d.Shortened ? Tr("（没有显示完）") : string.Empty;
-            return new DocumentViewModel(title, d.Path, d.Shortened ? d.Text + Tr("\n\n（太长了，后面的没有显示。）") : d.Text, Beginning(d.Text))
+            return new DocumentViewModel(title, d.Path, d.Shortened ? d.Text + Tr("\n\n（太长了，后面的没有显示。）") : d.Text, Beginning(Reading.MarkdownText.IsMarkdown(d.Path) ? Reading.MarkdownText.Beginning(d.Text) : d.Text))
             {
                 Missing = d.Limit switch
                 {

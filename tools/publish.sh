@@ -15,8 +15,10 @@ dotnet publish src/RonMods.App -c Release -r win-x64 --self-contained --artifact
   -p:DebugType=none -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans -p:NexusTesting=$testing -o "$work/out"
 mkdir -p "$out"
 cp "$work/out/Mirrorgun.exe" "$out/$exe"
-[ -f docs/使用说明.md ] && cp docs/使用说明.md "$out/使用说明.txt"
-[ -f docs/Guide.md ] && cp docs/Guide.md "$out/Guide.txt"
+if command -v python3 >/dev/null 2>&1; then
+  python3 tools/plain-text.py docs/使用说明.md "$out/使用说明.txt"
+  python3 tools/plain-text.py docs/Guide.md "$out/Guide.txt"
+fi
 file "$out/$exe" 2>/dev/null || true
 ls -l "$out"
 (cd "$out" && shasum -a 256 $exe | tee $exe.sha256)

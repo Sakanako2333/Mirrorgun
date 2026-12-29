@@ -7,20 +7,13 @@ using RonMods.Contracts;
 
 namespace RonMods.App;
 
-// Who gets the width of the window. The list always comes first: while a mod is looked at in a narrow window, the side bar
-// steps back to a bar of icons, whose menus hold the same lists.
+// The list and the panel beside it. The side bar has only icons, whose menus hold the filters, groups and tags.
 public sealed partial class MainWindow
 {
-    private const double RailBelow = 1160;
-    private const double RailWidth = 52;
-    // The entries at the bottom are longer words in English.
-    private static double SidebarWidth => Language.IsEnglish ? 236 : 212;
-
     private void InitializeLayout()
     {
         _model.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(MainViewModel.ShowDetail) or nameof(MainViewModel.ShowWorkspace)) ArrangeForWidth();
             if (e.PropertyName is nameof(MainViewModel.IsDetailFull)) ArrangeDetail();
             if (e.PropertyName is nameof(MainViewModel.Detail)) FollowDetail();
         };
@@ -44,22 +37,12 @@ public sealed partial class MainWindow
     {
         var width = ClientSize.Width;
         DetailPanel.Width = Math.Clamp(Math.Round(width * 0.27), 290, 400);
-        var rail = width < RailBelow && _model.ShowDetail && _model.ShowWorkspace;
-        Sidebar.Width = rail ? RailWidth : SidebarWidth;
-        if (rail == RailButtons.IsVisible) return;
-
-        Sidebar.Classes.Set("rail", rail);
-        RailButtons.IsVisible = rail;
-        SidebarLists.IsVisible = !rail;
-        // One box that moves, not two that would have to agree.
-        var (from, to) = rail ? (SidebarProfile, ToolbarProfile) : (ToolbarProfile, SidebarProfile);
-        from.Child = null;
-        to.Child = ProfilePanel;
-        ToolbarProfile.IsVisible = rail;
-        SidebarProfile.IsVisible = !rail;
-        if (rail) return;
-        foreach (var button in new[] { FilterRailButton, GroupsButton, TagsButton }) button.Flyout?.Hide();
+        // In a small window the search box needs the room.
+        ProfilePanel.Width = width < 1160 ? 172 : 212;
     }
+
+    // One filter at a time, so a click on one is the end of it. With the arrow keys the list stays open.
+    private void OnFilterTapped(object? sender, TappedEventArgs e) => FilterRailButton.Flyout?.Hide();
 
     /// <summary>
     /// The panel fills the window or stands beside the list. It is one panel that moves, so what is typed or opened in it stays.

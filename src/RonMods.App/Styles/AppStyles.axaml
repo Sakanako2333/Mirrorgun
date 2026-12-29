@@ -207,31 +207,36 @@
     <Setter Property="Width" Value="36" />
     <Setter Property="Height" Value="36" />
   </Style>
-  <Style Selector="Button.icon.rail Path.icon, Border.rail Button.icon.foot Path.icon">
+  <Style Selector="Button.icon.rail Path.icon, Button.icon.foot Path.icon">
     <Setter Property="Width" Value="18" />
     <Setter Property="Height" Value="18" />
   </Style>
-  <Style Selector="Button.icon.rail.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
-  <Style Selector="Button.icon.rail.active Path.icon"><Setter Property="Fill" Value="{DynamicResource AccentBrush}" /></Style>
   <Style Selector="StackPanel.foot">
-    <Setter Property="Orientation" Value="Horizontal" />
     <Setter Property="Margin" Value="8,4,8,8" />
-  </Style>
-  <Style Selector="Button.icon.foot">
-    <Setter Property="Padding" Value="8,6" />
-    <Setter Property="FontSize" Value="13" />
-  </Style>
-  <Style Selector="Border.rail StackPanel.foot">
-    <Setter Property="Orientation" Value="Vertical" />
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="Spacing" Value="6" />
   </Style>
-  <Style Selector="Border.rail Button.icon.foot">
+  <!-- Icons without a word: their names come up beside them after a second. -->
+  <Style Selector="Button.icon.rail, Button.icon.foot">
+    <Setter Property="ToolTip.ShowDelay" Value="1000" />
+    <Setter Property="ToolTip.Placement" Value="Right" />
+    <Setter Property="ToolTip.VerticalOffset" Value="0" />
+    <Setter Property="ToolTip.HorizontalOffset" Value="4" />
+  </Style>
+  <Style Selector="Button.icon.foot">
     <Setter Property="Width" Value="36" />
     <Setter Property="Height" Value="36" />
   </Style>
-  <Style Selector="Border.rail Button.icon.foot TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
-  <Style Selector="Border.rail StackPanel#RailButtons"><Setter Property="Margin" Value="0,12,0,0" /></Style>
+
+  <!-- ===== the strip above the list that says which part of it is shown ===== -->
+  <Style Selector="Border.shown">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
+    <Setter Property="Padding" Value="12,6,8,6" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
 
   <!-- ===== the button that says how many notices there are ===== -->
   <Style Selector="ToggleButton.notices">
@@ -366,6 +371,10 @@
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.icon:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
+  <!-- Something narrows the list down. Has to stand after Button.icon and Path.icon.strong, which would win otherwise. -->
+  <Style Selector="Button.icon.rail.active"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /></Style>
+  <Style Selector="Button.icon.rail.active:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /></Style>
+  <Style Selector="Button.icon.rail.active Path.icon"><Setter Property="Fill" Value="{DynamicResource OnAccentBrush}" /></Style>
 
   <!-- Button that reads like a link inside a sentence or a notice. -->
   <Style Selector="Button.link, ToggleButton.link">

@@ -176,13 +176,13 @@ Drag the lines between the column headers to change the widths. Double-click a l
 
 ## Groups
 
-Select some mods (click with Ctrl or Shift held down), right-click and add them to a group, or press the plus sign next to “Group” on the left. All groups are listed on the left of the window: the box switches the whole group, the name shows only its mods, and “…”, which appears under the mouse, renames, exports or dissolves it. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves.
+Select some mods (click with Ctrl or Shift held down), right-click and add them to a group, or click the “Groups” icon on the left and then the plus sign. The left side is a bar of icons; rest the mouse on one for a second to see what it is. All groups are under the “Groups” icon: the box switches the whole group, the name shows only its mods (a strip above the list says so; “Show all” there leaves it), and “…”, which appears under the mouse, renames, exports or dissolves it. A group can be switched on and off as a whole, and exported as a `.ronpack` file that contains the mods themselves. The name of a group has at most 60 letters (30 Chinese characters), a tag at most 20 (10); longer ones from before are kept.
 Others can drag this file into their Mirrorgun. Get the permission of the mod authors before you pass on their mods. Your notes are not in the file unless you tick “Include notes” when exporting.
 
 ## Tags
 
 Tags are words of your own for finding mods, for example “guns” or “co-op”. A mod can have several.
-Select one or more mods, right-click and choose “Tags”. Click a tag on the left of the window to filter by it. With several chosen, only mods that have all of them are shown. “…”, which appears under the mouse, renames or deletes a tag. When the window is narrow and a mod is selected, the left side becomes a row of icons; each opens the same list. The search box finds tags too.
+Select one or more mods, right-click and choose “Tags”. Click the “Tags” icon on the left and then a tag to filter by it. With several chosen, only mods that have all of them are shown. The chosen tags stand above the list, each with a cross to drop it. “…”, which appears under the mouse, renames or deletes a tag. The search box finds tags too.
 Tags and groups are different things: a group switches and exports its mods together, and a mod can only be in one. Tags are only for finding. You can filter by a tag, select everything with Ctrl+A, right-click to make a group of it, and export that.
 Tags are for you alone and are never exported.
 
@@ -247,7 +247,7 @@ When the host uses mods, friends without them have to switch on “Join Modded S
 
 ## Health check
 
-When the game crashes or a mod has no effect, press “Health” at the bottom left. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
+When the game crashes or a mod has no effect, press the “Health” icon at the bottom left. It looks at the game files, the mods that are installed, UE4SS, ronbank and ReShade, and the logs and crash records the game left behind the last time. It only looks: no file is changed and nothing is sent.
 When the logs contain a clue, the mods that may cause trouble are listed at the top, with what is wrong and what to try. “Likely” means that the log names a file of that mod; “possible” is only a guess because the time fits. When there is no clue, it says so.
 In co-op, it also tells you when the host has a different version of a mod than you, if the mod says so in the log.
 The game overwrites the UE4SS log every time it starts. So the program keeps a copy of the last one when you open it and before it starts the game: at most 5, in the `game` folder inside the log folder, and only on your computer. That way a crash can still be looked into after you started the game again. These copies are not changed in any way and may contain your user name; to send something to others, use “Copy report”.

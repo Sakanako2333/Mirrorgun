@@ -42,6 +42,8 @@ public class PartsTests
     {
         var window = await OpenAsync();
         AssertTickInTheMiddle(window.Find<ListBox>("ModList")!.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsChecked == true));
+        window.Find<Button>("GroupsButton")!.Flyout!.ShowAt(window.Find<Button>("GroupsButton")!);
+        await Headless.Settle();
         AssertTickInTheMiddle(window.Find<ContentControl>("GroupList")!.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("on")));
 
         // The one of the dialogs, with a text and without.

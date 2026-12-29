@@ -236,6 +236,11 @@ public class MainWindowTests
         await Headless.Settle();
     }
 
+    private static async Task OpenGroupsAsync(MainWindow window)
+    {
+        if (!window.Find<Button>("GroupsButton")!.Flyout!.IsOpen) await ClickOn(window, window.Find<Button>("GroupsButton")!);
+    }
+
     private static IEnumerable<Button> GroupButtons(MainWindow window) => window.Find<ContentControl>("GroupList")!.GetVisualDescendants().OfType<Button>();
 
     private static Button Of(MainWindow window, GroupViewModel group, object command) =>
@@ -246,16 +251,22 @@ public class MainWindowTests
     {
         var window = await OpenAsync();
         var group = window.Model.Groups[1];
+        await OpenGroupsAsync(window);
         await ClickOn(window, Of(window, group, group.ToggleCommand));
         Assert.True(group.IsOn);
 
         var name = (ToggleButton)Of(window, group, group.ShowCommand);
         await ClickOn(window, name);
         Assert.Equal(4, window.Model.Rows.Count);
+        // A choice closes the list; opened again, it shows what is chosen.
+        Assert.False(window.Find<Button>("GroupsButton")!.Flyout!.IsOpen);
+        await OpenGroupsAsync(window);
+        name = (ToggleButton)Of(window, group, group.ShowCommand);
         Assert.True(name.IsChecked);
         // Another group takes its place, and the same click again ends it.
         await ClickOn(window, Of(window, window.Model.Groups[0], window.Model.Groups[0].ShowCommand));
-        Assert.False(name.IsChecked);
+        await OpenGroupsAsync(window);
+        Assert.False(((ToggleButton)Of(window, group, group.ShowCommand)).IsChecked);
         await ClickOn(window, Of(window, window.Model.Groups[0], window.Model.Groups[0].ShowCommand));
         Assert.Equal(28, window.Model.Rows.Count);
         window.Close();
@@ -265,11 +276,17 @@ public class MainWindowTests
     public Task The_plus_sign_makes_a_group_of_the_selection_only() => Headless.Run(async () =>
     {
         var window = await OpenAsync(DemoOptions.Instant with { Groups = 0 }, 1300);
+        await OpenGroupsAsync(window);
         var plus = GroupButtons(window).Single(b => ReferenceEquals(b.Command, window.Model.NewGroupCommand));
         Assert.False(plus.IsEffectivelyEnabled);
+        window.Find<Button>("GroupsButton")!.Flyout!.Hide();
+        await Headless.Settle();
         await Click(window, 0);
+        await OpenGroupsAsync(window);
+        plus = GroupButtons(window).Single(b => ReferenceEquals(b.Command, window.Model.NewGroupCommand));
         await ClickOn(window, plus);
         await Headless.WaitFor(() => window.OwnedWindows.Count == 1, "name of the group");
+        Assert.False(window.Find<Button>("GroupsButton")!.Flyout!.IsOpen);
         window.OwnedWindows[0].Close(true);
         await Headless.WaitFor(() => window.Model.Groups.Count == 1, "group");
         window.Close();
@@ -301,18 +318,22 @@ public class MainWindowTests
     });
 
     [Fact]
-    public Task In_a_narrow_window_the_side_bar_steps_back_while_a_mod_is_looked_at() => Headless.Run(async () =>
+    public Task The_side_bar_has_only_icons_and_shows_what_is_chosen() => Headless.Run(async () =>
     {
         var window = await OpenAsync();
-        var (lists, rail, profile) = (window.Find<Control>("SidebarLists")!, window.Find<Control>("RailButtons")!, window.Find<ComboBox>("ProfileBox")!);
-        Assert.True(lists.IsVisible && !rail.IsVisible);
-        var chosen = window.Model.SelectedProfile;
+        var (side, profile) = (window.Find<Border>("Sidebar")!, window.Find<ComboBox>("ProfileBox")!);
+        // Their names come up after a second.
+        foreach (var name in new[] { "FilterRailButton", "GroupsButton", "TagsButton", "HealthButton", "SettingsButton", "MoreButton" })
+        {
+            var icon = window.Find<Button>(name)!;
+            Assert.Equal(1000, ToolTip.GetShowDelay(icon));
+            Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(icon) as string), name);
+        }
+        Assert.Equal(52, side.Bounds.Width);
         await Click(window, 1);
-        Assert.True(!lists.IsVisible && rail.IsVisible);
-        // The profile box moved along with its choice, and the mods still have a readable name and hint.
+        // The mods have a readable name and hint beside the panel.
+        Assert.Equal(52, side.Bounds.Width);
         Assert.True(profile.IsEffectivelyVisible);
-        Assert.Same(chosen, profile.SelectedItem);
-        Assert.Same(chosen, window.Model.SelectedProfile);
         var widths = window.Model.Columns.Measure(window.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width);
         Assert.Equal((0, 0), (widths[(int)ListColumn.Type], widths[(int)ListColumn.Size]));
         Assert.True(widths[(int)ListColumn.Name] >= 200 && widths[(int)ListColumn.Hint] >= 160);
@@ -325,9 +346,40 @@ public class MainWindowTests
         Assert.Same(group, window.Model.SelectedGroup);
         Assert.False(window.Find<Button>("GroupsButton")!.Flyout!.IsOpen);
 
+        // The icon shows that a group is chosen, and the strip above the list leads out of it.
+        static Avalonia.Media.Color? Ground(Button b) => (b.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First().Background as Avalonia.Media.ISolidColorBrush)?.Color;
+        var (chosenIcon, otherIcon, strip) = (window.Find<Button>("GroupsButton")!, window.Find<Button>("TagsButton")!, window.Find<Border>("ShownStrip")!);
+        await Headless.Settle();
+        Assert.NotEqual(Ground(otherIcon), Ground(chosenIcon));
+        Assert.True(strip.IsEffectivelyVisible);
+        await ClickOn(window, window.Find<Button>("LeaveFilterButton")!);
+        Assert.Null(window.Model.SelectedGroup);
+        Assert.False(strip.IsVisible);
+
+        // So does "all" in the menu of the filters, where nothing is marked while a group is shown.
+        window.Model.ToggleGroupFilter(group);
+        await ClickOn(window, window.Find<Button>("FilterRailButton")!);
+        var filters = (ListBox)((Flyout)window.Find<Button>("FilterRailButton")!.Flyout!).Content!;
+        Assert.Null(filters.SelectedItem);
+        await ClickOn(window, filters.ContainerFromIndex(0)!);
+        Assert.Null(window.Model.SelectedGroup);
+        Assert.False(window.Find<Button>("FilterRailButton")!.Flyout!.IsOpen);
+        await ClickOn(window, window.Find<Button>("FilterRailButton")!);
+        Assert.Same(window.Model.Filters[0], filters.SelectedItem);
+        // Another filter works within the group, and is marked when the list is opened again.
+        window.Model.ToggleGroupFilter(group);
+        await ClickOn(window, filters.ContainerFromIndex(1)!);
+        Assert.Same(group, window.Model.SelectedGroup);
+        Assert.Equal(ModFilter.Enabled, window.Model.Filter);
+        await ClickOn(window, window.Find<Button>("FilterRailButton")!);
+        Assert.Same(window.Model.Filters[1], filters.SelectedItem);
+        window.Find<Button>("FilterRailButton")!.Flyout!.Hide();
+        await Headless.Settle();
+
         window.Width = 1300;
         await Headless.Settle();
-        Assert.True(lists.IsVisible && !rail.IsVisible && profile.IsEffectivelyVisible);
+        Assert.Equal(52, side.Bounds.Width);
+        Assert.True(profile.IsEffectivelyVisible);
         window.Close();
     });
 

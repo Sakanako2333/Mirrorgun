@@ -71,7 +71,7 @@ public sealed partial class GroupViewModel : ObservableObject
             GroupSwitch.Off => Trf($"{Texts.Count(members.Count)} 个 Mod，都没有启用"),
             _ => Trf($"{Texts.Count(members.Count)} 个 Mod，启用了 {Texts.Count(on)} 个"),
         };
-        Tip = Trf($"{Name}\n{CountText}。点一下只看这一组，再点一下看全部");
+        Tip = Trf($"{Name}\n{CountText}。点一下只看这一组，再点一下或点“全部”就退出");
         SwitchName = Trf($"{Name}，{CountText}");
         SwitchTip = Switch switch
         {

@@ -29,6 +29,10 @@ public sealed partial class MainViewModel
     [ObservableProperty] private bool _isFiltered;
     [ObservableProperty] private bool _canReorder;
     [ObservableProperty] private string _orderHint = string.Empty;
+    /// <summary>What narrows the list down at the moment, and how much of it is left.</summary>
+    [ObservableProperty] private string _shownText = string.Empty;
+    [ObservableProperty] private string _shownNote = string.Empty;
+    [ObservableProperty] private string _filterButtonTip = string.Empty;
 
     [ObservableProperty] private int _selectedCount;
     [ObservableProperty] private bool _hasSelection;
@@ -59,13 +63,36 @@ public sealed partial class MainViewModel
             // A list control may report "nothing selected" for a moment; the filter never is nothing.
             if (value is null)
             {
-                _post(() => OnPropertyChanged());
+                _post(() =>
+                {
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(MarkedFilter));
+                });
                 return;
             }
             if (!SetProperty(ref _selectedFilter, value)) return;
             OnPropertyChanged(nameof(Filter));
             OnPropertyChanged(nameof(IsFilterChosen));
             RefreshVisibleRows();
+        }
+    }
+
+    /// <summary>
+    /// What the lists of filters mark. "All" is marked only while really all mods are shown, so inside a group or a tag it is
+    /// not, and choosing it leaves them. The other filters work within the group and the tags.
+    /// </summary>
+    public FilterOptionViewModel? MarkedFilter
+    {
+        get => Filter == ModFilter.All && (SelectedGroup is not null || HasTagFilter) ? null : _selectedFilter;
+        set
+        {
+            if (value is { Filter: ModFilter.All })
+            {
+                SetSelectedGroup(null);
+                DropTagFilter();
+            }
+            SelectedFilter = value!;
+            if (value is not null) RefreshVisibleRows();
         }
     }
 
@@ -178,6 +205,7 @@ public sealed partial class MainViewModel
         {
             _selectedFilter = Filters[0];
             OnPropertyChanged(nameof(SelectedFilter));
+            OnPropertyChanged(nameof(MarkedFilter));
             OnPropertyChanged(nameof(Filter));
             OnPropertyChanged(nameof(IsFilterChosen));
         }
@@ -265,11 +293,15 @@ public sealed partial class MainViewModel
             _syncingRows = false;
         }
 
-        foreach (var option in Filters) option.Count = _allRows.Count(r => InScope(r) && Matches(r, option.Filter, string.Empty));
+        // The number is what a click on the line shows: "all" leaves the group and the tags, the others stay within them.
+        foreach (var option in Filters) option.Count = option.Filter == ModFilter.All ? _allRows.Count : _allRows.Count(r => InScope(r) && Matches(r, option.Filter, string.Empty));
         ShowGroupNames();
         CountGroups();
         IsFiltered = search.Length > 0 || filter != ModFilter.All || SelectedGroup is not null || HasTagFilter;
+        OnPropertyChanged(nameof(MarkedFilter));
+        FilterButtonTip = MarkedFilter is { } marked ? Trf($"筛选：{marked.Label}") : Tr("筛选");
         UpdateOrderHint();
+        UpdateShownText(search);
         UpdateContentFlags();
         UpdateStatus();
         UpdateSelectionState();
@@ -291,6 +323,20 @@ public sealed partial class MainViewModel
         : HasTagFilter ? _tagFilter.Count == 1
             ? Trf($"只显示带标签{ChosenTagNames()}的 Mod，这时不能调整顺序。") : Trf($"只显示同时带标签{ChosenTagNames()}的 Mod，这时不能调整顺序。")
         : SelectedGroup is { } group ? Trf($"只显示分组“{group.Name}”里的 Mod，这时不能调整顺序。") : OrderBlocked;
+
+    private void UpdateShownText(string search)
+    {
+        var parts = new List<string>();
+        if (SelectedGroup is { } group) parts.Add(Trf($"分组“{group.Name}”"));
+        if (Filter != ModFilter.All) parts.Add($"“{SelectedFilter.Label}”");
+        if (search.Length > 0) parts.Add(Trf($"搜索“{search}”"));
+        // The number comes first, because a long name is cut off at the end. The tags have a line of their own below.
+        ShownText = parts.Count > 0
+            ? Trf($"正在只看 {Texts.Count(Rows.Count)} / {Texts.Count(_allRows.Count)} 个：{string.Join(" + ", parts)}")
+            : Trf($"正在按标签筛选（{Texts.Count(Rows.Count)} / {Texts.Count(_allRows.Count)} 个）");
+        ListSync.Apply(ShownTags, Tags.Where(t => t.IsSelected).ToList());
+        ShownNote = ShowUnreachable ? OrderHint : Tr("其他 Mod 都还在，只是没有显示。显示全部后才能调整顺序。");
+    }
 
     // ---- selection ------------------------------------------------------------------------------------------
 

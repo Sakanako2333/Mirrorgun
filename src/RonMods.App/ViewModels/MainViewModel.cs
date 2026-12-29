@@ -216,8 +216,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowNoMatches = hasGame && _allRows.Count > 0 && Rows.Count == 0;
         ShowList = hasGame && Rows.Count > 0;
         ShowWorkspace = ShowList || ShowNoMatches;
-        ShowResetFilter = ShowList && IsFiltered;
-        ShowOrderHint = ShowWorkspace && (ShowResetFilter || ShowUnreachable);
+        ShowResetFilter = ShowWorkspace && IsFiltered;
+        ShowOrderHint = ShowWorkspace && ShowUnreachable && !IsFiltered;
         if (ShowNoMatches) NoMatchesText = DescribeNoMatches();
     }
 

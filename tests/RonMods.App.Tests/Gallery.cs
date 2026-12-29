@@ -186,6 +186,24 @@ internal static class Gallery
             w.Model.ToggleGroupFilter(w.Model.Groups[1]);
             await Select(w, "HK416D");
         });
+        yield return new("group-shown-1440", Large, Both, instant, async w =>
+        {
+            w.Model.ToggleGroupFilter(w.Model.Groups[1]);
+            Tagged(w, "枪械", "常用");
+            await Headless.Settle();
+        });
+        // The longest names that can be typed, and an icon that says what it is
+        yield return new("group-shown-long-1000", Small, Both, instant, async w =>
+        {
+            w.Model.ToggleGroupFilter(w.Model.Groups[1]);
+            Tagged(w, "枪械", "常用");
+            await Select(w, "HK416D");
+            var at = w.Find<Button>("SettingsButton")!;
+            ToolTip.SetIsOpen(at, true);
+            await Headless.Settle();
+            await Task.Delay(400);
+            await Headless.Settle();
+        }, Adjust: s => s with { Groups = [.. s.Groups.Select(g => g with { Group = g.Group with { Name = string.Concat(Enumerable.Repeat("周末一起玩的武器和外观", 3))[..30] } })] });
         yield return new("group-menu-1000", Small, Both, instant, async w =>
         {
             await Select(w, "HK416D");

@@ -9,7 +9,9 @@ namespace RonMods.App.ViewModels;
 // order of the list, because that is the load order.
 public sealed partial class MainViewModel
 {
-    private const int MaxGroupNameLength = 100;
+    // For names that are typed here. The store takes longer ones, so that older groups and files of others keep theirs.
+    // 30 Chinese characters or 60 Latin letters.
+    private const int MaxGroupNameWidth = 60;
     public const string PackExtension = ".ronpack";
 
     private readonly Dictionary<Guid, GroupViewModel> _groupsById = [];
@@ -56,7 +58,7 @@ public sealed partial class MainViewModel
     }
 
     private void UpdateGroupButton() =>
-        GroupButtonTip = SelectedGroup is { } shown ? Trf($"正在看分组“{shown.Name}”") : Tr("整组启用或停用，也可以只看一个分组");
+        GroupButtonTip = SelectedGroup is { } shown ? Trf($"正在看分组“{shown.Name}”") : Tr("分组：整组启用或停用，也可以只看一个分组");
 
     private void SetSelectedGroup(GroupViewModel? group)
     {
@@ -87,7 +89,7 @@ public sealed partial class MainViewModel
     {
         var name = text.Trim();
         if (name.Length == 0) return Tr("分组名称不能为空。");
-        if (name.Length > MaxGroupNameLength) return Trf($"分组名称太长了，最多 {MaxGroupNameLength} 个字。");
+        if (NameWidth.Of(name) > MaxGroupNameWidth) return Trf($"分组名称太长了，最多 {MaxGroupNameWidth / 2} 个汉字，或 {MaxGroupNameWidth} 个英文字母。");
         if (name.Any(char.IsControl)) return Tr("分组名称里有不能显示的字符，请删掉。");
         return Groups.Any(g => g.Id != renaming && string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)) ? Tr("已经有同名的分组了，换一个名称。") : null;
     }
@@ -96,24 +98,28 @@ public sealed partial class MainViewModel
     {
         wanted = new string(wanted.Where(c => !char.IsControl(c)).ToArray()).Trim();
         if (wanted.Length == 0) wanted = Tr("新分组");
-        if (wanted.Length > MaxGroupNameLength - 5) wanted = wanted[..(MaxGroupNameLength - 5)].TrimEnd();
+        if (NameWidth.Of(wanted) > MaxGroupNameWidth) wanted = NameWidth.Cut(wanted, MaxGroupNameWidth - 5).TrimEnd();
         var name = wanted;
-        for (var i = 2; ValidateGroupName(name, null) is not null && i < 1000; i++) name = $"{wanted} {i}";
+        for (var i = 2; ValidateGroupName(name, null) is not null && i < 1000; i++) name = $"{NameWidth.Cut(wanted, MaxGroupNameWidth - 5).TrimEnd()} {i}";
         return name;
     }
 
     /// <summary>Makes a group of the selected mods.</summary>
     [RelayCommand(CanExecute = nameof(CanChangeSelected))]
-    private Task NewGroupAsync() => ExclusiveAsync(async () =>
+    private Task NewGroupAsync()
     {
-        var ids = _selectedRows.Select(r => r.Id).ToList();
-        if (ids.Count == 0) return;
-        var moved = CountMoved(ids, null);
-        var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 Mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
-        if (name is null) return;
-        if (await GuardAsync(Tr("没有建成分组"), () => _manager.CreateGroupAsync(name.Trim(), ids)))
-            ResultText = Trf($"已建好分组“{name.Trim()}”，在左边的“分组”里可以一起启用或停用。{moved}");
-    });
+        CloseGroupListRequested?.Invoke();
+        return ExclusiveAsync(async () =>
+        {
+            var ids = _selectedRows.Select(r => r.Id).ToList();
+            if (ids.Count == 0) return;
+            var moved = CountMoved(ids, null);
+            var name = await _shell.PromptAsync(Tr("新建分组"), Trf($"把选中的 {Texts.Count(ids.Count)} 个 Mod 编成一组，分组名称"), FreeGroupName(HasTagFilter ? string.Join(" ", ChosenTags()) : Tr("新分组")), Tr("新建"), text => ValidateGroupName(text, null));
+            if (name is null) return;
+            if (await GuardAsync(Tr("没有建成分组"), () => _manager.CreateGroupAsync(name.Trim(), ids)))
+                ResultText = Trf($"已建好分组“{name.Trim()}”，点左边的“分组”图标，可以一起启用或停用。{moved}");
+        });
+    }
 
     /// <summary>Adds the selected mods; a mod is in one group at most, so it leaves the one it was in.</summary>
     [RelayCommand(CanExecute = nameof(CanChangeSelected))]

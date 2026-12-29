@@ -8,6 +8,10 @@ namespace RonMods.App.ViewModels;
 // Tags: words for finding mods. They only narrow the list down; groups are what switches and exports.
 public sealed partial class MainViewModel
 {
+    // For tags that are typed here. The library takes longer ones, so that older tags and those in files of others stay.
+    // 10 Chinese characters or 20 Latin letters.
+    private const int MaxTagWidth = 20;
+
     private readonly Dictionary<string, TagViewModel> _tagsByName = new(ModTags.Comparer);
     /// <summary>A mod is shown when it has all of them.</summary>
     private readonly HashSet<string> _tagFilter = new(ModTags.Comparer);
@@ -21,6 +25,9 @@ public sealed partial class MainViewModel
 
     /// <summary>Every tag that some mod has, by name.</summary>
     public ObservableCollection<TagViewModel> Tags { get; } = [];
+
+    /// <summary>The tags the list is narrowed down to.</summary>
+    public ObservableCollection<TagViewModel> ShownTags { get; } = [];
 
     /// <summary>Raised when something was picked in the tag list that makes the list itself pointless to keep open.</summary>
     public event Action? CloseTagListRequested;
@@ -67,7 +74,7 @@ public sealed partial class MainViewModel
         _tagFilterFits = _tagFilter.Count > 0 && fits;
         foreach (var tag in Tags) tag.IsSelected = _tagFilter.Contains(tag.Name);
         HasTagFilter = _tagFilter.Count > 0;
-        TagButtonTip = HasTagFilter ? Trf($"正在看带标签{ChosenTagNames()}的 Mod") : HasTags ? Tr("按标签找 Mod") : Tr("给 Mod 加上标签，以后可以按标签找");
+        TagButtonTip = HasTagFilter ? Trf($"正在看带标签{ChosenTagNames()}的 Mod") : HasTags ? Tr("标签：按标签找 Mod") : Tr("标签：给 Mod 加上标签，以后可以按标签找");
     }
 
     private IEnumerable<string> ChosenTags() => Tags.Where(t => _tagFilter.Contains(t.Name)).Select(t => t.Name);
@@ -97,7 +104,7 @@ public sealed partial class MainViewModel
     }
 
     private static string? ValidateTag(string text) => string.IsNullOrWhiteSpace(text) ? Tr("标签不能为空。")
-        : ModTags.Clean(text) is null ? Trf($"标签太长了，最多 {ModTags.MaxLength} 个字。") : null;
+        : ModTags.Clean(text) is not { } tag || NameWidth.Of(tag) > MaxTagWidth ? Trf($"标签太长了，最多 {MaxTagWidth / 2} 个汉字，或 {MaxTagWidth} 个英文字母。") : null;
 
     /// <summary>Asks for a word and puts it on the selected mods. A tag that exists already is simply used.</summary>
     [RelayCommand(CanExecute = nameof(CanChangeSelected))]

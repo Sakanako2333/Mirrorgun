@@ -52,7 +52,8 @@ public class TagTests
         Assert.Equal(6, model.Rows.Count);
         Assert.All(model.Rows, r => Assert.Contains("枪械", r.Row.Mod.Tags));
         Assert.True(Tag(model, "枪械").IsSelected);
-        Assert.Equal(6, model.Filters[0].Count);
+        Assert.Equal(28, model.Filters[0].Count);
+        Assert.Null(model.MarkedFilter);
         Assert.False(model.CanReorder);
         Assert.Contains("“枪械”", model.OrderHint);
         Assert.Contains("不能调整顺序", model.OrderHint);
@@ -194,7 +195,10 @@ public class TagTests
         _shell.PromptAnswer = "  周五  开黑 ";
         await model.NewTagCommand.ExecuteAsync(null);
         Assert.NotNull(_shell.PromptRule!("  "));
-        Assert.NotNull(_shell.PromptRule(new string('字', ModTags.MaxLength + 1)));
+        Assert.Null(_shell.PromptRule(new string('字', 10)));
+        Assert.NotNull(_shell.PromptRule(new string('字', 11)));
+        Assert.Null(_shell.PromptRule(new string('a', 20)));
+        Assert.NotNull(_shell.PromptRule(new string('a', 21)));
         Assert.Null(_shell.PromptRule("好"));
         Assert.Equal(["周五 开黑"], model.Detail!.Tags);
         Assert.Equal(["周五 开黑"], TagsOf(manager, "HK416D"));
@@ -243,10 +247,15 @@ public class TagTests
     {
         var window = await OpenAsync();
         var tag = Tag(window.Model, "枪械");
+        await Click(window, window.Find<Button>("TagsButton")!);
         var line = InTagList<ToggleButton>(window).Single(b => b.DataContext == tag);
         await Click(window, line);
         Assert.True(line.IsChecked);
         Assert.Equal(6, window.Model.Rows.Count);
+        // The list of tags stays open for the next one.
+        Assert.True(window.Find<Button>("TagsButton")!.Flyout!.IsOpen);
+        window.Find<Button>("TagsButton")!.Flyout!.Hide();
+        await Headless.Settle();
 
         window.Find<ListBox>("ModList")!.ContainerFromIndex(0)!.Focus();
         window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);

@@ -94,9 +94,11 @@ public class GroupTests
         Assert.All(model.Rows, r => Assert.False(r.ShowGroup));
         Assert.False(model.CanReorder);
         Assert.Contains("武器重制", model.OrderHint);
-        foreach (var option in model.Filters.ToList())
+        foreach (var option in model.Filters.Where(f => f.Filter != ModFilter.All).ToList())
         {
-            model.SelectedFilter = option;
+            model.MarkedFilter = option;
+            Assert.Same(option, model.MarkedFilter);
+            Assert.Same(group, model.SelectedGroup);
             Assert.Equal(option.Count, model.Rows.Count);
         }
         model.Filter = ModFilter.Conflicts;
@@ -113,6 +115,50 @@ public class GroupTests
     });
 
     [Fact]
+    public Task All_means_all_mods_and_leaves_a_group_and_the_tags() => Headless.Run(async () =>
+    {
+        var (model, _) = await StartAsync();
+        var all = model.Filters[0];
+        Assert.Same(all, model.MarkedFilter);
+        Assert.False(model.ShowResetFilter);
+
+        // Inside a group "all" is not marked, still says how many mods there are, and the strip names the group.
+        var group = Group(model, "武器重制");
+        model.ToggleGroupFilter(group);
+        Assert.Null(model.MarkedFilter);
+        Assert.Equal(28, all.Count);
+        Assert.True(model.ShowResetFilter);
+        Assert.Equal("正在只看 4 / 28 个：分组“武器重制”", model.ShownText);
+
+        model.MarkedFilter = all;
+        Assert.Null(model.SelectedGroup);
+        Assert.False(group.IsSelected);
+        Assert.Same(all, model.MarkedFilter);
+        Assert.Equal(28, model.Rows.Count);
+        Assert.False(model.ShowResetFilter);
+
+        // Out of a filter within a group and a tag in one step; what is being searched for stays.
+        model.ToggleGroupFilter(group);
+        model.ToggleTagFilter(model.Tags.First(t => t.Name == "枪械"));
+        model.Filter = ModFilter.Enabled;
+        model.SearchText = "HK416D";
+        Assert.Equal("正在只看 1 / 28 个：分组“武器重制” + “已启用” + 搜索“HK416D”", model.ShownText);
+        Assert.Equal(["枪械"], model.ShownTags.Select(t => t.Name));
+        model.MarkedFilter = all;
+        Assert.Null(model.SelectedGroup);
+        Assert.False(model.HasTagFilter);
+        Assert.Empty(model.ShownTags);
+        Assert.Equal((ModFilter.All, "HK416D"), (model.Filter, model.SearchText));
+        Assert.Equal("正在只看 1 / 28 个：搜索“HK416D”", model.ShownText);
+
+        // The strip stays while nothing fits.
+        model.SearchText = "没有这个";
+        Assert.True(model.ShowNoMatches && model.ShowResetFilter);
+        model.ShowAllCommand.Execute(null);
+        Assert.False(model.ShowResetFilter);
+    });
+
+    [Fact]
     public Task New_group_takes_the_selection_and_needs_a_free_name() => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync();
@@ -123,6 +169,13 @@ public class GroupTests
         Assert.Equal("新分组", _shell.PromptInitial);
         Assert.NotNull(_shell.PromptRule!("周末联机"));
         Assert.NotNull(_shell.PromptRule("  "));
+        Assert.Null(_shell.PromptRule(new string('组', 30)));
+        Assert.NotNull(_shell.PromptRule(new string('组', 31)));
+        // Two letters take the room of one Chinese character.
+        Assert.Null(_shell.PromptRule(new string('a', 60)));
+        Assert.NotNull(_shell.PromptRule(new string('a', 61)));
+        Assert.Null(_shell.PromptRule(new string('组', 10) + new string('a', 40)));
+        Assert.NotNull(_shell.PromptRule(new string('组', 10) + new string('a', 41)));
         Assert.Null(_shell.PromptRule("别的名字"));
         Assert.Equal(2, Group(model, "手枪和步枪").Members.Count);
         // A mod is in one group at most.

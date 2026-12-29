@@ -38,7 +38,7 @@ public class PatchAnswerTests : Sandbox
         Assert.False(Entry(json, mod).ContainsKey("patchOf"));
     }
 
-    /// <summary>New in 1.4.0, where 1.3.5 keeps what it does not know.</summary>
+    /// <summary>New in 1.5.0, where 1.3.5 keeps what it does not know.</summary>
     [Fact]
     public void Several_mods_survive_a_restart_and_damage_only_costs_itself()
     {

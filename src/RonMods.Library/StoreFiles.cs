@@ -103,9 +103,9 @@ internal sealed class ModDto
     [JsonPropertyName("otherFiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? OtherFiles { get; set; }
     /// <summary><see cref="ModSource.PatchOf"/>, new in 1.3.5. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>.</summary>
     [JsonPropertyName("patchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOf { get; set; }
-    /// <summary><see cref="ModSource.AlsoPatchOf"/>, a list of ids, new in 1.4.0. Any value passes. Older versions keep it as an unknown field.</summary>
+    /// <summary><see cref="ModSource.AlsoPatchOf"/>, a list of ids, new in 1.5.0. Any value passes. Older versions keep it as an unknown field.</summary>
     [JsonPropertyName("alsoPatchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? AlsoPatchOf { get; set; }
-    /// <summary>True for <see cref="ModSource.PatchOfOnly"/>, new in 1.4.0.</summary>
+    /// <summary>True for <see cref="ModSource.PatchOfOnly"/>, new in 1.5.0.</summary>
     [JsonPropertyName("patchOfOnly"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOfOnly { get; set; }
     /// <summary>True for <see cref="ModPackage.IsSettled"/>, new in 1.3.5.</summary>
     [JsonPropertyName("settled"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Settled { get; set; }

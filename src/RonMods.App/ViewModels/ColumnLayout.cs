@@ -7,22 +7,28 @@ public enum ListColumn { Grip, Switch, Name, Type, Size, Status, Hint }
 
 /// <summary>
 /// Widths of the columns, shared by the captions and every row, so that they cannot drift apart. The list never
-/// scrolls sideways: the last column takes what is left, and when the window is too narrow for the chosen widths they
-/// are squeezed on screen only. In a wider window they are back. In a narrow list, usually beside the detail panel, type and
-/// size are left out altogether: the panel says both, and what happens between the mods needs the room more.
+/// scrolls sideways. What the player drags counts as a proportion: when the list gets wider or narrower, most often because
+/// the detail panel opens beside it, the name and the hint, which are cut off first, grow and shrink together. Type, size and
+/// status hold short words and keep their width as long as there is room. In a narrow list type and size are left out
+/// altogether: the panel says both, and what happens between the mods needs the room more.
 /// </summary>
 public sealed class ColumnLayout
 {
     private const double Grip = 24, Switch = 34, MinHint = 64, Widest = 4000;
-    /// <summary>The name gives way down to this first, then the narrow columns shrink, and only then the name again.</summary>
-    private const double ReadableName = 200;
+    /// <summary>Name and hint give way down to this first, then the narrow columns shrink, and only then these two again.</summary>
+    private const double ReadableName = 200, ReadableHint = 80;
 
     /// <summary>A list narrower than this leaves the column out.</summary>
     private const double RoomForType = 680, RoomForSize = 600;
 
     private static readonly ListColumn[] Resizable = [ListColumn.Name, ListColumn.Type, ListColumn.Size, ListColumn.Status];
+    private static readonly ListColumn[] Narrow = [ListColumn.Type, ListColumn.Size, ListColumn.Status];
+    /// <summary>Beside the widths in the settings: how wide the list was.</summary>
+    private const string ListKey = "list";
 
     private readonly Dictionary<ListColumn, double> _custom = [];
+    /// <summary>How wide the list was when the widths were chosen.</summary>
+    private double? _chosenIn;
     private bool _touched, _unsettled;
 
     /// <summary>The widths are different now; the captions and rows have to be laid out again.</summary>
@@ -34,7 +40,8 @@ public sealed class ColumnLayout
     public bool IsCustom => _custom.Count > 0;
 
     /// <summary>Null = everything as designed.</summary>
-    public IReadOnlyDictionary<string, double>? ToSettings() => IsCustom ? _custom.ToDictionary(c => KeyOf(c.Key), c => c.Value) : null;
+    public IReadOnlyDictionary<string, double>? ToSettings() => IsCustom
+        ? _custom.Select(c => (Key: KeyOf(c.Key), c.Value)).Concat(_chosenIn is { } list ? [(ListKey, list)] : []).ToDictionary(c => c.Item1, c => c.Item2) : null;
 
     /// <summary>Takes over saved widths, until the player changes one. What makes no sense in them counts as not saved.</summary>
     public void Load(IReadOnlyDictionary<string, double>? saved)
@@ -44,9 +51,11 @@ public sealed class ColumnLayout
         foreach (var column in Resizable)
             if (saved is not null && saved.TryGetValue(KeyOf(column), out var width) && double.IsFinite(width) && width > 0)
                 wanted[column] = Math.Clamp(Math.Round(width), MinOf(column), Widest);
-        if (wanted.Count == _custom.Count && wanted.All(w => _custom.TryGetValue(w.Key, out var width) && width == w.Value)) return;
+        double? list = saved is not null && saved.TryGetValue(ListKey, out var was) && was is > 0 and < Widest * 4 ? was : null;
+        if ((list is null || list == _chosenIn) && wanted.Count == _custom.Count && wanted.All(w => _custom.TryGetValue(w.Key, out var width) && width == w.Value)) return;
         _custom.Clear();
         foreach (var (column, width) in wanted) _custom[column] = width;
+        _chosenIn = list;
         Changed?.Invoke();
     }
 
@@ -54,31 +63,43 @@ public sealed class ColumnLayout
     public double[] Measure(double available)
     {
         var room = (double.IsFinite(available) ? available : 0) - Grip - Switch;
+        // Widths from a version that did not say how wide the list was: they count for the first one that is shown.
+        if (_custom.ContainsKey(ListColumn.Name) && _chosenIn is null && room > 0) _chosenIn = available;
+
         var widths = new double[7];
         widths[(int)ListColumn.Grip] = Grip;
         widths[(int)ListColumn.Switch] = Switch;
-        foreach (var column in Resizable.Skip(1)) widths[(int)column] = !IsShown(column, available) ? 0 : _custom.TryGetValue(column, out var chosen) ? chosen : DefaultOf(column);
-        var narrow = widths[(int)ListColumn.Type] + widths[(int)ListColumn.Size] + widths[(int)ListColumn.Status];
-        ref var name = ref widths[(int)ListColumn.Name];
-        // As designed, the name and the hint share the rest three to two.
-        name = _custom.TryGetValue(ListColumn.Name, out var own) ? own : Math.Max(MinOf(ListColumn.Name), Math.Floor((room - narrow) * 0.6));
+        foreach (var column in Narrow) widths[(int)column] = IsShown(column, available) ? Wanted(column) : 0;
 
-        var missing = MinHint - (room - narrow - name);
-        if (missing > 0) missing -= Shrink(ref name, ReadableName, missing);
+        var (nameShare, hintShare) = Shares();
+        var (readableName, readableHint) = (Math.Min(ReadableName, nameShare), Math.Min(ReadableHint, hintShare));
+        var missing = readableName + readableHint - (room - Narrow.Sum(c => widths[(int)c]));
         if (missing > 0)
         {
-            var narrowed = Resizable.Skip(1).Where(c => IsShown(c, available)).ToList();
-            var slack = narrowed.Sum(c => widths[(int)c] - MinOf(c));
-            foreach (var column in narrowed)
+            var slack = Narrow.Where(c => IsShown(c, available)).Sum(c => widths[(int)c] - MinOf(c));
+            foreach (var column in Narrow.Where(c => IsShown(c, available)))
             {
                 var spare = widths[(int)column] - MinOf(column);
                 if (slack > 0) missing -= Shrink(ref widths[(int)column], MinOf(column), Math.Ceiling(missing * spare / slack));
                 slack -= spare;
             }
         }
-        if (missing > 0) Shrink(ref name, MinOf(ListColumn.Name), missing);
-        widths[(int)ListColumn.Hint] = Math.Max(MinHint, room - Resizable.Sum(c => widths[(int)c]));
+        // What is left belongs to the name and the hint, in the proportion the player gave them.
+        var rest = room - Narrow.Sum(c => widths[(int)c]);
+        var name = Math.Round(rest * nameShare / (nameShare + hintShare));
+        name = Math.Min(Math.Max(name, readableName), rest - readableHint);
+        widths[(int)ListColumn.Name] = Math.Max(MinOf(ListColumn.Name), Math.Min(name, rest - MinHint));
+        widths[(int)ListColumn.Hint] = Math.Max(MinHint, rest - widths[(int)ListColumn.Name]);
         return widths;
+    }
+
+    private double Wanted(ListColumn column) => _custom.TryGetValue(column, out var chosen) ? chosen : DefaultOf(column);
+
+    /// <summary>As designed three to two; otherwise as they were in the list in which the player moved a separator.</summary>
+    private (double Name, double Hint) Shares()
+    {
+        if (!_custom.TryGetValue(ListColumn.Name, out var name) || _chosenIn is not { } list) return (600, 400);
+        return (name, Math.Max(MinHint, list - Grip - Switch - name - Narrow.Where(c => IsShown(c, list)).Sum(Wanted)));
     }
 
     /// <summary>Whether a list as wide as <paramref name="available"/> has room for the column.</summary>
@@ -97,8 +118,8 @@ public sealed class ColumnLayout
     }
 
     /// <summary>
-    /// Moves the separator to the right of a column. The columns before and after it keep their width; only the last one
-    /// gives or takes. That is why every other width on screen is pinned with the first move.
+    /// Moves the separator to the right of a column. In this list the columns before and after it keep their width; only the last
+    /// one gives or takes. That is why every other width on screen is pinned with the first move.
     /// </summary>
     public void Resize(ListColumn column, double width, double available)
     {
@@ -114,6 +135,7 @@ public sealed class ColumnLayout
             if (wanted != shown[(int)other]) _custom[other] = shown[(int)other];
         }
         _custom[column] = width;
+        _chosenIn = available;
         Touch();
     }
 
@@ -129,6 +151,7 @@ public sealed class ColumnLayout
             if (_custom.Count == 0) return;
             _custom.Clear();
         }
+        if (!_custom.ContainsKey(ListColumn.Name)) _chosenIn = null;
         Touch();
     }
 

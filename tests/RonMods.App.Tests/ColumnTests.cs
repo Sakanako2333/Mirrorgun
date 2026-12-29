@@ -96,6 +96,48 @@ public class ColumnTests
         Assert.Equal(500, layout.ToSettings()!["name"]);
     }
 
+    /// <summary>The detail panel opens and closes, the window changes: the list is laid out for the room it has.</summary>
+    [Fact]
+    public void Name_and_hint_grow_and_shrink_together_and_come_back()
+    {
+        var layout = new ColumnLayout();
+        layout.Resize(ListColumn.Name, 560, 1100);
+        layout.Resize(ListColumn.Type, 130, 1100);
+        var chosen = layout.Measure(1100);
+        Assert.Equal((560, 130), (At(chosen, ListColumn.Name), At(chosen, ListColumn.Type)));
+        var ratio = At(chosen, ListColumn.Name) / At(chosen, ListColumn.Hint);
+        foreach (var room in new double[] { 780, 900, 1500, 2200 })
+        {
+            var widths = layout.Measure(room);
+            Assert.Equal(room, widths.Sum(), 0.001);
+            Assert.Equal(ratio, At(widths, ListColumn.Name) / At(widths, ListColumn.Hint), 0.02);
+            foreach (var column in new[] { ListColumn.Type, ListColumn.Size, ListColumn.Status }) Assert.Equal(At(chosen, column), At(widths, column));
+        }
+        // Both, not one after the other.
+        var beside = layout.Measure(800);
+        Assert.True(At(beside, ListColumn.Name) < At(chosen, ListColumn.Name) && At(beside, ListColumn.Hint) < At(chosen, ListColumn.Hint));
+        Assert.Equal(chosen, layout.Measure(1100));
+        // Also after a new start, whatever the list is like then.
+        var again = new ColumnLayout();
+        again.Load(layout.ToSettings());
+        Assert.Equal(layout.Measure(800), again.Measure(800));
+        Assert.Equal(chosen, again.Measure(1100));
+    }
+
+    [Fact]
+    public void Widths_of_an_older_version_count_for_the_first_list_that_is_shown()
+    {
+        var layout = new ColumnLayout();
+        layout.Load(new Dictionary<string, double> { ["name"] = 420, ["type"] = 100 });
+        var first = layout.Measure(1000);
+        Assert.Equal((420, 100), (At(first, ListColumn.Name), At(first, ListColumn.Type)));
+        Assert.True(At(layout.Measure(1400), ListColumn.Name) > 420);
+        Assert.Equal(first, layout.Measure(1000));
+        // A state that arrives later does not start over.
+        layout.Load(new Dictionary<string, double> { ["name"] = 420, ["type"] = 100 });
+        Assert.Equal(first, layout.Measure(1000));
+    }
+
     [Fact]
     public void Dragging_in_a_squeezed_list_moves_only_the_separator_under_the_mouse()
     {

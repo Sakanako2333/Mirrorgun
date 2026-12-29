@@ -116,6 +116,9 @@ internal static class Gallery
         yield return new("filter-menu-1000", Small, Dark, instant, async w => { await Select(w, "HK416D"); await Open(w, "FilterRailButton"); });
         yield return new("selected-1180", new(1180, 760), Both, instant, w => Select(w, "LSPD SWAT"));
         yield return new("view-menu-1000", Small, Both, instant, w => Open(w, "DirectionButton"));
+        Task Own(MainWindow w) { Widen(w, ListColumn.Name, 60); Widen(w, ListColumn.Type, 20); return Task.CompletedTask; }
+        yield return new("view-widths-1180", new Size(1180, 760), Dark, instant, Own);
+        yield return new("view-widths-detail-1180", new Size(1180, 760), Dark, instant, async w => { await Own(w); await Select(w, "LSPD SWAT"); });
         yield return new("view-widths-1440", Large, Both, instant, w => { Widen(w, ListColumn.Name, 110); Widen(w, ListColumn.Type, -30); Widen(w, ListColumn.Status, 20); return Task.CompletedTask; });
         yield return new("view-narrowest-1000", Small, Both, instant, w =>
         {

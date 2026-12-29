@@ -26,7 +26,7 @@ internal sealed record ModDto(string? Name, string? Version, string? Notes, Sour
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PatchOf = null,
     // Path of the .uproject, which is not in the pack: what the mod installs was made for an editor, and whoever imports it is asked as well. Since 1.3.5.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MapProject = null,
-    // With PatchOf, since 1.4.0. Skipped by older programs.
+    // With PatchOf, since 1.5.0. Skipped by older programs.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<int>? AlsoPatchOf = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PatchOfOnly = null);
 

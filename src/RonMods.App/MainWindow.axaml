@@ -500,10 +500,10 @@
                   <TextBlock Grid.Column="4" Classes="header" Text="{l:Tr '大小'}" TextAlignment="Right" Margin="0,0,8,0" />
                   <TextBlock Grid.Column="5" Classes="header" Text="{l:Tr '状态'}" Margin="16,0,0,0" />
                   <TextBlock Grid.Column="6" Classes="header" Text="{l:Tr '提示'}" Margin="8,0,0,0" />
-                  <a:ColumnSplitter Grid.Column="2" AutomationProperties.Name="{l:Tr '调整“名称”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
-                  <a:ColumnSplitter Grid.Column="3" AutomationProperties.Name="{l:Tr '调整“类型”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
-                  <a:ColumnSplitter Grid.Column="4" AutomationProperties.Name="{l:Tr '调整“大小”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
-                  <a:ColumnSplitter Grid.Column="5" AutomationProperties.Name="{l:Tr '调整“状态”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击恢复默认'}" />
+                  <a:ColumnSplitter Grid.Column="2" AutomationProperties.Name="{l:Tr '调整“名称”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击按内容调整'}" />
+                  <a:ColumnSplitter Grid.Column="3" AutomationProperties.Name="{l:Tr '调整“类型”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击按内容调整'}" />
+                  <a:ColumnSplitter Grid.Column="4" AutomationProperties.Name="{l:Tr '调整“大小”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击按内容调整'}" />
+                  <a:ColumnSplitter Grid.Column="5" AutomationProperties.Name="{l:Tr '调整“状态”栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整这一栏的宽度。双击按内容调整'}" />
                 </a:ColumnsPanel>
               </Border>
 
@@ -602,6 +602,8 @@
           </Border>
         </Grid>
 
+        <a:DetailSplitter Grid.Column="1" Name="DetailLine" Width="12" HorizontalAlignment="Left" IsVisible="{Binding ShowDetail}"
+                          AutomationProperties.Name="{l:Tr '调整详情栏的宽度'}" ToolTip.Tip="{l:Tr '左右拖动，调整详情栏的宽度。双击恢复默认'}" />
         <!-- Detail panel; its width follows the window (MainWindow.Layout.cs) -->
         <Border Grid.Column="1" Name="DetailPanel" Classes="panel" ClipToBounds="True" Margin="12,0,0,0" IsVisible="{Binding ShowDetail}">
           <Panel>

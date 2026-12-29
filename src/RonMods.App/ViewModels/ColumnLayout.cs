@@ -37,11 +37,11 @@ public sealed class ColumnLayout
     /// <summary>The player let go of a separator after changing something, which is the moment to save.</summary>
     public event Action? Settled;
 
-    public bool IsCustom => _custom.Count > 0;
+    public bool IsCustom => _custom.Count > 0 || _detail is not null;
 
     /// <summary>Null = everything as designed.</summary>
     public IReadOnlyDictionary<string, double>? ToSettings() => IsCustom
-        ? _custom.Select(c => (Key: KeyOf(c.Key), c.Value)).Concat(_chosenIn is { } list ? [(ListKey, list)] : []).ToDictionary(c => c.Item1, c => c.Item2) : null;
+        ? _custom.Select(c => (Key: KeyOf(c.Key), c.Value)).Concat(_chosenIn is { } list ? [(ListKey, list)] : []).Concat(_detail is { } share ? [(DetailKey, share)] : []).ToDictionary(c => c.Item1, c => c.Item2) : null;
 
     /// <summary>Takes over saved widths, until the player changes one. What makes no sense in them counts as not saved.</summary>
     public void Load(IReadOnlyDictionary<string, double>? saved)
@@ -52,10 +52,12 @@ public sealed class ColumnLayout
             if (saved is not null && saved.TryGetValue(KeyOf(column), out var width) && double.IsFinite(width) && width > 0)
                 wanted[column] = Math.Clamp(Math.Round(width), MinOf(column), Widest);
         double? list = saved is not null && saved.TryGetValue(ListKey, out var was) && was is > 0 and < Widest * 4 ? was : null;
-        if ((list is null || list == _chosenIn) && wanted.Count == _custom.Count && wanted.All(w => _custom.TryGetValue(w.Key, out var width) && width == w.Value)) return;
+        double? detail = saved is not null && saved.TryGetValue(DetailKey, out var part) && part is > 0 and < 1 ? part : null;
+        if (detail == _detail && (list is null || list == _chosenIn) && wanted.Count == _custom.Count && wanted.All(w => _custom.TryGetValue(w.Key, out var width) && width == w.Value)) return;
         _custom.Clear();
         foreach (var (column, width) in wanted) _custom[column] = width;
         _chosenIn = list;
+        _detail = detail;
         Changed?.Invoke();
     }
 
@@ -117,25 +119,72 @@ public sealed class ColumnLayout
         return taken;
     }
 
-    /// <summary>
-    /// Moves the separator to the right of a column. In this list the columns before and after it keep their width; only the last
-    /// one gives or takes. That is why every other width on screen is pinned with the first move.
-    /// </summary>
     public void Resize(ListColumn column, double width, double available)
     {
-        if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(width)) return;
-        var shown = Measure(available);
-        var now = shown[(int)column];
-        var most = now + Math.Max(0, shown[(int)ListColumn.Hint] - MinHint);
-        width = Math.Clamp(Math.Round(width), MinOf(column), Math.Max(MinOf(column), Math.Floor(most)));
-        if (width == now) return;
-        foreach (var other in Resizable.Where(c => IsShown(c, available)))
+        if (!double.IsFinite(width)) return;
+        var now = Measure(available);
+        Drag(column, width - now[(int)column], now, available);
+    }
+
+    /// <summary>
+    /// Moves the separator to the right of a column, as in the split views of editors. The hint has the most to give, so it gives first; when it is
+    /// down to what can be read, the columns behind the separator follow, the nearest first. A column that is at its smallest pushes
+    /// the ones before it. Counted from where the drag began, so dragging back gives everything back.
+    /// </summary>
+    /// <param name="start">The widths when the drag began.</param>
+    public void Drag(ListColumn column, double by, IReadOnlyList<double> start, double available)
+    {
+        if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(by)) return;
+        double[] widths = [.. start];
+        by = Math.Round(by);
+        double Take(ListColumn from, double floor, double wanted)
         {
-            var wanted = _custom.TryGetValue(other, out var chosen) ? chosen : other == ListColumn.Name ? double.NaN : DefaultOf(other);
-            if (wanted != shown[(int)other]) _custom[other] = shown[(int)other];
+            var taken = Math.Clamp(wanted, 0, Math.Max(0, widths[(int)from] - floor));
+            widths[(int)from] -= taken;
+            return taken;
         }
-        _custom[column] = width;
+        if (by > 0)
+        {
+            var behind = Narrow.Where(c => c > column && IsShown(c, available)).ToList();
+            var got = Take(ListColumn.Hint, Math.Min(ReadableHint, start[(int)ListColumn.Hint]), by);
+            foreach (var other in behind) got += Take(other, MinOf(other), by - got);
+            got += Take(ListColumn.Hint, MinHint, by - got);
+            widths[(int)column] += got;
+        }
+        else
+        {
+            var got = 0.0;
+            foreach (var other in Resizable.Reverse().Where(c => c <= column && IsShown(c, available))) got += Take(other, MinOf(other), -by - got);
+            widths[(int)ListColumn.Hint] += got;
+        }
+        if (widths.SequenceEqual(Measure(available))) return;
+        foreach (var each in Resizable.Where(c => IsShown(c, available)))
+            // An untouched column stays as designed, whatever that is in a later version.
+            if (each == ListColumn.Name || _custom.ContainsKey(each) || widths[(int)each] != DefaultOf(each)) _custom[each] = widths[(int)each];
         _chosenIn = available;
+        Touch();
+    }
+
+    // ---- the detail panel beside the list ----
+
+    private const double NarrowestDetail = 290, NarrowestList = 480, BesideThem = 88;
+    private const string DetailKey = "detail";
+    /// <summary>Part of the window, so that it grows with it. Null = as designed.</summary>
+    private double? _detail;
+
+    public double DetailWidth(double window) => _detail is { } share
+        ? Math.Clamp(Math.Round(window * share), NarrowestDetail, Math.Max(NarrowestDetail, window - BesideThem - NarrowestList))
+        : Math.Clamp(Math.Round(window * 0.27), NarrowestDetail, 400);
+
+    /// <param name="width">Null = back to the designed one.</param>
+    public void ResizeDetail(double? width, double window)
+    {
+        if (width is { } w && (!double.IsFinite(w) || !(window > 0))) return;
+        var (before, share) = (DetailWidth(window), _detail);
+        _detail = width is { } wanted ? wanted / window : null;
+        // No further than it goes, or coming back would first have to make up for it.
+        if (_detail is not null) _detail = DetailWidth(window) / window;
+        if (DetailWidth(window) == before && (_detail is null) == (share is null)) { _detail = share; return; }
         Touch();
     }
 
@@ -148,8 +197,9 @@ public sealed class ColumnLayout
         }
         else
         {
-            if (_custom.Count == 0) return;
+            if (!IsCustom) return;
             _custom.Clear();
+            _detail = null;
         }
         if (!_custom.ContainsKey(ListColumn.Name)) _chosenIn = null;
         Touch();

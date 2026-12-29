@@ -326,7 +326,7 @@
     <Setter Property="Width" Value="1" />
     <Setter Property="Margin" Value="0,7" />
   </Style>
-  <Style Selector="a|ColumnSplitter:pointerover > Border#line, a|ColumnSplitter:focus-visible > Border#line, a|ColumnSplitter:dragging > Border#line">
+  <Style Selector="a|ColumnSplitter:pointerover > Border#line, a|ColumnSplitter:focus-visible > Border#line, a|ColumnSplitter:dragging > Border#line, a|DetailSplitter:pointerover > Border#line, a|DetailSplitter:focus-visible > Border#line, a|DetailSplitter:dragging > Border#line">
     <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     <Setter Property="Width" Value="3" />
     <Setter Property="Margin" Value="0,3" />

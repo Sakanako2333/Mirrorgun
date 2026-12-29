@@ -5,13 +5,14 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using RonMods.App.ViewModels;
 
 namespace RonMods.App;
 
 /// <summary>
 /// The line between two captions. Drag it, or use the left and right arrow keys, to change the column before it; a double
-/// click restores that column. The width is reported as settled once, when the button or the key is let go.
+/// click fits the column to what is in it. The width is reported as settled once, when the button or the key is let go.
 /// </summary>
 public sealed class ColumnSplitter : Border
 {
@@ -20,7 +21,8 @@ public sealed class ColumnSplitter : Border
     private const double KeyStep = 8;
 
     private IPointer? _pointer;
-    private double _startX, _startWidth;
+    private double _startX;
+    private double[] _start = [];
 
     public ColumnSplitter()
     {
@@ -40,15 +42,23 @@ public sealed class ColumnSplitter : Border
         e.Handled = true;
         if (e.ClickCount == 2)
         {
-            columns.Reset(Column);
+            Fit(columns, line);
             columns.Settle();
             return;
         }
         _pointer = e.Pointer;
         _startX = e.GetPosition(line).X;
-        _startWidth = columns.Measure(line.Bounds.Width)[(int)Column];
+        _start = columns.Measure(line.Bounds.Width);
         e.Pointer.Capture(this);
         PseudoClasses.Set(":dragging", true);
+    }
+
+    /// <summary>As wide as the longest of the lines that are on screen. The others are not there to be measured.</summary>
+    private void Fit(ColumnLayout columns, ColumnsPanel line)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } window) return;
+        var widest = window.GetVisualDescendants().OfType<ColumnsPanel>().Where(p => ReferenceEquals(p.Columns, columns) && p.IsEffectivelyVisible).Max(p => p.ContentWidth(Column));
+        columns.Resize(Column, Math.Ceiling(widest) + 4, line.Bounds.Width);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -56,7 +66,7 @@ public sealed class ColumnSplitter : Border
         base.OnPointerMoved(e);
         if (_pointer is null || !ReferenceEquals(e.Pointer, _pointer) || Line is not { Columns: { } columns } line) return;
         // Measured in the header, not in this control, which moves along.
-        columns.Resize(Column, _startWidth + e.GetPosition(line).X - _startX, line.Bounds.Width);
+        columns.Drag(Column, e.GetPosition(line).X - _startX, _start, line.Bounds.Width);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

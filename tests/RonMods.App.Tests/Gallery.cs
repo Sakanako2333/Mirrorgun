@@ -119,6 +119,7 @@ internal static class Gallery
         Task Own(MainWindow w) { Widen(w, ListColumn.Name, 60); Widen(w, ListColumn.Type, 20); return Task.CompletedTask; }
         yield return new("view-widths-1180", new Size(1180, 760), Dark, instant, Own);
         yield return new("view-widths-detail-1180", new Size(1180, 760), Dark, instant, async w => { await Own(w); await Select(w, "LSPD SWAT"); });
+        yield return new("view-widths-wide-detail-1300", new Size(1300, 760), Dark, instant, async w => { await Own(w); await Select(w, "LSPD SWAT"); w.Model.Columns.ResizeDetail(480, 1300); });
         yield return new("view-widths-1440", Large, Both, instant, w => { Widen(w, ListColumn.Name, 110); Widen(w, ListColumn.Type, -30); Widen(w, ListColumn.Status, 20); return Task.CompletedTask; });
         yield return new("view-narrowest-1000", Small, Both, instant, w =>
         {

@@ -96,6 +96,36 @@ public class ColumnTests
         Assert.Equal(500, layout.ToSettings()!["name"]);
     }
 
+    /// <summary>A separator does not get stuck as soon as one column has nothing more to give.</summary>
+    [Fact]
+    public void The_other_columns_give_way_one_after_the_other_and_come_back()
+    {
+        const double list = 900;
+        var layout = new ColumnLayout();
+        var start = layout.Measure(list);
+        double Give(ListColumn column) => At(start, column) - ColumnLayout.MinOf(column);
+        var hint = At(start, ListColumn.Hint) - 80;
+
+        // The hint first, down to what can be read; then the nearest column.
+        layout.Drag(ListColumn.Name, hint + 20, start, list);
+        var now = layout.Measure(list);
+        Assert.Equal((80, At(start, ListColumn.Type) - 20, At(start, ListColumn.Size)), (At(now, ListColumn.Hint), At(now, ListColumn.Type), At(now, ListColumn.Size)));
+        layout.Drag(ListColumn.Name, 5000, start, list);
+        now = layout.Measure(list);
+        Assert.All(new[] { ListColumn.Type, ListColumn.Size, ListColumn.Status, ListColumn.Hint }, c => Assert.Equal(ColumnLayout.MinOf(c), At(now, c)));
+        Assert.Equal(list, now.Sum());
+        // The same drag, back again.
+        layout.Drag(ListColumn.Name, 0, start, list);
+        Assert.Equal(start, layout.Measure(list));
+
+        // To the left a column at its smallest pushes the ones before it.
+        layout.Drag(ListColumn.Status, -(Give(ListColumn.Status) + Give(ListColumn.Size) + 15), start, list);
+        now = layout.Measure(list);
+        Assert.Equal((ColumnLayout.MinOf(ListColumn.Status), ColumnLayout.MinOf(ListColumn.Size), At(start, ListColumn.Type) - 15, At(start, ListColumn.Name)),
+            (At(now, ListColumn.Status), At(now, ListColumn.Size), At(now, ListColumn.Type), At(now, ListColumn.Name)));
+        Assert.Equal(list, now.Sum());
+    }
+
     /// <summary>The detail panel opens and closes, the window changes: the list is laid out for the room it has.</summary>
     [Fact]
     public void Name_and_hint_grow_and_shrink_together_and_come_back()
@@ -242,22 +272,73 @@ public class ColumnTests
         window.Close();
     });
 
-    [Fact]
-    public Task A_click_saves_nothing_and_a_double_click_restores_that_column() => Headless.Run(async () =>
+    private static async Task Drag(MainWindow window, Control handle, params double[] stops)
     {
-        var (window, manager) = await OpenAsync(new Dictionary<string, double> { ["type"] = 80, ["size"] = 90 });
-        var at = Middle(window, Splitter(window, ListColumn.Type));
-        window.MouseDown(at, MouseButton.Left);
-        window.MouseUp(at, MouseButton.Left);
+        var from = Middle(window, handle);
+        window.MouseDown(from, MouseButton.Left);
+        foreach (var by in stops)
+        {
+            window.MouseMove(from.WithX(from.X + by));
+            await Headless.Settle();
+        }
+        window.MouseUp(from.WithX(from.X + stops[^1]), MouseButton.Left);
+        await Headless.Settle();
+    }
+
+    [Fact]
+    public Task A_click_saves_nothing_and_a_double_click_fits_the_column_to_its_content() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync(new Dictionary<string, double> { ["type"] = 300, ["size"] = 62 });
+        var type = Middle(window, Splitter(window, ListColumn.Type));
+        window.MouseDown(type, MouseButton.Left);
+        window.MouseUp(type, MouseButton.Left);
         await Headless.Settle();
         Assert.Equal(0, Saves(manager));
-        window.MouseDown(at, MouseButton.Left);
-        window.MouseUp(at, MouseButton.Left);
+
+        window.MouseDown(type, MouseButton.Left);
+        window.MouseUp(type, MouseButton.Left);
         await Headless.Settle();
-        Assert.Equal(["size"], manager.State!.Settings.ColumnWidths!.Keys);
         Assert.Equal(1, Saves(manager));
-        Assert.Equal(110, window.Model.Columns.Measure(700)[(int)ListColumn.Type]);
+        // Every word of the column on screen is there in full, and there is no more room than that.
+        var width = window.Model.Columns.Measure(window.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width)[(int)ListColumn.Type];
+        var needed = window.GetVisualDescendants().OfType<ColumnsPanel>().Where(p => p.IsEffectivelyVisible).Max(p => p.ContentWidth(ListColumn.Type));
+        await Headless.Settle();
+        Assert.InRange(width, needed, needed + 6);
+        Assert.InRange(width, ColumnLayout.MinOf(ListColumn.Type), 200);
         AssertAligned(window);
+        window.Close();
+    });
+
+    [Fact]
+    public Task The_line_beside_the_details_gives_one_of_them_more_room() => Headless.Run(async () =>
+    {
+        var (window, manager) = await OpenAsync();
+        window.Width = 1300;
+        window.Model.Selection.Select(1);
+        await Headless.Settle();
+        var (panel, line, list) = (window.Find<Border>("DetailPanel")!, window.Find<DetailSplitter>("DetailLine")!, window.Find<ListBox>("ModList")!);
+        var (before, listBefore) = (panel.Width, list.Bounds.Width);
+        await Drag(window, line, -40, -90);
+        Assert.Equal((before + 90, listBefore - 90), (panel.Width, list.Bounds.Width));
+        Assert.Equal(1, Saves(manager));
+        AssertAligned(window);
+        // Neither of them can be pushed away.
+        await Drag(window, line, -2000);
+        Assert.True(list.Bounds.Width >= 470, $"{list.Bounds.Width}");
+        await Drag(window, line, 3000);
+        Assert.Equal(290, panel.Width);
+        await Drag(window, line, -60);
+        // It is a part of the window, and is so after a new start.
+        var share = panel.Width / 1300;
+        window.Width = 1600;
+        await Headless.Settle();
+        Assert.Equal(1600 * share, panel.Width, 1.0);
+        var again = new ColumnLayout();
+        again.Load(manager.State!.Settings.ColumnWidths);
+        Assert.Equal(panel.Width, again.DetailWidth(1600));
+        window.Model.ResetColumnsCommand.Execute(null);
+        await Headless.Settle();
+        Assert.Equal((400, true), (panel.Width, manager.State.Settings.ColumnWidths is null));
         window.Close();
     });
 

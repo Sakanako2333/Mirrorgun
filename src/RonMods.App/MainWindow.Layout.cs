@@ -24,6 +24,12 @@ public sealed partial class MainWindow
             _model.IsDetailFull = false;
             e.Handled = true;
         });
+        _model.Columns.Changed += ArrangeForWidth;
+        var start = 0.0;
+        DetailLine.Started += () => start = DetailPanel.Width;
+        DetailLine.Moved += by => _model.Columns.ResizeDetail(start - by, ClientSize.Width);
+        DetailLine.Ended += _model.Columns.Settle;
+        DetailLine.ResetWanted += () => { _model.Columns.ResizeDetail(null, ClientSize.Width); _model.Columns.Settle(); };
         ArrangeForWidth();
     }
 
@@ -37,7 +43,7 @@ public sealed partial class MainWindow
     private void ArrangeForWidth()
     {
         var width = ClientSize.Width;
-        DetailPanel.Width = Math.Clamp(Math.Round(width * 0.27), 290, 400);
+        DetailPanel.Width = _model.Columns.DetailWidth(width);
         // In a small window the search box needs the room.
         ProfilePanel.Width = width < 1160 ? 172 : 212;
     }

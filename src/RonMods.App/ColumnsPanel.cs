@@ -57,6 +57,19 @@ public sealed class ColumnsPanel : Panel
         InvalidateArrange();
     }
 
+    /// <summary>What the column needs to show everything in this line.</summary>
+    public double ContentWidth(ListColumn column)
+    {
+        var width = 0.0;
+        foreach (var child in Children.Where(c => c is not ColumnSplitter && c.IsVisible && Grid.GetColumn(c) == (int)column))
+        {
+            child.Measure(Size.Infinity);
+            width = Math.Max(width, child.DesiredSize.Width);
+        }
+        InvalidateMeasure();
+        return width;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         if (Columns is not { } columns) return default;

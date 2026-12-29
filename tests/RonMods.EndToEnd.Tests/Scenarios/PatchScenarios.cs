@@ -590,7 +590,7 @@ public sealed class PatchScenarios
         {
             Assert.Equal((looks.Id, ExistingRelation.SameMod), (session.ExistingMod!.Id, session.Relation));
             // The patch would cover the new version, and the player has to be told.
-            Assert.Contains(patch.Name, Assert.Single(session.Analysis.Issues, i => i.Code == IssueCode.OldPatchStaysOnTop).Message);
+            Assert.Contains(again.Name, Assert.Single(session.Analysis.Issues, i => i.Code == IssueCode.OldPatchStaysOnTop).Message);
         }
         Assert.Equal(looks.Id, (await DropAsync(world, next)).Id);
         Assert.Equal(3, world.State.Mods.Count);

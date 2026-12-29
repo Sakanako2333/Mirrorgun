@@ -148,6 +148,8 @@ public interface IImportSession : IAsyncDisposable
     IReadOnlyList<ModPackage> Library => [];
     /// <summary>The questions with the answers to start with when <paramref name="mod"/> is updated: every mod has its own from last time.</summary>
     IReadOnlyList<VariantGroup> VariantsFor(ModPackage mod) => Analysis.Variants;
+    /// <summary>A name that came from the old archive follows the new one; one that the player wrote stays.</summary>
+    string NameAfterUpdate(ModPackage mod) => mod.Name;
     /// <summary><see cref="ChangedSettings"/> of another candidate.</summary>
     IReadOnlyList<string> ChangedSettingsOf(ModPackage mod) => mod.Id == ExistingMod?.Id ? ChangedSettings : [];
     /// <summary>Settings of <see cref="ExistingMod"/> the player changed. An update deletes them; the author's new ones take their place.</summary>

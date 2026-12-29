@@ -290,6 +290,29 @@ public sealed class WholeArchiveScenarios
         }, asNew: true);
     }
 
+    [Theory(DisplayName = "坏了的话：更新以后列表里还写着旧版本的名字；或者我自己起的名字被换掉")]
+    [InlineData("SpectateDirector v1.1.1 10178 1.1.1 2026-12-26T08-00Z AHhotn62r.zip", null, "SpectateDirector v1.2.5.zip", "SpectateDirector v1.2.5", "1.2.5")]
+    // Left behind by an update with 1.3.5.
+    [InlineData("SpectateDirector v1.2.5.zip", "SpectateDirector v1.1.1", "SpectateDirector v1.2.5.zip", "SpectateDirector v1.2.5", "1.2.5")]
+    [InlineData("SpectateDirector v1.1.1.zip", "观战镜头", "SpectateDirector v1.2.5.zip", "观战镜头", "1.2.5")]
+    [InlineData("SpectateDirector v1.1.1.zip", "SpectateDirector", "SpectateDirector v1.2.5.zip", "SpectateDirector", "1.2.5")]
+    [InlineData("SpectateDirector v1.1.1.zip", null, "SpectateDirector 10178 1.3 2026-12-26T08-00Z AHhotn62r.zip", "SpectateDirector", "1.3")]
+    [InlineData("SpectateDirector v1.1.1.zip", null, "SpectateDirector 5.56.zip", "SpectateDirector 5.56", null)]
+    [InlineData("SpectateDirector v1.1.1.zip", null, "pakchunk99-SpectateDirectorLens_P.pak", "SpectateDirector v1.1.1", null)]
+    public async Task An_update_brings_its_name_and_version(string had, string? renamed, string dropped, string name, string? version)
+    {
+        await using var world = await World.CreateAsync(scenario: $"names-{had.Length}-{renamed?.Length}-{dropped.Length}");
+        const string pak = "pakchunk99-SpectateDirectorLens_P.pak";
+        var old = await DropAsync(world, had, Archive("x", Pak(pak, "A", 1)).ToZip());
+        if (renamed is not null) await world.Manager.RenameModAsync(old.Id, renamed);
+        var now = await DropAsync(world, dropped, dropped == pak ? Pak(pak, "A", 2).Data : Archive("x", Pak(pak, "A", 2)).ToZip(),
+            s => Assert.Equal(name, s.NameAfterUpdate(s.UpdateCandidates.Single())));
+        Assert.Equal((old.Id, name, version), (now.Id, now.Name, now.Version));
+        Assert.Equal(name, Assert.Single(world.State.Mods).Mod.Name);
+        await world.RestartAppAsync();
+        Assert.Equal((name, version), (world.Row(now).Mod.Name, world.Row(now).Mod.Version));
+    }
+
     /// <summary>Two copies of one script would both run. Under one name the rule for folders of the same name decides.</summary>
     [Theory(DisplayName = "坏了的话：同一个脚本 mod 作为另一个再加一份，两份同时运行")]
     [InlineData(false)]

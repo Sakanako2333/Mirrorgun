@@ -57,7 +57,7 @@ public sealed partial class ImportViewModel : ObservableObject
     public ImportViewModel(IImportSession session)
         : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor,
             session.Ronbank, session.CurrentBankLoader, session.ReShade, session.CurrentReShade, session.PatchVariants, () => session.ChangedSettings,
-            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.MayBePatch, session.Library)
+            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.MayBePatch, session.Library, session.NameAfterUpdate)
     {
     }
 
@@ -69,8 +69,9 @@ public sealed partial class ImportViewModel : ObservableObject
         RonbankCheck? ronbank = null, ModPackage? currentBankLoader = null, ReShadeCheck? reShade = null, ModPackage? currentReShade = null,
         IReadOnlyList<VariantGroup>? patchVariants = null, Func<IReadOnlyList<string>>? changedSettings = null,
         IReadOnlyList<ModPackage>? candidates = null, Func<ModPackage, IReadOnlyList<VariantGroup>>? variantsFor = null, Func<ModPackage, IReadOnlyList<string>>? changedSettingsOf = null,
-        bool mayBePatch = false, IReadOnlyList<ModPackage>? library = null)
+        bool mayBePatch = false, IReadOnlyList<ModPackage>? library = null, Func<ModPackage, string>? nameAfterUpdate = null)
     {
+        _nameAfterUpdate = nameAfterUpdate;
         _variantsFor = variantsFor;
         _changedSettingsOf = changedSettingsOf;
         _changedSettings = changedSettings;
@@ -319,6 +320,9 @@ public sealed partial class ImportViewModel : ObservableObject
     public bool HasExisting => _existing is not null;
     /// <summary>What the files are: an update, a patch, or a mod of their own. Asked only when there is something in the library to compare with.</summary>
     public bool HasImportKinds => HasExisting || ((_looksLikePatch || _mayBePatch) && IsNormal);
+    private readonly Func<ModPackage, string>? _nameAfterUpdate;
+    /// <summary>What the mod is called once it is updated.</summary>
+    public string UpdatedName => _updateTarget is { } target ? _nameAfterUpdate?.Invoke(target.Mod) ?? target.Mod.Name : string.Empty;
     public string ExistingName => _updateTarget?.Mod.Name ?? string.Empty;
     public string ExistingText => _existing is null ? string.Empty : _relation switch
     {
@@ -372,6 +376,7 @@ public sealed partial class ImportViewModel : ObservableObject
         OnPropertyChanged(nameof(CanUpdate));
         OnPropertyChanged(nameof(HasUpdateChoice));
         OnPropertyChanged(nameof(ExistingName));
+        OnPropertyChanged(nameof(UpdatedName));
         OnPropertyChanged(nameof(UpdateTitle));
         OnPropertyChanged(nameof(UpdateHint));
     }
@@ -622,7 +627,7 @@ public sealed partial class ImportViewModel : ObservableObject
                 _ => choices with { UseBundledLoader = true },
             }, null);
         }
-        var name = UpdatesExisting ? _updateTarget!.Mod.Name : Name.Trim();
+        var name = UpdatesExisting ? UpdatedName : Name.Trim();
         var answers = AddAsPatch ? WithPatchTargets(Answers(name)) : Answers(name);
         return new ImportDecision(answers with { TrustGameDll = InstallsDll && Trust, UseBundledLoader = CanUseBundledLoader && UseBundledLoader, AsPatch = UpdatesExisting ? null : AddAsPatch ? true : _looksLikePatch ? false : null }, UpdatesExisting ? _updateTarget!.Mod.Id : null);
     }

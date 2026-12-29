@@ -88,8 +88,8 @@
           <TextBlock Name="NameLabel" Classes="label" Text="{l:Tr '名称'}" />
           <TextBox Name="NameBox" Text="{Binding Name}" MaxLength="100" IsVisible="{Binding IsNameEditable}"
                    AutomationProperties.LabeledBy="{Binding #NameLabel}" />
-          <TextBox Name="FixedNameBox" Text="{Binding ExistingName, Mode=OneWay}" IsEnabled="False" IsVisible="{Binding !IsNameEditable}"
-                   ToolTip.Tip="{l:Tr '更新时沿用 Mod 现在的名称，需要改名可以在主窗口里改。'}" ToolTip.ShowOnDisabled="True" />
+          <TextBox Name="FixedNameBox" Text="{Binding UpdatedName, Mode=OneWay}" IsEnabled="False" IsVisible="{Binding !IsNameEditable}"
+                   ToolTip.Tip="{l:Tr '没改过的名称跟着新的压缩包变，自己起的保留。需要改名可以在主窗口里改。'}" ToolTip.ShowOnDisabled="True" />
           <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasNameError}">
             <s:ToneIcon Tone="Danger" />
             <TextBlock Name="NameErrorText" Grid.Column="1" Classes="error" Text="{Binding NameError}" TextWrapping="Wrap" />

@@ -138,7 +138,7 @@ When a later version recognises more files, it adds them from the mod library by
 
 When what you import has to do with a mod in your library, the import window asks what it is. If it looks like the same mod, the program does not choose for you, and you cannot import before you do. If it looks like a patch or like another mod, that answer is already chosen. The likeliest answer is at the top, and you can change it:
 
-- Update a mod: its old files are deleted from the mod library and cannot be restored. The window names the mod; when several are possible, you can pick another one from the list.
+- Update a mod: its old files are deleted from the mod library and cannot be restored. The window names the mod; when several are possible, you can pick another one from the list. A name you have not changed follows the new archive; one of your own stays.
 - Import as a patch for a mod: the original stays as it is and has to stay enabled. The patch gets its own line. The window names the mods the patch is for. You can change them and pick any number, and if a mod was not recognised you can pick it from the library.
   A patch follows the priority like every other mod: what both change is taken from the one with the higher priority. A patch that was just imported has the highest, so it works; disabling it brings the old files back.
   If the patch later has a lower priority than its mod, its content is covered. The program tells you and does not change the order itself. If you import a new voice pack after the patch, for example, move the patch up again.

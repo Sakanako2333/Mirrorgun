@@ -117,6 +117,37 @@ internal sealed partial record ImportMatch
         return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, MayBeNewVersion = mayBeNewVersion, MayBePatch = own.Count > 0 && (saysPatch || MaybePatchWord().IsMatch(Spaced(name))), Candidates = [.. candidates.Concat(patched).Select(k => k.Mod).DistinctBy(m => m.Id)], PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>(), PatchVariants = asPatch };
     }
 
+    // ---- name and version after an update ----
+
+    [GeneratedRegex(@"\b(?:v|ver|version)\s?(?<version>\d+(?:\.\d+)*[a-z]?)\b|\b(?<version>\d+(?:\.\d+){2,}[a-z]?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionToRead();
+
+    /// <summary>Paks are named for the game, archives for people.</summary>
+    private static bool IsLoosePak(string? file) => file?.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// "1.2.5" of "Spectate Director v1.2.5", for archives without the name Nexus gives them. A number such as "5.56" may be a calibre, so two parts
+    /// alone are not enough.
+    /// </summary>
+    public static string? VersionOf(PackageAnalysis analysis) =>
+        !string.IsNullOrWhiteSpace(analysis.SuggestedVersion) ? analysis.SuggestedVersion
+            : !IsLoosePak(analysis.Source.OriginalFileName) && VersionToRead().Match(Spaced(analysis.SuggestedName)) is { Success: true } found ? found.Groups["version"].Value : null;
+
+    /// <summary>
+    /// The name follows the archive as long as it came from one. What the player wrote stays. A name that differs only by an old version number was
+    /// left behind by an update of a version up to 1.3.5, and is no choice of the player.
+    /// </summary>
+    public static string NameAfterUpdate(ModPackage mod, PackageAnalysis analysis, Func<string, string> readName)
+    {
+        if (mod.Source.OriginalFileName is not { Length: > 0 } file || (IsLoosePak(analysis.Source.OriginalFileName) && !IsLoosePak(file))) return mod.Name;
+        var patch = Trf($"{string.Empty}（补丁）");
+        string Plain(string name) => (name.EndsWith(patch, StringComparison.Ordinal) ? name[..^patch.Length] : name).Trim();
+        var (now, from, next) = (Plain(mod.Name), readName(file).Trim(), Plain(analysis.SuggestedName));
+        var follows = now.Equals(from, StringComparison.OrdinalIgnoreCase)
+            || (VersionInName().IsMatch(Spaced(now)) && WithoutVersion(now) is { Length: > 0 } line && line == WithoutVersion(from));
+        return !follows || next.Length == 0 ? mod.Name : mod.Name.EndsWith(patch, StringComparison.Ordinal) ? next + patch : next;
+    }
+
     private static Known KnownOf(ModPackage mod, bool enabled, params string[] names) =>
         new(mod, enabled, FilesOf(mod.InstallFiles.Where(f => Tells(f.Kind)).Select(f => (f.LibraryPath, f.Kind, f.Target, f.Size))), names);
 

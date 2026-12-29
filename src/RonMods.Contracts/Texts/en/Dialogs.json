@@ -135,7 +135,7 @@
  "从 Mod 库里选别的 Mod": "Pick another mod from the library",
  "{0}保留不变。和补丁一起启用时，两个都改到的内容用优先级高的，新导入的优先级最高；停用补丁就换回原来的。": "Kept as it is: {0}. While enabled together with the patch, what both change is taken from the one with the higher priority, and a new import has the highest; disabling the patch brings the old ones back.",
  "现有的 Mod 不变，Mod 库里会多出一个 Mod。": "The existing mod stays as it is. The mod library gets one more mod.",
- "更新时沿用 Mod 现在的名称，需要改名可以在主窗口里改。": "An update keeps the current name of the mod. You can rename it in the main window.",
+ "没改过的名称跟着新的压缩包变，自己起的保留。需要改名可以在主窗口里改。": "A name you have not changed follows the new archive; one of your own stays. You can rename the mod in the main window.",
  "使用它自带的 UE4SS": "Use the UE4SS that comes with it",
  "需要选一个": "Choose one",
  "全选": "Select all",

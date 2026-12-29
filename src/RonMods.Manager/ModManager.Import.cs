@@ -70,6 +70,8 @@ public sealed partial class ModManager
         public IReadOnlyList<ModPackage> Library => library;
         public required Func<ModPackage, IReadOnlyList<VariantGroup>> FindVariants { get; init; }
         public IReadOnlyList<VariantGroup> VariantsFor(ModPackage mod) => mod.Id == match.Existing?.Id ? Analysis.Variants : FindVariants(mod);
+        public required Func<ModPackage, string> FindName { get; init; }
+        public string NameAfterUpdate(ModPackage mod) => FindName(mod);
         public IReadOnlyList<string> ChangedSettingsOf(ModPackage mod) => FindChanged(mod);
         /// <summary>
         /// The files may be noted as a patch without the player saying so. Not when they take the place of a mod they looked like a patch for: then
@@ -180,6 +182,7 @@ public sealed partial class ModManager
             ct.ThrowIfCancellationRequested();
             var session = new ImportSession(sources, match, library, hash, hashCancel)
             {
+                FindName = mod => ImportMatch.NameAfterUpdate(mod, match.Analysis, ReadName),
                 FindVariants = mod => Compare(sources, analysis, library, mod).Analysis.Variants,
                 FindChangedSettings = mod => [.. ChangedFilesOf(mod).Where(f => f is { IsSettings: true, WasThere: false }).Select(f => $"{f.Folder}/{f.Path}")],
                 Stamp = stamp, Readable = readable, Ignored = listing.Ignored, BundledScripts = bundled, Temporary = temporary, CurrentLoader = store.Loader, CanUseBundledLoader = MayKeepBundledLoader(analysis),
@@ -331,14 +334,17 @@ public sealed partial class ModManager
                 ct.ThrowIfCancellationRequested();
                 if (existing is not null) RequireAgreed(existing, choices.AddedFilesToDelete, Tr("这次没有更新，什么都没有改动。请重新导入，看过之后再决定。"));
                 op.Mutated = true;
+                var version = ImportMatch.VersionOf(analysis);
                 var mod = existing is null
-                    ? store.AddMod(staging, name, analysis.SuggestedVersion, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport && !asWhole.AsksFirst && !(source.Untrusted && asWhole.HasGameDll), questions, voices)
-                    : store.ReplaceMod(existing.Id, staging, analysis.SuggestedVersion, source, files, questions, reset, voices);
+                    ? store.AddMod(staging, name, version, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport && !asWhole.AsksFirst && !(source.Untrusted && asWhole.HasGameDll), questions, voices)
+                    : store.ReplaceMod(existing.Id, staging, version, source, files, questions, reset, voices);
                 handedOver = true;
                 import.Committed = true;
-                if (keepsAnswer)
+                var renamed = existing is null ? mod.Name : ImportMatch.NameAfterUpdate(existing, analysis, ReadName);
+                if (keepsAnswer || renamed != mod.Name)
                 {
-                    store.UpdateMod(mod with { IsSettled = true });
+                    name = renamed;
+                    store.UpdateMod(mod with { Name = renamed, IsSettled = keepsAnswer || mod.IsSettled });
                     mod = store.Mods.First(m => m.Id == mod.Id);
                 }
                 if (existing is not null) CarryChoices(op, existing, mod);

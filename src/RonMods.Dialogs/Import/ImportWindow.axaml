@@ -52,29 +52,30 @@
                 <TextBlock Text="{Binding PatchTitle}" TextWrapping="Wrap" />
               </RadioButton>
               <TextBlock Classes="caption" Margin="28,0,0,0" TextWrapping="Wrap" Text="{Binding PatchHint}" />
-              <StackPanel Margin="28,6,0,0" IsVisible="{Binding HasPatchChoice}">
-                <TextBlock Text="{l:Tr '是哪些 Mod 的补丁，可以选多个'}" />
-                <ScrollViewer MaxHeight="136">
-                  <ItemsControl Name="PatchTargetList" ItemsSource="{Binding PatchTargets}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate DataType="vm:PatchTargetViewModel">
-                        <CheckBox IsChecked="{Binding IsPicked}">
-                          <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
-                        </CheckBox>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
+              <StackPanel Margin="28,6,0,0" Spacing="4" IsVisible="{Binding ShowsPatchTargets}">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="{l:Tr '是哪些 Mod 的补丁，可以选多个'}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                  <TextBox Name="PatchSearchBox" Grid.Column="1" IsVisible="{Binding SearchesPatchTargets}" TabIndex="{Binding PatchRow}" Text="{Binding PatchSearch}" PlaceholderText="{l:Tr '搜索名称'}" MaxLength="100"
+                           AutomationProperties.Name="{l:Tr '搜索名称'}" />
+                </Grid>
+                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4">
+                  <ScrollViewer MaxHeight="168" Padding="8,2">
+                    <ItemsControl Name="PatchTargetList" ItemsSource="{Binding VisiblePatchTargets}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:PatchTargetViewModel">
+                          <CheckBox IsChecked="{Binding IsPicked}">
+                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                          </CheckBox>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Border>
+                <TextBlock Classes="caption" Text="{l:Tr '没有找到这个名称的 Mod。'}" IsVisible="{Binding FindsNoPatchTarget}" />
               </StackPanel>
-              <ComboBox Name="OtherModBox" Margin="28,6,0,0" TabIndex="{Binding PatchRow}" IsVisible="{Binding HasOtherMods}" ItemsSource="{Binding OtherMods, Mode=OneWay}"
-                        PlaceholderText="{l:Tr '从 Mod 库里选别的 Mod'}" HorizontalAlignment="Stretch" MaxDropDownHeight="240" SelectionChanged="OnOtherModPicked"
-                        AutomationProperties.Name="{l:Tr '从 Mod 库里选别的 Mod'}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate DataType="vm:UpdateTarget">
-                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
             </StackPanel>
             <StackPanel Grid.Row="{Binding AddRow}" Margin="0,0,0,8">
               <RadioButton Name="AddRadio" GroupName="existing" TabIndex="{Binding AddRow}" IsChecked="{Binding AddAsNew}" Content="{l:Tr '作为另一个 Mod 添加'}" />

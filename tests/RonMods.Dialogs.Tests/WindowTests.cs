@@ -120,6 +120,8 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
             box.SelectedIndex = 1;
             await Gallery.Settle();
             Assert.Contains("Screens 4K", window.GetVisualDescendants().OfType<TextBlock>().First(t => t.FindAncestorOfType<RadioButton>()?.Name == "UpdateRadio").Text);
+            Named<RadioButton>(window, update ? "UpdateRadio" : "PatchRadio").IsChecked = true;
+            await Gallery.Settle();
             if (!update)
                 foreach (var tick in Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>().ToList()) tick.IsChecked = !tick.IsChecked;
             Named<RadioButton>(window, update ? "UpdateRadio" : "PatchRadio").IsChecked = true;
@@ -131,19 +133,20 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
     }
 
     [Fact]
-    public async Task Import_a_mod_from_the_library_goes_from_the_box_into_the_list()
+    public async Task Import_any_mods_of_the_library_can_be_ticked_for_a_patch()
     {
         var mod = Samples.Mod("Bravo");
         var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple()) { Library = [Samples.Mod("Alpha"), mod] }), async window =>
         {
             Named<Button>(window, "MoreButton").Command!.Execute(null);
             await Gallery.Settle();
-            var box = Named<ComboBox>(window, "OtherModBox");
-            box.SelectedIndex = 1;
-            await Gallery.Settle();
-            Assert.Equal((-1, 1), (box.SelectedIndex, box.ItemCount));
-            Assert.True(Assert.Single(Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>()).IsChecked);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<CheckBox>(), c => c.IsEffectivelyVisible);
             Named<RadioButton>(window, "PatchRadio").IsChecked = true;
+            await Gallery.Settle();
+            Assert.Equal(2, Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>().Count());
+            Named<TextBox>(window, "PatchSearchBox").Text = "bravo";
+            await Gallery.Settle();
+            Assert.Single(Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>()).IsChecked = true;
             await Gallery.Settle();
             await Press(window, PhysicalKey.Enter);
         });

@@ -74,6 +74,10 @@ internal static class Gallery
         yield return new Scene("import-not-recognised", () => new ImportWindow(new ImportViewModel(Samples.Simple(), library: [Samples.Mod("Loading Screens HD", "1.4"), Samples.Mod("SpectateDirector v1.1.1", "1.1.1")])));
         yield return new Scene("import-not-recognised-more", () => new ImportWindow(new ImportViewModel(Samples.Simple(), library: [Samples.Mod("Loading Screens HD", "1.4"), Samples.Mod("SpectateDirector v1.1.1", "1.1.1")])),
             async w => { Model(w).ShowMoreCommand.Execute(null); await Settle(); });
+        RonMods.Contracts.ModPackage[] many = [Samples.Mod("German SEK Black", "2.3"), .. Enumerable.Range(1, 60).Select(i => Samples.Mod($"Some other mod {i}", "1.0")), Samples.Mod("ANSUR II 95 Muscle Body", "1.5")];
+        ImportViewModel Patch() => new(Samples.Simple() with { SuggestedName = "German SEK Black - Darker Patch" }, many[0], relation: RonMods.Contracts.ExistingRelation.PatchedByThis, library: many);
+        yield return new Scene("import-patch-library", () => new ImportWindow(Patch()));
+        yield return new Scene("import-patch-search", () => new ImportWindow(Patch()), async w => { Model(w).PatchSearch = "ansur"; Model(w).VisiblePatchTargets[^1].IsPicked = true; await Settle(); });
         yield return new Scene("import-choose-target", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Loading Screens HD", "1.4"), candidates: [Samples.Mod("Loading Screens 4K", "1.3"), Samples.Mod("Loading Screens Ultrawide with a very long name that does not fit into one line of this window", "1.3")])));
         yield return new Scene("import-late-match", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Pack", "1.0"), findExisting: () => found)),
             async w => { Model(w).ImportCommand.Execute(null); await Settle(); });

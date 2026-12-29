@@ -449,16 +449,41 @@ public class ImportViewModelTests
         var model = new ImportViewModel(Samples.Simple(), library: [two, one]);
         // Nothing was recognised, so it starts as a mod of its own. The other answers are there all the same.
         model.ShowMoreCommand.Execute(null);
-        Assert.True(model is { HasImportKinds: true, IsRecognised: false, AddAsNew: true, CanUpdate: true, HasPatchChoice: false, HasOtherMods: true, CanImport: true });
-        Assert.Equal(["Alpha", "Bravo"], model.OtherMods.Select(m => m.Mod.Name));
+        Assert.True(model is { HasImportKinds: true, IsRecognised: false, AddAsNew: true, CanUpdate: true, ShowsPatchTargets: false, CanImport: true });
         model.AddAsPatch = true;
         Assert.Equal("请选这是哪个 Mod 的补丁。", model.BlockReason);
-        model.AddPatchTarget(model.OtherMods[1]);
+        Assert.True(model.ShowsPatchTargets);
+        Assert.Equal(["Alpha", "Bravo"], model.VisiblePatchTargets.Select(t => t.Mod.Name));
+        model.PatchSearch = " brav ";
+        Assert.Single(model.VisiblePatchTargets).IsPicked = true;
         Assert.Equal("作为“Bravo”的补丁导入", model.PatchTitle);
-        Assert.True(model.CanImport && model.HasPatchChoice);
-        Assert.Equal(["Alpha"], model.OtherMods.Select(m => m.Mod.Name));
+        Assert.True(model.CanImport);
+        // Whatever is searched for next, the tick stays in sight.
+        model.PatchSearch = "alpha";
+        Assert.Equal(["Alpha", "Bravo"], model.VisiblePatchTargets.Select(t => t.Mod.Name));
         var choices = model.BuildDecision().Choices;
         Assert.Equal((true, two.Id, true), (choices.AsPatch, choices.PatchOf, choices.PatchOfOnly));
+        model.PatchTargets[0].IsPicked = true;
+        Assert.Equal((1, "作为“Alpha”、“Bravo”的补丁导入"), (model.BuildDecision().Choices.AlsoPatchOf.Count, model.PatchTitle));
+    }
+
+    /// <summary>The program can be wrong about whose patch it is.</summary>
+    [Fact]
+    public void A_wrong_guess_is_unticked_and_the_right_mods_are_ticked_in_the_same_list()
+    {
+        var (guess, right, also) = (Samples.Mod("Zulu"), Samples.Mod("Alpha"), Samples.Mod("Bravo"));
+        var model = new ImportViewModel(Samples.Simple(), guess, relation: ExistingRelation.PatchedByThis, library: [also, guess, right]);
+        Assert.Contains("从名字看，这是它的补丁", model.ExistingText);
+        // What was recognised is first and ticked, and stays in sight with another answer. The rest of the library comes with this one.
+        model.AddAsNew = true;
+        Assert.Equal([("Zulu", true)], model.VisiblePatchTargets.Select(t => (t.Mod.Name, t.IsPicked)));
+        Assert.True(model is { ShowsPatchTargets: true, SearchesPatchTargets: false });
+        model.AddAsPatch = true;
+        Assert.Equal([("Zulu", true), ("Alpha", false), ("Bravo", false)], model.VisiblePatchTargets.Select(t => (t.Mod.Name, t.IsPicked)));
+        foreach (var target in model.PatchTargets) target.IsPicked = !target.IsPicked;
+        var choices = model.BuildDecision().Choices;
+        Assert.Equal(new[] { right.Id, also.Id }.Order(), choices.AlsoPatchOf.Append(choices.PatchOf!.Value).Order());
+        Assert.True(choices.PatchOfOnly);
     }
 
     [Fact]

@@ -93,7 +93,8 @@ public sealed partial class ImportViewModel : ObservableObject
         // What was recognised comes first. The rest is there because nobody can recognise everything.
         UpdateTargets = [.. found.Concat(_library).DistinctBy(m => m.Id).Select(m => new UpdateTarget(m))];
         _updateTarget = found.Count > 0 ? UpdateTargets[0] : null;
-        PatchTargets = [.. found.Select(m => new PatchTargetViewModel(m, OnPatchTargetPicked))];
+        _recognised = found.Select(m => m.Id).ToHashSet();
+        PatchTargets = [.. UpdateTargets.Select(t => new PatchTargetViewModel(t.Mod, OnPatchTargetPicked))];
 
         var files = new Dictionary<string, PlannedFile>(StringComparer.Ordinal);
         foreach (var file in analysis.Files) files.TryAdd(file.SourcePath, file);
@@ -341,7 +342,9 @@ public sealed partial class ImportViewModel : ObservableObject
     public string ExistingName => _updateTarget?.Mod.Name ?? string.Empty;
     public string ExistingText => _existing is null ? string.Empty : _relation switch
     {
-        ExistingRelation.PatchedByThis => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次有一部分文件和它同名。"),
+        ExistingRelation.PatchedByThis => _patchFor.Values.Any(p => p.Mod.Id == _existing.Id)
+            ? Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这次有一部分文件和它同名。")
+            : Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，从名字看，这是它的补丁。"),
         ExistingRelation.OtherFileOfPage => Trf($"Mod 库里的“{_existing.Name}”{ExistingVersion}和这次的文件来自同一个页面，或者名字相同，但文件对不上。"),
         _ => Trf($"Mod 库里已经有“{_existing.Name}”{ExistingVersion}，这个压缩包看起来是同一个 Mod。")
             + (_existingChanged ? Tr("这是刚刚才认出来的，和前面显示的不一样，请重新选一次。") : string.Empty),
@@ -414,29 +417,35 @@ public sealed partial class ImportViewModel : ObservableObject
     private bool _pickedPatchTargets;
 
     public IReadOnlyList<PatchTargetViewModel> PatchTargets { get; private set; }
-    public bool HasPatchChoice => PatchTargets.Count > 1 || (_pickedPatchTargets && PatchTargets.Count > 0);
+    /// <summary>
+    /// What was recognised is there from the start, ticked, so that a wrong guess is seen. The whole library opens with the answer it is for.
+    /// </summary>
+    public bool ShowsPatchTargets => VisiblePatchTargets.Count > 0 || SearchesPatchTargets;
+    public bool SearchesPatchTargets => AddAsPatch && PatchTargets.Count > 0;
+    private IReadOnlySet<Guid> _recognised = new HashSet<Guid>();
 
     private readonly IReadOnlyList<ModPackage> _library;
 
-    /// <summary>The rest of the library, for a patch whose mod was not recognised.</summary>
-    public IReadOnlyList<UpdateTarget> OtherMods => [.. _library.Where(m => PatchTargets.All(t => t.Mod.Id != m.Id)).Select(m => new UpdateTarget(m))];
-    public bool HasOtherMods => _library.Count > PatchTargets.Count;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisiblePatchTargets), nameof(FindsNoPatchTarget))]
+    private string? _patchSearch;
 
-    public void AddPatchTarget(UpdateTarget other)
+    /// <summary>What is ticked stays in sight, or it would be forgotten.</summary>
+    public IReadOnlyList<PatchTargetViewModel> VisiblePatchTargets => !AddAsPatch ? [.. PatchTargets.Where(t => t.IsPicked || _recognised.Contains(t.Mod.Id))] : PatchSearch?.Trim() is { Length: > 0 } search
+        ? [.. PatchTargets.Where(t => t.IsPicked || t.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase))] : PatchTargets;
+    public bool FindsNoPatchTarget => AddAsPatch && VisiblePatchTargets.Count == 0;
+
+    private void ShowPatchTargets()
     {
-        if (PatchTargets.Any(t => t.Mod.Id == other.Mod.Id)) return;
-        var target = new PatchTargetViewModel(other.Mod, OnPatchTargetPicked);
-        PatchTargets = [.. PatchTargets, target];
-        OnPropertyChanged(nameof(PatchTargets));
-        OnPropertyChanged(nameof(OtherMods));
-        OnPropertyChanged(nameof(HasOtherMods));
-        target.IsPicked = true;
+        OnPropertyChanged(nameof(VisiblePatchTargets));
+        OnPropertyChanged(nameof(ShowsPatchTargets));
+        OnPropertyChanged(nameof(SearchesPatchTargets));
+        OnPropertyChanged(nameof(FindsNoPatchTarget));
     }
 
     private void OnPatchTargetPicked(PatchTargetViewModel target)
     {
         _pickedPatchTargets = true;
-        OnPropertyChanged(nameof(HasPatchChoice));
         Recompute();
         ShowPatch();
     }
@@ -602,7 +611,8 @@ public sealed partial class ImportViewModel : ObservableObject
             _updateTarget = target;
             OnPropertyChanged(nameof(UpdateTarget));
             OnPropertyChanged(nameof(PatchTargets));
-            OnPropertyChanged(nameof(HasPatchChoice));
+            _recognised = _recognised.Append(found.Id).ToHashSet();
+            ShowPatchTargets();
         }
         ShowTarget();
         OnPropertyChanged(nameof(UpdateRow));
@@ -616,6 +626,7 @@ public sealed partial class ImportViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(AddAsNew));
         OnPropertyChanged(nameof(AddAsPatch));
+        ShowPatchTargets();
         OnPropertyChanged(nameof(HasImportKinds));
         OnPropertyChanged(nameof(HasMore));
         OnPropertyChanged(nameof(UpdatesExisting));
@@ -733,6 +744,7 @@ public sealed partial class ImportViewModel : ObservableObject
     partial void OnReplaceExistingChanged(bool value)
     {
         if (value) _mustChoose = false;
+        ShowPatchTargets();
         Recompute();
     }
 

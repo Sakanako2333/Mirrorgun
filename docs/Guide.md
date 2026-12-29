@@ -193,7 +193,7 @@ Click “Lower one wins” next to the search box and choose “Sort automatical
 When you change one pair, others that depend on it change at once. Mods without shared files do not move. Only the order in the list changes; the game changes when you click “Apply”. You can go back with “Undo sorting” in the same menu, until you change the order again or restart the program.
 The program only looks at which files are the same. It cannot tell which mod looks better, and it does not find conflicts between mods that change different files.
 
-Drag the lines between the column headers to change the widths. When you open the details or resize the window, the name and the hint grow and shrink together in the proportion you gave them. When a column is at its smallest, the ones beside it give way next. Double-click a line to fit the column to its content. The gap between the list and the details can be dragged as well; double-click it to reset it. Right-click the headers to reset all widths.
+Drag the lines between the column headers to change the widths. When you open the details or resize the window, the name and the hint grow and shrink together in the proportion you gave them. The columns on each side of the line grow or shrink together in proportion; one that is at its smallest stays there, and the others on its side share the rest. Double-click a line to fit the column to its content. The gap between the list and the details can be dragged as well; double-click it to reset it. Right-click the headers to reset all widths.
 
 ## Groups
 

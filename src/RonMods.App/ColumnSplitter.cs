@@ -11,8 +11,8 @@ using RonMods.App.ViewModels;
 namespace RonMods.App;
 
 /// <summary>
-/// The line between two captions. Drag it, or use the left and right arrow keys, to change the column before it; a double
-/// click fits the column to what is in it. The width is reported as settled once, when the button or the key is let go.
+/// The line between two captions. Drag it, or use the left and right arrow keys, to give the columns on one side more room; a double
+/// click fits the column before it to what is in it. The width is reported as settled once, when the button or the key is let go.
 /// </summary>
 public sealed class ColumnSplitter : Border
 {
@@ -23,6 +23,9 @@ public sealed class ColumnSplitter : Border
     private IPointer? _pointer;
     private double _startX;
     private double[] _start = [];
+    /// <summary>The key that is held down, and how often it was counted: also one drag.</summary>
+    private Key? _key;
+    private int _keySteps;
 
     public ColumnSplitter()
     {
@@ -97,19 +100,23 @@ public sealed class ColumnSplitter : Border
         base.OnKeyDown(e);
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) || Line is not { Columns: { } columns } line) return;
         e.Handled = true;
-        var width = columns.Measure(line.Bounds.Width)[(int)Column];
-        columns.Resize(Column, width + (e.Key == Key.Left ? -KeyStep : KeyStep), line.Bounds.Width);
+        if (_key != e.Key) (_key, _keySteps, _start) = (e.Key, 0, columns.Measure(line.Bounds.Width));
+        _keySteps++;
+        columns.Drag(Column, (e.Key == Key.Left ? -KeyStep : KeyStep) * _keySteps, _start, line.Bounds.Width);
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (e.Key is Key.Left or Key.Right) Line?.Columns?.Settle();
+        if (e.Key is not (Key.Left or Key.Right)) return;
+        _key = null;
+        Line?.Columns?.Settle();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        _key = null;
         if (_pointer is null) Line?.Columns?.Settle();
     }
 

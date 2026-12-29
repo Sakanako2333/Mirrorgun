@@ -96,34 +96,51 @@ public class ColumnTests
         Assert.Equal(500, layout.ToSettings()!["name"]);
     }
 
-    /// <summary>A separator does not get stuck as soon as one column has nothing more to give.</summary>
+    [Theory]
+    [InlineData(ListColumn.Name, 60), InlineData(ListColumn.Name, -70), InlineData(ListColumn.Type, 80), InlineData(ListColumn.Type, -60), InlineData(ListColumn.Status, 50), InlineData(ListColumn.Status, -90)]
+    public void Both_sides_of_the_separator_keep_their_proportions(ListColumn column, double by)
+    {
+        // Wide enough that no column comes to its smallest.
+        const double list = 1400;
+        var layout = new ColumnLayout();
+        layout.Load(new Dictionary<string, double> { ["name"] = 480, ["type"] = 160, ["size"] = 120, ["status"] = 150 });
+        var start = layout.Measure(list);
+        layout.Drag(column, by, start, list);
+        var now = layout.Measure(list);
+        Assert.Equal(list, now.Sum());
+        // The line is where the mouse is.
+        double Left(double[] widths) => widths.Take((int)column + 1).Sum();
+        Assert.Equal(Left(start) + by, Left(now));
+        ListColumn[] all = [ListColumn.Name, ListColumn.Type, ListColumn.Size, ListColumn.Status, ListColumn.Hint];
+        foreach (var side in new[] { all.Where(c => c <= column).ToList(), all.Where(c => c > column).ToList() })
+        {
+            var scale = side.Sum(c => At(now, c)) / side.Sum(c => At(start, c));
+            Assert.All(side, c => Assert.Equal(At(start, c) * scale, At(now, c), 2.0));
+        }
+        layout.Drag(column, 0, start, list);
+        Assert.Equal(start, layout.Measure(list));
+    }
+
     [Fact]
-    public void The_other_columns_give_way_one_after_the_other_and_come_back()
+    public void A_column_at_its_smallest_leaves_the_rest_to_the_others_and_nothing_gets_stuck()
     {
         const double list = 900;
         var layout = new ColumnLayout();
         var start = layout.Measure(list);
-        double Give(ListColumn column) => At(start, column) - ColumnLayout.MinOf(column);
-        var hint = At(start, ListColumn.Hint) - 80;
-
-        // The hint first, down to what can be read; then the nearest column.
-        layout.Drag(ListColumn.Name, hint + 20, start, list);
-        var now = layout.Measure(list);
-        Assert.Equal((80, At(start, ListColumn.Type) - 20, At(start, ListColumn.Size)), (At(now, ListColumn.Hint), At(now, ListColumn.Type), At(now, ListColumn.Size)));
-        layout.Drag(ListColumn.Name, 5000, start, list);
-        now = layout.Measure(list);
-        Assert.All(new[] { ListColumn.Type, ListColumn.Size, ListColumn.Status, ListColumn.Hint }, c => Assert.Equal(ColumnLayout.MinOf(c), At(now, c)));
-        Assert.Equal(list, now.Sum());
-        // The same drag, back again.
-        layout.Drag(ListColumn.Name, 0, start, list);
+        for (var by = -900.0; by <= 900; by += 37)
+        {
+            layout.Drag(ListColumn.Size, by, start, list);
+            var now = layout.Measure(list);
+            Assert.Equal(list, now.Sum());
+            Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(now, c) >= ColumnLayout.MinOf(c), $"{by} {c}: {At(now, c)}"));
+        }
+        // As far as it goes, on both ends.
+        layout.Drag(ListColumn.Size, -5000, start, list);
+        Assert.All(new[] { ListColumn.Name, ListColumn.Type, ListColumn.Size }, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
+        layout.Drag(ListColumn.Size, 5000, start, list);
+        Assert.All(new[] { ListColumn.Status, ListColumn.Hint }, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
+        layout.Drag(ListColumn.Size, 0, start, list);
         Assert.Equal(start, layout.Measure(list));
-
-        // To the left a column at its smallest pushes the ones before it.
-        layout.Drag(ListColumn.Status, -(Give(ListColumn.Status) + Give(ListColumn.Size) + 15), start, list);
-        now = layout.Measure(list);
-        Assert.Equal((ColumnLayout.MinOf(ListColumn.Status), ColumnLayout.MinOf(ListColumn.Size), At(start, ListColumn.Type) - 15, At(start, ListColumn.Name)),
-            (At(now, ListColumn.Status), At(now, ListColumn.Size), At(now, ListColumn.Type), At(now, ListColumn.Name)));
-        Assert.Equal(list, now.Sum());
     }
 
     /// <summary>The detail panel opens and closes, the window changes: the list is laid out for the room it has.</summary>
@@ -349,13 +366,16 @@ public class ColumnTests
         var splitter = Splitter(window, ListColumn.Status);
         splitter.Focus(NavigationMethod.Tab);
         Assert.Same(splitter, window.FocusManager!.GetFocusedElement());
+        var before = Middle(window, splitter).X;
         for (var i = 0; i < 4; i++) window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
         await Headless.Settle();
         Assert.Equal(0, Saves(manager));
         window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
         await Headless.Settle();
         Assert.Equal(1, Saves(manager));
-        Assert.Equal(78 + 32, manager.State!.Settings.ColumnWidths!["status"]);
+        // Four steps of one drag: the line has moved by all of them, and everything before it has grown.
+        Assert.Equal(before + 32, Middle(window, splitter).X, 0.6);
+        Assert.True(manager.State!.Settings.ColumnWidths!["status"] > 78);
         AssertAligned(window);
         window.Close();
     });

@@ -119,44 +119,80 @@ public sealed class ColumnLayout
         return taken;
     }
 
-    public void Resize(ListColumn column, double width, double available)
-    {
-        if (!double.IsFinite(width)) return;
-        var now = Measure(available);
-        Drag(column, width - now[(int)column], now, available);
-    }
-
     /// <summary>
-    /// Moves the separator to the right of a column, as in the split views of editors. The hint has the most to give, so it gives first; when it is
-    /// down to what can be read, the columns behind the separator follow, the nearest first. A column that is at its smallest pushes
-    /// the ones before it. Counted from where the drag began, so dragging back gives everything back.
+    /// Moves the separator to the right of a column. All columns before it share the room they get or lose in the proportions they had, and so do
+    /// all behind it; one that is at its smallest leaves its part to the others of its side. Counted from where the drag began, so
+    /// dragging back gives everything back.
     /// </summary>
     /// <param name="start">The widths when the drag began.</param>
     public void Drag(ListColumn column, double by, IReadOnlyList<double> start, double available)
     {
         if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(by)) return;
+        var shown = Resizable.Append(ListColumn.Hint).Where(c => IsShown(c, available)).ToList();
+        var (before, behind) = (shown.Where(c => c <= column).ToList(), shown.Where(c => c > column).ToList());
+        double Spare(List<ListColumn> side) => side.Sum(c => Math.Max(0, start[(int)c] - MinOf(c)));
+        by = Math.Clamp(Math.Round(by), -Math.Floor(Spare(before)), Math.Floor(Spare(behind)));
         double[] widths = [.. start];
-        by = Math.Round(by);
-        double Take(ListColumn from, double floor, double wanted)
+        Share(before, before.Sum(c => start[(int)c]) + by, start, widths);
+        Share(behind, behind.Sum(c => start[(int)c]) - by, start, widths);
+        Take(widths, available);
+    }
+
+    /// <summary>Divides the room among the columns in the proportions of <paramref name="start"/>, but gives none less than its smallest width.</summary>
+    private static void Share(List<ListColumn> side, double room, IReadOnlyList<double> start, double[] widths)
+    {
+        var open = side.ToList();
+        // Every round fixes the ones that would be too small, which changes what is left for the others.
+        while (true)
         {
-            var taken = Math.Clamp(wanted, 0, Math.Max(0, widths[(int)from] - floor));
-            widths[(int)from] -= taken;
-            return taken;
+            var scale = room / open.Sum(c => start[(int)c]);
+            var small = open.Where(c => start[(int)c] * scale < MinOf(c)).ToList();
+            if (small.Count == 0 || small.Count == open.Count) break;
+            foreach (var column in small)
+            {
+                widths[(int)column] = MinOf(column);
+                room -= MinOf(column);
+                open.Remove(column);
+            }
+        }
+        // Whole pixels, and what rounding leaves over goes to the widest, where nobody sees it.
+        var (total, wanted) = (open.Sum(c => start[(int)c]), room);
+        foreach (var column in open) room -= widths[(int)column] = Math.Max(MinOf(column), Math.Round(wanted * start[(int)column] / total));
+        widths[(int)open.MaxBy(c => widths[(int)c])] += room;
+    }
+
+    /// <summary>
+    /// Gives one column a certain width. The hint gives and takes; when it is down to what can be read, the columns behind the
+    /// separator give way, the nearest first.
+    /// </summary>
+    public void Resize(ListColumn column, double width, double available)
+    {
+        if (!Resizable.Contains(column) || !IsShown(column, available) || !double.IsFinite(width)) return;
+        var widths = Measure(available);
+        var by = Math.Max(MinOf(column), Math.Round(width)) - widths[(int)column];
+        double Give(ListColumn from, double floor, double wanted)
+        {
+            var given = Math.Clamp(wanted, 0, Math.Max(0, widths[(int)from] - floor));
+            widths[(int)from] -= given;
+            return given;
         }
         if (by > 0)
         {
-            var behind = Narrow.Where(c => c > column && IsShown(c, available)).ToList();
-            var got = Take(ListColumn.Hint, Math.Min(ReadableHint, start[(int)ListColumn.Hint]), by);
-            foreach (var other in behind) got += Take(other, MinOf(other), by - got);
-            got += Take(ListColumn.Hint, MinHint, by - got);
+            var got = Give(ListColumn.Hint, Math.Min(ReadableHint, widths[(int)ListColumn.Hint]), by);
+            foreach (var other in Narrow.Where(c => c > column && IsShown(c, available))) got += Give(other, MinOf(other), by - got);
+            got += Give(ListColumn.Hint, MinHint, by - got);
             widths[(int)column] += got;
         }
         else
         {
-            var got = 0.0;
-            foreach (var other in Resizable.Reverse().Where(c => c <= column && IsShown(c, available))) got += Take(other, MinOf(other), -by - got);
-            widths[(int)ListColumn.Hint] += got;
+            widths[(int)column] += by;
+            widths[(int)ListColumn.Hint] -= by;
         }
+        Take(widths, available);
+    }
+
+    private void Take(double[] widths, double available)
+    {
         if (widths.SequenceEqual(Measure(available))) return;
         foreach (var each in Resizable.Where(c => IsShown(c, available)))
             // An untouched column stays as designed, whatever that is in a later version.

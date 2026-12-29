@@ -209,10 +209,9 @@ Tags are for you alone and are never exported.
 
 ## Exporting one mod as a zip
 
-Right-click a mod and choose “Export as zip…”. The files are laid out like the game folder, with a short text on how to install them: the other person can unpack it into the `Ready Or Not` folder, or drag it into Mirrorgun.
-Your notes, settings you changed in the game, parts you left out during the import, and configurations not in use are not included, so it is not exactly the author's archive. UE4SS, ronbank and ReShade are not included either.
-UE4SS settings that a mod brings are put into the zip. Whoever installs it by hand has to install UE4SS first and then extract the zip, and should back up their own settings first if they want to keep them.
-When a patch has several languages, only one fits into the zip. To send several mods or all languages to a friend who uses Mirrorgun, export a group.
+Right-click a mod, choose “Export as zip…” and pick where to save it. The zip has the same content as the archive you imported, with every language, every version and the author's documents. Drag it into Mirrorgun to import it.
+Your notes and tags, settings you changed in the game and files you put into the mod library yourself are not included.
+Some files of mods imported before 1.3.5 were not kept in the mod library. After the export the program tells you how many are missing. To have them all, drag in the original archive again and choose to update the mod.
 Please get the author's permission before you pass on somebody else's mod.
 
 ## Profiles

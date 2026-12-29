@@ -33,6 +33,17 @@ public sealed class ModPackService : IModPackService
     public Task ExportZipAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => ExportZipCoreAsync(mod, language, sourcePath, Path.GetFullPath(destination), progress, ct), ct);
 
+    public Task ExportWholeAsync(ModPackage mod, IReadOnlyList<(ModFile File, string Source)> files, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        Task.Run(async () =>
+        {
+            if (files.Count == 0) throw new ArchiveException(Trf($"“{mod.Name}”里没有可以导出的文件，所以没有生成文件。"));
+            await WriteZipAsync(Path.GetFullPath(destination), files.Sum(f => f.File.Size), 0, progress, async (zip, meter) =>
+            {
+                meter.Message = Trf($"正在导出“{mod.Name}”");
+                foreach (var (file, source) in files) await AddFileAsync(zip, file.LibraryPath, mod, file, source, meter, ct).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
+        }, ct);
+
     public Task<PackContents> ReadAsync(string packPath, CancellationToken ct) => Task.Run(async () =>
     {
         using var pack = await PackReader.OpenAsync(packPath, ct).ConfigureAwait(false);

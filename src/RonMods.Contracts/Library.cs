@@ -5,6 +5,10 @@ namespace RonMods.Contracts;
 /// version, so a crash never leaves a half-written file. A damaged file falls back to the previous version.
 /// Layout: &lt;libraryRoot&gt;/mods/&lt;FolderName&gt;/... and &lt;DataRoot&gt;/{settings,library,profiles}.json
 /// </summary>
+/// <param name="Files">With their absolute paths and the sizes they have now.</param>
+/// <param name="Missing">So many more were in the archive but are not in the library: earlier versions kept only what they had a use for.</param>
+public sealed record ArchiveContents(IReadOnlyList<(ModFile File, string Source)> Files, int Missing);
+
 public interface IModStore
 {
     AppSettings Settings { get; }
@@ -83,6 +87,9 @@ public interface IModStore
     /// own. <see cref="ReplaceMod"/> and <see cref="RemoveMod"/> delete them with the rest, so the player has to be asked before.
     /// </summary>
     IReadOnlyList<string> AddedFiles(Guid id) => [];
+
+    /// <summary>Everything that came with the archive, whether it is installed or not. Not what the player or this program put there.</summary>
+    ArchiveContents ArchiveContents(Guid id) => new([], 0);
 
     /// <summary>
     /// Removes it only when it is still exactly the mod that <see cref="AddMod"/> returned; false when it was updated or

@@ -10,7 +10,6 @@ using Avalonia.VisualTree;
 using RonMods.Dialogs.About;
 using RonMods.Dialogs.Apply;
 using RonMods.Dialogs.Common;
-using RonMods.Dialogs.Export;
 using RonMods.Dialogs.Findings;
 using RonMods.Dialogs.Health;
 using RonMods.Dialogs.Import;
@@ -160,14 +159,10 @@ internal static class Gallery
         yield return new Scene("sort", () => new RonMods.Dialogs.Order.SortWindow(new(SamplesSort.Plan, SamplesSort.Name)));
         yield return new Scene("sort-changed", () => new RonMods.Dialogs.Order.SortWindow(new(SortTests.Plan, SortTests.Name)), async w => { ((RonMods.Dialogs.Order.SortViewModel)w.DataContext!).Pairs[1].SecondWins = true; await Settle(); });
         yield return new Scene("sort-small-screen", () => new RonMods.Dialogs.Order.SortWindow(new(SamplesSort.Plan, SamplesSort.Name)), null, new Size(500, 427));
-        yield return new Scene("export-plain", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Gunfighter Sounds"), ExportAndAboutTests.Plain)));
-        yield return new Scene("export-everything", () => new ModExportWindow(new ModExportViewModel(ExportAndAboutTests.Scripted(), ExportAndAboutTests.Everything with { CurrentLanguage = "zh" })));
-        yield return new Scene("export-choose-language", () => new ModExportWindow(new ModExportViewModel(Samples.Mod("Teammate Voices"), ExportAndAboutTests.Plain with { Languages = ["zh", "ja"] })));
-        yield return new Scene("export-small-screen", () => new ModExportWindow(new ModExportViewModel(ExportAndAboutTests.Scripted(), ExportAndAboutTests.Everything)), null, new Size(500, 427));
-        yield return new Scene("about", () => new AboutWindow(new AboutViewModel(ExportAndAboutTests.Info(), _ => Task.FromResult(true))));
-        yield return new Scene("about-no-browser", () => new AboutWindow(new AboutViewModel(ExportAndAboutTests.Info(updates: false), _ => Task.FromResult(false))),
+        yield return new Scene("about", () => new AboutWindow(new AboutViewModel(AboutTests.Info(), _ => Task.FromResult(true))));
+        yield return new Scene("about-no-browser", () => new AboutWindow(new AboutViewModel(AboutTests.Info(updates: false), _ => Task.FromResult(false))),
             async w => { ((AboutViewModel)w.DataContext!).OpenReleasesCommand.Execute(null); await Settle(); });
-        yield return new Scene("about-small-screen", () => new AboutWindow(new AboutViewModel(ExportAndAboutTests.Info(), _ => Task.FromResult(true))), null, new Size(460, 427));
+        yield return new Scene("about-small-screen", () => new AboutWindow(new AboutViewModel(AboutTests.Info(), _ => Task.FromResult(true))), null, new Size(460, 427));
         yield return new Scene("import-map", () => Import(Samples.Map()));
         yield return new Scene("apply-preview", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(Samples.Preview())),
             async w => { ((ApplyPreviewViewModel)w.DataContext!).Rows.OfType<NoticeRow>().First().Notice.IsExpanded = true; await Settle(); });

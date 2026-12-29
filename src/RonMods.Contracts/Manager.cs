@@ -442,6 +442,8 @@ public interface IModManager
     /// <summary>Writes one mod as a zip that also works without this program, see <see cref="IModPackService.ExportZipAsync"/>.</summary>
     /// <param name="language">One of <see cref="ModExportPlan.Languages"/>; null when there are none.</param>
     Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Writes all that the library has of the mod's archive, with every language and version, see <see cref="ModExportPlan.Whole"/>.</summary>
+    Task ExportWholeModAsync(Guid modId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     // ---- Nexus: public data only; the user downloads in the browser ----
     /// <exception cref="ManagerException">Not a Ready or Not mod address, page not found, or offline.</exception>

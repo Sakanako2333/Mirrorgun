@@ -695,6 +695,7 @@
  "不算 Mod 的一部分，不使用这一份": "Not part of the mod; this copy is not used",
  "不能导出": "Cannot be exported",
  "已导出“{0}”：{1}": "Exported “{0}”: {1}",
+ "已导出“{0}”：{1}\n原压缩包里有 {2} 个文件不在 Mod 库里，所以 zip 里没有。": "Exported “{0}”: {1}\nFiles of the original archive that are not in the mod library, so not in the zip: {2}.",
  "{0}的声音不会播放，还差 ronbank（让游戏加载 Mod 新增声音的工具）。可以自动下载，也可以自己下载 {1} 拖进来。": "Sounds that do not play: {0}. ronbank (the tool that lets the game load sounds added by mods) is still missing. It can be downloaded automatically, or you can download {1} yourself and drag it in.",
  "游戏里的 dsound.dll 是别的工具的，现在还装不进去。": " The dsound.dll in the game belongs to another tool, so it cannot be installed yet.",
  "游戏里已经有手动装的 ronbank，会继续用那份。": " The game already has a ronbank that was installed by hand, and that one stays in use.",

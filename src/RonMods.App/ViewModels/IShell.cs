@@ -42,9 +42,6 @@ public interface IShell
     /// <summary>Where to save an exported group; null when cancelled.</summary>
     Task<string?> PickPackDestinationAsync(string suggestedName);
 
-    /// <summary>What exporting one mod as a zip means, and which language goes into it; null when cancelled.</summary>
-    Task<ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan);
-
     /// <summary>Which of two mods with the same files wins, for all of them; null when cancelled.</summary>
     /// <param name="plan">What sorting would do with these answers.</param>
     Task<SortDecision?> ShowSortAsync(Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf);

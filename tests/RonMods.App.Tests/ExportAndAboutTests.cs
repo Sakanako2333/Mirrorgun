@@ -28,7 +28,7 @@ public class ExportAndAboutTests
         }
     }
 
-    private static bool Exported(HookedManager manager) => manager.Calls.Any(c => c.StartsWith("ExportMod"));
+    private static bool Exported(HookedManager manager) => manager.Calls.Any(c => c.StartsWith("ExportWholeMod"));
 
     // ---- one mod as a zip ----
 
@@ -42,29 +42,23 @@ public class ExportAndAboutTests
         Assert.False(Exported(manager)); // no place was picked
 
         _shell.ZipDestination = "/out/voices.zip";
-        _shell.Export = (_, plan) => { Assert.Equal(["zh", "ja"], plan.Languages); return new("ja"); };
         await model.ExportSelectedCommand.ExecuteAsync(null);
-        Assert.Contains("ExportMod ja /out/voices.zip", manager.Calls);
+        // Both languages, and no question about it.
+        Assert.Contains("ExportWholeMod /out/voices.zip", manager.Calls);
         Assert.Contains("/out/voices.zip", model.ResultText);
     });
 
     [Fact]
-    public Task Nothing_is_written_when_the_question_is_declined_or_the_work_fails() => Headless.Run(async () =>
+    public Task Nothing_is_written_when_the_work_fails() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();
         _shell.ZipDestination = "/out/x.zip";
         Select(model, "MK18");
-        _shell.Export = (_, _) => null;
-        await model.ExportSelectedCommand.ExecuteAsync(null);
-        Assert.False(Exported(manager));
-        Assert.Null(_shell.SuggestedZipName);
-
-        _shell.Export = (_, _) => new(null);
-        manager.Before = (call, _) => call.StartsWith("ExportMod") ? throw new ArchiveException("磁盘空间不够，没有导出。") : Task.CompletedTask;
+        manager.Before = (call, _) => call.StartsWith("ExportWholeMod") ? throw new ArchiveException("磁盘空间不够，没有导出。") : Task.CompletedTask;
         await model.ExportSelectedCommand.ExecuteAsync(null);
         Assert.Equal(("没有导出成功", "磁盘空间不够，没有导出。"), Assert.Single(_shell.Errors));
 
-        manager.Before = (call, ct) => call.StartsWith("ExportMod") ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        manager.Before = (call, ct) => call.StartsWith("ExportWholeMod") ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         var export = model.ExportSelectedCommand.ExecuteAsync(null);
         await Headless.WaitFor(() => model.IsBusy, "export");
         model.CancelCommand.Execute(null);

@@ -3,7 +3,7 @@ using RonMods.Contracts;
 
 namespace RonMods.App.ViewModels;
 
-// One mod as an ordinary zip, for people without this program. Several go into a group file.
+// One mod as a zip with what its own archive had. Nothing is asked: that is what the library has. Several go into a group file.
 public sealed partial class MainViewModel
 {
     public const string ZipExtension = ".zip";
@@ -20,9 +20,10 @@ public sealed partial class MainViewModel
             await _shell.ShowErrorAsync(Tr("不能导出"), ex.Message);
             return;
         }
-        if (await _shell.ShowModExportAsync(mod, plan) is not { } decision) return;
         if (await _shell.PickZipDestinationAsync(plan.FileName) is not { } path) return;
-        if (await RunBusyAsync(Trf($"正在导出 {mod.Name}"), Tr("没有导出成功"), cancellable: true, (progress, ct) => _manager.ExportModAsync(mod.Id, decision.Language, path, progress, ct)))
-            ResultText = Trf($"已导出“{mod.Name}”：{path}");
+        if (await RunBusyAsync(Trf($"正在导出 {mod.Name}"), Tr("没有导出成功"), cancellable: true, (progress, ct) => _manager.ExportWholeModAsync(mod.Id, path, progress, ct)))
+            ResultText = plan.Whole is { Missing: > 0 } whole
+                ? Trf($"已导出“{mod.Name}”：{path}\n原压缩包里有 {Texts.Count(whole.Missing)} 个文件不在 Mod 库里，所以 zip 里没有。")
+                : Trf($"已导出“{mod.Name}”：{path}");
     });
 }

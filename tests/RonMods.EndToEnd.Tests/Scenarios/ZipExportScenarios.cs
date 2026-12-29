@@ -72,6 +72,63 @@ public sealed partial class ZipExportScenarios(ITestOutputHelper output)
         mine.AssertNothingElseWasTouched();
     }
 
+    /// <summary>What "export as zip" gives: the archive that was imported, whatever of it is installed.</summary>
+    [Theory(DisplayName = "坏了的话：导出的 zip 和当初导入的压缩包不一样，少了没装的语言、版本或说明")]
+    [InlineData("flashlight")]
+    [InlineData("vest")]
+    [InlineData("weapons")]
+    [InlineData("voice-judge")]
+    [InlineData("voice-loose")]
+    [InlineData("gunsounds-b")]
+    [InlineData("map")]
+    [InlineData("map-evil")]
+    [InlineData("modbanks")]
+    [InlineData("ue4ss")]
+    [InlineData("logicmods")]
+    [InlineData("scripts")]
+    [InlineData("mixed")]
+    [InlineData("chinese")]
+    public async Task The_whole_zip_is_the_archive_that_was_imported(string key)
+    {
+        await using var world = await World.CreateAsync(scenario: "whole-" + key);
+        await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
+        var archive = GroupScenarios.ReadZip(world.Sandbox.ArchivePath(key)).Where(e => !e.Name.EndsWith('/')).ToDictionary(e => e.Name, e => e.Data, StringComparer.Ordinal);
+        var mod = await world.ImportAsync(key);
+        // Neither what is installed nor what the player put beside it changes what the author packed.
+        await world.DisableAsync(mod);
+        File.WriteAllText(Path.Combine(world.Sandbox.LibraryRoot, "mods", mod.FolderName, "my own notes.txt"), "mine");
+        var plan = world.Manager.PlanModExport(mod.Id);
+        Assert.Equal(0, plan.Whole!.Missing);
+        var zip = Path.Combine(world.Sandbox.Root, "whole.zip");
+        await World.Within(world.Manager.ExportWholeModAsync(mod.Id, zip, null, World.Ct), "ExportWholeModAsync");
+        var entries = GroupScenarios.ReadZip(zip).ToDictionary(e => e.Name, e => e.Data, StringComparer.Ordinal);
+        Assert.Equal(archive.Keys.Order(StringComparer.Ordinal), entries.Keys.Order(StringComparer.Ordinal));
+        foreach (var (name, data) in archive) Assert.True(data.AsSpan().SequenceEqual(entries[name]), $"{name} is not what was imported.");
+        Assert.Equal(entries.Count, plan.Whole.Files);
+    }
+
+    [Fact(DisplayName = "坏了的话：两种语言的补丁只能导出正在用的那种；或者旧版本没存的文件缺了也不说")]
+    public async Task A_patch_with_two_languages_comes_out_with_both()
+    {
+        await using var world = await World.CreateAsync();
+        ArchiveEntry Pak(string path, int seed) => new ModArchiveCatalog.Builder(path, seed).Pak(path, ModArchiveCatalog.RootMount, [$"ReadyOrNot/Content/{seed}.uasset"], 1500);
+        var archive = new ModArchive("Red One V10.1 Update Pack.zip", "red", "", [Pak("Char/pakchunk99-RedCharRuntime_114_P.pak", 1), Pak("VoiceCN/pakchunk99-RedVoiceCN_1_P.pak", 2), Pak("VoiceJP/pakchunk99-RedVoiceJP_1_P.pak", 3), new("更新说明.txt", Encoding.UTF8.GetBytes("read"), null, Place.NotInstalled)]);
+        var path = Path.Combine(world.Sandbox.Root, archive.FileName);
+        FileTools.Write(path, archive.ToZip());
+        ModPackage mod;
+        await using (var session = await world.Manager.BeginImportAsync([path], World.Ct))
+            mod = await world.Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), (Guid?)null, null, World.Ct);
+        var zip = Path.Combine(world.Sandbox.Root, "out.zip");
+        await World.Within(world.Manager.ExportWholeModAsync(mod.Id, zip, null, World.Ct), "ExportWholeModAsync");
+        Assert.Equal(archive.Entries.Select(e => e.Path).Order(StringComparer.Ordinal), GroupScenarios.ReadZip(zip).Select(e => e.Name).Order(StringComparer.Ordinal));
+
+        // As a version that did not keep everything left it.
+        File.Delete(Path.Combine(world.Sandbox.LibraryRoot, "mods", mod.FolderName, "更新说明.txt"));
+        Assert.Equal((3, 1), (world.Manager.PlanModExport(mod.Id).Whole!.Files, world.Manager.PlanModExport(mod.Id).Whole!.Missing));
+        await World.Within(world.Manager.ExportWholeModAsync(mod.Id, zip, null, World.Ct), "ExportWholeModAsync");
+        Assert.Equal(3, GroupScenarios.ReadZip(zip).Count());
+    }
+
     /// <summary>As in <see cref="GroupScenarios"/>: without the names of the ordered folders.</summary>
     private static Dictionary<string, byte[]> Installed(World world) =>
         world.Snapshot().Files.Values

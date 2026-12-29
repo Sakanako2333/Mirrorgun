@@ -140,6 +140,8 @@ internal sealed class HookedManager : IModManager
     public ModExportPlan PlanModExport(Guid modId) => ExportProblem is null ? _inner.PlanModExport(modId) : throw new ManagerException(ExportProblem);
     public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
     { await Enter($"ExportMod {language ?? "-"} {destination}", ct); await _inner.ExportModAsync(modId, language, destination, progress, ct); }
+    public async Task ExportWholeModAsync(Guid modId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    { await Enter($"ExportWholeMod {destination}", ct); await _inner.ExportWholeModAsync(modId, destination, progress, ct); }
     public async Task RemoveUe4ssAsync() { await Enter("RemoveUe4ss"); await _inner.RemoveUe4ssAsync(); }
     public async Task DeletePlayerFilesAsync(string folder, CancellationToken ct) { await Enter("DeletePlayerFiles " + folder, ct); await _inner.DeletePlayerFilesAsync(folder, ct); }
     public async Task<NexusLookup> LookupNexusAsync(string address, CancellationToken ct) { await Enter("LookupNexus", ct); return await _inner.LookupNexusAsync(address, ct); }
@@ -185,13 +187,11 @@ internal sealed class FakeShell : IShell
     public Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable) { Linkable = linkable; return Task.FromResult(Nexus(lookup)); }
     public Task<string?> PickPackDestinationAsync(string suggestedName) { SuggestedPackName = suggestedName; return Task.FromResult(PackDestination); }
     /// <summary>Answer to the export window; null = cancelled.</summary>
-    public Func<ModPackage, ModExportPlan, RonMods.Dialogs.ModExportDecision?> Export { get; set; } = (_, plan) => new(plan.CurrentLanguage);
     /// <summary>Answer to the sort window; null = cancelled.</summary>
     public Func<Func<IReadOnlyList<OrderChoice>, OrderProposal>, RonMods.Dialogs.SortDecision?> Sort { get; set; } = plan => new(plan([]), []);
     public Task<RonMods.Dialogs.SortDecision?> ShowSortAsync(Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf) => Task.FromResult(Sort(plan));
     public string? ZipDestination { get; set; }
     public string? SuggestedZipName { get; private set; }
-    public Task<RonMods.Dialogs.ModExportDecision?> ShowModExportAsync(ModPackage mod, ModExportPlan plan) => Task.FromResult(Export(mod, plan));
     public Task<string?> PickZipDestinationAsync(string suggestedName) { SuggestedZipName = suggestedName; return Task.FromResult(ZipDestination); }
     public RonMods.Dialogs.AboutInfo? About { get; private set; }
     public bool CheckFromAbout { get; set; }

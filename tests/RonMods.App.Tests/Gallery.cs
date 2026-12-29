@@ -332,8 +332,6 @@ internal static class Gallery
         yield return new("reshade-by-hand-1000", Small, Light, Pictures(DemoTool.ByHand), w => Select(w, "电影感"));
         yield return new("reshade-other-tool-1000", Small, Both, Pictures(DemoTool.OtherTool), w => Select(w, "电影感"));
         yield return new("export-menu-1000", Small, Both, Sounds(DemoTool.Installed), async w => { await Select(w, "HK416D"); await RightClick(w, 1, openGroups: false); });
-        yield return new("export-gun-1000", Small, Both, Sounds(DemoTool.Installed), async w => { await Select(w, "M110 狙击"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
-        yield return new("export-voices-1000", Small, Light, Sounds(DemoTool.Installed), async w => { await Select(w, "队友语音"); _ = w.Model.ExportSelectedCommand.ExecuteAsync(null); await Headless.WaitFor(() => w.OwnedWindows.Count > 0, "window"); }, Dialog: true);
         var release = new Contracts.ProgramRelease("0.7.1", Contracts.Language.IsEnglish ? "Fixes two problems with importing." : "修了两个导入的问题。");
         yield return new("about-update-found-1000", Small, Both, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Available = release });
         yield return new("about-update-ready-1000", Small, Light, instant, Updates: new UpdateTests.FakeUpdates { IsCheckDue = false, Ready = release });

@@ -78,7 +78,7 @@ public sealed class LogTests : IDisposable
         Assert.Contains(pack.Contents.Mods, m => m.Notes?.Contains(secret) == true);
         await shell.ShowPackImportAsync(pack, "P", true, _ => null);
         await manager.ImportPackAsync(pack, "P", true, false, null, Ct);
-        await shell.ShowModExportAsync(linked, manager.PlanModExport(linked.Id));
+        manager.PlanModExport(linked.Id);
         await manager.AddTagAsync([linked.Id], "标签照记");
 
         for (var i = 0; i < 200 && !Text().Contains("AddTagAsync", StringComparison.Ordinal); i++) await Task.Delay(10, Ct);

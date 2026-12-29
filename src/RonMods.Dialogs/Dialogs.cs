@@ -4,7 +4,6 @@ using RonMods.Contracts;
 using RonMods.Dialogs.About;
 using RonMods.Dialogs.Apply;
 using RonMods.Dialogs.Common;
-using RonMods.Dialogs.Export;
 using RonMods.Dialogs.Findings;
 using RonMods.Dialogs.Health;
 using RonMods.Dialogs.Import;
@@ -72,10 +71,6 @@ public sealed class Dialogs : IDialogs
         window = new ErrorWindow(model);
         return Show<object?>(owner, window);
     }
-
-    /// <summary>Before one mod is written as a zip. Not in <see cref="IDialogs"/>, so it is called directly.</summary>
-    public static Task<ModExportDecision?> ShowModExportAsync(Window owner, ModPackage mod, ModExportPlan plan) =>
-        Show<ModExportDecision?>(owner, new ModExportWindow(new ModExportViewModel(mod, plan)));
 
     /// <param name="plan">What sorting would do with these answers.</param>
     public static Task<SortDecision?> ShowSortAsync(Window owner, Func<IReadOnlyList<OrderChoice>, OrderProposal> plan, Func<Guid, string> nameOf) =>

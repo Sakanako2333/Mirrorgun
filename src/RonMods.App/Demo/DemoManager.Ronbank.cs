@@ -80,9 +80,12 @@ public sealed partial class DemoManager
         return new ModExportPlan(Path.ChangeExtension(mod.Source.OriginalFileName ?? mod.FolderName, ".zip"), files.Sum(f => f.Size), languages.Count > 1 ? languages : [],
             // As if the Chinese voices were the ones in use; a mod that is off has none.
             languages.Count > 1 && Active.Enabled.Contains(modId) ? languages[0] : null, mod.Source.IsPatch == true, mod.Ue4ss is not null, mod.NeedsRonbank,
-            mod.Files.Any(f => !f.Selected)) { NeedsReShade = mod.NeedsReShade };
+            mod.Files.Any(f => !f.Selected)) { NeedsReShade = mod.NeedsReShade, Whole = new WholeMod(mod.Files.Count, mod.Files.Sum(f => f.Size), 0) };
     }
 
     public Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        WorkAsync(Tr("正在写入 zip"), progress, ct, () => { });
+
+    public Task ExportWholeModAsync(Guid modId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         WorkAsync(Tr("正在写入 zip"), progress, ct, () => { });
 }

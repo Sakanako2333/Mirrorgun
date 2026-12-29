@@ -15,6 +15,24 @@ public sealed partial class ModStore
         return Unlisted(folder, stored.Package.Files, stored.Others);
     }
 
+    public ArchiveContents ArchiveContents(Guid id)
+    {
+        if (!_loaded) throw NotLoaded();
+        if (LibraryProblem is not null || _mods.FirstOrDefault(m => m.Package.Id == id) is not { } stored) return new([], 0);
+        var folder = ModFolder(stored.Package.FolderName);
+        if (!Directory.Exists(folder) || SafeFolders.IsLink(folder)) return new([], 0);
+        var found = new List<(ModFile, string)>();
+        var missing = 0;
+        foreach (var file in stored.Package.Files.Where(f => !f.Generated).Concat(stored.Others.Select(o => new ModFile(o, FileKind.Unknown, null, 0, false))).DistinctBy(f => f.LibraryPath, StringComparer.OrdinalIgnoreCase))
+        {
+            var info = new FileInfo(Path.Combine(folder, file.LibraryPath.Replace('/', Path.DirectorySeparatorChar)));
+            if (!info.Exists || file.IsBroken || SafeFolders.IsLink(info)) missing++;
+            // What is installed has to be what was imported, and whoever reads it checks that. Nobody knows about the rest.
+            else found.Add((file.InLibrary ? file : file with { Size = info.Length, Sha256 = null }, info.FullName));
+        }
+        return new(found, missing);
+    }
+
     /// <summary>What lies in the folder besides these files and our own, relative to it. In a staging folder all of it came with the archive.</summary>
     private static List<string> Unlisted(string folder, IReadOnlyList<ModFile> files, IReadOnlyList<string>? others = null)
     {

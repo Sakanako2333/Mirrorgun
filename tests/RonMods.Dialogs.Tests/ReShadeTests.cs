@@ -1,7 +1,6 @@
 using RonMods.Contracts;
 using RonMods.Dialogs.About;
 using RonMods.Dialogs.Apply;
-using RonMods.Dialogs.Export;
 using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Settings;
 using RonMods.Dialogs.Shell;
@@ -89,17 +88,8 @@ public class ReShadeTests
     }
 
     [Fact]
-    public void An_exported_preset_needs_ReShade_and_comes_without_the_changes_made_in_the_game()
-    {
-        var file = new ModFile("a.ini", FileKind.ReShadePreset, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Presets + "/a.ini"), 1, true);
-        var model = new ModExportViewModel(Samples.Mod("Look") with { Files = [file] }, ExportAndAboutTests.Plain with { NeedsReShade = true });
-        Assert.StartsWith("ReShade：", Assert.Single(model.Needs));
-        Assert.Contains("调过的画面参数", Assert.Single(model.LeftOut));
-    }
-
-    [Fact]
     public void The_licence_of_ReShade_is_named() =>
-        Assert.Contains("ReShade (BSD-3-Clause", new AboutViewModel(ExportAndAboutTests.Info(), _ => Task.FromResult(true)).Tools);
+        Assert.Contains("ReShade (BSD-3-Clause", new AboutViewModel(AboutTests.Info(), _ => Task.FromResult(true)).Tools);
 
     // ---- settings ----
 

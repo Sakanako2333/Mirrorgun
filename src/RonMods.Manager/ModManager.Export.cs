@@ -109,7 +109,10 @@ public sealed partial class ModManager
         // From the published state: this runs on the caller's thread, and the store belongs to the queue.
         var rows = RequireState().Mods;
         var mod = rows.FirstOrDefault(r => r.Mod.Id == modId)?.Mod ?? throw new ManagerException(Tr("找不到这个 Mod，它可能已经被删除。什么都没有改动。"));
-        RequireExportable(mod);
+        var archive = store.ArchiveContents(modId);
+        var whole = archive.Files.Count == 0 ? null : new WholeMod(archive.Files.Count, archive.Files.Sum(f => f.File.Size), archive.Missing);
+        // A mod without anything to install, or with a part missing, can still be handed on as it is.
+        if (whole is null) RequireExportable(mod);
         var files = mod.Files.Where(f => f.Selected || (mod.WaitsForPlace && f.AskedPlace is not null)).ToArray();
         var languages = LanguagesToExport(mod);
         long SizeOf(string language) => files.Where(f => f.Language?.Language == language).Sum(f => f.Size);
@@ -123,7 +126,7 @@ public sealed partial class ModManager
             mod.Ue4ss is not null,
             mod.NeedsRonbank,
             // A document that was left out changes nothing, and a UE4SS, ronbank or ReShade in the archive is no part of the mod. Neither is worth a word.
-            mod.Files.Any(f => !f.InLibrary && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade, LeavesConfigsOut = mod.Files.Any(f => f is { Selected: false, Kept: true }), LeavesRefusedOut = mod.Files.Any(f => f is { Refused: not null, Target: null } && !(mod.WaitsForPlace && f.AskedPlace is not null)) };
+            mod.Files.Any(f => !f.InLibrary && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade, LeavesConfigsOut = mod.Files.Any(f => f is { Selected: false, Kept: true }), LeavesRefusedOut = mod.Files.Any(f => f is { Refused: not null, Target: null } && !(mod.WaitsForPlace && f.AskedPlace is not null)), Whole = whole };
     }
 
     public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -140,6 +143,20 @@ public sealed partial class ModManager
             return Task.FromResult((found, one, TakeForExport([found])));
         }, publish: false).ConfigureAwait(false);
         await RunExport(Tr("导出 Mod"), job, ct, source => packs.ExportZipAsync(mod, chosen, file => source(mod, file), destination, progress, ct)).ConfigureAwait(false);
+    }
+
+    public async Task ExportWholeModAsync(Guid modId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var (mod, files, job) = await Enqueue(Tr("导出 Mod"), ct, _ =>
+        {
+            RequireDestination(destination);
+            RequireLibrary();
+            var found = FindMod(modId);
+            var archive = store.ArchiveContents(modId);
+            if (archive.Files.Count == 0) throw new ManagerException(Trf($"“{found.Name}”的文件不在 Mod 库里，或者不完整，不能导出。没有生成文件。请重新导入它之后再试。"));
+            return Task.FromResult((found, archive.Files, TakeForExport([found])));
+        }, publish: false).ConfigureAwait(false);
+        await RunExport(Tr("导出 Mod"), job, ct, _ => packs.ExportWholeAsync(mod, files, destination, progress, ct)).ConfigureAwait(false);
     }
 
     private static void RequireExportable(ModPackage mod)

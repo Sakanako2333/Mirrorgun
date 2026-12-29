@@ -86,6 +86,10 @@ public interface IModPackService
     /// <exception cref="ArchiveException">Nothing was written.</exception>
     Task ExportZipAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>Writes these files as they lay in the archive of the mod. Importing the zip here is like importing that archive.</summary>
+    /// <exception cref="ArchiveException">Nothing was written.</exception>
+    Task ExportWholeAsync(ModPackage mod, IReadOnlyList<(ModFile File, string Source)> files, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
     bool IsPack(string path);
     /// <exception cref="ArchiveException">Not a pack, damaged, or made by a newer version.</exception>
     Task<PackContents> ReadAsync(string packPath, CancellationToken ct);
@@ -117,6 +121,9 @@ public sealed record PackPreview(string FilePath, PackContents Contents, IReadOn
 /// <param name="Warnings">Chinese, e.g. a reused mod stayed in the group it was already in.</param>
 public sealed record PackImportResult(ModGroup Group, int Added, int Reused, IReadOnlyList<string> Warnings);
 
+/// <param name="Missing">Files of the archive that an earlier version did not keep.</param>
+public sealed record WholeMod(int Files, long Size, int Missing);
+
 /// <summary>What exporting one mod as a zip means.</summary>
 /// <param name="FileName">Suggested, ends with .zip. The name of the original archive when known, so that the Nexus page is still recognised.</param>
 /// <param name="Size">Bytes, for the biggest language.</param>
@@ -132,4 +139,6 @@ public sealed record ModExportPlan(string FileName, long Size, IReadOnlyList<str
     public bool LeavesConfigsOut { get; init; }
     /// <summary>Has a file that can never be installed, <see cref="ModFile.Refused"/>. The zip has it neither.</summary>
     public bool LeavesRefusedOut { get; init; }
+    /// <summary>What the library has of the archive, for a zip with all of it. Null when that is nothing.</summary>
+    public WholeMod? Whole { get; init; }
 }

@@ -37,14 +37,14 @@
               <TextBlock Classes="caption" Margin="28,0,0,0" TextWrapping="Wrap" Text="{Binding UpdateHint}" />
               <Grid ColumnDefinitions="Auto,*" Margin="28,6,0,0" IsVisible="{Binding HasUpdateChoice}">
                 <TextBlock Text="{l:Tr '更新哪个 Mod'}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                <ComboBox Name="UpdateTargetBox" Grid.Column="1" TabIndex="{Binding UpdateRow}" ItemsSource="{Binding UpdateTargets}" SelectedItem="{Binding UpdateTarget}"
+                <l:ChoiceBox Name="UpdateTargetBox" Grid.Column="1" TabIndex="{Binding UpdateRow}" ItemsSource="{Binding UpdateTargets}" SelectedItem="{Binding UpdateTarget}"
                           PlaceholderText="{l:Tr '从 Mod 库里选'}" HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.Name="{l:Tr '更新哪个 Mod'}">
-                  <ComboBox.ItemTemplate>
+                  <l:ChoiceBox.ItemTemplate>
                     <DataTemplate DataType="vm:UpdateTarget">
                       <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                     </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
+                  </l:ChoiceBox.ItemTemplate>
+                </l:ChoiceBox>
               </Grid>
             </StackPanel>
             <StackPanel Grid.Row="{Binding PatchRow}" Margin="0,0,0,8">
@@ -230,7 +230,7 @@
                 <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="Auto,*" IsEnabled="{Binding IsApplicable}">
                   <TextBlock Text="{l:Tr '角色文件夹'}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                  <ComboBox Grid.Column="1" IsEditable="True" ItemsSource="{Binding Suggestions}" Text="{Binding Folder, Mode=TwoWay}"
+                  <l:ChoiceBox Grid.Column="1" IsEditable="True" ItemsSource="{Binding Suggestions}" Text="{Binding Folder, Mode=TwoWay}"
                             HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.Name="{l:Tr '角色文件夹'}" />
                 </Grid>
                 <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasVisibleError}">

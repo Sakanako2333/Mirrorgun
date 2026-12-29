@@ -64,6 +64,45 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         }
     }, TestContext.Current.CancellationToken);
 
+    /// <summary>Only a pick from the open list counts. Otherwise scrolling on updates another mod than the one the player read about.</summary>
+    [Theory, InlineData("wheel"), InlineData("wheel after a look"), InlineData("keys"), InlineData("letters")]
+    public async Task Import_nothing_but_a_pick_changes_the_mod_to_update(string how)
+    {
+        var (mod, first, second) = (Samples.Mod("Night Kit", "1"), Samples.Mod("125 Slots", "1"), Samples.Mod("Zebra", "1"));
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple(), mod) { Library = [first, mod, second] }), async window =>
+        {
+            var box = Named<ComboBox>(window, "UpdateTargetBox");
+            Guid Chosen() => ((UpdateTarget)box.SelectedItem!).Mod.Id;
+            Point At() => box.TranslatePoint(new Point(box.Bounds.Width / 2, box.Bounds.Height / 2), window)!.Value;
+            async Task Wheel(int by) { window.MouseWheel(At(), new Vector(0, by)); await Gallery.Settle(); }
+            if (how == "wheel after a look")
+            {
+                await Click(window, box);
+                Assert.True(box.IsDropDownOpen);
+                box.IsDropDownOpen = false;
+                await Gallery.Settle();
+            }
+            else box.Focus(NavigationMethod.Tab);
+            await Gallery.Settle();
+            Assert.True(box.IsKeyboardFocusWithin);
+            if (how.StartsWith("wheel", StringComparison.Ordinal)) { await Wheel(-1); await Wheel(-1); await Wheel(1); }
+            if (how == "letters") { window.KeyTextInput("z"); await Gallery.Settle(); }
+            if (how == "keys")
+            {
+                foreach (var key in new[] { PhysicalKey.End, PhysicalKey.PageDown, PhysicalKey.Home }) await Press(window, key);
+                Assert.Equal((mod.Id, false), (Chosen(), box.IsDropDownOpen));
+                // The arrow shows the list, and in there it chooses.
+                await Press(window, PhysicalKey.ArrowDown);
+                Assert.Equal((mod.Id, true), (Chosen(), box.IsDropDownOpen));
+                box.IsDropDownOpen = false;
+                await Gallery.Settle();
+            }
+            Assert.Equal(mod.Id, Chosen());
+            Named<Button>(window, "ImportButton").Command!.Execute(null);
+        });
+        Assert.Equal(mod.Id, decision!.ReplaceModId);
+    }
+
     private static async Task Press(Window window, PhysicalKey key)
     {
         window.KeyPressQwerty(key, RawInputModifiers.None);

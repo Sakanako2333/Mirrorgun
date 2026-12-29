@@ -26,9 +26,11 @@ internal sealed record ModDto(string? Name, string? Version, string? Notes, Sour
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PatchOf = null,
     // Path of the .uproject, which is not in the pack: what the mod installs was made for an editor, and whoever imports it is asked as well. Since 1.3.5.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MapProject = null,
-    // With PatchOf, since 1.5.0. Skipped by older programs.
+    // All of them when there are several, and then no PatchOf: 1.3.5 would take that one for the only one. Skipped by older programs. 1.5.0 wrote both.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<int>? AlsoPatchOf = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PatchOfOnly = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PatchOfOnly = null,
+    // The first of AlsoPatchOf is PatchOf.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PatchOfFirst = null);
 
 /// <summary>
 /// UE4SS settings of a mod, since 1.3.5. The whole file (some 10 KB) is in here and not an entry of the zip: programs before 1.3.5 refuse
@@ -184,12 +186,15 @@ internal static partial class PackFormat
                 settings.Add(new PackSettings(path, layout, dto.Content));
             }
             bool IsOther(int place) => place >= 0 && place < mods.Count && place != result.Count && mod.Source?.IsPatch == true;
+            int? patchOf = mod.PatchOf is { } original && IsOther(original) ? original : null;
+            int[] alsoPatchOf = mod.AlsoPatchOf is { Count: <= PackFormat.MaxMods } more ? [.. more.Where(IsOther).Distinct()] : [];
+            if (patchOf is null && mod.PatchOfFirst == true && alsoPatchOf.Length > 0 && alsoPatchOf[0] == mod.AlsoPatchOf![0]) (patchOf, alsoPatchOf) = (alsoPatchOf[0], alsoPatchOf[1..]);
             result.Add(new PackMod(name, CleanText(mod.Version, 100), CleanSource(mod.Source), CleanText(mod.Notes, 20_000), files)
             {
                 Refused = refused, Settings = settings,
                 // Skipped by programs before 1.3.5. One that makes no sense only costs itself: the mod is still a patch.
-                PatchOf = mod.PatchOf is { } original && IsOther(original) ? original : null,
-                AlsoPatchOf = mod.AlsoPatchOf is { Count: <= PackFormat.MaxMods } more ? [.. more.Where(IsOther).Distinct()] : [],
+                PatchOf = patchOf,
+                AlsoPatchOf = alsoPatchOf,
                 PatchOfOnly = mod.PatchOfOnly == true,
             });
         }

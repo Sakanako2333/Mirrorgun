@@ -130,7 +130,16 @@ public sealed class ModPackTests : IDisposable
             Assert.Equal(mods[i].Source with { OriginalFileName = "原包.zip", PatchOf = null, AlsoPatchOf = [], PatchOfOnly = false }, contents.Mods[i].Source);
             Assert.Equal(i == 1 ? 2 : null, contents.Mods[i].PatchOf);
             Assert.Equal((i == 1 ? 1 : 0, i == 1), (contents.Mods[i].AlsoPatchOf.Count, contents.Mods[i].PatchOfOnly));
-            if (i == 1) Assert.Equal([0], contents.Mods[i].AlsoPatchOf);
+            if (i == 1)
+            {
+                Assert.Equal([0], contents.Mods[i].AlsoPatchOf);
+                // In the file they are all in one list, or 1.3.5 would take the first one for the only one.
+                using var zip = ZipFile.OpenRead(Pack);
+                using var manifest = zip.GetEntry("manifest.json")!.Open();
+                var written = JsonNode.Parse(manifest)!["mods"]![i]!.AsObject();
+                Assert.False(written.ContainsKey("patchOf"));
+                Assert.Equal([2, 0], written["alsoPatchOf"]!.AsArray().Select(p => (int)p!));
+            }
             var target = _folder.At($"out{i}");
             await _service.ExtractModAsync(Pack, i, target, null, Ct);
             Assert.Equal(mods[i].Files.Count, Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length);

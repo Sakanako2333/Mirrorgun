@@ -59,11 +59,42 @@ public class PatchAnswerTests : Sandbox
         var json = JsonNode.Parse(File.ReadAllText(Data("library.json")))!;
         var entry = json["mods"]!.AsArray().Single(m => (Guid)m!["id"]! == patch)!.AsObject();
         Assert.False(entry["source"]!.AsObject().ContainsKey("alsoPatchOf"));
-        (entry["alsoPatchOf"], entry["patchOfOnly"]) = (JsonNode.Parse("[7, \"nobody\"]"), JsonNode.Parse("\"yes\""));
+        // To 1.3.5 a single mod in "patchOf" would be the only one.
+        Assert.False(entry.ContainsKey("patchOf"));
+        Assert.Equal([one.Id, two.Id], entry["alsoPatchOf"]!.AsArray().Select(id => (Guid)id!));
+        (entry["alsoPatchOf"], entry["patchOfOnly"]) = (JsonNode.Parse($"[7, \"nobody\", \"{one.Id}\"]"), JsonNode.Parse("\"yes\""));
         File.WriteAllText(Data("library.json"), json.ToJsonString());
         var damaged = Open().Mods.Single(m => m.Id == patch).Source;
         Assert.Equal([one.Id], damaged.SaidPatchOf);
         Assert.False(damaged.PatchOfOnly);
+    }
+
+    /// <summary>1.5.0 wrote the first one into "patchOf". It is written anew at once, before an older version reads it.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void What_1_5_0_wrote_means_the_same_and_is_put_right(bool only)
+    {
+        ModPackage one, two, patch;
+        using (var store = Open())
+        {
+            (one, two) = (Add(store, "One"), Add(store, "Two"));
+            var (folder, files) = Stage(store, ("a.pak", "patched"));
+            patch = store.AddMod(folder, "Patch", null, NoSource with { IsPatch = true, PatchOf = one.Id, AlsoPatchOf = [two.Id], PatchOfOnly = only }, files, true);
+        }
+        var json = JsonNode.Parse(File.ReadAllText(Data("library.json")))!;
+        var entry = Entry(json, patch);
+        entry.Remove("patchOfFirst");
+        (entry["patchOf"], entry["alsoPatchOf"]) = (one.Id.ToString(), new JsonArray(two.Id.ToString()));
+        File.WriteAllText(Data("library.json"), json.ToJsonString());
+        for (var start = 0; start < 2; start++)
+            using (var store = Open())
+            {
+                var source = store.Mods.Single(m => m.Id == patch.Id).Source;
+                Assert.Equal((one.Id, only), (source.PatchOf!.Value, source.PatchOfOnly));
+                Assert.Equal([two.Id], source.AlsoPatchOf);
+                var now = Entry(JsonNode.Parse(File.ReadAllText(Data("library.json")))!, patch);
+                Assert.False(now.ContainsKey("patchOf"));
+                Assert.Equal([one.Id, two.Id], now["alsoPatchOf"]!.AsArray().Select(id => (Guid)id!));
+            }
     }
 
     [Theory, InlineData(null), InlineData("7"), InlineData("\"nobody\""), InlineData("[]")]

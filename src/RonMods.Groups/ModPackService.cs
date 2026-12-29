@@ -138,17 +138,25 @@ public sealed class ModPackService : IModPackService
     /// <summary>The library has everything that was in the archive. Pictures and PDFs, which nobody uses there, would only make the file bigger.</summary>
     private static bool IsPictureOrPdf(ModFile file) => Path.GetExtension(file.LibraryPath).ToLowerInvariant() is ".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp";
 
-    private static ManifestDto NewManifest(string groupName, IReadOnlyList<ModPackage> mods, IReadOnlyList<ModFile[]> files, string? gameBuildId, Func<ModPackage, ModFile, string>? settingsPath = null) =>
-        new(PackFormat.FormatName, PackFormat.VersionFor(mods, files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
+    private static ManifestDto NewManifest(string groupName, IReadOnlyList<ModPackage> mods, IReadOnlyList<ModFile[]> files, string? gameBuildId, Func<ModPackage, ModFile, string>? settingsPath = null)
+    {
+        return new(PackFormat.FormatName, PackFormat.VersionFor(mods, files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
             [.. mods.Select((m, i) => (ModDto?)new ModDto(m.Name, m.Version, m.Notes, PackFormat.ToDto(m.Source),
                 [.. files[i].Select(f => (FileDto?)new FileDto(f.LibraryPath, f.Kind.ToString(), f.Target?.Root.ToString(), f.Target?.RelativePath, f.Size, f.Language?.Language, f.Language?.Group, m.WaitsForPlace && f.AskedPlace is not null ? f.KindUnplaced.ToString() : null))],
                 PackFormat.RefusedOf(m).Select(f => (RefusedDto?)new RefusedDto(f.LibraryPath, f.Size, f.Refused!.Reason.ToString(), f.Refused.OnlyAPart)).ToList() is { Count: > 0 } refused ? refused : null,
                 settingsPath is null ? null : SettingsOf(m, f => settingsPath(m, f)) is { Count: > 0 } settings ? settings : null,
-                m.Source.PatchOf is { } original && mods.Index().FirstOrDefault(o => o.Item.Id == original) is { Item: not null } found ? found.Index : null,
+                PatchedIn(m) is { Main: { } main, Others.Count: 0 } ? main : null,
                 m.IsMapProject ? m.Files.First(f => f.LibraryPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)).LibraryPath : null,
-                mods.Index().Where(o => m.Source.AlsoPatchOf.Contains(o.Item.Id)).Select(o => o.Index).ToList() is { Count: > 0 } more ? more : null,
+                PatchedIn(m) is { Others: { Count: > 0 } others } said ? said.Main is { } first ? [first, .. others] : others : null,
                 // When none of them comes along, "only these" would mean none at all.
-                m.Source.PatchOfOnly && mods.Any(o => m.Source.SaidPatchOf.Contains(o.Id)) ? true : null))]);
+                m.Source.PatchOfOnly && mods.Any(o => m.Source.SaidPatchOf.Contains(o.Id)) ? true : null,
+                PatchedIn(m) is { Main: not null, Others.Count: > 0 } ? true : null))]);
+
+        // Places in the pack; mods that do not come along are left out.
+        (int? Main, List<int> Others) PatchedIn(ModPackage mod) =>
+            (mods.Index().Where(o => o.Item.Id == mod.Source.PatchOf).Select(o => (int?)o.Index).FirstOrDefault(),
+                [.. mods.Index().Where(o => o.Item.Id != mod.Source.PatchOf && mod.Source.AlsoPatchOf.Contains(o.Item.Id)).Select(o => o.Index)]);
+    }
 
     /// <summary>What the mod has for UE4SS. As it is in the library now, and without a word when it is gone: the mod works without it too.</summary>
     private static List<SettingsDto?> SettingsOf(ModPackage mod, Func<ModFile, string> sourcePath) =>

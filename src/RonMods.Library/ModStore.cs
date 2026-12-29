@@ -436,7 +436,9 @@ public sealed partial class ModStore : IModStore, IDisposable
         }
         if (badEntries > 0) warnings.Add(Trf($"Mod 库记录里有 {badEntries} 条内容不合规或重复，已忽略。对应的文件夹没有动。"));
         if (badFiles > 0) warnings.Add(Trf($"Mod 库记录里有 {badFiles} 个文件的路径或类型不合规，已从记录中去掉，这些文件不会被安装。"));
-        dirty |= badEntries > 0 || badFiles > 0;
+        // As 1.5.0 wrote it. It means the same here, but not to 1.3.5, see ModDto.PatchOf.
+        var forOlder = file.Mods.Any(m => m is { PatchOf: not null, AlsoPatchOf: not null });
+        dirty |= badEntries > 0 || badFiles > 0 || forOlder;
         return mods;
     }
 

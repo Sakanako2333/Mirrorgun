@@ -31,14 +31,14 @@
           <Border Classes="divider" Margin="0,0,0,10" />
           <TextBlock Name="LinkLabel" Classes="label" Text="{Binding LinkTitle}" />
           <Grid ColumnDefinitions="*,Auto">
-            <ComboBox Name="CandidateBox" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" PlaceholderText="{l:Tr '选择 Mod 库里的 Mod'}"
+            <l:ChoiceBox Name="CandidateBox" ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" PlaceholderText="{l:Tr '选择 Mod 库里的 Mod'}"
                       HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.LabeledBy="{Binding #LinkLabel}">
-              <ComboBox.ItemTemplate>
+              <l:ChoiceBox.ItemTemplate>
                 <DataTemplate DataType="vm:LinkCandidate">
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                 </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
+              </l:ChoiceBox.ItemTemplate>
+            </l:ChoiceBox>
             <Button Name="LinkButton" Grid.Column="1" Content="{l:Tr '关联'}" Command="{Binding LinkCommand}" Margin="8,0,0,0" />
           </Grid>
           <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '关联后，可以检查它有没有更新。Mod 的文件不会变。'}" />

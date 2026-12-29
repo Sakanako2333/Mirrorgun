@@ -101,11 +101,20 @@ internal sealed class ModDto
     /// unknown field.
     /// </summary>
     [JsonPropertyName("otherFiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? OtherFiles { get; set; }
-    /// <summary><see cref="ModSource.PatchOf"/>, new in 1.3.5. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>.</summary>
+    /// <summary>
+    /// <see cref="ModSource.PatchOf"/>, new in 1.3.5. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>. Left out when there
+    /// are several mods: 1.3.5 would take this one for the only one and put the old paks of the others into the game again. Without it, it
+    /// finds them by the names of the paks.
+    /// </summary>
     [JsonPropertyName("patchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOf { get; set; }
-    /// <summary><see cref="ModSource.AlsoPatchOf"/>, a list of ids, new in 1.5.0. Any value passes. Older versions keep it as an unknown field.</summary>
+    /// <summary>
+    /// <see cref="ModSource.SaidPatchOf"/> when there are several, a list of ids. Any value passes. Older versions keep it as an unknown field. 1.5.0
+    /// wrote <see cref="ModSource.AlsoPatchOf"/> here and the first one into <see cref="PatchOf"/>.
+    /// </summary>
     [JsonPropertyName("alsoPatchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? AlsoPatchOf { get; set; }
-    /// <summary>True for <see cref="ModSource.PatchOfOnly"/>, new in 1.5.0.</summary>
+    /// <summary>True: the first of <see cref="AlsoPatchOf"/> is <see cref="ModSource.PatchOf"/>.</summary>
+    [JsonPropertyName("patchOfFirst"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOfFirst { get; set; }
+    /// <summary>True for <see cref="ModSource.PatchOfOnly"/>.</summary>
     [JsonPropertyName("patchOfOnly"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOfOnly { get; set; }
     /// <summary>True for <see cref="ModPackage.IsSettled"/>, new in 1.3.5.</summary>
     [JsonPropertyName("settled"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Settled { get; set; }
@@ -412,8 +421,10 @@ internal static class StoreFormat
                 IsPatch = mod.Source.IsPatch,
             },
             OtherFiles = stored.Others.Count == 0 ? null : JsonSerializer.SerializeToElement(stored.Others, StoreJsonContext.Readable.IReadOnlyListString),
-            PatchOf = mod.Source.PatchOf is { } original ? Element(original.ToString()) : null,
-            AlsoPatchOf = mod.Source.AlsoPatchOf.Count == 0 ? null : JsonSerializer.SerializeToElement([.. mod.Source.AlsoPatchOf.Select(id => id.ToString())], StoreJsonContext.Readable.IReadOnlyListString),
+            PatchOf = mod.Source is { PatchOf: { } original, AlsoPatchOf.Count: 0 } ? Element(original.ToString()) : null,
+            AlsoPatchOf = mod.Source.AlsoPatchOf.Count == 0 ? null
+                : JsonSerializer.SerializeToElement([.. (mod.Source.PatchOf is { } main ? mod.Source.AlsoPatchOf.Prepend(main) : mod.Source.AlsoPatchOf).Select(id => id.ToString())], StoreJsonContext.Readable.IReadOnlyListString),
+            PatchOfFirst = mod.Source is { PatchOf: not null, AlsoPatchOf.Count: > 0 } ? True : null,
             PatchOfOnly = mod.Source.PatchOfOnly ? True : null,
             Untrusted = mod.Source.Untrusted ? True : null,
             Settled = mod.IsSettled ? True : null,
@@ -612,12 +623,15 @@ internal static class StoreFormat
             }
         }
         var s = dto.Source;
+        Guid? patchOf = dto.PatchOf is { } patched && Guid.TryParse(TextOf(patched), out var original) ? original : null;
+        var alsoPatchOf = ReadIds(dto.AlsoPatchOf);
+        if (patchOf is null && alsoPatchOf.Count > 0 && dto.PatchOfFirst is { ValueKind: JsonValueKind.True }) (patchOf, alsoPatchOf) = (alsoPatchOf[0], [.. alsoPatchOf.Skip(1)]);
         var package = new ModPackage(
             dto.Id,
             string.IsNullOrWhiteSpace(dto.Name) ? dto.Folder! : dto.Name,
             dto.Folder!,
             dto.Version,
-            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch, PatchOf = dto.PatchOf is { } patched && Guid.TryParse(TextOf(patched), out var original) ? original : null, AlsoPatchOf = ReadIds(dto.AlsoPatchOf), PatchOfOnly = dto.PatchOfOnly is { ValueKind: JsonValueKind.True }, Untrusted = dto.Untrusted is { ValueKind: JsonValueKind.True } },
+            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch, PatchOf = patchOf, AlsoPatchOf = alsoPatchOf, PatchOfOnly = dto.PatchOfOnly is { ValueKind: JsonValueKind.True }, Untrusted = dto.Untrusted is { ValueKind: JsonValueKind.True } },
             dto.ImportedAt,
             CopyMarks.Repair(files),
             dto.Notes) { Tags = ReadTags(dto.Tags) };

@@ -220,19 +220,19 @@
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <Grid Grid.Column="0" Name="ProfilePanel" ColumnDefinitions="*,Auto" Margin="0,0,8,0">
-        <ComboBox Name="ProfileBox"
+        <l:ChoiceBox Name="ProfileBox"
                   ItemsSource="{Binding Profiles}"
                   SelectedItem="{Binding SelectedProfile}"
                   IsEnabled="{Binding CanEdit}"
                   HorizontalAlignment="Stretch" VerticalAlignment="Center"
                   AutomationProperties.Name="{l:Tr '方案'}"
                   ToolTip.Tip="{l:Tr '方案。每个方案记着自己启用了哪些 Mod 和它们的顺序'}">
-          <ComboBox.ItemTemplate>
+          <l:ChoiceBox.ItemTemplate>
             <DataTemplate x:DataType="vm:ProfileItemViewModel">
               <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
             </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
+          </l:ChoiceBox.ItemTemplate>
+        </l:ChoiceBox>
         <Button Grid.Column="1" Name="ProfileMenuButton" Classes="icon" IsEnabled="{Binding CanEdit}" Margin="4,0,0,0"
                 AutomationProperties.Name="{l:Tr '管理方案'}" ToolTip.Tip="{l:Tr '新建、复制、重命名、导出或删除方案'}">
           <Path Classes="icon strong" Data="{StaticResource IconMore}" Width="16" Height="16" />
@@ -676,7 +676,7 @@
                   <!-- What the author wrote: the beginning here, all of it when the panel fills the window -->
                   <StackPanel Name="DocumentPanel" Spacing="8" IsVisible="False">
                     <TextBlock Classes="label" Text="{l:Tr '作者的说明'}" />
-                    <ComboBox Name="DocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
+                    <l:ChoiceBox Name="DocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
                               IsVisible="{Binding HasSeveralDocuments}" HorizontalAlignment="Stretch" MaxDropDownHeight="320" AutomationProperties.Name="{l:Tr '选择要看的说明'}" />
                     <TextBlock Name="CutDocumentsLine" Classes="caption" Text="{Binding CutDocumentsText}" IsVisible="{Binding HasCutDocuments}" TextWrapping="Wrap" />
                     <TextBlock Name="DocumentPreview" Classes="muted" Text="{Binding SelectedDocument.Preview, FallbackValue=''}" IsVisible="{Binding SelectedDocument.HasText, FallbackValue=False}" TextWrapping="Wrap" MaxLines="6" TextTrimming="CharacterEllipsis" FontSize="13" />
@@ -702,14 +702,14 @@
                   <StackPanel Name="DllPlacePanel" Spacing="8" IsVisible="{Binding HasDllPlace}">
                     <TextBlock Classes="label" Text="{Binding DllPlaceLabel}" />
                     <TextBlock Classes="muted" Text="{Binding DllPlace.Title, FallbackValue=''}" TextTrimming="CharacterEllipsis" FontSize="13" />
-                    <ComboBox ItemsSource="{Binding DllPlace.Options, FallbackValue={x:Null}}" SelectedItem="{Binding DllPlace.Selected, FallbackValue={x:Null}}" HorizontalAlignment="Stretch"
+                    <l:ChoiceBox ItemsSource="{Binding DllPlace.Options, FallbackValue={x:Null}}" SelectedItem="{Binding DllPlace.Selected, FallbackValue={x:Null}}" HorizontalAlignment="Stretch"
                               IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}" AutomationProperties.Name="{Binding DllPlaceLabel}">
-                      <ComboBox.ItemTemplate>
+                      <l:ChoiceBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ConfigOptionViewModel">
                           <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                         </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
+                      </l:ChoiceBox.ItemTemplate>
+                    </l:ChoiceBox>
                     <TextBlock Classes="caption" Text="{Binding DllPlaceNote}" TextWrapping="Wrap" />
                   </StackPanel>
                   <StackPanel Name="ConfigPanel" Spacing="8" IsVisible="{Binding HasConfigs}">
@@ -723,14 +723,14 @@
                               <TextBlock Classes="muted" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" FontSize="13" />
                               <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CountText}" IsVisible="{Binding IsMany}" Margin="12,0,0,0" />
                             </Grid>
-                            <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" IsVisible="{Binding IsSingle}" HorizontalAlignment="Stretch" MaxDropDownHeight="320"
+                            <l:ChoiceBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" IsVisible="{Binding IsSingle}" HorizontalAlignment="Stretch" MaxDropDownHeight="320"
                                       AutomationProperties.Name="{Binding Title}">
-                              <ComboBox.ItemTemplate>
+                              <l:ChoiceBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ConfigOptionViewModel">
                                   <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                                 </DataTemplate>
-                              </ComboBox.ItemTemplate>
-                            </ComboBox>
+                              </l:ChoiceBox.ItemTemplate>
+                            </l:ChoiceBox>
                             <TextBlock Classes="caption" Text="{Binding Selected.Remark, FallbackValue=''}" IsVisible="{Binding Selected.HasRemark, FallbackValue=False}" TextWrapping="Wrap" />
                             <TextBlock Name="ConfigNoteText" Classes="caption" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
                             <ScrollViewer MaxHeight="220" IsVisible="{Binding IsMany}" HorizontalScrollBarVisibility="Disabled">
@@ -758,7 +758,7 @@
                         <DataTemplate x:DataType="vm:VoiceConfigViewModel">
                           <StackPanel Spacing="4">
                             <TextBlock Classes="muted" Text="{Binding Question.Description}" TextWrapping="Wrap" FontSize="13" />
-                            <ComboBox IsEditable="True" ItemsSource="{Binding Choices}" Text="{Binding Text, Mode=TwoWay}" IsEnabled="{Binding Question.IsApplicable}"
+                            <l:ChoiceBox IsEditable="True" ItemsSource="{Binding Choices}" Text="{Binding Text, Mode=TwoWay}" IsEnabled="{Binding Question.IsApplicable}"
                                       HorizontalAlignment="Stretch" MaxDropDownHeight="320" AutomationProperties.Name="{l:Tr '这些语音属于哪个角色'}"
                                       DropDownClosed="OnVoiceClosed" LostFocus="OnVoiceLeft" KeyDown="OnVoiceKeyDown" />
                             <TextBlock Foreground="{DynamicResource DangerBrush}" Text="{Binding Question.VisibleError}" IsVisible="{Binding Question.HasVisibleError}" TextWrapping="Wrap" FontSize="13" />
@@ -947,7 +947,7 @@
                 <Grid RowDefinitions="Auto,Auto,*" DataContext="{Binding Detail}" x:DataType="vm:DetailViewModel">
                   <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,14,24,10" MinHeight="34">
                     <TextBlock Classes="label" Text="{l:Tr '作者的说明'}" VerticalAlignment="Center" Margin="0,0,16,0" />
-                    <ComboBox Grid.Column="1" Name="ReaderDocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
+                    <l:ChoiceBox Grid.Column="1" Name="ReaderDocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
                               IsVisible="{Binding HasSeveralDocuments}" MinWidth="260" MaxWidth="520" HorizontalAlignment="Left" MaxDropDownHeight="420" AutomationProperties.Name="{l:Tr '选择要看的说明'}" />
                     <TextBlock Grid.Column="1" Classes="muted" Text="{Binding SelectedDocument.Title, FallbackValue=''}" IsVisible="{Binding !HasSeveralDocuments}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <ToggleButton Grid.Column="2" Name="SourceButton" Classes="link small" Content="{l:Tr '看原文'}" IsChecked="{Binding ShowDocumentSource}" IsVisible="{Binding SelectedDocument.IsMarkdown, FallbackValue=False}"

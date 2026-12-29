@@ -96,22 +96,22 @@
 
         <StackPanel Name="ThemeSection" Spacing="8">
           <TextBlock Classes="section" Text="{l:Tr '外观'}" />
-          <ComboBox Name="ThemeBox" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" IsEnabled="{Binding IsIdle}" MinWidth="200"
+          <l:ChoiceBox Name="ThemeBox" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" IsEnabled="{Binding IsIdle}" MinWidth="200"
                     AutomationProperties.Name="{l:Tr '外观'}">
-            <ComboBox.ItemTemplate>
+            <l:ChoiceBox.ItemTemplate>
               <DataTemplate DataType="vm:ThemeOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+            </l:ChoiceBox.ItemTemplate>
+          </l:ChoiceBox>
           <ContentControl Content="{Binding ThemeMessage}" IsVisible="{Binding ThemeMessage.HasText}" />
         </StackPanel>
 
         <StackPanel Name="LanguageSection" Spacing="8">
           <TextBlock Classes="section" Text="{Binding LanguageTitle}" />
-          <ComboBox Name="LanguageBox" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" IsEnabled="{Binding IsIdle}" MinWidth="280" AutomationProperties.Name="{Binding LanguageTitle}">
-            <ComboBox.ItemTemplate>
+          <l:ChoiceBox Name="LanguageBox" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" IsEnabled="{Binding IsIdle}" MinWidth="280" AutomationProperties.Name="{Binding LanguageTitle}">
+            <l:ChoiceBox.ItemTemplate>
               <DataTemplate DataType="vm:LanguageChoice"><TextBlock Text="{Binding Name}" /></DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+            </l:ChoiceBox.ItemTemplate>
+          </l:ChoiceBox>
           <ContentControl Content="{Binding LanguageMessage}" IsVisible="{Binding LanguageMessage.HasText}" />
         </StackPanel>
 

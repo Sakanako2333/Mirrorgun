@@ -16,6 +16,8 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Before anything asks where the data is.
+        if (!SandboxStart.Prepare(Environment.ProcessPath)) return;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             CrashLog.Write(new AppPaths().DataRoot, e.ExceptionObject);

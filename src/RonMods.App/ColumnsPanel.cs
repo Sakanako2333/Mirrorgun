@@ -57,6 +57,14 @@ public sealed class ColumnsPanel : Panel
         InvalidateArrange();
     }
 
+    /// <summary>What every column needs to show the longest of the lines that are on screen. The others are not there to be measured.</summary>
+    public static double[] ContentWidths(Visual root, ColumnLayout columns)
+    {
+        var lines = root.GetVisualDescendants().OfType<ColumnsPanel>().Where(p => ReferenceEquals(p.Columns, columns) && p.IsEffectivelyVisible).ToList();
+        // A little more, or the last letter is cut off where the text falls between two pixels.
+        return [.. Enum.GetValues<ListColumn>().Select(c => Math.Ceiling(lines.Select(l => l.ContentWidth(c)).DefaultIfEmpty(0).Max()) + 4)];
+    }
+
     /// <summary>What the column needs to show everything in this line.</summary>
     public double ContentWidth(ListColumn column)
     {

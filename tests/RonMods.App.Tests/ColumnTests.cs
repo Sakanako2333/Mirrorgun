@@ -96,68 +96,72 @@ public class ColumnTests
         Assert.Equal(500, layout.ToSettings()!["name"]);
     }
 
-    [Theory]
-    [InlineData(ListColumn.Name, 60), InlineData(ListColumn.Name, -70), InlineData(ListColumn.Type, 80), InlineData(ListColumn.Type, -60), InlineData(ListColumn.Status, 50), InlineData(ListColumn.Status, -90)]
-    public void Both_sides_of_the_separator_keep_their_proportions(ListColumn column, double by)
+    private const double Wide = 1200;
+    /// <summary>Name, type, size, status, hint; the grip and the switch have no text.</summary>
+    private static readonly double[] Content = [0, 0, 300, 104, 66, 78, 200];
+    private static readonly ListColumn[] Text = [ListColumn.Name, ListColumn.Type, ListColumn.Size, ListColumn.Status, ListColumn.Hint];
+
+    /// <summary>As the mouse does it: pixel by pixel. After every one the list is full, and no column too small.</summary>
+    private static double[] Pull(ColumnLayout layout, ListColumn column, int pixels, double[] exact)
     {
-        // Wide enough that no column comes to its smallest.
-        const double list = 1400;
-        var layout = new ColumnLayout();
-        layout.Load(new Dictionary<string, double> { ["name"] = 480, ["type"] = 160, ["size"] = 120, ["status"] = 150 });
-        var start = layout.Measure(list);
-        // As the mouse does it: pixel by pixel.
-        var exact = start;
-        for (var i = 0; i < Math.Abs(by); i++) exact = layout.Drag(column, Math.Sign(by), exact, list);
-        var now = layout.Measure(list);
-        Assert.Equal(list, now.Sum());
-        // The line is where the mouse is.
-        double Left(double[] widths) => widths.Take((int)column + 1).Sum();
-        Assert.Equal(Left(start) + by, Left(now));
-        ListColumn[] all = [ListColumn.Name, ListColumn.Type, ListColumn.Size, ListColumn.Status, ListColumn.Hint];
-        foreach (var side in new[] { all.Where(c => c <= column).ToList(), all.Where(c => c > column).ToList() })
+        for (var i = 0; i < Math.Abs(pixels); i++)
         {
-            var scale = side.Sum(c => At(now, c)) / side.Sum(c => At(start, c));
-            Assert.All(side, c => Assert.Equal(At(start, c) * scale, At(now, c), 1.01));
+            exact = layout.Drag(column, Math.Sign(pixels), exact, Content, Wide);
+            var now = layout.Measure(Wide);
+            Assert.Equal(Wide, now.Sum());
+            Assert.All(Text, c => Assert.True(At(now, c) >= ColumnLayout.MinOf(c), $"{c}: {At(now, c)}"));
         }
+        return exact;
+    }
+
+    [Theory]
+    [InlineData(ListColumn.Name, 180), InlineData(ListColumn.Name, -250), InlineData(ListColumn.Type, 200), InlineData(ListColumn.Type, -250)]
+    [InlineData(ListColumn.Size, 150), InlineData(ListColumn.Size, -300), InlineData(ListColumn.Status, 200), InlineData(ListColumn.Status, -300)]
+    public void Short_columns_never_get_wider_than_their_words_and_the_rest_goes_to_the_name_and_the_hint(ListColumn column, int by)
+    {
+        var layout = new ColumnLayout();
+        var start = layout.Measure(Wide);
+        Pull(layout, column, by, start);
+        var now = layout.Measure(Wide);
+        // The line is where the mouse is.
+        Assert.Equal(start.Take((int)column + 1).Sum() + by, now.Take((int)column + 1).Sum());
+        Assert.All(new[] { ListColumn.Type, ListColumn.Size, ListColumn.Status }, c => Assert.True(At(now, c) <= Math.Max(At(start, c), Content[(int)c]) + 1, $"{c}: {At(start, c)} -> {At(now, c)}"));
+        // The side that gained: its long column got it.
+        var grown = by > 0 ? ListColumn.Name : ListColumn.Hint;
+        Assert.True(At(now, grown) >= At(start, grown) + Math.Abs(by) - 1);
     }
 
     [Fact]
-    public void A_column_at_its_smallest_leaves_the_rest_to_the_others_and_dragging_back_goes_by_the_new_proportions()
+    public void What_is_empty_goes_first_then_each_gives_by_what_it_has_above_its_smallest()
     {
-        const double list = 900;
-        ListColumn[] left = [ListColumn.Name, ListColumn.Type, ListColumn.Size], right = [ListColumn.Status, ListColumn.Hint];
         var layout = new ColumnLayout();
-        var start = layout.Measure(list);
-        var exact = start;
-        void Go(int pixels)
-        {
-            for (var i = 0; i < Math.Abs(pixels); i++)
-            {
-                exact = layout.Drag(ListColumn.Size, Math.Sign(pixels), exact, list);
-                var now = layout.Measure(list);
-                Assert.Equal(list, now.Sum());
-                Assert.All(Enum.GetValues<ListColumn>(), c => Assert.True(At(now, c) >= ColumnLayout.MinOf(c), $"{c}: {At(now, c)}"));
-            }
-        }
-        // The size stops first; the name and the type go on giving way.
-        Go(-60);
-        var squeezed = layout.Measure(list);
-        Assert.Equal(ColumnLayout.MinOf(ListColumn.Size), At(squeezed, ListColumn.Size));
-        Assert.True(At(squeezed, ListColumn.Name) < At(start, ListColumn.Name) && At(squeezed, ListColumn.Type) < At(start, ListColumn.Type));
+        layout.Load(new Dictionary<string, double> { ["name"] = 400, ["type"] = 204, ["size"] = 66, ["status"] = 78 });
+        var start = layout.Measure(Wide);
+        // The name has 100 and the type 100 more than they need.
+        var exact = Pull(layout, ListColumn.Type, -200, start);
+        var now = layout.Measure(Wide);
+        Assert.Equal((300, 104), (At(now, ListColumn.Name), At(now, ListColumn.Type)));
+        // 140 and 44 above the smallest: half of the way for both.
+        exact = Pull(layout, ListColumn.Type, -92, exact);
+        now = layout.Measure(Wide);
+        Assert.Equal((230, 82), (At(now, ListColumn.Name), At(now, ListColumn.Type)));
+        // To the end, and back: the type stops when its words are there in full.
+        exact = Pull(layout, ListColumn.Type, -1000, exact);
+        now = layout.Measure(Wide);
+        Assert.Equal((ColumnLayout.MinOf(ListColumn.Name), ColumnLayout.MinOf(ListColumn.Type)), (At(now, ListColumn.Name), At(now, ListColumn.Type)));
+        Pull(layout, ListColumn.Type, 400, exact);
+        now = layout.Measure(Wide);
+        Assert.Equal((516, 104), (At(now, ListColumn.Name), At(now, ListColumn.Type)));
+    }
 
-        // As far as it goes, then back to where the line was.
-        Go(-1000);
-        Assert.All(left, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
-        var back = (int)Math.Round(left.Sum(c => At(start, c)) - left.Sum(ColumnLayout.MinOf));
-        Go(back);
-        var after = layout.Measure(list);
-        Assert.Equal(left.Sum(c => At(start, c)), left.Sum(c => At(after, c)));
-        var scale = left.Sum(c => At(start, c)) / left.Sum(ColumnLayout.MinOf);
-        Assert.All(left, c => Assert.Equal(ColumnLayout.MinOf(c) * scale, At(after, c), 1.01));
-        Assert.NotEqual(At(start, ListColumn.Name), At(after, ListColumn.Name));
-
-        Go(1000);
-        Assert.All(right, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(list), c)));
+    [Fact]
+    public void Nothing_gets_stuck_before_every_column_of_a_side_is_at_its_smallest()
+    {
+        var layout = new ColumnLayout();
+        var exact = Pull(layout, ListColumn.Size, -1500, layout.Measure(Wide));
+        Assert.All(new[] { ListColumn.Name, ListColumn.Type, ListColumn.Size }, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(Wide), c)));
+        Pull(layout, ListColumn.Size, 1500, exact);
+        Assert.All(new[] { ListColumn.Status, ListColumn.Hint }, c => Assert.Equal(ColumnLayout.MinOf(c), At(layout.Measure(Wide), c)));
     }
 
     [Fact]
@@ -408,15 +412,16 @@ public class ColumnTests
         splitter.Focus(NavigationMethod.Tab);
         Assert.Same(splitter, window.FocusManager!.GetFocusedElement());
         var before = Middle(window, splitter).X;
+        var name = window.Model.Columns.Measure(window.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width)[(int)ListColumn.Name];
         for (var i = 0; i < 4; i++) window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
         await Headless.Settle();
         Assert.Equal(0, Saves(manager));
         window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
         await Headless.Settle();
         Assert.Equal(1, Saves(manager));
-        // Four steps of one drag: the line has moved by all of them, and everything before it has grown.
+        // Four steps of one drag: the line has moved by all of them, and the name has got the room.
         Assert.Equal(before + 32, Middle(window, splitter).X, 0.6);
-        Assert.True(manager.State!.Settings.ColumnWidths!["status"] > 78);
+        Assert.True(window.Model.Columns.Measure(window.Find<ColumnsPanel>("HeaderLine")!.Bounds.Width)[(int)ListColumn.Name] > name);
         AssertAligned(window);
         window.Close();
     });

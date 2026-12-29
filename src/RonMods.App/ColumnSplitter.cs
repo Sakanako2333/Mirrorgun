@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -25,6 +26,8 @@ public sealed class ColumnSplitter : Border
     private double _hold;
     /// <summary>The widths in the course of a drag, or while a key is held down, not rounded; null = none is going on.</summary>
     private double[]? _widths;
+    /// <summary>What the columns needed when it began. Rows do not scroll by during a drag.</summary>
+    private double[] _content = [];
 
     public ColumnSplitter()
     {
@@ -49,18 +52,15 @@ public sealed class ColumnSplitter : Border
             return;
         }
         _pointer = e.Pointer;
-        _widths = columns.Measure(line.Bounds.Width);
+        Begin(columns, line);
         _hold = e.GetPosition(line).X - Edge(_widths);
         e.Pointer.Capture(this);
         PseudoClasses.Set(":dragging", true);
     }
 
-    /// <summary>As wide as the longest of the lines that are on screen. The others are not there to be measured.</summary>
     private void Fit(ColumnLayout columns, ColumnsPanel line)
     {
-        if (TopLevel.GetTopLevel(this) is not { } window) return;
-        var widest = window.GetVisualDescendants().OfType<ColumnsPanel>().Where(p => ReferenceEquals(p.Columns, columns) && p.IsEffectivelyVisible).Max(p => p.ContentWidth(Column));
-        columns.Resize(Column, Math.Ceiling(widest) + 4, line.Bounds.Width);
+        if (TopLevel.GetTopLevel(this) is { } window) columns.Resize(Column, ColumnsPanel.ContentWidths(window, columns)[(int)Column], line.Bounds.Width);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -74,11 +74,18 @@ public sealed class ColumnSplitter : Border
     /// <summary>Where the line stands.</summary>
     private double Edge(double[] widths) => widths.Take((int)Column + 1).Sum();
 
+    [MemberNotNull(nameof(_widths))]
+    private void Begin(ColumnLayout columns, ColumnsPanel line)
+    {
+        _widths = columns.Measure(line.Bounds.Width);
+        _content = ColumnsPanel.ContentWidths(TopLevel.GetTopLevel(this) ?? (Visual)line, columns);
+    }
+
     private void Move(ColumnLayout columns, ColumnsPanel line, Func<double[], double> by)
     {
         // The list itself may have changed in the meantime.
-        if (_widths is null || Math.Abs(_widths.Sum() - line.Bounds.Width) > 0.5) _widths = columns.Measure(line.Bounds.Width);
-        _widths = columns.Drag(Column, by(_widths), _widths, line.Bounds.Width);
+        if (_widths is null || Math.Abs(_widths.Sum() - line.Bounds.Width) > 0.5) Begin(columns, line);
+        _widths = columns.Drag(Column, by(_widths), _widths, _content, line.Bounds.Width);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

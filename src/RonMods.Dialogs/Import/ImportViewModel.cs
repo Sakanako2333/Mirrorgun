@@ -36,8 +36,8 @@ public sealed partial class ImportViewModel : ObservableObject
     /// <summary>The name as it was before "(patch)" was put behind it.</summary>
     private string? _nameWithoutPatch;
     /// <summary>
-    /// The archive looks like the mod named here, however that was found out, and the player has not said yet whether it replaces it. Also when
-    /// another mod was recognised while they were reading: then the old answer is not taken over.
+    /// Another mod was recognised while the player was reading. The old answer is not taken over, and none is ticked for them: the key press that
+    /// found it must not replace a mod that nobody has read about.
     /// </summary>
     private bool _mustChoose;
     /// <summary>For every listed file one entry per group that lists it, with the options of that group that contain it.</summary>
@@ -57,7 +57,7 @@ public sealed partial class ImportViewModel : ObservableObject
     public ImportViewModel(IImportSession session)
         : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor,
             session.Ronbank, session.CurrentBankLoader, session.ReShade, session.CurrentReShade, session.PatchVariants, () => session.ChangedSettings,
-            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.MayBePatch, session.Library, session.NameAfterUpdate)
+            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.Library, session.NameAfterUpdate)
     {
     }
 
@@ -69,7 +69,7 @@ public sealed partial class ImportViewModel : ObservableObject
         RonbankCheck? ronbank = null, ModPackage? currentBankLoader = null, ReShadeCheck? reShade = null, ModPackage? currentReShade = null,
         IReadOnlyList<VariantGroup>? patchVariants = null, Func<IReadOnlyList<string>>? changedSettings = null,
         IReadOnlyList<ModPackage>? candidates = null, Func<ModPackage, IReadOnlyList<VariantGroup>>? variantsFor = null, Func<ModPackage, IReadOnlyList<string>>? changedSettingsOf = null,
-        bool mayBePatch = false, IReadOnlyList<ModPackage>? library = null, Func<ModPackage, string>? nameAfterUpdate = null)
+        IReadOnlyList<ModPackage>? library = null, Func<ModPackage, string>? nameAfterUpdate = null)
     {
         _nameAfterUpdate = nameAfterUpdate;
         _variantsFor = variantsFor;
@@ -83,16 +83,17 @@ public sealed partial class ImportViewModel : ObservableObject
         _findExisting = toolOnly || findExisting is null ? () => _existing : findExisting;
         _name = analysis.SuggestedName ?? string.Empty;
         _relation = relation;
-        _mustChoose = existingMod is not null && relation == ExistingRelation.SameMod;
+        // What looks like the same mod starts as an update of it, on the player's word (2026-12-30).
+        _replaceExisting = existingMod is not null && relation == ExistingRelation.SameMod;
         _patchFor = patchFor ?? new Dictionary<string, PatchedMod>();
         _looksLikePatch = _patchFor.Count > 0 || (existingMod is not null && relation == ExistingRelation.PatchedByThis);
-        _asPatch = _looksLikePatch && !_mustChoose;
+        _asPatch = _looksLikePatch && !_replaceExisting;
         var found = toolOnly ? [] : new[] { existingMod }.OfType<ModPackage>().Concat(candidates ?? []).Concat(_patchFor.Values.Select(p => p.Mod)).DistinctBy(m => m.Id).ToList();
-        UpdateTargets = [.. found.Select(m => new UpdateTarget(m))];
-        _updateTarget = UpdateTargets.FirstOrDefault();
-        PatchTargets = [.. found.Select(m => new PatchTargetViewModel(m, OnPatchTargetPicked))];
         _library = toolOnly ? [] : [.. (library ?? []).OrderBy(m => m.Name, StringComparer.CurrentCulture)];
-        _mayBePatch = mayBePatch && _library.Count > 0;
+        // What was recognised comes first. The rest is there because nobody can recognise everything.
+        UpdateTargets = [.. found.Concat(_library).DistinctBy(m => m.Id).Select(m => new UpdateTarget(m))];
+        _updateTarget = found.Count > 0 ? UpdateTargets[0] : null;
+        PatchTargets = [.. found.Select(m => new PatchTargetViewModel(m, OnPatchTargetPicked))];
 
         var files = new Dictionary<string, PlannedFile>(StringComparer.Ordinal);
         foreach (var file in analysis.Files) files.TryAdd(file.SourcePath, file);
@@ -319,7 +320,21 @@ public sealed partial class ImportViewModel : ObservableObject
     /// <summary>One mod was recognised, and the window says so.</summary>
     public bool HasExisting => _existing is not null;
     /// <summary>What the files are: an update, a patch, or a mod of their own. Asked only when there is something in the library to compare with.</summary>
-    public bool HasImportKinds => HasExisting || ((_looksLikePatch || _mayBePatch) && IsNormal);
+    public bool HasImportKinds => IsRecognised || (ShowsMore && CanShowMore);
+
+    /// <summary>Nothing was recognised: most likely it is just another mod, and the questions wait behind a link.</summary>
+    private bool CanShowMore => IsNormal && _library.Count > 0;
+    public bool HasMore => CanShowMore && !IsRecognised && !ShowsMore;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMore), nameof(HasImportKinds))]
+    private bool _showsMore;
+
+    [RelayCommand]
+    private void ShowMore() => ShowsMore = true;
+
+    /// <summary>One of the answers has something to go by. Otherwise it is most likely just another mod.</summary>
+    public bool IsRecognised => HasExisting || (_looksLikePatch && IsNormal);
     private readonly Func<ModPackage, string>? _nameAfterUpdate;
     /// <summary>What the mod is called once it is updated.</summary>
     public string UpdatedName => _updateTarget is { } target ? _nameAfterUpdate?.Invoke(target.Mod) ?? target.Mod.Name : string.Empty;
@@ -350,8 +365,8 @@ public sealed partial class ImportViewModel : ObservableObject
     private UpdateTarget? _updateTarget;
 
     public IReadOnlyList<UpdateTarget> UpdateTargets { get; private set; }
-    public bool CanUpdate => _updateTarget is not null;
-    public bool HasUpdateChoice => UpdateTargets.Count > 1;
+    public bool CanUpdate => UpdateTargets.Count > 0;
+    public bool HasUpdateChoice => UpdateTargets.Count > 1 || (_updateTarget is null && CanUpdate);
 
     /// <summary>The likeliest one to start with. Picking another one is no answer to whether it is an update at all.</summary>
     public UpdateTarget? UpdateTarget
@@ -381,10 +396,10 @@ public sealed partial class ImportViewModel : ObservableObject
         OnPropertyChanged(nameof(UpdateHint));
     }
 
-    public string UpdateTitle => _updateTarget is { } target ? Trf($"更新“{target.Title}”") : string.Empty;
+    public string UpdateTitle => _updateTarget is { } target ? Trf($"更新“{target.Title}”") : Tr("更新现有的 Mod");
 
     /// <summary>What an update does, beside its button. The same words whatever was found.</summary>
-    public string UpdateHint => _updateTarget is not { } target ? string.Empty
+    public string UpdateHint => _updateTarget is not { } target ? Tr("还没有选要更新哪个 Mod。")
         : Trf($"“{target.Mod.Name}”会换成这次的文件，它原来的文件从 Mod 库删除，不能恢复。启用状态和加载顺序不变。")
         + (ChangedSettings(target.Mod) is { Count: > 0 } changed
         ? "\n" + Trf($"更新后会换成作者新版的设置，你改过的会删掉：{string.Join(Tr("、"), changed.Take(MaxChangedSettings).Select(f => Format.KeptFolder(f).Replace('/', '\\')))}{(changed.Count > MaxChangedSettings ? Trf($" 等 {changed.Count} 个文件") : string.Empty)}。") : string.Empty);
@@ -401,7 +416,6 @@ public sealed partial class ImportViewModel : ObservableObject
     public IReadOnlyList<PatchTargetViewModel> PatchTargets { get; private set; }
     public bool HasPatchChoice => PatchTargets.Count > 1 || (_pickedPatchTargets && PatchTargets.Count > 0);
 
-    private readonly bool _mayBePatch;
     private readonly IReadOnlyList<ModPackage> _library;
 
     /// <summary>The rest of the library, for a patch whose mod was not recognised.</summary>
@@ -603,6 +617,7 @@ public sealed partial class ImportViewModel : ObservableObject
         OnPropertyChanged(nameof(AddAsNew));
         OnPropertyChanged(nameof(AddAsPatch));
         OnPropertyChanged(nameof(HasImportKinds));
+        OnPropertyChanged(nameof(HasMore));
         OnPropertyChanged(nameof(UpdatesExisting));
         OnPropertyChanged(nameof(IsNameEditable));
         OnPropertyChanged(nameof(ImportText));
@@ -775,6 +790,7 @@ public sealed partial class ImportViewModel : ObservableObject
         if (IsNothingInstallable) return Tr("这个压缩包里没有可以安装的内容。");
         if (IsBlocked) return Tr("有问题需要先解决，原因见上面标着“无法导入”的说明。");
         if (_mustChoose) return Trf($"请选择更新“{ExistingName}”，还是作为补丁包或另一个 Mod 添加。");
+        if (ReplaceExisting && _updateTarget is null) return Tr("请选要更新哪个 Mod。");
         if (AddAsPatch && NeedsPatchTarget) return Tr("请选这是哪个 Mod 的补丁。");
         if (IsNameEditable && string.IsNullOrWhiteSpace(Name)) return Tr("请填写名称。");
         foreach (var group in Groups)

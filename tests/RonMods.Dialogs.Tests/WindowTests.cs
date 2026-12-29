@@ -31,7 +31,6 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         public ModPackage? ExistingMod { get; set; } = existing;
         public ExistingRelation Relation { get; init; }
         public IReadOnlyList<ModPackage> Others { get; init; } = [];
-        public bool MayBePatch { get; init; }
         public IReadOnlyList<ModPackage> Library { get; init; } = [];
         public IReadOnlyList<ModPackage> UpdateCandidates => [.. new[] { ExistingMod }.OfType<ModPackage>(), .. Others];
         public IReadOnlyList<VariantGroup> PatchVariants { get; init; } = [];
@@ -77,20 +76,15 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
 
     [Theory, InlineData("UpdateRadio", true), InlineData("AddRadio", false)]
-    public async Task Import_of_a_mod_that_is_there_waits_for_an_answer(string pick, bool updates)
+    public async Task Import_of_a_mod_that_is_there_starts_as_an_update(string pick, bool updates)
     {
         var existing = Samples.Mod("Gunfighter Sounds", "2.0");
         var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple(), existing)), async window =>
         {
             RadioButton[] answers = [Named<RadioButton>(window, "UpdateRadio"), Named<RadioButton>(window, "PatchRadio"), Named<RadioButton>(window, "AddRadio")];
             var import = Named<Button>(window, "ImportButton");
-            Assert.All(answers, a => Assert.False(a.IsChecked));
-            Assert.False(import.IsEffectivelyEnabled);
-            Assert.Contains("请选择更新", Named<TextBlock>(window, "BlockReasonText").Text);
-            // Whoever presses Enter without reading gets nowhere, however often.
-            for (var i = 0; i < 3; i++) await Press(window, PhysicalKey.Enter);
-            Assert.True(window.IsVisible);
-            Assert.All(answers, a => Assert.False(a.IsChecked));
+            Assert.Equal([true, false, false], answers.Select(a => a.IsChecked == true));
+            Assert.True(import.IsEffectivelyEnabled);
 
             Named<RadioButton>(window, pick).IsChecked = true;
             await Gallery.Settle();
@@ -125,8 +119,6 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
             Assert.Equal((2, one.Id), (box.ItemCount, ((UpdateTarget)box.SelectedItem!).Mod.Id));
             box.SelectedIndex = 1;
             await Gallery.Settle();
-            // That alone is no answer.
-            Assert.False(Named<Button>(window, "ImportButton").IsEffectivelyEnabled);
             Assert.Contains("Screens 4K", window.GetVisualDescendants().OfType<TextBlock>().First(t => t.FindAncestorOfType<RadioButton>()?.Name == "UpdateRadio").Text);
             if (!update)
                 foreach (var tick in Named<ItemsControl>(window, "PatchTargetList").GetVisualDescendants().OfType<CheckBox>().ToList()) tick.IsChecked = !tick.IsChecked;
@@ -142,8 +134,10 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
     public async Task Import_a_mod_from_the_library_goes_from_the_box_into_the_list()
     {
         var mod = Samples.Mod("Bravo");
-        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple()) { MayBePatch = true, Library = [Samples.Mod("Alpha"), mod] }), async window =>
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple()) { Library = [Samples.Mod("Alpha"), mod] }), async window =>
         {
+            Named<Button>(window, "MoreButton").Command!.Execute(null);
+            await Gallery.Settle();
             var box = Named<ComboBox>(window, "OtherModBox");
             box.SelectedIndex = 1;
             await Gallery.Settle();

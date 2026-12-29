@@ -284,8 +284,6 @@ public sealed class WholeArchiveScenarios
         {
             Assert.Equal(patch == true, s is { ExistingMod: not null, Relation: ExistingRelation.PatchedByThis });
             if (patch == true) Assert.Equal(mod.Id, s.ExistingMod!.Id);
-            // The words that mods of their own use as well only open the choice.
-            Assert.Equal(patch is not null, s.MayBePatch);
             Assert.Equal(2, s.Library.Count);
         }, asNew: true);
     }

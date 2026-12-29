@@ -66,7 +66,6 @@ public sealed partial class ModManager
         public IReadOnlyDictionary<string, PatchedMod> PatchFor => match.PatchFor;
         public IReadOnlyList<VariantGroup> PatchVariants => match.PatchVariants;
         public IReadOnlyList<ModPackage> UpdateCandidates => [.. new[] { ExistingMod }.OfType<ModPackage>().Concat(match.Candidates).DistinctBy(m => m.Id)];
-        public bool MayBePatch => match.MayBePatch;
         public IReadOnlyList<ModPackage> Library => library;
         public required Func<ModPackage, IReadOnlyList<VariantGroup>> FindVariants { get; init; }
         public IReadOnlyList<VariantGroup> VariantsFor(ModPackage mod) => mod.Id == match.Existing?.Id ? Analysis.Variants : FindVariants(mod);

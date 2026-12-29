@@ -54,15 +54,15 @@ public sealed class ImportAnswerTests : IDisposable
         return model;
     }
 
-    /// <summary>Answers with the rules of the real window. Without <paramref name="pick"/> the button must not work for a mod that is there.</summary>
+    /// <summary>Answers with the rules of the real window. Without <paramref name="pick"/> a mod that is there is not imported.</summary>
     private void Answer(Action<ImportViewModel>? pick, List<string?> asked) => _shell.Import = session =>
     {
         var window = new ImportViewModel(session);
         asked.Add(window.HasExisting ? window.ExistingName : null);
         if (window.HasExisting && session.Relation == ExistingRelation.SameMod)
         {
-            Assert.False(window.ReplaceExisting || window.AddAsNew || window.AddAsPatch || window.CanImport);
-            Assert.NotNull(window.BlockReason);
+            Assert.True(window.ReplaceExisting);
+            Assert.False(window.AddAsNew || window.AddAsPatch);
             if (pick is null) return null;
             pick(window);
         }

@@ -38,7 +38,7 @@
               <Grid ColumnDefinitions="Auto,*" Margin="28,6,0,0" IsVisible="{Binding HasUpdateChoice}">
                 <TextBlock Text="{l:Tr '更新哪个 Mod'}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <ComboBox Name="UpdateTargetBox" Grid.Column="1" TabIndex="{Binding UpdateRow}" ItemsSource="{Binding UpdateTargets}" SelectedItem="{Binding UpdateTarget}"
-                          HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.Name="{l:Tr '更新哪个 Mod'}">
+                          PlaceholderText="{l:Tr '从 Mod 库里选'}" HorizontalAlignment="Stretch" MaxDropDownHeight="240" AutomationProperties.Name="{l:Tr '更新哪个 Mod'}">
                   <ComboBox.ItemTemplate>
                     <DataTemplate DataType="vm:UpdateTarget">
                       <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
@@ -97,6 +97,9 @@
           <TextBlock Classes="caption" Text="{Binding SourceLine}" IsVisible="{Binding HasSourceLine}"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceLine}" />
         </StackPanel>
+
+        <Button Name="MoreButton" Classes="link" HorizontalAlignment="Left" Margin="-4,-4,0,0" IsVisible="{Binding HasMore}" Command="{Binding ShowMoreCommand}"
+                Content="{l:Tr '更多选项'}" ToolTip.Tip="{l:Tr '改成更新某个 Mod，或作为某个 Mod 的补丁'}" />
 
         <!-- source only, when there is no form -->
         <TextBlock Classes="caption" Text="{Binding SourceLine}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceLine}">

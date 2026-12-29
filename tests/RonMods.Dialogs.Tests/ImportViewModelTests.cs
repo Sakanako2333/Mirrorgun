@@ -161,16 +161,12 @@ public class ImportViewModelTests
     }
 
     [Fact]
-    public void The_same_mod_has_no_answer_to_start_with_and_an_update_keeps_its_name()
+    public void The_same_mod_starts_as_an_update_and_keeps_its_name()
     {
         var existing = Samples.Mod("My Sounds", "2.0");
         var model = new ImportViewModel(Samples.Simple(), existing);
-        Assert.False(model.ReplaceExisting || model.AddAsNew || model.AddAsPatch);
-        Assert.False(model.ImportCommand.CanExecute(null));
-        Assert.True(model.HasBlockReason);
-        Assert.StartsWith("请选择更新“My Sounds”，还是", model.BlockReason);
-
-        model.ReplaceExisting = true;
+        Assert.True(model.ReplaceExisting);
+        Assert.False(model.AddAsNew || model.AddAsPatch || model.HasBlockReason);
         Assert.True(model.CanImport);
         Assert.Equal("更新", model.ImportText);
         Assert.Equal(existing.Id, model.BuildDecision().ReplaceModId);
@@ -313,10 +309,11 @@ public class ImportViewModelTests
 
     /// <summary>Its files cover some of other mods too, which alone would have picked "a patch".</summary>
     [Fact]
-    public void The_same_mod_has_no_answer_either_when_it_is_a_patch()
+    public void The_same_mod_starts_as_an_update_also_when_it_is_a_patch()
     {
         var model = new ImportViewModel(Samples.UpdatePack(), Samples.Mod("Update Pack", "10.0"), patchFor: Samples.UpdatePackIsFor());
-        Assert.False(model.ReplaceExisting || model.AddAsNew || model.AddAsPatch || model.CanImport);
+        Assert.True(model.ReplaceExisting && model.CanImport);
+        Assert.False(model.AddAsNew || model.AddAsPatch);
         model.AddAsPatch = true;
         Assert.True(model.CanImport);
         Assert.True(model.BuildDecision().Choices.AsPatch);
@@ -362,7 +359,7 @@ public class ImportViewModelTests
     {
         var model = new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0"), relation: relation);
         Assert.Equal((update, patch, add), (model.UpdateRow, model.PatchRow, model.AddRow));
-        Assert.Equal((false, patch == 0, add == 0), (model.ReplaceExisting, model.AddAsPatch, model.AddAsNew));
+        Assert.Equal((update == 0, patch == 0, add == 0), (model.ReplaceExisting, model.AddAsPatch, model.AddAsNew));
         Assert.Equal(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")).UpdateHint, model.UpdateHint);
         foreach (var text in new[] { model.ExistingText, model.UpdateHint, model.PatchHint })
             foreach (var word in new[] { "建议", "推荐", "只有", "才选", "才有用", "最好" }) Assert.DoesNotContain(word, text);
@@ -386,7 +383,6 @@ public class ImportViewModelTests
         model.UpdateTarget = model.UpdateTargets[1];
         Assert.Equal("更新“Screens 4K（版本 1.3）”", model.UpdateTitle);
         Assert.Contains("config.lua", model.UpdateHint);
-        Assert.False(model.CanImport || model.UpdatesExisting);
         // What was picked for that mod last time.
         Assert.Equal([group.Options[1].Id], model.Groups[0].SelectedIds);
         model.ReplaceExisting = true;
@@ -422,14 +418,38 @@ public class ImportViewModelTests
     }
 
     [Fact]
+    public void An_update_can_replace_any_mod_of_the_library()
+    {
+        var (one, two, found) = (Samples.Mod("Alpha"), Samples.Mod("Bravo", "2.0"), Samples.Mod("Found"));
+        var model = new ImportViewModel(Samples.Simple(), library: [two, one], nameAfterUpdate: m => m.Name + " new");
+        // A new mod has a window without questions. They are one click away.
+        Assert.True(model is { HasMore: true, HasImportKinds: false, AddAsNew: true, CanImport: true });
+        model.ShowMoreCommand.Execute(null);
+        Assert.True(model is { HasMore: false, HasImportKinds: true, AddAsNew: true, CanImport: true });
+        Assert.Equal(("更新现有的 Mod", true, (UpdateTarget?)null), (model.UpdateTitle, model.HasUpdateChoice, model.UpdateTarget));
+        model.ReplaceExisting = true;
+        Assert.False(model.CanImport || model.UpdatesExisting);
+        Assert.Equal("请选要更新哪个 Mod。", model.BlockReason);
+        model.UpdateTarget = model.UpdateTargets[1];
+        Assert.Equal(("更新“Bravo（版本 2.0）”", "Bravo new"), (model.UpdateTitle, model.UpdatedName));
+        Assert.Equal((two.Id, "Bravo new"), (model.BuildDecision().ReplaceModId!.Value, model.BuildDecision().Choices.Name));
+
+        // The recognised one is first and chosen.
+        var known = new ImportViewModel(Samples.Simple(), found, library: [two, found, one]);
+        Assert.Equal(["Found（版本 1.0）", "Alpha（版本 1.0）", "Bravo（版本 2.0）"], known.UpdateTargets.Select(t => t.Title));
+        Assert.Equal(found.Id, known.UpdateTarget!.Mod.Id);
+        Assert.True(known.ReplaceExisting && known.CanImport);
+    }
+
+    [Fact]
     public void A_patch_whose_mod_was_not_found_can_be_given_one_from_the_library()
     {
         var (one, two) = (Samples.Mod("Alpha"), Samples.Mod("Bravo"));
-        Assert.False(new ImportViewModel(Samples.Simple(), library: [one, two]).HasImportKinds);
-        Assert.False(new ImportViewModel(Samples.Simple(), mayBePatch: true, library: []).HasImportKinds);
-        var model = new ImportViewModel(Samples.Simple(), mayBePatch: true, library: [two, one]);
-        // Offered, and not ticked: such names are more often mods of their own.
-        Assert.True(model is { HasImportKinds: true, AddAsNew: true, CanUpdate: false, HasPatchChoice: false, HasOtherMods: true, CanImport: true });
+        Assert.False(new ImportViewModel(Samples.Simple(), library: []).HasMore);
+        var model = new ImportViewModel(Samples.Simple(), library: [two, one]);
+        // Nothing was recognised, so it starts as a mod of its own. The other answers are there all the same.
+        model.ShowMoreCommand.Execute(null);
+        Assert.True(model is { HasImportKinds: true, IsRecognised: false, AddAsNew: true, CanUpdate: true, HasPatchChoice: false, HasOtherMods: true, CanImport: true });
         Assert.Equal(["Alpha", "Bravo"], model.OtherMods.Select(m => m.Mod.Name));
         model.AddAsPatch = true;
         Assert.Equal("请选这是哪个 Mod 的补丁。", model.BlockReason);

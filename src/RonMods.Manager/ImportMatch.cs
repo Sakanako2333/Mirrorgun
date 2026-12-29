@@ -28,19 +28,12 @@ internal sealed partial record ImportMatch
     public bool MayBeNewVersion { get; private init; }
     /// <summary>All that <see cref="Existing"/> was picked from, the likeliest first, then the mods this looks like a patch for.</summary>
     public IReadOnlyList<ModPackage> Candidates { get; private init; } = [];
-    /// <summary>See <see cref="IImportSession.MayBePatch"/>.</summary>
-    public bool MayBePatch { get; private init; }
     /// <summary>See <see cref="IImportSession.PatchVariants"/>.</summary>
     public IReadOnlyList<VariantGroup> PatchVariants { get; private init; } = [];
 
+    // Not "fix", "compat" or "add-on": mods of their own have these four times as often as patches.
     [GeneratedRegex(@"\b(update\s*pack|patch|hotfix)\b|补丁|補丁|增量|更新包|修复包", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PatchWord();
-
-    /// <summary>
-    /// Also used by mods of their own ("Arrest Fix", "Add-on Only"), four times as often as by patches. Enough to offer the answer, not to tick it.
-    /// </summary>
-    [GeneratedRegex(@"\b(fix|compat\w*|add\s?on)\b|兼容|修复|修正", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex MaybePatchWord();
 
     [GeneratedRegex(@"\b(v|ver|version)\s?\d+(\.\d+)*[a-z]?\b|\b\d+(\.\d+)+[a-z]?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VersionInName();
@@ -114,7 +107,7 @@ internal sealed partial record ImportMatch
 
         static bool HasLanguage(VariantGroup group) => group.Options.Any(o => o.Language is not null);
 
-        return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, MayBeNewVersion = mayBeNewVersion, MayBePatch = own.Count > 0 && (saysPatch || MaybePatchWord().IsMatch(Spaced(name))), Candidates = [.. candidates.Concat(patched).Select(k => k.Mod).DistinctBy(m => m.Id)], PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>(), PatchVariants = asPatch };
+        return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, MayBeNewVersion = mayBeNewVersion, Candidates = [.. candidates.Concat(patched).Select(k => k.Mod).DistinctBy(m => m.Id)], PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>(), PatchVariants = asPatch };
     }
 
     // ---- name and version after an update ----

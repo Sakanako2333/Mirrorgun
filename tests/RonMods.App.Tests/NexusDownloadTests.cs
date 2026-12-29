@@ -51,7 +51,7 @@ public sealed class NexusDownloadTests : IDisposable, INexusLogins
         _shell.Import = s =>
         {
             var window = new RonMods.Dialogs.Import.ImportViewModel(s);
-            Assert.False(window.CanImport);
+            Assert.True(window.ReplaceExisting);
             window.AddAsPatch = true;
             return window.BuildDecision();
         };

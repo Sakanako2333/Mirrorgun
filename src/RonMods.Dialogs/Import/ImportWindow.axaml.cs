@@ -24,8 +24,7 @@ public sealed partial class ImportWindow : DialogWindow
         { IsLoader: true, AsksForTrust: true } => TrustBox,
         { IsLoader: true } => ImportButton,
         { IsNormal: false } => CancelButton,
-        // Nothing is picked for the player, and a frame around one of the answers would look as if it were.
-        { HasImportKinds: true } model => model.AddAsPatch ? PatchRadio : model.AddAsNew ? AddRadio : null,
+        { HasImportKinds: true } model => model.ReplaceExisting ? UpdateRadio : model.AddAsPatch ? PatchRadio : model.AddAsNew ? AddRadio : null,
         _ => NameBox,
     };
 

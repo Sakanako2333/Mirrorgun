@@ -142,9 +142,7 @@ public interface IImportSession : IAsyncDisposable
     IReadOnlyList<ModPackage> UpdateCandidates => ExistingMod is { } one ? [one] : [];
     /// <summary>What this may be a patch for, besides the mods of <see cref="PatchFor"/>.</summary>
     IReadOnlyList<ModPackage> PatchCandidates => UpdateCandidates;
-    /// <summary>The name has a word that patches use, so that answer is offered even when no mod was found that it is for.</summary>
-    bool MayBePatch => false;
-    /// <summary>Every mod there is, for a patch whose mod was not found.</summary>
+    /// <summary>Every mod there is, for an update or a patch whose mod was not recognised.</summary>
     IReadOnlyList<ModPackage> Library => [];
     /// <summary>The questions with the answers to start with when <paramref name="mod"/> is updated: every mod has its own from last time.</summary>
     IReadOnlyList<VariantGroup> VariantsFor(ModPackage mod) => Analysis.Variants;

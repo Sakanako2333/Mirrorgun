@@ -235,7 +235,7 @@ public class ReShadeChoiceTests
 
         using (new FileStream(Directory.GetFiles(box.Box.State, "lock", SearchOption.AllDirectories).Single(), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             Assert.Contains("另一个管理器窗口", box.Box.Engine().ChooseReShadePreset("Look.ini"));
-        File.WriteAllText(box.Box.ManifestFile, "{ \"Version\": 4 }");
+        File.WriteAllText(box.Box.ManifestFile, "{ \"Version\": 9 }");
         Assert.Contains("更新版本", box.Box.Engine().ChooseReShadePreset("Look.ini"));
     }
 

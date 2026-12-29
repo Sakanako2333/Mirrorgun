@@ -26,11 +26,14 @@ public enum ConflictKind
     SameAsset,
     /// <summary>The last one is a patch for the first and replaces its paks of the same name; the old ones are not in the game. Works as intended.</summary>
     Patch,
+    /// <summary>The first one cannot work beside the last, so nothing of it is installed (<see cref="BlockReason.Conflict"/>).</summary>
+    NotTogether,
 }
 
 /// <param name="Participants">Lowest priority first; the last one wins. ModId is null for paks not managed by us.</param>
 /// <param name="Items">Asset paths, or the single target path for <see cref="ConflictKind.SameTarget"/>
-/// (the folder when two mods bring a UE4SS script folder of the same name), or pak names for <see cref="ConflictKind.Patch"/>.</param>
+/// (the folder when two mods bring a UE4SS script folder of the same name), pak names for <see cref="ConflictKind.Patch"/>, or for that and
+/// <see cref="ConflictKind.NotTogether"/> targets of files and script folders.</param>
 /// <param name="DecidedByFileName">
 /// True when the winner follows from the pak file names (_P, _1_P, ...), so changing the mod order does not change it.
 /// </param>

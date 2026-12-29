@@ -29,8 +29,30 @@ public interface IGroupStore
 /// <summary>One mod inside a pack file.</summary>
 public sealed record PackMod(string Name, string? Version, ModSource Source, string? Notes, IReadOnlyList<ModFile> Files)
 {
+    /// <summary>
+    /// The files because of which the sender's program keeps the mod, or a part of it, out of the game (<see cref="ModFile.Refused"/>). They are
+    /// not in the pack, only their names: without them the rest would be installed here as if nothing were missing.
+    /// </summary>
+    public IReadOnlyList<ModFile> Refused { get; init; } = [];
+
+    /// <summary>SHA-256 of every one of <see cref="Files"/> as the pack states it, so that a pack that was replaced after the preview is another one.</summary>
+    public IReadOnlyList<string> Hashes { get; init; } = [];
+
+    /// <summary>See <see cref="ModFile.SettingsFor"/>. Not among <see cref="Files"/>, and unknown to programs before 1.3.0, which import the mod without them.</summary>
+    public IReadOnlyList<PackSettings> Settings { get; init; } = [];
+
+    /// <summary><see cref="ModSource.PatchOf"/> as the place of that mod in the pack, because ids are not handed on. Null when it is not in there.</summary>
+    public int? PatchOf { get; init; }
+
     /// <summary>Same meaning as <see cref="ModPackage.HasCode"/>.</summary>
-    public bool HasCode => Files.Any(f => f.Selected && f.Kind == FileKind.Ue4ssMod);
+    public bool HasCode => Files.Any(f => f.Selected && f.Kind is FileKind.Ue4ssMod or FileKind.GameDll);
+}
+
+/// <summary>UE4SS settings of a mod in a pack.</summary>
+public sealed record PackSettings(string Path, Ue4ssLayout Layout, byte[] Content)
+{
+    public bool Equals(PackSettings? other) => other is not null && Path == other.Path && Layout == other.Layout && Content.AsSpan().SequenceEqual(other.Content);
+    public override int GetHashCode() => HashCode.Combine(Path, Layout, Content.Length);
 }
 
 /// <param name="Mods">In load order, lowest priority first.</param>
@@ -46,8 +68,9 @@ public sealed record PackContents(string GroupName, IReadOnlyList<PackMod> Mods,
 public interface IModPackService
 {
     /// <param name="sourcePath">Absolute path of a library file.</param>
+    /// <param name="withNotes">Also what the player wrote about the mods.</param>
     Task ExportAsync(string groupName, IReadOnlyList<ModPackage> modsInOrder, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
-        string destination, IProgress<OperationProgress>? progress, CancellationToken ct);
+        string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false);
 
     /// <summary>
     /// Writes one mod as an ordinary zip, laid out like the game folder, for people without this manager. Not a pack: no
@@ -101,4 +124,6 @@ public sealed record ModExportPlan(string FileName, long Size, IReadOnlyList<str
     public bool NeedsReShade { get; init; }
     /// <summary>The library has other answers to <see cref="ModPackage.Choices"/>; the zip only has the files in use.</summary>
     public bool LeavesConfigsOut { get; init; }
+    /// <summary>Has a file that can never be installed, <see cref="ModFile.Refused"/>. The zip has it neither.</summary>
+    public bool LeavesRefusedOut { get; init; }
 }

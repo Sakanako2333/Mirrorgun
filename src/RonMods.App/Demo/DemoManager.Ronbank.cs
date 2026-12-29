@@ -42,7 +42,9 @@ public sealed partial class DemoManager
         _bankLoader is null || _options.Ronbank is DemoTool.ByHand or DemoTool.OtherTool || CountNeedingRonbank(profile) == 0 ? []
             : _bankLoader.Files.Select(f => new Placed(_bankLoader.Id, "ronbank", f.Target!, f.Kind, f.Size));
 
-    public async Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<ToolRelease> FindRonbankAsync(CancellationToken ct, bool online = false) => Task.FromResult(new ToolRelease("ronbank", RonbankPaths.KnownReleases[0].Version, RonbankPaths.KnownFileName, RonbankPaths.KnownFileUrl, string.Empty, 0, IsKnown: true));
+
+    public async Task<ModPackage> DownloadRonbankAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (_options.Offline) throw new ManagerException(Trf($"现在连不上 GitHub，ronbank 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来。"));
         await WorkAsync(Trf($"正在下载 {"ronbank"}…"), progress, ct, () => _bankLoader = DemoData.BankLoader("0.1.0"));

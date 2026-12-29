@@ -12,7 +12,8 @@ internal static class VortexMigration
 
     /// <param name="Packages">In the load order Vortex gave them.</param>
     /// <param name="Unusable">Sources that are left out as a whole, with the reason: half a mod would look like a complete one.</param>
-    internal sealed record Found(IReadOnlyList<Package> Packages, IReadOnlyList<(string Source, string Reason)> Unusable);
+    /// <param name="LeftOut">Files of the player's own folder that are not copied, by source and with their path below it.</param>
+    internal sealed record Found(IReadOnlyList<Package> Packages, IReadOnlyList<(string Source, string Reason)> Unusable, IReadOnlyList<(string Source, IReadOnlyList<string> Files)> LeftOut);
 
     /// <summary>What is there now is not what Vortex deployed. An IOException, because it concerns this one file like any other failure to read it.</summary>
     private sealed class ChangedFileException : IOException;
@@ -85,6 +86,7 @@ internal static class VortexMigration
     {
         var groups = new Dictionary<string, Dictionary<string, Item>>(StringComparer.OrdinalIgnoreCase);
         var unusable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var leftOut = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
         var paths = report.Findings.Where(f => f.Kind == EnvironmentFindingKind.VortexManaged)
             .SelectMany(f => f.Paths).Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths)
@@ -112,9 +114,14 @@ internal static class VortexMigration
                     var target = file.TryGetProperty("target", out var t) ? t.GetString() : null;
                     if (!string.IsNullOrEmpty(target)) relative = SafePath.Normalize(target) + "/" + relative;
                     relative = SafePath.Normalize(Path.Combine(Path.GetDirectoryName(manifest)!, relative));
-                    // Never sweep up personal saves or configuration files.
+                    // Never sweep up personal saves or configuration files. The player is told about them.
                     if (local && !(relative.StartsWith("Saved/Paks/", StringComparison.OrdinalIgnoreCase)
-                        && relative.EndsWith(".pak", StringComparison.OrdinalIgnoreCase))) continue;
+                        && relative.EndsWith(".pak", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (!leftOut.TryGetValue(key, out var names)) leftOut[key] = names = new(StringComparer.OrdinalIgnoreCase);
+                        names.Add(relative);
+                        continue;
+                    }
                     try
                     {
                         var info = new FileInfo(CheckedPath(root, relative, linkTarget));
@@ -142,7 +149,8 @@ internal static class VortexMigration
             }
         }
         var usable = groups.Where(g => !unusable.ContainsKey(g.Key)).Select(g => new Package(g.Key, g.Value.Values.ToList())).ToList();
-        return new Found(InLoadOrder(usable, game), unusable.Select(u => (u.Key, u.Value)).ToList());
+        return new Found(InLoadOrder(usable, game), unusable.Select(u => (u.Key, u.Value)).ToList(),
+            leftOut.Select(l => (l.Key, (IReadOnlyList<string>)[.. l.Value])).ToList());
     }
 
     /// <summary>

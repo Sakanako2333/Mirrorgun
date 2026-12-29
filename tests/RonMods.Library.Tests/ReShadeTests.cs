@@ -253,8 +253,10 @@ public sealed class ReShadeTests : Sandbox
         Assert.Throws<InvalidOperationException>(store.RemoveReShade);
         store.Dispose();
         var again = Open();
-        Assert.Null(again.ReShade);
-        Assert.Contains(again.LoadWarnings, w => w.Contains("链接"));
+        // The good copy is of use whatever lies beside it.
+        if (name == "reshade") Assert.Contains(again.LoadWarnings, w => w.Contains("链接"));
+        else Assert.True(IsComplete(again, again.ReShade!));
+        Assert.Equal(name == "reshade", again.ReShade is null);
         Assert.Equal(before, Directory.GetFiles(outside));
     }
 

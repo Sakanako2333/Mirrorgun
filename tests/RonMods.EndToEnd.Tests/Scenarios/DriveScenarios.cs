@@ -67,18 +67,21 @@ public sealed class DriveScenarios(ITestOutputHelper output)
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public async Task Steam_moves_the_game(bool steamFindsIt, bool saveSpace)
+    public async Task Steam_moves_the_game(bool steamFindsIt, bool shared)
     {
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"moved-{steamFindsIt}-{saveSpace}");
+        await using var world = await World.CreateAsync(scenario: $"moved-{steamFindsIt}-{shared}");
         await LibraryScenarios.InstallMix(world);
         await world.CloseAppAsync();
+        if (shared) SharedPaks.Make(world.Sandbox);
         world.Sandbox.SteamMovesTheGameTo("SteamLibraryD");
         if (steamFindsIt) world.SteamKnows = [world.Sandbox.GameRoot];
         await world.OpenAppAsync();
         output.WriteLine($"after the move: game {world.State.Game?.RootPath}, unreachable {world.State.UnreachableGameFolder}; {world.WhatThePlayerSees()}");
         if (world.State.Game is null) await world.Manager.SetGameFolderAsync(world.Sandbox.GameRoot);
         Assert.True(TestRun.SamePath(world.State.Game?.RootPath, world.Sandbox.GameRoot));
-        Assert.True(world.State is { PendingChanges: 0, Preview.NeedsApply: false }, "The mods moved with the game, but something is pending. " + world.WhatThePlayerSees());
+        // Within one drive the paks are still shared, and get a copy of their own with the next apply.
+        if (shared) Assert.All(world.State.Preview.Steps, s => Assert.Equal(DeployAction.Update, s.Action));
+        else Assert.True(world.State is { PendingChanges: 0, Preview.NeedsApply: false }, "The mods moved with the game, but something is pending. " + world.WhatThePlayerSees());
         world.AssertApplied("the game was moved");
         await world.RestoreAsync();
         await world.BackToModsAsync();

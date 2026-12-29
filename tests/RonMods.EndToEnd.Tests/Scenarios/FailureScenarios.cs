@@ -34,8 +34,8 @@ public sealed class FailureScenarios
         await world.RestoreAsync();
     }
 
-    [Fact(DisplayName = "坏了的话：某个文件写不进去时，只装了一半还不告诉玩家")]
-    public async Task A_folder_that_cannot_be_written_rolls_everything_back()
+    [Fact(DisplayName = "坏了的话：某个文件被别的程序占用时，只装了一半还不告诉玩家")]
+    public async Task A_file_in_use_rolls_everything_back()
     {
         await using var world = await World.CreateAsync();
         var voice = await world.ImportAsync("voice-judge");
@@ -43,16 +43,24 @@ public sealed class FailureScenarios
         await world.EnableAsync(voice, intro);
         var before = world.Snapshot();
         var movie = world.Sandbox.GameFile($"{GameFolders.Movies}/ReadyOrNot_StartupMovie.mp4");
-        var folder = Path.GetDirectoryName(movie)!;
-        var error = await WithoutWriteAccess(folder, movie, () => Assert.ThrowsAsync<ManagerException>(() => world.Manager.ApplyAsync(null, World.Ct)));
-        Assert.Matches("[\\u4e00-\\u9fff]", error.Message);
+        var error = await WhileInUse(movie, progress => Assert.ThrowsAsync<ManagerException>(() => world.Manager.ApplyAsync(progress, World.Ct)));
+        Assert.Contains("占用", error.Message);
         world.AssertUnchangedSince(before, "a failed run");
         await world.ApplyAsync();
 
         var installed = world.Snapshot();
-        await WithoutWriteAccess(folder, movie, () => Assert.ThrowsAsync<ManagerException>(() => world.Manager.RestoreAllAsync(null, World.Ct)));
+        await WhileInUse(movie, progress => Assert.ThrowsAsync<ManagerException>(() => world.Manager.RestoreAllAsync(progress, World.Ct)));
         world.AssertUnchangedSince(installed, "a failed restore");
         await world.RestoreAsync();
+    }
+
+    /// <summary>Only Windows knows files that nobody else may touch. Elsewhere the run gets the same error on its way.</summary>
+    internal static async Task<T> WhileInUse<T>(string file, Func<IProgress<OperationProgress>?, Task<T>> action)
+    {
+        if (!OperatingSystem.IsWindows())
+            return await action(new Immediate(p => { if (p.Done * 2 > p.Total) throw new IOException("in use", unchecked((int)0x80070020)); }));
+        await using var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+        return await action(null);
     }
 
     [Fact(DisplayName = "坏了的话：游戏正在运行时改了它的文件")]
@@ -68,7 +76,7 @@ public sealed class FailureScenarios
         await world.RestoreAsync();
     }
 
-    private static async Task<T> WithoutWriteAccess<T>(string folder, string file, Func<Task<T>> action)
+    internal static async Task<T> WithoutWriteAccess<T>(string folder, string file, Func<Task<T>> action)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -109,11 +117,11 @@ public abstract class CrashScenarios(ITestOutputHelper output)
 {
     /// <summary>Five rounds; alternately kills an apply and a restore, by time or as soon as a random number of files changed.</summary>
     /// <param name="seed">RONMODS_E2E_CRASH_OFFSET is added to it, to try other moments than the fixed ones.</param>
-    /// <param name="saveSpace">Paks as hard links instead of copies.</param>
-    protected async Task KillRounds(int seed, bool saveSpace)
+    /// <param name="shared">Each time from what 1.2.0 with "save space" left behind, see <see cref="SharedPaks"/>.</param>
+    protected async Task KillRounds(int seed, bool shared)
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("RONMODS_E2E_CRASH_OFFSET"), out var offset)) seed += offset;
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"crash-{seed}");
+        await using var world = await World.CreateAsync(scenario: $"crash-{seed}");
         var random = new SplitMix64((ulong)seed);
         var big = await world.ImportAsync(FailureScenarios.BigArchive("crash", 300));
         var bank = await world.ImportAsync("gunsounds-b");
@@ -134,6 +142,7 @@ public abstract class CrashScenarios(ITestOutputHelper output)
             }
             var before = world.Snapshot();
             await world.CloseAppAsync();
+            if (shared && operation == "restore") SharedPaks.Make(world.Sandbox);
 
             string how;
             await using (var child = await ChildProcess.StartAsync(world.Sandbox, operation))
@@ -213,26 +222,26 @@ public abstract class CrashScenarios(ITestOutputHelper output)
 // One class per seed: xunit runs classes in parallel.
 public sealed class CrashA(ITestOutputHelper output) : CrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 101，各留一份）")]
-    public Task Killed() => KillRounds(101, saveSpace: false);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 101）")]
+    public Task Killed() => KillRounds(101, shared: false);
 }
 
 public sealed class CrashB(ITestOutputHelper output) : CrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 202，省空间）")]
-    public Task Killed() => KillRounds(202, saveSpace: true);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 202，以前的版本留下的共用文件）")]
+    public Task Killed() => KillRounds(202, shared: true);
 }
 
 public sealed class CrashC(ITestOutputHelper output) : CrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 303，各留一份）")]
-    public Task Killed() => KillRounds(303, saveSpace: false);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 303）")]
+    public Task Killed() => KillRounds(303, shared: false);
 }
 
 public sealed class CrashD(ITestOutputHelper output) : CrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 404，省空间）")]
-    public Task Killed() => KillRounds(404, saveSpace: true);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，游戏文件半新半旧，原版文件丢失（种子 404，以前的版本留下的共用文件）")]
+    public Task Killed() => KillRounds(404, shared: true);
 }
 
 public sealed class CrashThenUpdateScenarios(ITestOutputHelper output)

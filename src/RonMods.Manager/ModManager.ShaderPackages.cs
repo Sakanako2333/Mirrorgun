@@ -44,7 +44,7 @@ public sealed partial class ModManager
             var places = files.Select(f => f.Target).ToHashSet();
             foreach (var file in next.SelectMany(id => shelves[id]))
             {
-                var wanted = new DesiredFile(IModStore.ReShadeId, ReShadeName, store.GetSourcePath(core, file), file.Target!, FileKind.ReShadeShader, file.Size) { SeparateCopy = true };
+                var wanted = new DesiredFile(IModStore.ReShadeId, ReShadeName, store.GetSourcePath(core, file), file.Target!, FileKind.ReShadeShader, file.Size);
                 if (!places.Contains(wanted.Target) && !keep(wanted.Target) && !(ReShadePackages.IdOf(file) is null && foreign.Contains(HealthCheck.NameOf(wanted.Target.RelativePath))) && (!IsEffect(wanted) || there.Add(HealthCheck.NameOf(wanted.Target.RelativePath)))) files.Add(wanted);
             }
         }
@@ -197,9 +197,9 @@ public sealed partial class ModManager
 
     private bool IsUnchanged(ModPackage loader, ModFile file)
     {
+        var path = store.GetSourcePath(loader, file);
         try
         {
-            var path = store.GetSourcePath(loader, file);
             var info = new FileInfo(path);
             if (!info.Exists || info.Length != file.Size) return false;
             if (file.Sha256 is not { } known) return true;
@@ -210,6 +210,10 @@ public sealed partial class ModManager
             if (file.Kind == FileKind.ReShadeShader) _shaderHashes[path] = (info.Length, info.LastWriteTimeUtc, sha256);
             return string.Equals(sha256, known, StringComparison.OrdinalIgnoreCase);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            NoteIfHeld(e, path);
+            return false;
+        }
     }
 }

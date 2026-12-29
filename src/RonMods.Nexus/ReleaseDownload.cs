@@ -17,8 +17,8 @@ internal sealed record ReleaseFile(string Name, string Site, string FileName, st
 }
 
 /// <summary>
-/// Fetches one known release file from its author's site, only when the player asks for it. The file runs code in the game, so nothing
-/// but exactly the known file is accepted. A copy beside the program is taken without going online, for players who
+/// Fetches one release file from its author's site, only when the player asks for it. The file runs code in the game, so nothing
+/// but exactly the file with this checksum is accepted. A copy beside the program is taken without going online, for players who
 /// cannot reach the site.
 /// </summary>
 internal sealed class ReleaseDownload
@@ -65,10 +65,17 @@ internal sealed class ReleaseDownload
         var beside = Path.Combine(_besideProgram, _file.FileName);
         try
         {
-            if (_file.Sha256 is null || !File.Exists(beside) || await HashAsync(beside, ct).ConfigureAwait(false) != _file.Sha256) return false;
+            if (_file.Sha256 is not { } sha256 || !await IsFileAsync(beside, sha256, ct).ConfigureAwait(false)) return false;
             File.Copy(beside, target, overwrite: true);
             return true;
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>False also when it is not there or cannot be read.</summary>
+    internal static async Task<bool> IsFileAsync(string path, string sha256, CancellationToken ct)
+    {
+        try { return File.Exists(path) && await HashAsync(path, ct).ConfigureAwait(false) == sha256; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 

@@ -32,9 +32,42 @@ internal static class Gallery
         yield return new("conflict-order-1000", Small, Both, instant, w => Select(w, "LSPD SWAT"));
         // Versions and parts of one mod
         yield return new("config-many-1440", Large, Both, instant, w => Select(w, "Ops-Core"));
+        yield return new("config-guessed-1000", Small, Both, instant, w => Select(w, "Ops-Core"), Adjust: ConfigTests.Guessed);
+        yield return new("config-guessed-1440", Large, Light, instant, async w => { await Select(w, "Ops-Core"); w.Find<ScrollViewer>("DetailScroll")?.ScrollToEnd(); await Headless.Settle(); }, Adjust: ConfigTests.Guessed);
+        async Task Voices(MainWindow w) { await Select(w, "Ops-Core"); w.FindControl<Control>("VoicePanel")?.BringIntoView(); await Headless.Settle(); }
+        yield return new("config-voices-1000", Small, Both, instant, Voices, Adjust: VoiceConfigTests.WithVoices);
+        yield return new("config-voices-1440", Large, Both, instant, async w => { await Voices(w); w.Model.Detail!.Voices[0].Text = "TOC"; await Headless.Settle(); }, Adjust: VoiceConfigTests.WithVoices);
         yield return new("config-many-1000", Small, Light, instant, w => Select(w, "Ops-Core"));
         yield return new("config-one-1000", Small, Both, instant, w => Select(w, "Ops-Core"),
             Adjust: s => s with { Mods = [.. s.Mods.Select(m => m.Mod.Choices.Count == 0 ? m : m with { Mod = m.Mod with { Choices = [ConfigTests.One(m.Mod.Choices[0])] } })] });
+        yield return new("config-beside-refused-1000", Small, Both, instant, w => Select(w, "Ops-Core"),
+            Adjust: s => s with { Mods = [.. s.Mods.Select(m => m.Mod.Choices.Count == 0 ? m : m with { Mod = m.Mod with { Files = [.. m.Mod.Files.Select(f => f.Selected ? f : f with { BesideRefused = "dxgi.dll/version.dll" })] } })] });
+        yield return new("dll-place-1000", Small, Both, instant, w => Select(w, "Ops-Core"),
+            Adjust: s => s with { Mods = [.. s.Mods.Select(m => m.Mod.Choices.Count == 0 ? m : m with { Mod = m.Mod with { Choices = [], Files = [.. m.Mod.Files,
+                new Contracts.ModFile("Loader/version.dll", Contracts.FileKind.Injector, null, 90_000, false) { Refused = new(Contracts.RefusalReason.PlaceUnknown, false), AskedPlace = Contracts.InstallTarget.Create(Contracts.TargetRoot.Game, Contracts.GameFolders.Binaries + "/version.dll") }] } })] });
+        // What the author wrote
+        async Task Read(MainWindow w, string name) { await Select(w, name); w.Model.IsDetailFull = true; await Headless.Settle(); }
+        yield return new("document-side-1000", Small, Both, instant, w => Select(w, "Forest House"));
+        yield return new("document-side-1440", Large, Light, instant, w => Select(w, "Forest House"));
+        yield return new("document-full-1000", Small, Both, instant, w => Read(w, "Forest House"));
+        yield return new("document-full-1440", Large, Both, instant, w => Read(w, "Forest House"));
+        async Task Cut(MainWindow w, int index, bool full)
+        {
+            await Select(w, "Forest House");
+            var text = string.Join('\n', Enumerable.Repeat("This guide goes on and on about every room of the house.", 60));
+            Contracts.ModDocument[] documents = [new("readme.txt", text, "en"), new("rooms.txt", text, null, Shortened: true), new("huge.txt", "", null) { Limit = Contracts.DocumentLimit.TooLarge }];
+            w.Model.Detail!.Documents = DocumentViewModel.Of(documents);
+            (w.Model.Detail.HasCutDocuments, w.Model.Detail.CutDocumentsText) = (true, "有 2 份没有显示或没有显示完，列表里有标明。选中它，就能用记事本打开。");
+            w.Model.Detail.SelectedDocument = w.Model.Detail.Documents[index];
+            w.Model.IsDetailFull = full;
+            await Headless.Settle();
+        }
+        yield return new("document-cut-side-1000", Small, Both, instant, w => Cut(w, 1, false));
+        yield return new("document-cut-large-1000", Small, Light, instant, w => Cut(w, 2, false));
+        yield return new("document-cut-full-1440", Large, Both, instant, w => Cut(w, 1, true));
+        yield return new("document-full-one-1000", Small, Light, instant, w => Read(w, "自由视角"));
+        yield return new("document-incomplete-1000", Small, Both, instant, w => Select(w, "HK416D"), Adjust: s => s with { Mods = [.. s.Mods.Select(m => m.Mod.Name.Contains("HK416D") ? m with { MayBeIncomplete = true } : m)] });
+        yield return new("document-full-none-1440", Large, Dark, instant, w => Read(w, "LSPD SWAT"));
         // Tags
         void Tagged(MainWindow w, params string[] names) { foreach (var name in names) w.Model.ToggleTagFilter(w.Model.Tags.First(t => IsCalled(t.Name, name))); }
         async Task TagMenu(MainWindow w, params string[] names)
@@ -111,6 +144,9 @@ internal static class Gallery
         yield return new("search-1000", Small, Dark, instant, w => { w.Model.SearchText = "ai"; return Task.CompletedTask; });
         yield return new("search-none-1000", Small, Both, instant, w => { w.Model.SearchText = "suppressor"; return Task.CompletedTask; });
         yield return new("filter-pending-1000", Small, Light, instant, w => { w.Model.Filter = ModFilter.NotApplied; return Task.CompletedTask; });
+        static Contracts.ManagerState Covers(Contracts.ManagerState state) => state with { Mods = [.. state.Mods.Select(m => m.Mod.Name.StartsWith("Night Rail", StringComparison.Ordinal) ? m with { Overrides = ["HK416D 高精度模型", "MK18 CQBR 重制"] } : m)] };
+        yield return new("import-covers-1000", Small, Both, instant, w => Drop(w, "Night Rail.zip"), Adjust: Covers);
+        yield return new("import-covers-open-1000", Small, Light, instant, async w => { await Drop(w, "Night Rail.zip"); w.Model.NoticesExpanded = true; await Headless.Settle(); }, Adjust: Covers);
         yield return new("notices-1000", Small, Both, instant, w => { w.Model.NoticesExpanded = true; return Task.CompletedTask; });
         yield return new("applied-1440", Large, Dark, instant, async w =>
         {
@@ -206,6 +242,7 @@ internal static class Gallery
         yield return new("ue4ss-filter-1000", Small, Light, Scripts(DemoUe4ss.Missing), w => { w.Model.ShowBlockedCommand.Execute(null); return Task.CompletedTask; });
         yield return new("ue4ss-arrived-1000", Small, Dark, Scripts(DemoUe4ss.Missing), async w => { await Drop(w, "UE4SS_v4.0.0.zip"); await Select(w, "击杀提示"); });
         yield return new("ue4ss-ready-1440", Large, Both, Scripts(DemoUe4ss.Ready), w => Select(w, "弹道与"));
+        yield return new("ue4ss-settings-1440", Large, Both, Scripts(DemoUe4ss.Ready), w => Select(w, "击杀提示"), Adjust: s => Ue4ssTests.WithSettings(s, new(Contracts.Ue4ssSettingsUse.Covered, "弹道与穿透修正", false)));
         yield return new("ue4ss-stored-1440", Large, Both, Scripts(DemoUe4ss.Ready), w => Select(w, "安静开门"));
         yield return new("ue4ss-stored-1000", Small, Dark, Scripts(DemoUe4ss.Ready), async w =>
         {

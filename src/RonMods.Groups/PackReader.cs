@@ -45,6 +45,7 @@ internal sealed class PackReader : IDisposable
             var entries = CheckEntries(zip, contents, stream.Length);
             var hashes = ParseHashes(await ReadSmallAsync(entries[PackFormat.HashesEntry], PackFormat.MaxHashesSize, ct).ConfigureAwait(false), contents);
 
+            contents = contents with { Mods = [.. contents.Mods.Select((m, i) => m with { Hashes = hashes[i] })] };
             var reader = new PackReader(stream, zip, entries, contents, hashes);
             (stream, zip) = (null, null);
             return reader;

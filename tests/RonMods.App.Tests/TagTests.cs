@@ -145,6 +145,7 @@ public class TagTests
         _shell.Confirm = false;
         await model.RenameTagCommand.ExecuteAsync(Tag(model, "新地图"));
         Assert.Contains("合并", Assert.Single(_shell.Confirms));
+        Assert.True(_shell.EnterCancels);
         Assert.Equal(1, manager.Calls.Count(c => c == "RenameTag"));
         _shell.Confirm = true;
         await model.RenameTagCommand.ExecuteAsync(Tag(model, "新地图"));

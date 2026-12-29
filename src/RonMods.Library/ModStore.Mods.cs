@@ -26,7 +26,7 @@ public sealed partial class ModStore
         return Path.Combine(LoaderKind.Of(mod.Id) is { } kind ? LoaderFolder(kind) : ModFolder(mod.FolderName), relative.Replace('/', Path.DirectorySeparatorChar));
     }
 
-    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null)
+    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(Tr("mod 需要一个名字。没有导入。"), nameof(name)).ForPlayer();
@@ -37,7 +37,7 @@ public sealed partial class ModStore
 
         var id = Guid.NewGuid();
         var folderName = FolderNames.Create(name, source, id, IsFolderNameTaken);
-        var stored = new StoredMod(new ModPackage(id, name.Trim(), folderName, version, source, DateTimeOffset.Now, checkedFiles, null) { Choices = ModChoices.Usable(choices ?? [], checkedFiles) }, Guid.NewGuid());
+        var stored = new StoredMod(new ModPackage(id, name.Trim(), folderName, version, source, DateTimeOffset.Now, checkedFiles, null) { Choices = ModChoices.Usable(choices ?? [], checkedFiles), Voices = VoiceGroups.Usable(voices ?? [], checkedFiles) }, Guid.NewGuid()) { Others = Unlisted(staging, checkedFiles) };
         var target = ModFolder(folderName);
         var metaInStaging = Path.Combine(staging, StoreFormat.ModMetaFileName);
 
@@ -90,7 +90,7 @@ public sealed partial class ModStore
         return stored.Package;
     }
 
-    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null)
+    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null, SettingsReset? reset = null, IReadOnlyList<VoiceGroup>? voices = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         using var storeLock = Begin(LibraryName);
@@ -108,6 +108,11 @@ public sealed partial class ModStore
         if (hadOld && (SafeFolders.IsLink(live) || !SafeFolders.IsDirectChild(live, ModsRoot)))
             throw new InvalidOperationException(Trf($"“{old.Package.Name}”在库里的文件夹 {live} 是一个链接，不是普通文件夹，所以没有更新，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
         if (hadOld && FolderMismatch(live, old) is { } mismatch) throw new InvalidOperationException(mismatch + Tr("这次没有更新，文件没有动。")).ForPlayer();
+        // What is parked there is deleted afterwards, and that would then be somewhere else.
+        if (Directory.Exists(ReplacedRoot) && SafeFolders.IsLink(ReplacedRoot))
+            throw new InvalidOperationException(Trf($"mod 库里的 {ReplacedRoot} 是一个链接，不是普通文件夹，所以没有更新，文件没有动。请手动删除这个链接后再试。")).ForPlayer();
+        // Not ours: somebody put it there. It stays, and the old version gets another name; its own record says which mod it is.
+        if (Directory.Exists(parked) && !IsParked(parked, id)) parked = Path.Combine(ReplacedRoot, $"{folderName}-{Guid.NewGuid():N}");
         if (Directory.Exists(parked))
         {
             // Left by an earlier replace whose cleanup failed. The live folder is the complete one (Load restores it otherwise).
@@ -115,12 +120,15 @@ public sealed partial class ModStore
             SafeFolders.DeleteChild(parked, ReplacedRoot);
         }
 
-        var stored = new StoredMod(old.Package with { Version = version, Source = source, Files = checkedFiles, Choices = ModChoices.Usable(choices ?? [], checkedFiles), ImportedAt = DateTimeOffset.Now }, Guid.NewGuid()) { Extra = old.Extra };
+        var stored = new StoredMod(old.Package with { Version = version, Source = source, Files = checkedFiles, Choices = ModChoices.Usable(choices ?? [], checkedFiles), Voices = VoiceGroups.Usable(voices ?? [], checkedFiles), SettingsReset = reset, IsSettled = false, ImportedAt = DateTimeOffset.Now }, Guid.NewGuid()) { Extra = old.Extra, Others = Unlisted(staging, checkedFiles) };
 
         var mods = new List<StoredMod>(_mods) { [index] = stored };
         SwapIn(stored, staging, live, parked, "replace", () => WriteLibrary(mods), () => SetMods(mods));
         return stored.Package;
     }
+
+    /// <summary>The folder of this mod as an earlier replace put it aside, and not one that merely has its name.</summary>
+    private static bool IsParked(string folder, Guid id) => !SafeFolders.IsLink(folder) && ReadMeta(folder) is { } meta && meta.Package.Id == id;
 
     /// <summary>
     /// Old folder aside, new folder in, record saved, old folder deleted. Each step is one rename or one atomic file
@@ -191,8 +199,8 @@ public sealed partial class ModStore
         var index = _mods.FindIndex(m => m.Package.Id == mod.Id);
         if (index < 0) throw new ArgumentException(Tr("找不到这个 mod，可能已经被删除。没有保存。"), nameof(mod)).ForPlayer();
         var old = _mods[index];
-        // Which files are in use is the business of the profiles; a mod as one of them sees it must not become the one for all.
-        if (old.Package.Choices.Count > 0) mod = mod with { Files = old.Package.Files, Choices = old.Package.Choices };
+        // Which files are in use is the business of the profiles, except for the answer about its dlls; a mod as one of them sees it must not become the one for all.
+        if (old.Package.Choices.Count + old.Package.Voices.Count > 0) mod = mod with { Files = mod.HasPlacedDlls == old.Package.HasPlacedDlls ? old.Package.Files : old.Package.WithDlls(mod.HasPlacedDlls).Files, Choices = old.Package.Choices, Voices = old.Package.Voices };
         if (mod.FolderName != old.Package.FolderName) throw new ArgumentException(Tr("mod 在库里的文件夹名导入后不能更改。没有保存。"), nameof(mod)).ForPlayer();
         if (string.IsNullOrWhiteSpace(mod.Name)) throw new ArgumentException(Tr("mod 需要一个名字。没有保存。"), nameof(mod)).ForPlayer();
 
@@ -200,6 +208,7 @@ public sealed partial class ModStore
         {
             Extra = old.Extra,
             FileExtra = old.FileExtra,
+            Others = old.Others,
         };
         var folder = ModFolder(mod.FolderName);
         // With the library away, or the folder not provably this mod's, only the record is saved.
@@ -233,7 +242,7 @@ public sealed partial class ModStore
             return false;
         RequireLibrary();
         var folder = ModFolder(current.FolderName);
-        if (Directory.Exists(folder) && FolderMismatch(folder, stored) is not null) return false;
+        if (Directory.Exists(folder) && (FolderMismatch(folder, stored) is not null || AddedFiles(added.Id).Count > 0)) return false;
         Remove(stored);
         _added.Remove(added.Id);
         return true;
@@ -340,13 +349,15 @@ public sealed partial class ModStore
     private static List<ModFile> CheckStagedFiles(string staging, IReadOnlyList<ModFile> files)
     {
         var result = CheckFileList(files);
-        if (!result.Any(f => f.Selected)) throw new ArgumentException(Tr("没有选中任何文件。没有导入任何文件。"), nameof(files)).ForPlayer();
+        // None of them has to be in use: a mod with nothing to install is kept as well.
+        if (result.Count == 0) throw new ArgumentException(Tr("没有选中任何文件。没有导入任何文件。"), nameof(files)).ForPlayer();
         var realFolders = new HashSet<string>(StringComparer.Ordinal);
         for (var n = 0; n < result.Count; n++)
         {
             var file = result[n];
-            if (file.Sha256 is not null) result[n] = file with { Sha256 = null };
-            if (!file.InLibrary) continue;
+            if (file.Sha256 is not null || file.IsBroken) result[n] = file with { Sha256 = null, IsBroken = false };
+            // One that could not be unpacked is on record as missing, so that the mod is not taken for complete.
+            if (!file.InLibrary || file.IsBroken) continue;
             var segments = file.LibraryPath.Split('/');
             var current = staging;
             // A link anywhere on the way would let a listed path point outside the staging folder.

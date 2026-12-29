@@ -16,7 +16,7 @@ public sealed class ReShadeTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     private EnvironmentReport Inspect() => new EnvironmentInspector(new FakeHost())
-        .Inspect(new GameInstall(_root, _temp.Folder("Local"), null, null), Path.Combine(_temp.Root, "Library"), new AppSettings(), _managed);
+        .Inspect(new GameInstall(_root, _temp.Folder("Local"), null, null), new AppSettings(), _managed);
 
     private string Put(string relative, byte[]? content = null)
     {

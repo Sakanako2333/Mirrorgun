@@ -71,7 +71,7 @@ public sealed class FakeInspector(Probe probe) : IEnvironmentInspector
     public bool ReShadeIsGone;
     public HashSet<string> ForeignShaders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public EnvironmentReport Inspect(GameInstall game, string libraryRoot, AppSettings settings, IReadOnlySet<InstallTarget> managed)
+    public EnvironmentReport Inspect(GameInstall game, AppSettings settings, IReadOnlySet<InstallTarget> managed)
     {
         probe.Hit("inspector.Inspect");
         return new EnvironmentReport(Findings.ToArray(), ForeignPaks.ToArray())
@@ -106,15 +106,18 @@ public sealed class FakeArchives(Probe probe) : IArchiveService
     public bool Truncate;
     /// <summary>Name of a file that a virus scanner takes away as soon as it is on the disk.</summary>
     public string? Quarantined;
+    /// <summary>Name of a file whose content is damaged in the archive.</summary>
+    public string? Damaged;
 
     public bool CanOpen(string path) => Sources.ContainsKey(path);
+    public bool NoSpace;
 
     public Task<PackageListing> ListAsync(IReadOnlyList<string> paths, CancellationToken ct)
     {
         probe.Hit("archives.List");
         ct.ThrowIfCancellationRequested();
         if (!Sources.TryGetValue(paths[0], out var entries)) throw new ArchiveException("压缩包已损坏，无法读取。");
-        return Task.FromResult(new PackageListing(Path.GetFileName(paths[0]), entries.Select(e => new PackageEntry(e.Key, e.Value.Length)).ToArray(), []));
+        return Task.FromResult(new PackageListing(Path.GetFileName(paths[0]), entries.Select(e => new PackageEntry(e.Key, e.Value.All(c => c < 256) ? e.Value.Length : Encoding.UTF8.GetByteCount(e.Value))).ToArray(), []));
     }
 
     public async Task ExtractAsync(IReadOnlyList<string> paths, IReadOnlySet<string> entries, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -123,6 +126,8 @@ public sealed class FakeArchives(Probe probe) : IArchiveService
         await Task.Yield();
         foreach (var entry in entries)
         {
+            if (NoSpace) throw new ArchiveException("磁盘空间不足。") { NoSpace = true };
+            if (Path.GetFileName(entry) == Damaged) throw new ArchiveException("压缩包已损坏。");
             var full = Path.Combine(destination, entry);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             var content = Sources[paths[0]][entry];
@@ -157,12 +162,15 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
         if (path.StartsWith("LogicMods/")) return (FileKind.LogicModPak, InstallTarget.Create(TargetRoot.Game, GameFolders.Paks + "/" + path));
         if (path.StartsWith("Shaders/") || path.StartsWith("Textures/")) return (FileKind.ReShadeShader, InstallTarget.Create(TargetRoot.Game, ReShadePaths.ShaderRoot + "/" + path));
         if (path.StartsWith("Presets/")) return (FileKind.ReShadePreset, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Presets + "/" + name));
+        if (path.StartsWith(GameFolders.Binaries + "/")) return (FileKind.GameDll, InstallTarget.Create(TargetRoot.Game, path));
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".pak" => (FileKind.Pak, InstallTarget.Create(TargetRoot.Game, GameFolders.ManagedPaks + "/" + name)),
             ".bank" => (FileKind.FmodBank, InstallTarget.Create(TargetRoot.Game, GameFolders.Fmod + "/" + name)),
             ".sav" => (FileKind.WorldGenSave, InstallTarget.Create(TargetRoot.LocalAppData, GameFolders.SaveGames + "/" + name)),
             ".dll" => (FileKind.Injector, null),
+            // Without the folder of a character, always.
+            ".ogg" => (FileKind.VoiceOver, null),
             _ => (FileKind.Document, null),
         };
     }
@@ -182,7 +190,7 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
             files = files.Select(f => f.SourcePath.StartsWith("Scripts/") || (f.SourcePath.EndsWith(".ini") && f.Kind != FileKind.ReShadePreset)
                 ? f with { Kind = FileKind.Ue4ssMod, Target = InstallTarget.Create(TargetRoot.Game, $"{GameFolders.Binaries}/ue4ss/Mods/{made}/{f.SourcePath}") } : f).ToArray();
         return new PackageAnalysis(Path.GetFileNameWithoutExtension(listing.SourceName), "1.0",
-            new ModSource(listing.SourceName, null, NexusId, NexusVersion, NexusUploadedAt), files, [], [], Issues.ToArray())
+            new ModSource(listing.SourceName, null, NexusId, NexusVersion, NexusUploadedAt), files, [], Voices(files), Issues.ToArray())
         {
             Loader = Loader(listing),
             BankLoader = ronbank,
@@ -208,6 +216,11 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
         return new BundledBankLoader([File(listing.Entries.Single(e => e.Path == dll), RonbankPaths.Dll), .. listing.Entries.Where(e => e.Path == ini).Select(e => File(e, RonbankPaths.Settings))]);
     }
 
+    private static VoiceFolderQuestion[] Voices(IEnumerable<PlannedFile> files) =>
+        [.. files.Where(f => f.Kind == FileKind.VoiceOver).GroupBy(f => Path.GetDirectoryName(f.SourcePath)!.Replace('\\', '/')).Select((g, i) => new VoiceFolderQuestion($"q{i + 1}", g.Key, [.. g.Select(f => f.SourcePath)], []))];
+
+    public string CharacterFolder(string name) => name.Equals("SWATJudge", StringComparison.OrdinalIgnoreCase) ? "SWATJudge" : name;
+
     /// <summary>The path below "UE4SS/" is the one below Win64.</summary>
     private static BundledLoader? Loader(PackageListing listing)
     {
@@ -222,7 +235,9 @@ public sealed class FakeAnalyzer(Probe probe) : IPackageAnalyzer
     {
         probe.Hit("analyzer.Resolve");
         if (choices.Name == "?") throw new ImportChoiceException("还有一个选项没有选。");
-        return analysis.Files.Select(f => new ModFile(f.SourcePath, f.Kind, f.Target, f.Size, !(f.Target is null && f.Kind.CanDeploy()))).ToArray();
+        InstallTarget? PlaceOf(PlannedFile file) => file.Target ?? (analysis.VoiceQuestions.FirstOrDefault(q => q.SourcePaths.Contains(file.SourcePath)) is { } question
+            && choices.VoiceFolders.TryGetValue(question.Id, out var folder) ? VoiceGroups.PlaceOf(folder, file.SourcePath) : null);
+        return analysis.Files.Select(f => new ModFile(f.SourcePath, f.Kind, PlaceOf(f), f.Size, !(PlaceOf(f) is null && f.Kind.CanDeploy()))).ToArray();
     }
 }
 
@@ -287,10 +302,10 @@ public sealed class FakePlanner(Probe probe) : ILoadOrderPlanner
     }
 }
 
-/// <summary>Remembers the content it "installed", like a hard link that still points at the old file.</summary>
+/// <summary>Remembers the content it "installed".</summary>
 public sealed class FakeEngine(Probe probe) : IDeploymentEngine
 {
-    public Dictionary<InstallTarget, (string Content, string Mod, Guid Id, bool Separate)> Installed { get; } = [];
+    public Dictionary<InstallTarget, (string Content, string Mod, Guid Id)> Installed { get; } = [];
     public List<DriftedFile> Drift { get; } = [];
     public DeploymentResult? Interrupted;
     public List<string> Warnings { get; } = [];
@@ -305,9 +320,16 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
     public int Applies, Restores, Removals;
     /// <summary>Part of a target path that is too long for this game folder.</summary>
     public string? TooLong;
+    /// <summary>Nobody may read this file in the game.</summary>
+    public string? Unreadable;
     /// <summary>Wanted targets the engine leaves alone because the game has its own file there.</summary>
     public HashSet<InstallTarget> Occupied { get; } = [];
     public List<PlayerFileStep> PlayerSteps { get; } = [];
+    /// <summary>File names a virus scanner does not let into the game.</summary>
+    public HashSet<string> Scanned { get; } = [];
+    public TakenCause ScannedBy = TakenCause.Scanner;
+    /// <summary>What was handed over with each try.</summary>
+    public List<IReadOnlyList<DesiredFile>> Tries { get; } = [];
     /// <summary>Another window writes its records: count it up.</summary>
     public int Records;
     /// <summary>Runs once, after the next preview was made.</summary>
@@ -332,7 +354,7 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
             wanted.Add(file.Target);
             if (Occupied.Contains(file.Target)) continue;
             if (!Installed.TryGetValue(file.Target, out var now)) steps.Add(new DeployStep(DeployAction.Add, file.Target, file.ModName, file.Size, false) { ModId = file.ModId });
-            else if (now.Content != File.ReadAllText(file.SourcePath) || now.Separate != file.SeparateCopy) steps.Add(new DeployStep(DeployAction.Update, file.Target, file.ModName, file.Size, false) { ModId = file.ModId });
+            else if (now.Content != File.ReadAllText(file.SourcePath)) steps.Add(new DeployStep(DeployAction.Update, file.Target, file.ModName, file.Size, false) { ModId = file.ModId });
         }
         steps.AddRange(Installed.Where(i => !wanted.Contains(i.Key)).Select(i => new DeployStep(DeployAction.Remove, i.Key, i.Value.Mod, 0, false) { ModId = i.Value.Id }));
         steps.AddRange(Backups.Where(b => !wanted.Contains(b)).Select(b => new DeployStep(DeployAction.RestoreOriginal, b, null, 0, false)));
@@ -352,6 +374,12 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
     public IReadOnlyList<RefusedMod> FindTooLong(IReadOnlyList<DesiredFile> desired) => TooLong is null ? [] : desired.Where(d => d.Target.RelativePath.Contains(TooLong))
         .GroupBy(d => d.ModId).Select(g => new RefusedMod(g.Key, $"路径太长：{g.First().Target.RelativePath}，所以整个 mod 都没有装进游戏。")).ToArray();
 
+    public IReadOnlyList<RefusedMod> FindUnreadable(IReadOnlyList<DesiredFile> desired) => Unreadable is null ? [] : desired.Where(d => d.Target.RelativePath.Contains(Unreadable))
+        .GroupBy(d => d.ModId).Select(g => new RefusedMod(g.Key, $"读不了 {g.First().Target.RelativePath}。")).ToArray();
+
+    public IReadOnlyList<DesiredFile> FindMissing(IReadOnlyList<DesiredFile> desired) =>
+        desired.Where(d => !File.Exists(d.SourcePath)).ToArray();
+
     public Task<DeploymentResult> ApplyAsync(IReadOnlyList<DesiredFile> desired, string expectedRecords, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         expectedRecords != Records.ToString() ? throw new RecordsChangedException("另一个窗口刚刚改动过。") : ApplyAsync(desired, progress, ct);
 
@@ -361,16 +389,23 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
         await Task.Yield();
         probe.Hit("engine.Apply");
         ct.ThrowIfCancellationRequested();
+        Tries.Add(desired);
+        // Like the real one it goes on by itself without ronbank or ReShade.
+        var tools = desired.Where(d => d.Kind is FileKind.BankLoader or FileKind.ReShadeCore && Scanned.Contains(Path.GetFileName(d.Target.RelativePath))).ToArray();
+        desired = desired.Where(d => tools.All(t => t.Kind != d.Kind)).ToArray();
+        if (desired.FirstOrDefault(d => Scanned.Contains(Path.GetFileName(d.Target.RelativePath))) is { } taken)
+            throw new DeploymentException("文件刚写入就不见了。这次的改动已全部撤回。") { Taken = new TakenFile(taken.ModId, Path.GetFileName(taken.Target.RelativePath), ScannedBy, false, []) };
         Applies++;
         Drift.Clear();
         Unrecorded = 0;
         PlayerSteps.Clear();
         Records++;
-        var next = desired.Where(d => !Occupied.Contains(d.Target)).ToDictionary(d => d.Target, d => (File.ReadAllText(d.SourcePath), d.ModName, d.ModId, d.SeparateCopy));
+        var next = desired.Where(d => !Occupied.Contains(d.Target)).ToDictionary(d => d.Target, d => (File.ReadAllText(d.SourcePath), d.ModName, d.ModId));
         Installed.Clear();
         foreach (var pair in next) Installed[pair.Key] = pair.Value;
         progress?.Report(new OperationProgress("完成", 1, 1));
-        return new DeploymentResult(0, 0, 0, 0, Warnings.ToArray());
+        string[] left = [.. tools.Select(t => $"{t.ModName} 的 {Path.GetFileName(t.Target.RelativePath)} 没能留在游戏里。")];
+        return new DeploymentResult(0, 0, 0, 0, [.. left, .. Warnings]) { ToolsLeftOut = left };
     }
 
     public async Task<DeploymentResult> RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -422,6 +457,29 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
         probe.Hit("engine.PutBack");
         Aside.RemoveAll(e => e.Id == setAsideId);
         return Task.FromResult(new DeploymentResult(0, 0, 0, 0, ["有一个位置已经被占用"]));
+    }
+
+    public List<SetAsideEntry> Replaced { get; } = [];
+    public IReadOnlyList<SetAsideEntry> Superseded => Replaced.ToArray();
+
+    public Task<DeploymentResult> PutBackSupersededAsync(string id, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit("engine.PutBackSuperseded");
+        Replaced.RemoveAll(e => e.Id == id);
+        return Task.FromResult(new DeploymentResult(0, 0, 0, 1, ["一个旧文件没有放回"]));
+    }
+
+    public IReadOnlyList<string> AddedToSetAside(string setAsideId) => ["mine.txt"];
+    public Task DeleteSetAsideAsync(string setAsideId, IReadOnlyCollection<string> added, CancellationToken ct) => Delete(Aside, "engine.DeleteSetAside " + string.Join("|", added), setAsideId);
+    public Task DeleteSupersededAsync(string id, IReadOnlyCollection<string> seen, CancellationToken ct) => Delete(Replaced, "engine.DeleteSuperseded " + string.Join("|", seen), id);
+
+    private Task Delete(List<SetAsideEntry> entries, string call, string id)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit(call);
+        if (entries.RemoveAll(e => e.Id == id) == 0) throw new DeploymentException("找不到这批文件。");
+        return Task.CompletedTask;
     }
 
     public List<string> Chosen { get; } = [];
@@ -555,7 +613,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
 
     private string ModFolder(string folderName) => Path.Combine(LibraryRoot, "mods", folderName);
 
-    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null)
+    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null)
     {
         using var _ = probe.Exclusive();
         probe.Hit("store.AddMod");
@@ -563,7 +621,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         Directory.CreateDirectory(Path.Combine(LibraryRoot, "mods"));
         Directory.Move(stagingFolder, ModFolder(folderName));
         files = files.Select(f => WithHash(f, Path.Combine(ModFolder(folderName), f.LibraryPath))).ToArray();
-        var mod = new ModPackage(Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null) { Choices = choices ?? [] };
+        var mod = new ModPackage(Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null) { Choices = choices ?? [], Voices = voices ?? [] };
         _mods.Add(mod);
         for (var i = 0; i < _profiles.Count; i++)
         {
@@ -578,7 +636,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     private static ModFile WithHash(ModFile file, string path) => file is { Selected: true, Kind: FileKind.ReShadeShader or FileKind.ReShadePreset or FileKind.ReShadeCore }
         ? file with { Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) } : file;
 
-    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null)
+    public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null, SettingsReset? reset = null, IReadOnlyList<VoiceGroup>? voices = null)
     {
         using var _ = probe.Exclusive();
         probe.Hit("store.ReplaceMod");
@@ -586,7 +644,23 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         var folder = ModFolder(_mods[index].FolderName);
         Directory.Delete(folder, true);
         Directory.Move(stagingFolder, folder);
-        return _mods[index] = _mods[index] with { Version = version, Source = source, Files = files, Choices = choices ?? [], ImportedAt = DateTimeOffset.UtcNow };
+        return _mods[index] = _mods[index] with { Version = version, Source = source, Files = files, Choices = choices ?? [], Voices = voices ?? [], SettingsReset = reset, ImportedAt = DateTimeOffset.UtcNow };
+    }
+
+    public ModPackage SetVoices(Guid id, IReadOnlyList<VoiceGroup> voices)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit("store.SetVoices");
+        var index = _mods.FindIndex(m => m.Id == id);
+        return _mods[index] = _mods[index] with { Files = VoiceGroups.Kept(_mods[index].Files, voices), Voices = voices };
+    }
+
+    public ModPackage SetChoices(Guid id, IReadOnlyList<ModChoice> choices)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit("store.SetChoices");
+        var index = _mods.FindIndex(m => m.Id == id);
+        return _mods[index] = _mods[index] with { Choices = choices };
     }
 
     public void UpdateMod(ModPackage mod)
@@ -713,6 +787,12 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     }
 
     /// <summary>Puts a mod straight into the library, the way an earlier import would have.</summary>
+    public ModPackage AddFiles(Guid id, IReadOnlyList<ModFile> files)
+    {
+        var index = _mods.FindIndex(m => m.Id == id);
+        return _mods[index] = _mods[index] with { Files = [.. _mods[index].Files.Select(f => files.FirstOrDefault(a => a.LibraryPath == f.LibraryPath) ?? f)] };
+    }
+
     public ModPackage Seed(string name, bool enabled, params (string Path, string Content)[] files)
     {
         if (_profiles.Count == 0) Load();
@@ -746,6 +826,9 @@ public sealed class FakeWatch(Probe probe) : IStockFileWatch
 
     public List<string> Changed { get; } = [];
     public IReadOnlySet<InstallTarget> LastManaged = new HashSet<InstallTarget>();
+    public StockNotCompared NotCompared;
+
+    public StockCheck Compare(GameInstall game, IReadOnlySet<InstallTarget> managed) => new(Check(game, managed), NotCompared);
 
     public IReadOnlyList<string> Check(GameInstall game, IReadOnlySet<InstallTarget> managed)
     {
@@ -845,6 +928,14 @@ public sealed class World : IDisposable
 
     /// <summary>What "GitHub" answers; null = the good file.</summary>
     public Exception? DownloadFailure { get; set; }
+    /// <summary>What GitHub has now, made from the release that is known.</summary>
+    public Func<ToolRelease, ToolRelease> Latest { get; set; } = known => known;
+    /// <summary>What was asked for last.</summary>
+    public ToolRelease? Fetched { get; private set; }
+    /// <summary>The dll in the ronbank that is downloaded.</summary>
+    public string DownloadedRonbank { get; set; } = KnownRonbank;
+    /// <summary>The files in the UE4SS that is downloaded.</summary>
+    public (string, string)[] DownloadedUe4ss { get; set; } = [("UE4SS/dwmapi.dll", "p"), ("UE4SS/ue4ss/UE4SS.dll", "d"), ("UE4SS/ue4ss/UE4SS-settings.ini", "s")];
     public string? DownloadFolder { get; private set; }
     /// <summary>Ids of the shader packages that were asked for, and those that cannot be had.</summary>
     public List<string> FetchedPackages { get; } = [];
@@ -930,13 +1021,16 @@ public sealed class World : IDisposable
 
     private sealed class FakeRonbankDownload(World world) : IRonbankDownload
     {
-        public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        public Task<ToolRelease> FindAsync(CancellationToken ct, bool online = false) => Task.FromResult(world.Latest(new("ronbank", "0.1.0", RonbankPaths.KnownFileName, RonbankPaths.KnownFileUrl, "", 1, IsKnown: true)));
+
+        public Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
         {
+            world.Fetched = release;
             world.DownloadFolder = folder;
             Directory.CreateDirectory(folder);
             if (world.DownloadFailure is { } failure) throw failure;
-            var zip = Path.Combine(folder, RonbankPaths.DownloadName);
-            var made = world.Archive(RonbankPaths.DownloadName, ("Core/dsound.dll", KnownRonbank), ("Core/ronbank.ini", "log=1"), ("fomod/info.xml", "x"));
+            var zip = Path.Combine(folder, release.FileName);
+            var made = world.Archive(release.FileName, ("Core/dsound.dll", world.DownloadedRonbank), ("Core/ronbank.ini", "log=1"), ("fomod/info.xml", "x"));
             File.Move(made, zip);
             world.Archives.Sources[zip] = world.Archives.Sources[made];
             return Task.FromResult(zip);
@@ -945,14 +1039,18 @@ public sealed class World : IDisposable
 
     private sealed class FakeDownload(World world) : IUe4ssDownload
     {
-        public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+        public Task<ToolRelease> FindAsync(CancellationToken ct, bool online = false) => Task.FromResult(world.Latest(new("UE4SS", "4.0.0", Ue4ssPaths.KnownFileName, Ue4ssPaths.KnownFileUrl, "", 1, IsKnown: true)));
+
+        public Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
         {
+            world.Fetched = release;
             world.DownloadFolder = folder;
             Directory.CreateDirectory(folder);
             if (world.DownloadFailure is { } failure) throw failure;
-            var zip = Path.Combine(folder, Ue4ssPaths.DownloadName);
-            File.Move(world.Archive(Ue4ssPaths.DownloadName, ("UE4SS/dwmapi.dll", "p"), ("UE4SS/ue4ss/UE4SS.dll", "d"), ("UE4SS/ue4ss/UE4SS-settings.ini", "s")), zip);
-            world.Archives.Sources[zip] = world.Archives.Sources[Path.Combine(world.Root, "downloads", Ue4ssPaths.DownloadName)];
+            var zip = Path.Combine(folder, release.FileName);
+            var made = world.Archive(release.FileName, world.DownloadedUe4ss);
+            File.Move(made, zip);
+            world.Archives.Sources[zip] = world.Archives.Sources[made];
             return Task.FromResult(zip);
         }
     }

@@ -24,7 +24,7 @@ public class ReShadeTests
 
     private static PackageAnalysis Files(params string[] files) => With(null, files);
 
-    private static bool IsBlocked(PackageAnalysis analysis) => analysis.Issues.Any(i => i.Severity == IssueSeverity.Blocking);
+    private static bool IsHeldBack(PackageAnalysis analysis) => analysis.IsHeldBack();
 
     /// <summary>Where a file of the mod goes, below the folder of the game's exe.</summary>
     private static string? Goes(PackageAnalysis analysis, string path)
@@ -64,7 +64,7 @@ public class ReShadeTests
         var unknown = Files("Dark.ini", "ReShade.ini");
         Assert.Equal(FileKind.Config, unknown.File("Dark.ini").Kind);
         Assert.Equal(FileKind.Injector, unknown.File("ReShade.ini").Kind);
-        Assert.True(IsBlocked(unknown));
+        Assert.True(IsHeldBack(unknown));
     }
 
     [Theory]
@@ -172,7 +172,7 @@ public class ReShadeTests
         Assert.Equal([IssueCode.NeedsReShade], analysis.Issues.Select(i => i.Code));
 
         // Programs are still pointed out, and a file nobody knows may be one that a shader reads.
-        string[] programs = ["Shaders/setup.exe", "Shaders/tool.py", "Textures/run.js", "reshade-shaders/link.lnk", "reshade-shaders/Shaders/page.url", "Shaders/helper.dll", "Shaders/x.reg"];
+        string[] programs = ["Shaders/setup.exe", "Shaders/tool.py", "Textures/run.js", "reshade-shaders/link.lnk", "reshade-shaders/Shaders/page.url", "Shaders/x.reg"];
         var other = Files(["Shaders/a.fx", "Shaders/noise.bin", "Shaders/x.addon64", .. programs]);
         Assert.All(programs, path => Assert.Equal((FileKind.Executable, null), (other.File(path).Kind, other.File(path).Target)));
         Assert.Equal(programs.Order(StringComparer.Ordinal), other.Issue(IssueCode.ContainsExecutable).Paths.Order(StringComparer.Ordinal));
@@ -346,7 +346,7 @@ public class ReShadeTests
     public void The_one_a_mod_brings_is_not_used()
     {
         var analysis = With("Mod/dxgi.dll", "!Mod/Look.ini", "Mod/dxgi.dll", "Mod/ReShade.ini", "Mod/ReShade.log", "Mod/ReShade.log1", "Mod/reshade-shaders/Shaders/a.fx", "Old/dxgi.dll", Script, Pak);
-        Assert.False(IsBlocked(analysis));
+        Assert.False(IsHeldBack(analysis));
         Assert.False(analysis.IsReShadeOnly);
         Assert.NotNull(analysis.ReShade);
         var note = analysis.Issue(IssueCode.BundledReShade);
@@ -368,15 +368,24 @@ public class ReShadeTests
     public void A_dll_that_was_not_found_to_be_ReShade_is_left_out_but_stops_no_preset()
     {
         var analysis = Files("!Look.ini", "dxgi.dll", Script);
-        Assert.False(IsBlocked(analysis));
+        Assert.False(IsHeldBack(analysis));
         var warning = analysis.Issue(IssueCode.ContainsInjector);
         Assert.Equal((IssueSeverity.Warning, "dxgi.dll"), (warning.Severity, Assert.Single(warning.Paths)));
         Assert.Contains("会照常安装", warning.Message);
         Assert.Equal(["Look.ini", Script], analysis.ResolveDefaults().InstalledSources());
 
-        // Another tool is still something the script needs.
-        Assert.True(IsBlocked(Files("!Look.ini", "version.dll", Script)));
-        Assert.True(IsBlocked(Files("dxgi.dll", Script)));
+        // The same without a script: presets never needed it.
+        var preset = Files("!Look.ini", "dxgi.dll", Pak);
+        Assert.False(IsHeldBack(preset));
+        Assert.Contains("会照常安装", preset.Issue(IssueCode.ContainsInjector).Message);
+        Assert.Equal(["Look.ini", Pak], preset.ResolveDefaults().InstalledSources());
+
+        // Another tool is still something the mod needs, and without a preset nothing says that the dll is ReShade.
+        foreach (var other in new[] { Script, Pak })
+        {
+            Assert.True(IsHeldBack(Files("!Look.ini", "version.dll", other)));
+            Assert.True(IsHeldBack(Files("dxgi.dll", other)));
+        }
     }
 
     [Theory]
@@ -385,7 +394,7 @@ public class ReShadeTests
     public void Nothing_but_an_unknown_dll_is_refused_with_the_way_to_get_ReShade(string dll)
     {
         var analysis = Files(dll, "ReShade.ini");
-        Assert.True(IsBlocked(analysis));
+        Assert.True(IsHeldBack(analysis));
         Assert.Contains(ReShadePaths.DownloadName, analysis.Issue(IssueCode.NothingInstallable).Message);
         Assert.Null(analysis.ReShade);
         // A hint for a file that is not there, or that is no dll, is no hint.
@@ -397,7 +406,7 @@ public class ReShadeTests
     public void Add_ons_are_not_supported()
     {
         var mod = Files("!Look.ini", "Toggler.addon64", "Toggler.addon32");
-        Assert.False(IsBlocked(mod));
+        Assert.False(IsHeldBack(mod));
         Assert.Contains("附加组件", mod.Issue(IssueCode.ContainsInjector).Message);
         Assert.Equal(["Look.ini"], mod.ResolveDefaults().InstalledSources());
 

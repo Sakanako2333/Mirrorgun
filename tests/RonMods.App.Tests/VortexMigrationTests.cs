@@ -265,6 +265,39 @@ public sealed class VortexMigrationTests : IDisposable
     });
 
     [Fact]
+    public Task Files_beside_the_saves_are_not_copied_but_named() => Headless.Run(async () =>
+    {
+        Write("good.pak", "x");
+        var folder = Path.Combine(Game.LocalAppDataPath, "Saved");
+        foreach (var file in new[] { "Paks/more.pak", "Config/Windows/Engine.ini", "SaveGames/player.sav" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!);
+            File.WriteAllText(Path.Combine(folder, file), "x");
+        }
+        var manifest = Write(Manifest, """{"files":[{"source":"good","relPath":"good.pak"}]}""");
+        var local = Path.Combine(folder, Manifest);
+        File.WriteAllText(local, """{"files":[{"source":"good","relPath":"Paks/more.pak"},{"source":"good","relPath":"SaveGames/player.sav"},{"source":"Sharp","relPath":"Config/Windows/Engine.ini"}]}""");
+        var shell = new FakeShell();
+        var manager = new HookedManager { Adjust = s => s with { Game = Game, Environment = Report(manifest, local) } };
+        using var model = new MainViewModel(manager, shell);
+        await model.StartAsync();
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Contains("CommitImport", manager.Calls);
+        var (title, message) = Assert.Single(shell.Errors);
+        Assert.Contains("2 项未迁移", title);
+        Assert.Contains(@"Sharp：存档位置里只搬 pak，这些文件没有搬过来：Saved\Config\Windows\Engine.ini", message);
+        Assert.Contains(@"good：存档位置里只搬 pak，这些文件没有搬过来：Saved\SaveGames\player.sav", message);
+        Assert.DoesNotContain("more.pak", message);
+
+        // Also when there is nothing else.
+        File.WriteAllText(manifest, """{"files":[]}""");
+        File.WriteAllText(local, """{"files":[{"source":"Sharp","relPath":"Config/Windows/Engine.ini"}]}""");
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Contains("Engine.ini", shell.Errors[^1].Message);
+        Assert.Single(shell.Confirms);
+    });
+
+    [Fact]
     public void Personal_saves_are_not_migration_sources()
     {
         Directory.CreateDirectory(Game.LocalAppDataPath);

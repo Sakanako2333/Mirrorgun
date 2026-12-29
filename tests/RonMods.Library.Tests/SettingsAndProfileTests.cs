@@ -22,6 +22,18 @@ public class SettingsAndProfileTests : Sandbox
     }
 
     [Fact]
+    public void Dismissed_notices_are_remembered_and_leave_no_trace_when_there_are_none()
+    {
+        var store = Open();
+        store.SaveSettings(store.Settings with { DismissedNotices = ["AB12", "CD34"] });
+        Assert.Equal(["AB12", "CD34"], Open().Settings.DismissedNotices);
+        // Older versions know nothing of it; without any the file is what they write themselves.
+        store.SaveSettings(store.Settings with { DismissedNotices = [] });
+        Assert.DoesNotContain("dismissedNotices", File.ReadAllText(Data("settings.json")));
+        Assert.Null(Open().Settings.DismissedNotices);
+    }
+
+    [Fact]
     public void A_crash_in_the_middle_of_a_save_leaves_the_old_file_in_force()
     {
         var store = Open();

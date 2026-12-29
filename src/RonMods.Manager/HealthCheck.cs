@@ -16,8 +16,8 @@ internal sealed record HealthFacts(ManagerState State, DateTimeOffset Now)
     public string? NotLookedAt { get; init; }
     public string? LibraryProblem { get; init; }
     public bool GameRuns { get; init; }
-    /// <summary>The original files were compared with the record; false right after Steam was asked to repair them.</summary>
-    public bool StockCompared { get; init; }
+    /// <summary>Whether the original files were compared with an earlier record, and why not.</summary>
+    public StockNotCompared StockNotCompared { get; init; }
     public IReadOnlyDictionary<InstallTarget, Guid> Owners { get; init; } = new Dictionary<InstallTarget, Guid>();
     public IReadOnlyList<DriftedFile> Drift { get; init; } = [];
     /// <summary>Places where a file was before ours, kept or lost since.</summary>
@@ -126,16 +126,28 @@ internal static partial class HealthCheck
         }
         var environment = facts.State.Environment;
         // What says where UE4SS stands is in its own part.
-        foreach (var finding in environment.Findings.Where(f => f.Kind is not (EnvironmentFindingKind.Ue4ssInstalled or EnvironmentFindingKind.LibraryOnOtherDrive)))
+        foreach (var finding in environment.Findings.Where(f => f.Kind != EnvironmentFindingKind.Ue4ssInstalled))
             Add(LevelOf(finding.Severity), finding.Message, finding.Paths);
 
         if (Directory.Exists(game.RootPath) || environment.Findings.All(f => f.Kind != EnvironmentFindingKind.MissingFolder))
             Add(HealthLevel.Good, game.BuildId is { } build ? Trf($"找到了游戏，版本号 {build}。") : Tr("找到了游戏。"), [game.RootPath]);
         if (!facts.Usable) return;
 
-        if (game.BuildId is null) Add(HealthLevel.Info, Tr("不知道游戏的版本号，所以没有比较游戏原来的文件有没有被改过。"));
-        else if (!facts.StockCompared) Add(HealthLevel.Info, Tr("刚刚让 Steam 检查过游戏文件，它可能还在修复，所以这次没有比较游戏原来的文件。"));
-        else if (environment.Findings.All(f => f.Kind != EnvironmentFindingKind.GameFilesModified)) Add(HealthLevel.Good, Tr("没有发现游戏原来的文件被改过（只比较了大小和修改时间）。"));
+        // Changes that were found are among the findings above.
+        if (environment.Findings.All(f => f.Kind != EnvironmentFindingKind.GameFilesModified))
+        {
+            var notCompared = facts.StockNotCompared switch
+            {
+                _ when game.BuildId is null => Tr("不知道游戏的版本号，所以没有比较游戏原来的文件有没有被改过。"),
+                StockNotCompared.No => null,
+                StockNotCompared.FirstTime => Tr("这次没有比较游戏原来的文件有没有被改过：程序第一次看这个游戏，只记下了它们现在的样子。下次打开程序再体检，就会和这次记下的比较。"),
+                StockNotCompared.GameUpdated => Tr("这次没有比较游戏原来的文件有没有被改过：游戏刚更新过，只记下了它们现在的样子。下次打开程序再体检，就会和这次记下的比较。"),
+                StockNotCompared.SteamRepairs => Tr("这次没有比较游戏原来的文件有没有被改过：还原成原版时让 Steam 检查了游戏文件，它可能还在修复，所以只记下现在的样子。"),
+                _ => Tr("这次没有比较游戏原来的文件有没有被改过：有游戏文件夹或者以前的记录读不出来。"),
+            };
+            if (notCompared is null) Add(HealthLevel.Good, Tr("没有发现游戏原来的文件被改过（只比较了大小和修改时间）。"));
+            else Add(HealthLevel.Info, notCompared);
+        }
 
         AddSameNames(facts, items);
         if (ForeignFiles.OtherTools(game, environment, facts.Owners.Keys.ToHashSet()) is { Count: > 0 } tools)
@@ -189,15 +201,10 @@ internal static partial class HealthCheck
         var blocked = facts.State.Mods.Where(r => r.Blocked is not null).Select(r => r.Mod.Id).ToHashSet();
         foreach (var mod in facts.Library.Where(f => !blocked.Contains(f.Mod.Id)).GroupBy(f => f.Mod))
         {
-            var wrong = new List<string>();
-            foreach (var file in mod)
-            {
-                var length = LengthOf(file.Path);
-                if (length is null) wrong.Add(Trf($"{file.File.LibraryPath}：不见了"));
-                else if (length != file.File.Size) wrong.Add(Trf($"{file.File.LibraryPath}：大小不对，应该是 {file.File.Size} 字节，现在是 {length} 字节"));
-            }
-            if (wrong.Count > 0)
-                Add(HealthLevel.Problem, Trf($"mod 库里“{mod.Key.Name}”有 {wrong.Count} 个文件不见了或者大小不对。请找到原来的压缩包，重新导入一次。"), wrong, mod.Key.Id);
+            // What is needed blocks the mod. That a file has another size than when it was imported says nothing: the player may have changed it.
+            var gone = mod.Where(f => !File.Exists(f.Path)).Select(f => f.File.LibraryPath).ToArray();
+            if (gone.Length > 0)
+                Add(HealthLevel.Warning, Trf($"mod 库里“{mod.Key.Name}”少了 {gone.Length} 个文件，现在用不上，这个 mod 照常使用。想补上，请找到原来的压缩包，重新导入一次。"), gone, mod.Key.Id);
         }
 
         if (items.Count == before)
@@ -209,20 +216,6 @@ internal static partial class HealthCheck
             Add(HealthLevel.Info, Trf($"有 {facts.State.PendingChanges} 处改动还没有写进游戏。点“应用”后，再玩一次，日志才说明现在的情况。"));
         if (facts.State.Preview.NextPreset is { } preset)
             Add(HealthLevel.Info, Trf($"默认的画面预设会换成 {preset}，还没有应用。"));
-        foreach (var finding in facts.State.Environment.Findings.Where(f => f.Kind == EnvironmentFindingKind.LibraryOnOtherDrive))
-            Add(LevelOf(finding.Severity), finding.Message, finding.Paths);
-    }
-
-    private static long? LengthOf(string path)
-    {
-        try
-        {
-            return new FileInfo(path) is { Exists: true } file ? file.Length : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     // ---- the mods ----
@@ -235,16 +228,7 @@ internal static partial class HealthCheck
         foreach (var row in enabled.Where(r => r.Blocked is not null))
             Add(row.Blocked!.Reason == BlockReason.NothingToInstall ? HealthLevel.Info : HealthLevel.Problem, Trf($"“{row.Mod.Name}”没有装进游戏。{row.Blocked.Message}"), mod: row.Mod.Id);
 
-        var bySource = facts.Library.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Mod, StringComparer.OrdinalIgnoreCase);
-        string Describe(PakInfo pak) => bySource.TryGetValue(pak.FilePath, out var mod) ? $"{NameOf(pak.FilePath)}  ({mod.Name})" : NameOf(pak.FilePath);
-        var unreadable = facts.State.Conflicts.Unreadable;
-        var broken = unreadable.Where(p => p.Status is PakReadStatus.Damaged or PakReadStatus.NotAPak).ToArray();
-        if (broken.Length > 0)
-            Add(HealthLevel.Warning, Trf($"有 {broken.Length} 个 pak 读不出内容，文件可能坏了，游戏也可能加载不了它。请重新下载并导入对应的 mod。"), broken.Select(Describe));
-        var closed = unreadable.Except(broken).ToArray();
-        if (closed.Length > 0)
-            Add(HealthLevel.Info, Trf($"有 {closed.Length} 个 pak 是加密的，或者用了管理器不认识的格式，没法检查它们和别的 mod 有没有冲突。不一定有问题。"), closed.Select(Describe));
-
+        // Paks the manager cannot read are not mentioned: many of them work in the game.
         var conflicts = facts.State.Conflicts.Conflicts.Count(c => c.Kind != ConflictKind.Patch);
         if (conflicts > 0)
             Add(HealthLevel.Info, Trf($"启用的 mod 之间有 {conflicts} 处冲突。同一个内容只有一个 mod 生效，不一定是问题。选中列表里的 mod 可以看到是和谁冲突。"));

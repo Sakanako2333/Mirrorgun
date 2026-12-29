@@ -27,16 +27,78 @@ public class ScriptModTests : TestBase
         Assert.Equal(BlockReason.Ue4ssMissing, W.Row(mod).Blocked!.Reason);
 
         W.DownloadFailure = new ManagerException("现在连不上 GitHub。");
-        await Assert.ThrowsAsync<ManagerException>(() => M.DownloadUe4ssAsync(null, Ct));
+        await Assert.ThrowsAsync<ManagerException>(async () => await M.DownloadUe4ssAsync(await M.FindUe4ssAsync(Ct), null, Ct));
         Assert.Null(W.State.Ue4ss.Loader);
         Assert.False(Directory.Exists(W.DownloadFolder));
 
         W.DownloadFailure = null;
-        Assert.Equal(IModStore.LoaderId, (await M.DownloadUe4ssAsync(null, Ct)).Id);
+        Assert.Equal(IModStore.LoaderId, (await M.DownloadUe4ssAsync(await M.FindUe4ssAsync(Ct), null, Ct)).Id);
         Assert.False(Directory.Exists(W.DownloadFolder));
         Assert.Null(W.Row(mod).Blocked);
         await M.ApplyAsync(null, Ct);
         Assert.Contains(GameFolders.Binaries + "/dwmapi.dll", Installed());
+    }
+
+    [Fact]
+    public async Task A_release_nobody_knows_is_kept_with_the_version_of_its_tag()
+    {
+        await Start();
+        W.Latest = known => known with { Version = "4.1.0", FileName = "UE4SS_v4.1.0.zip", IsKnown = false };
+        var release = await M.FindUe4ssAsync(Ct);
+        Assert.Null(W.Fetched); // looking downloads nothing: the player is asked first
+        Assert.Equal("4.1.0", (await M.DownloadUe4ssAsync(release, null, Ct)).Version);
+        Assert.Equal((release, "4.1.0"), (W.Fetched, W.Store.Loader!.Version));
+        Assert.Equal("UE4SS_v4.1.0.zip", W.State.Ue4ss.Loader!.Source.OriginalFileName);
+    }
+
+    [Fact]
+    public async Task A_release_packed_in_a_new_way_does_not_become_a_mod()
+    {
+        await Start();
+        W.Latest = known => known with { Version = "5.0.0", IsKnown = false };
+        W.DownloadedUe4ss = [("a.pak", "X/a"), ("readme.txt", "new layout")];
+        Assert.Contains("5.0.0", (await Assert.ThrowsAsync<ManagerException>(async () => await M.DownloadUe4ssAsync(await M.FindUe4ssAsync(Ct), null, Ct))).Message);
+        Assert.Null(W.Store.Loader);
+        Assert.Empty(W.State.Mods);
+        Assert.False(Directory.Exists(W.DownloadFolder));
+    }
+
+    [Fact]
+    public async Task Of_several_mods_with_settings_the_last_one_that_is_installed_wins()
+    {
+        ModPackage Tuned(string name, string settings) => W.Store.Seed(name, true, ($"Mods/{name}/Scripts/main.lua", name), ($"Mods/{name}/enabled.txt", ""), ("UE4SS/ue4ss/UE4SS.dll", "d"), ("UE4SS/ue4ss/UE4SS-settings.ini", settings));
+        var (a, b, c) = (Tuned("A", "of a"), Tuned("B", "of b"), Tuned("C", "of c"));
+        var pak = W.Store.Seed("Pak", true, ("p.pak", "X/p"), ("UE4SS/ue4ss/UE4SS.dll", "d"), ("UE4SS/ue4ss/UE4SS-settings.ini", "of pak"));
+        await Start();
+        await M.CatchUpAsync(Ct);
+        await ImportLoader(NewLoader);
+        string Used() => W.Engine.Installed[Ue4ssSettings.Target(Ue4ssLayout.New)].Content;
+        async Task ApplyAll() { await M.ApplyAsync(null, Ct); Assert.All(W.State.Mods.Where(r => r.Enabled && r.Blocked is null), r => Assert.True(r.Applied)); }
+
+        // Also one that needs no UE4SS itself: it brings settings, and UE4SS is there.
+        await ApplyAll();
+        Assert.Equal("of pak", Used());
+        await M.SetEnabledAsync([pak.Id], false);
+        await ApplyAll();
+        Assert.Equal("of c", Used());
+        Assert.Equal(("C", Ue4ssSettingsUse.Covered), (W.Row(a).Ue4ssSettings!.Winner, W.Row(a).Ue4ssSettings!.Use));
+        // C cannot be installed, so its settings do not count either.
+        File.Delete(W.Store.GetSourcePath(c, c.Files[0]));
+        await M.RefreshAsync(Ct);
+        Assert.NotNull(W.Row(c).Blocked);
+        Assert.Null(W.Row(c).Ue4ssSettings);
+        await ApplyAll();
+        Assert.Equal("of b", Used());
+        await M.SetOrderAsync([b.Id, a.Id, c.Id, pak.Id]);
+        Assert.True(W.State.Preview.NeedsApply);
+        await ApplyAll();
+        Assert.Equal("of a", Used());
+        await M.SetEnabledAsync([a.Id, b.Id, c.Id], false);
+        await M.SetEnabledAsync([pak.Id], true);
+        await ApplyAll();
+        // Nothing needs UE4SS, so there are no settings to put anywhere.
+        Assert.False(W.Engine.Installed.ContainsKey(Ue4ssSettings.Target(Ue4ssLayout.New)));
+        Assert.Equal(Ue4ssSettingsUse.NoUe4ss, W.Row(pak).Ue4ssSettings!.Use);
     }
 
     private ModPackage Mixed(string name = "Mixed", string folder = "Foo", bool enabled = true) =>
@@ -214,7 +276,7 @@ public class ScriptModTests : TestBase
         await Start();
         Blocked(mod, BlockReason.Ue4ssBroken);
         // Taking it away without a replacement would leave the player with nothing.
-        Assert.Contains("UE4SS_v4.0.0.zip", (await Assert.ThrowsAsync<ManagerException>(() => M.TakeOverUe4ssAsync(null, Ct))).Message);
+        Assert.Contains(Ue4ssPaths.DownloadName, (await Assert.ThrowsAsync<ManagerException>(() => M.TakeOverUe4ssAsync(null, Ct))).Message);
         await ImportLoader(NewLoader);
         Blocked(mod, BlockReason.Ue4ssBroken);
         await Apply();
@@ -251,22 +313,19 @@ public class ScriptModTests : TestBase
         Assert.Empty(W.Engine.Aside);
     }
 
+    /// <summary>The engine backs files up and puts them back. Only a folder where a file goes keeps the mod out.</summary>
     [Fact]
-    public async Task A_folder_of_the_same_name_with_other_content_blocks_until_it_is_set_aside()
+    public async Task A_folder_of_the_same_name_makes_room_unless_a_folder_is_in_the_place_of_a_file()
     {
         W.Inspector.ByOthers = ByHand(Ue4ssLayout.Old);
         InGame(Old + "Foo/Scripts/main.lua", "something else");
-        InGame(Old + "Bar/Scripts/main.lua", "code Same");
+        InGame(Old + "Bar/Scripts/main.lua/x.txt", "a folder");
         var taken = Mixed("Taken", "Foo");
-        var same = Mixed("Same", "Bar");
+        var blocked = Mixed("Blocked", "Bar");
         await Start();
-        Blocked(taken, BlockReason.FolderTaken);
-        Assert.Null(W.Row(same).Blocked);
-        await Assert.ThrowsAsync<ManagerException>(() => M.SetScriptFoldersAsideAsync(same.Id, null, Ct));
-
-        await M.SetScriptFoldersAsideAsync(taken.Id, null, Ct);
-        Assert.Equal([Old + "Foo"], W.Engine.Aside.Single().Files);
-        Directory.Delete(Path.Combine(W.Game.RootPath, Old + "Foo"), true);
+        Assert.Null(W.Row(taken).Blocked);
+        Blocked(blocked, BlockReason.FolderTaken);
+        Assert.Contains(@"Bar\Scripts\main.lua", W.Row(blocked).Blocked!.Message);
         await Apply();
         Assert.True(W.Row(taken).Applied);
         // The player changes our file later: still ours.
@@ -395,6 +454,56 @@ public class ScriptModTests : TestBase
         W.Engine.Stored.Add(new StoredPlayerFiles("Foo", W.Root, ["config.lua"], 1));
         await Start();
         Assert.Equal("Foo", Assert.Single(W.State.StoredPlayerFiles).Folder);
+    }
+
+    [Fact]
+    public async Task Kept_settings_go_with_the_mod()
+    {
+        var mod = W.Store.Seed("A", true, ("Mods/Foo/Scripts/main.lua", "x"));
+        W.Engine.Stored.Add(new StoredPlayerFiles("foo", "/data/player-files/foo", ["settings.txt"], 1));
+        W.Engine.Stored.Add(new StoredPlayerFiles("Bar", "/data/player-files/Bar", ["settings.txt"], 1));
+        W.Engine.RemoveWarnings.Add("Foo 里你改过的文件已经收好，放在 /data/player-files/foo。");
+        W.Engine.RemoveWarnings.Add("something else");
+        await Start();
+        await ImportLoader(NewLoader);
+        await Apply();
+        await M.RemoveModAsync(mod.Id, Ct);
+        Assert.Empty(W.State.Mods);
+        Assert.Equal(["Bar"], W.State.StoredPlayerFiles.Select(s => s.Folder));
+        Assert.Equal(1, W.Probe.Count("engine.DeletePlayerFiles"));
+        // Nobody is sent to files that are gone.
+        Assert.DoesNotContain(W.State.Notices, n => n.Contains("/data/player-files/foo"));
+        Assert.Contains("something else", W.State.Notices);
+    }
+
+    [Theory]
+    [InlineData("Foo", true)]
+    [InlineData("UE4SS", false)]
+    public async Task Kept_settings_that_others_use_as_well_stay(string folder, bool secondMod)
+    {
+        var mod = W.Store.Seed("A", false, ($"Mods/{folder}/Scripts/main.lua", "x"));
+        var other = secondMod ? W.Store.Seed("B", false, ($"Mods/{folder}/Scripts/main.lua", "y")) : null;
+        W.Engine.Stored.Add(new StoredPlayerFiles(folder, "/x", ["settings.txt"], 1));
+        await Start();
+        await M.RemoveModAsync(mod.Id, Ct);
+        Assert.Single(W.State.StoredPlayerFiles);
+        Assert.Contains(W.State.Notices, n => n.Contains("没有删除"));
+        if (other is null) return;
+        // The last one takes them along.
+        await M.RemoveModAsync(other.Id, Ct);
+        Assert.Empty(W.State.StoredPlayerFiles);
+    }
+
+    [Fact]
+    public async Task A_mod_is_removed_even_when_its_settings_cannot_be_deleted()
+    {
+        var mod = W.Store.Seed("A", false, ("Mods/Foo/Scripts/main.lua", "x"));
+        W.Engine.Stored.Add(new StoredPlayerFiles("Foo", "/x", ["settings.txt"], 1));
+        await Start();
+        (W.Probe.FailAt, W.Probe.MakeFailure) = ("engine.DeletePlayerFiles", () => new DeploymentException("另一个程序正在用它。"));
+        await M.RemoveModAsync(mod.Id, Ct);
+        Assert.Empty(W.State.Mods);
+        Assert.Contains(W.State.Notices, n => n.Contains("没有删除成功") && n.Contains("另一个程序"));
     }
 
     [Fact]

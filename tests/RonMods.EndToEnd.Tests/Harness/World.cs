@@ -42,13 +42,12 @@ internal sealed class World : IAsyncDisposable
     public ManagerState State => Manager.State ?? throw new InvalidOperationException("The manager has no state yet.");
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<World> CreateAsync(SandboxOptions? options = null, bool start = true, bool saveSpace = false, [CallerMemberName] string scenario = "")
+    public static async Task<World> CreateAsync(SandboxOptions? options = null, bool start = true, [CallerMemberName] string scenario = "")
     {
         var outer = TestRun.NewFolder(scenario);
         FileTools.Write(Path.Combine(outer, "neighbour", "not-yours.txt"), "A file next to the sandbox. Nobody may touch it."u8.ToArray());
         var world = new World(outer, GameSandbox.Create(Path.Combine(outer, "sandbox"), options));
         if (start) await world.StartAppAsync();
-        if (saveSpace) await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
         return world;
     }
 
@@ -67,13 +66,6 @@ internal sealed class World : IAsyncDisposable
         Assert.True(TestRun.SamePath(state.Game.RootPath, Sandbox.GameRoot), $"The manager works on {state.Game.RootPath} instead of the sandbox game {Sandbox.GameRoot}.");
         Assert.True(TestRun.SamePath(state.Game.LocalAppDataPath, Sandbox.LocalAppData), $"The manager uses the save folder {state.Game.LocalAppDataPath} instead of {Sandbox.LocalAppData}.");
         Assert.True(Sandbox.Contains(TestRun.Canonical(state.LibraryRoot)), $"The mod library {state.LibraryRoot} is outside the sandbox.");
-        // Set by hand to run every scenario with hard links; a few are about separate copies and fail then.
-        if (!_sharing && Environment.GetEnvironmentVariable("RONMODS_E2E_SAVE_SPACE") == "1")
-        {
-            _sharing = true;
-            await Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
-            state = State;
-        }
         return state;
     }
 
@@ -90,7 +82,6 @@ internal sealed class World : IAsyncDisposable
 
     /// <summary>Where the published program would be; null as for every development run.</summary>
     public string? ProgramFolder { get; set; }
-    private bool _sharing;
 
     /// <summary>Closes the app: releases whatever it holds so that another instance (or process) can take over.</summary>
     public async Task CloseAppAsync()
@@ -102,6 +93,14 @@ internal sealed class World : IAsyncDisposable
         // A manager without Dispose may still hold files through finalizable handles.
         GC.Collect();
         GC.WaitForPendingFinalizers();
+    }
+
+    /// <summary>What is installed becomes what 1.2.0 with "save space" left behind, and this version starts with that. See <see cref="SharedPaks"/>.</summary>
+    public async Task<ManagerState> UpgradeWithSharedPaksAsync()
+    {
+        await CloseAppAsync();
+        Assert.True(SharedPaks.Make(Sandbox) > 0, "No pak is installed, so there is nothing to share.");
+        return await StartAppAsync();
     }
 
     public async Task<ManagerState> RestartAppAsync()
@@ -119,6 +118,7 @@ internal sealed class World : IAsyncDisposable
         {
             var choices = choose?.Invoke(session.Analysis) ?? ImportChoices.Defaults(session.Analysis);
             var mod = await Within(Manager.CommitImportAsync(session, choices, replaceExisting, null, Ct), $"CommitImportAsync({archiveKey})");
+            if (replaceExisting) Edits.Updated([.. session.ExistingMod?.Ue4ss?.Folders ?? [], .. mod.Ue4ss?.Folders ?? []]);
             if (mod.Id != IModStore.LoaderId) await StateShowsAsync(s => s.Mods.Any(row => row.Mod.Id == mod.Id), $"the imported mod \"{mod.Name}\" in the list");
             AssertPlayerFilesUntouched($"importing {archiveKey}");
             return mod;
@@ -131,7 +131,9 @@ internal sealed class World : IAsyncDisposable
         var path = Path.Combine(Sandbox.Root, "MoreDownloads", archive.FileName);
         FileTools.Write(path, archive.ToZip());
         await using var session = await Within(Manager.BeginImportAsync([path], Ct), $"BeginImportAsync({archive.Key})");
-        return await Within(Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), replaceExisting, null, Ct), $"CommitImportAsync({archive.Key})");
+        var mod = await Within(Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), replaceExisting, null, Ct), $"CommitImportAsync({archive.Key})");
+        if (replaceExisting) Edits.Updated([.. session.ExistingMod?.Ue4ss?.Folders ?? [], .. mod.Ue4ss?.Folders ?? []]);
+        return mod;
     }
 
     public async Task EnableAsync(params ModPackage[] mods) => await SetEnabledAsync(true, mods);
@@ -163,7 +165,7 @@ internal sealed class World : IAsyncDisposable
         try { await Within(Manager.ApplyAsync(State, null, Ct), "ApplyAsync", 120); }
         catch (PlanChangedException) { await Within(Manager.ApplyAsync(State, null, Ct), "ApplyAsync", 120); }
         await StateShowsAsync(s => s.PendingChanges == 0, "no pending changes after apply", describe: s => DescribeSteps(s.Preview));
-        Edits.Settle(ScriptPlan.Of(State, Baseline));
+        Edits.SettleApplied(ScriptPlan.Of(State, Baseline));
         AssertApplied("right after apply");
         Assert.False(State.Preview.NeedsApply, "Something is still to be applied right after apply. " + DescribeSteps(State.Preview));
         // Which rows may be blocked is up to the oracle, see AssertApplied.
@@ -190,6 +192,8 @@ internal sealed class World : IAsyncDisposable
         var folders = Edits.Installed.Owners.Where(o => o.Value == mod.Id).Select(o => o.Key).ToList();
         await Within(Manager.RemoveModAsync(mod.Id, Ct), "RemoveModAsync");
         Edits.SettleWithout(folders);
+        // A script folder that another mod has as well keeps its settings.
+        Edits.Forget((mod.Ue4ss?.Folders ?? []).Where(f => State.Mods.All(r => r.Mod.Files.All(o => o.Target is null || !f.Equals(Ue4ssPaths.ModFolder(o.Target), StringComparison.OrdinalIgnoreCase)))));
         AssertEditsKept("removing " + mod.Name);
     }
 
@@ -316,6 +320,13 @@ internal sealed class World : IAsyncDisposable
         foreach (var entry in Sandbox.Archive(archiveKey).Entries)
         {
             var copies = tree.WithContent(entry.Data).ToList();
+            // Settings beside a UE4SS go with the mod: exactly to where the UE4SS that is used reads them. The rest of that UE4SS stays out.
+            if (entry.FileName == "UE4SS-settings.ini" && Sandbox.Archive(archiveKey).Entries.Any(e => e.Path == entry.Path[..^entry.FileName.Length] + "UE4SS.dll"))
+            {
+                var place = $"{Oracle.GameRoot}/{Ue4ssPaths.Root(layout)}/UE4SS-settings.ini";
+                if (copies.Count != 1 || copies[0].Key != place) problems.Add($"{entry.Path} should be once, at {place}; found at: {string.Join(", ", copies.Select(c => c.Key).DefaultIfEmpty("nowhere"))}");
+                continue;
+            }
             if (entry.Place == Place.NotInstalled || selected?.Invoke(entry) == false)
             {
                 problems.AddRange(copies.Select(copy => $"{entry.Path} must not be installed, but its content is at {copy.Key}"));

@@ -97,10 +97,10 @@ public sealed class ArchiveService : IArchiveService
                 using var io = loose is not null ? watch.Io() : default(Watch.IoScope?);
                 var plan = archive?.BuildPlan() ?? loose!.BuildPlan(watch);
 
-                var wanted = plan.Items.Where(i => entries.Contains(i.Path)).ToList();
+                var wanted = plan.Items.Concat(plan.Ignored).Where(i => entries.Contains(i.Path)).OrderBy(i => i.Index).ToList();
                 if (wanted.Count != entries.Count)
                 {
-                    var known = plan.Items.Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
+                    var known = plan.Items.Concat(plan.Ignored).Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
                     throw Failure.SourceChanged(source.Name, entries.FirstOrDefault(e => !known.Contains(e)) ?? string.Empty);
                 }
 
@@ -148,13 +148,14 @@ public sealed class ArchiveService : IArchiveService
         catch (Failure failure)
         {
             cleanUp();
-            throw new ArchiveException(failure.Complete ? failure.What : failure.What + whatHappenedToFiles() + failure.Advice, failure.InnerException);
+            throw new ArchiveException(failure.Complete ? failure.What : failure.What + whatHappenedToFiles() + failure.Advice, failure.InnerException)
+                { NoSpace = failure.Kind == FailureKind.NoSpace, IsDamaged = failure.Kind is FailureKind.Damaged or FailureKind.DamagedEntry };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             cleanUp();
             var failure = Failure.FromRead(ex, (ex as FileNotFoundException)?.FileName ?? paths.FirstOrDefault() ?? string.Empty);
-            throw new ArchiveException(failure.What + whatHappenedToFiles() + failure.Advice, ex);
+            throw new ArchiveException(failure.What + whatHappenedToFiles() + failure.Advice, ex) { NoSpace = failure.Kind == FailureKind.NoSpace };
         }
     }
 }

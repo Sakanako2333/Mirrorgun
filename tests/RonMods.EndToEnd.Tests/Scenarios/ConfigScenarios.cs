@@ -1,3 +1,4 @@
+using System.Text;
 using Pack = RonMods.EndToEnd.Tests.ModArchiveCatalog.Builder;
 
 namespace RonMods.EndToEnd.Tests;
@@ -21,12 +22,12 @@ public sealed class ConfigScenarios
         return new($"vest-{version}", $"Bomb Vest-8536-{version}-1797480690.zip", "", entries);
     }
 
-    private static async Task<ModPackage> DropAsync(World world, ModArchive archive, string? pick, bool keep = true)
+    private static async Task<ModPackage> DropAsync(World world, ModArchive archive, string? pick)
     {
         var path = Path.Combine(world.Sandbox.Root, "MoreDownloads", archive.FileName);
         FileTools.Write(path, archive.ToZip());
         await using var session = await World.Within(world.Manager.BeginImportAsync([path], World.Ct), "BeginImportAsync");
-        var choices = ImportChoices.Defaults(session.Analysis) with { KeepOthers = keep };
+        var choices = ImportChoices.Defaults(session.Analysis);
         if (pick is not null)
             choices = choices with { SelectedOptions = session.Analysis.Variants.ToDictionary(v => v.Id, v => (IReadOnlySet<string>)v.Options.Where(o => o.Title == pick).Select(o => o.Id).ToHashSet()) };
         return await World.Within(world.Manager.CommitImportAsync(session, choices, session is { Relation: ExistingRelation.SameMod } ? session.ExistingMod?.Id : null, null, World.Ct), "CommitImportAsync");
@@ -133,22 +134,23 @@ public sealed class ConfigScenarios
     }
 
     [Theory(DisplayName = "坏了的话：换了配置，游戏里还是旧的那个，或者几个版本同时在游戏里"), InlineData(false), InlineData(true)]
-    public async Task Every_profile_has_its_own_version(bool saveSpace)
+    public async Task Every_profile_has_its_own_version(bool shared)
     {
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"config-profiles-{saveSpace}");
+        await using var world = await World.CreateAsync(scenario: $"config-profiles-{shared}");
         var archive = Vest();
-        var (with, without, shared) = (archive.Entries[0], archive.Entries[1], archive.Entries[2]);
+        var (with, without, both) = (archive.Entries[0], archive.Entries[1], archive.Entries[2]);
         var mod = await DropAsync(world, archive, "With Bomb");
         await world.EnableAsync(mod);
         await world.ApplyAsync();
-        AssertInGame(world, with, shared);
+        AssertInGame(world, with, both);
+        if (shared) await world.UpgradeWithSharedPaksAsync();
 
         await ChooseAsync(world, mod, "Without Bomb");
         Assert.True(world.State.Preview.HasChanges);
         Assert.False(world.Row(mod).Applied);
-        AssertInGame(world, with, shared);
+        AssertInGame(world, with, both);
         await world.ApplyAsync();
-        AssertInGame(world, without, shared);
+        AssertInGame(world, without, both);
 
         // A copy starts with the same answer, and then goes its own way.
         var first = world.State.ActiveProfile.Id;
@@ -157,14 +159,14 @@ public sealed class ConfigScenarios
         Assert.Equal("Without Bomb", Picked(world, mod));
         await ChooseAsync(world, mod, "With Bomb");
         await world.ApplyAsync();
-        AssertInGame(world, with, shared);
+        AssertInGame(world, with, both);
 
         await world.Manager.SwitchProfileAsync(first);
         Assert.Equal("Without Bomb", Picked(world, mod));
         await world.RestartAppAsync();
         Assert.Equal("Without Bomb", Picked(world, mod));
         await world.ApplyAsync();
-        AssertInGame(world, without, shared);
+        AssertInGame(world, without, both);
 
         // An empty profile starts with the answer from the import.
         await world.Manager.SwitchProfileAsync((await world.Manager.CreateProfileAsync("空的", false)).Id);
@@ -279,17 +281,26 @@ public sealed class ConfigScenarios
         AssertInGame(world, archive.Entries[0], archive.Entries[2]);
     }
 
-    [Fact(DisplayName = "坏了的话：不想多占空间，没选的版本还是存进了 mod 库")]
-    public async Task Without_the_tick_only_the_picked_version_is_kept()
+    [Fact(DisplayName = "坏了的话：没选的那个版本在压缩包里坏了，整个 mod 就导入不了，或者还让人换过去")]
+    public async Task A_damaged_version_that_was_not_picked_does_not_keep_the_mod_out()
     {
         await using var world = await World.CreateAsync();
-        var mod = await DropAsync(world, Vest(), "With Bomb", keep: false);
+        var archive = Vest();
+        var zip = archive.ToZip();
+        var name = Encoding.UTF8.GetBytes(archive.Entries[1].Path);
+        var data = zip.AsSpan().IndexOf(name) + name.Length;
+        for (var i = 40; i < 60; i++) zip[data + i] ^= 0xFF;
+        var path = Path.Combine(world.Sandbox.Root, "MoreDownloads", archive.FileName);
+        FileTools.Write(path, zip);
+        await using var session = await World.Within(world.Manager.BeginImportAsync([path], World.Ct), "BeginImportAsync");
+        var choices = ImportChoices.Defaults(session.Analysis);
+        choices = choices with { SelectedOptions = session.Analysis.Variants.ToDictionary(v => v.Id, v => (IReadOnlySet<string>)v.Options.Where(o => o.Title == "With Bomb").Select(o => o.Id).ToHashSet()) };
+        var mod = await World.Within(world.Manager.CommitImportAsync(session, choices, null, null, World.Ct), "CommitImportAsync");
+        Assert.False(session.KeptEverything);
         Assert.Empty(world.Row(mod).Mod.Choices);
-        Assert.Equal(2, Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "mods", mod.FolderName), "*.pak", SearchOption.AllDirectories).Length);
-        // Importing it again brings the others.
-        await DropAsync(world, Vest(), null);
-        Assert.Equal("With Bomb", Picked(world, mod));
-        Assert.Equal(3, Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "mods", mod.FolderName), "*.pak", SearchOption.AllDirectories).Length);
+        await world.EnableAsync(mod);
+        await World.Within(world.Manager.ApplyAsync(null, World.Ct), "ApplyAsync");
+        AssertInGame(world, archive.Entries[0], archive.Entries[2]);
     }
 
     [Fact(DisplayName = "坏了的话：合集里关掉几个，更新以后又全部打开了")]

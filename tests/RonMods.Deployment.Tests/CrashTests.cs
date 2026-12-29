@@ -7,6 +7,9 @@ public abstract class CrashTestBase
 {
     private protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>What there is at the beginning: library on the same volume, on another one, or paks that 1.2.0 shared with the library.</summary>
+    public enum From { SameVolume, OtherVolume, Shared }
+
     private protected sealed record Scenario(DesiredFile[] First, DesiredFile[] Second);
 
     /// <summary>
@@ -30,20 +33,21 @@ public abstract class CrashTestBase
         _ => engine.RemoveModAsync(Sandbox.IdOf("GunSounds"), null, Ct),
     };
 
-    private protected static async Task<(Sandbox Box, Scenario Scenario, string Library, string Before)> Prepare(bool split)
+    private protected static async Task<(Sandbox Box, Scenario Scenario, string Library, string Before)> Prepare(From start)
     {
         var box = new Sandbox();
         var scenario = Build(box);
         var library = box.Snapshot();
-        if (split) box.SplitVolumes();
+        if (start == From.OtherVolume) box.SplitVolumes();
         await box.Engine().ApplyAsync(scenario.First, null, Ct);
+        if (start == From.Shared) box.ShareAsBefore();
         return (box, scenario, library, box.Snapshot());
     }
 
     /// <summary>What a run without faults leaves behind, and how many disk calls it makes.</summary>
-    private protected static async Task<(string After, int Calls)> CleanRun(string action, bool split)
+    private protected static async Task<(string After, int Calls)> CleanRun(string action, From start)
     {
-        var (box, scenario, _, _) = await Prepare(split);
+        var (box, scenario, _, _) = await Prepare(start);
         using (box)
         {
             var engine = box.Engine();
@@ -69,22 +73,57 @@ public abstract class CrashTestBase
 /// <summary>Stops the engine at every single disk call, as a crash, and compares the whole tree afterwards.</summary>
 public class CrashTests : CrashTestBase
 {
+    /// <summary>
+    /// 1.2.0 stopped in the middle, sharing paks with the library, and this version is the next to start. Its journal names steps that
+    /// link, and what it put into the game is the library file itself: undoing must take away the name and leave the file.
+    /// </summary>
     [Theory]
-    [InlineData("apply", false)]
-    [InlineData("apply", true)]
-    [InlineData("restore", false)]
-    [InlineData("restore", true)]
-    [InlineData("remove", false)]
-    [InlineData("remove", true)]
-    public async Task A_crash_at_any_disk_call_is_recovered_to_the_state_before_or_after(string action, bool split)
+    [InlineData("apply")]
+    [InlineData("restore")]
+    [InlineData("remove")]
+    public async Task An_interrupted_run_of_1_2_0_that_shared_paks_is_undone_or_finished(string action)
     {
-        var (after, calls) = await CleanRun(action, split);
+        var (after, calls) = await CleanRun(action, From.Shared);
+        var (undone, finished, links) = (0, 0, 0);
+        for (var crashAt = 0; crashAt < calls; crashAt++)
+        {
+            var (box, scenario, library, before) = await Prepare(From.Shared);
+            using (box)
+            {
+                var engine = box.Engine();
+                box.Fs.CrashAt = crashAt;
+                await Assert.ThrowsAnyAsync<Exception>(() => Act(action, engine, scenario));
+                box.ShareAsBefore();
+                if (box.HasJournal && File.ReadAllText(Directory.GetFiles(box.State, "journal.json", SearchOption.AllDirectories).Single()).Contains("\"Link\":true", StringComparison.Ordinal)) links++;
+                await box.Engine().RecoverAsync(Ct);
+                var now = box.Snapshot();
+                if (now == before) undone++; else if (now == after) finished++;
+                await CheckEnd(box, scenario, library, before, after, $"{action} of 1.2.0, crash at {crashAt}");
+            }
+        }
+        Assert.True(undone > 0 && finished > 0);
+        if (action == "apply") Assert.True(links > 0);
+    }
+
+    [Theory]
+    [InlineData("apply", From.SameVolume)]
+    [InlineData("apply", From.OtherVolume)]
+    [InlineData("restore", From.SameVolume)]
+    [InlineData("restore", From.OtherVolume)]
+    [InlineData("remove", From.SameVolume)]
+    [InlineData("remove", From.OtherVolume)]
+    [InlineData("apply", From.Shared)]
+    [InlineData("restore", From.Shared)]
+    [InlineData("remove", From.Shared)]
+    public async Task A_crash_at_any_disk_call_is_recovered_to_the_state_before_or_after(string action, From start)
+    {
+        var (after, calls) = await CleanRun(action, start);
         Assert.True(calls > 8, $"only {calls} calls");
         var sawBefore = false;
         var sawAfter = false;
         for (var crashAt = 0; crashAt < calls; crashAt++)
         {
-            var (box, scenario, library, before) = await Prepare(split);
+            var (box, scenario, library, before) = await Prepare(start);
             using (box)
             {
                 var engine = box.Engine();
@@ -97,7 +136,7 @@ public class CrashTests : CrashTestBase
                 sawBefore |= now == before;
                 sawAfter |= now == after && now != before;
                 if (now != before && now != after) Assert.NotNull(recovered);
-                await CheckEnd(box, scenario, library, before, after, $"{action} split={split} crash at {crashAt}");
+                await CheckEnd(box, scenario, library, before, after, $"{action} {start} crash at {crashAt}");
             }
         }
         Assert.True(sawBefore && sawAfter, "both outcomes must occur: undone before the commit, finished after it");
@@ -215,17 +254,18 @@ public class CrashTests : CrashTestBase
 public class CrashDuringRecoveryTests : CrashTestBase
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_crash_during_recovery_is_recovered_too(bool split)
+    [InlineData(From.SameVolume)]
+    [InlineData(From.OtherVolume)]
+    [InlineData(From.Shared)]
+    public async Task A_crash_during_recovery_is_recovered_too(From start)
     {
-        var (after, calls) = await CleanRun("apply", split);
+        var (after, calls) = await CleanRun("apply", start);
         // Every boundary of the first crash is covered by the test above; here every boundary of the recovery, for a sample.
-        for (var crashAt = split ? 2 : 1; crashAt < calls; crashAt += split ? 6 : 4)
+        for (var crashAt = start == From.SameVolume ? 1 : 2; crashAt < calls; crashAt += start == From.SameVolume ? 4 : 6)
         {
             for (var recoveryCrashAt = 0; ; recoveryCrashAt++)
             {
-                var (box, scenario, library, before) = await Prepare(split);
+                var (box, scenario, library, before) = await Prepare(start);
                 using (box)
                 {
                     var engine = box.Engine();
@@ -244,7 +284,7 @@ public class CrashDuringRecoveryTests : CrashTestBase
                     try { await again.RecoverAsync(Ct); }
                     catch (Exception) when (box.Fs.Dead) { }
                     await box.Engine().RecoverAsync(Ct);
-                    await CheckEnd(box, scenario, library, before, after, $"split={split} crash at {crashAt}, recovery crash at {recoveryCrashAt}");
+                    await CheckEnd(box, scenario, library, before, after, $"{start} crash at {crashAt}, recovery crash at {recoveryCrashAt}");
                     if (recoveryFinished) break;
                 }
             }
@@ -255,27 +295,28 @@ public class CrashDuringRecoveryTests : CrashTestBase
 public class ErrorInjectionTests : CrashTestBase
 {
     [Theory]
-    [InlineData("apply", false)]
-    [InlineData("apply", true)]
-    [InlineData("restore", true)]
-    [InlineData("remove", false)]
-    public async Task An_error_at_any_disk_call_rolls_back_or_finishes(string action, bool split)
+    [InlineData("apply", From.SameVolume)]
+    [InlineData("apply", From.OtherVolume)]
+    [InlineData("restore", From.OtherVolume)]
+    [InlineData("remove", From.SameVolume)]
+    [InlineData("apply", From.Shared)]
+    public async Task An_error_at_any_disk_call_rolls_back_or_finishes(string action, From start)
     {
-        var (after, calls) = await CleanRun(action, split);
+        var (after, calls) = await CleanRun(action, start);
         Exception[] errors = [Errors.SharingViolation(), new UnauthorizedAccessException(), Errors.DiskFull()];
         for (var failAt = 0; failAt < calls; failAt++)
         {
-            var (box, scenario, library, before) = await Prepare(split);
+            var (box, scenario, library, before) = await Prepare(start);
             using (box)
             {
                 var engine = box.Engine();
                 box.Fs.FailAt = failAt;
                 box.Fs.FailWith = errors[failAt % errors.Length];
-                var label = $"{action} split={split} error at {failAt}";
+                var label = $"{action} {start} error at {failAt}";
                 try
                 {
                     await Act(action, engine, scenario);
-                    // Only a failed link (replaced by a copy) or a failed cleanup after the commit may end without an error.
+                    // Only a failed second name for the old file (it is renamed then) or a failed cleanup after the commit may end without an error.
                     await box.Engine().RecoverAsync(Ct);
                     Assert.True(box.Snapshot() == after, label);
                 }
@@ -298,10 +339,11 @@ public class RandomSequenceTests : CrashTestBase
     /// that is not ours still exists somewhere with its content, no leftovers, no folder of ours left empty.
     /// </summary>
     [Theory]
-    [InlineData(20261223, false)]
-    [InlineData(7, false)]
-    [InlineData(1144200, true)]
-    public async Task Random_sequences_keep_the_invariants(int seed, bool split)
+    [InlineData(20261223, From.SameVolume)]
+    [InlineData(7, From.Shared)]
+    [InlineData(31, From.Shared)]
+    [InlineData(1144200, From.OtherVolume)]
+    public async Task Random_sequences_keep_the_invariants(int seed, From start)
     {
         var random = new Random(seed);
         using var box = new Sandbox();
@@ -317,7 +359,7 @@ public class RandomSequenceTests : CrashTestBase
         };
         foreach (var create in fixedFiles) create();
         var libraryMods = Snapshot(Path.Combine(box.Library, "mods"));
-        if (split) box.SplitVolumes();
+        if (start == From.OtherVolume) box.SplitVolumes();
         var counter = 0;
 
         List<DesiredFile> RandomDesired()
@@ -346,6 +388,7 @@ public class RandomSequenceTests : CrashTestBase
         {
             var label = $"seed {seed} step {step}";
             var cleanedUp = false;
+            if (start == From.Shared && random.Next(3) == 0) box.ShareAsBefore();
             List<DesiredFile>? applied = null;
             switch (random.Next(12))
             {

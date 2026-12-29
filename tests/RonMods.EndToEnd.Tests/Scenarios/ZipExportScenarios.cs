@@ -42,6 +42,8 @@ public sealed partial class ZipExportScenarios(ITestOutputHelper output)
         output.WriteLine(string.Join('\n', entries.Select(e => e.Name)));
         Assert.All(entries, e => Assert.False(Encoding.UTF8.GetString(e.Data).Contains("只给自己看的备注", StringComparison.Ordinal)));
         Assert.DoesNotContain(entries, e => e.Name.Contains("MetaGameProfile") || e.Name.Contains("UE4SS.dll") || e.Name.Contains("dwmapi.dll"));
+        // Only a mod that brings settings hands them on.
+        Assert.Equal(archive == "ue4ss" ? 1 : 0, entries.Count(e => e.Name.Contains("UE4SS-settings.ini")));
 
         await using (var session = await friends.Manager.BeginImportAsync([zip], World.Ct))
         {

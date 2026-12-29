@@ -14,7 +14,6 @@ public sealed class EnvironmentInspectorTests : IDisposable
     private readonly string _win64;
     private readonly string _voice;
     private readonly string _local;
-    private string _library;
     private string? _buildId = "13311200";
     private AppSettings _settings = new();
 
@@ -25,13 +24,12 @@ public sealed class EnvironmentInspectorTests : IDisposable
         _win64 = Path.Combine(_root, "ReadyOrNot", "Binaries", "Win64");
         _voice = Path.Combine(_root, "ReadyOrNot", "Content", "VO_MOD");
         _local = _temp.Folder("AppData", "Local", "ReadyOrNot");
-        _library = Path.Combine(_temp.Root, "Mirrorgun", "Library");
     }
 
     public void Dispose() => _temp.Dispose();
 
     private EnvironmentReport Inspect() =>
-        new EnvironmentInspector(_host).Inspect(new GameInstall(_root, _local, _buildId, null), _library, _settings, _managed);
+        new EnvironmentInspector(_host).Inspect(new GameInstall(_root, _local, _buildId, null), _settings, _managed);
 
     private void Manage(string gameRelativePath) => _managed.Add(InstallTarget.Create(TargetRoot.Game, gameRelativePath));
 
@@ -244,6 +242,8 @@ public sealed class EnvironmentInspectorTests : IDisposable
         var inBinaries = TempFolder.Touch(_win64, "vortex.deployment.ron-ue4ss.json");
         var inSaves = TempFolder.Touch(_local, "Saved", "SaveGames", "Vortex.Deployment.Saves.JSON");
         var inRoot = TempFolder.Touch(_root, "vortex.deployment.json");
+        var above = TempFolder.Touch(Path.GetDirectoryName(_win64)!, "vortex.deployment.json");
+        var inConfig = TempFolder.Touch(_root, "ReadyOrNot", "Config", "vortex.deployment.json");
         TempFolder.Touch(_win64, "vortex.deployment.json.bak");
         TempFolder.Touch(_win64, "not-vortex.deployment.json");
 
@@ -253,7 +253,7 @@ public sealed class EnvironmentInspectorTests : IDisposable
         Assert.Equal(EnvironmentFindingKind.VortexManaged, finding.Kind);
         Assert.Equal(IssueSeverity.Warning, finding.Severity);
         Assert.Equal(
-            new[] { inPaks, inMods, inBinaries, inSaves, inRoot }.Order(StringComparer.Ordinal),
+            new[] { inPaks, inMods, inBinaries, inSaves, inRoot, above, inConfig }.Order(StringComparer.Ordinal),
             finding.Paths.Order(StringComparer.Ordinal));
     }
 
@@ -325,7 +325,7 @@ public sealed class EnvironmentInspectorTests : IDisposable
     {
         var report = new EnvironmentInspector(_host).Inspect(
             new GameInstall(Path.Combine(_temp.Root, "unplugged", "Ready Or Not"), Path.Combine(_temp.Root, "no-saves"), "1", null),
-            _library, _settings, _managed);
+            _settings, _managed);
 
         var finding = Assert.Single(report.Findings);
         Assert.Equal(EnvironmentFindingKind.MissingFolder, finding.Kind);
@@ -340,7 +340,7 @@ public sealed class EnvironmentInspectorTests : IDisposable
     [InlineData("bad\0path")]
     public void A_game_folder_that_is_not_a_usable_path_blocks_instead_of_failing(string root)
     {
-        var report = new EnvironmentInspector(_host).Inspect(new GameInstall(root, string.Empty, null, null), string.Empty, _settings, _managed);
+        var report = new EnvironmentInspector(_host).Inspect(new GameInstall(root, string.Empty, null, null), _settings, _managed);
 
         Assert.Equal(IssueSeverity.Blocking, Only(report, EnvironmentFindingKind.MissingFolder).Severity);
     }
@@ -435,48 +435,6 @@ public sealed class EnvironmentInspectorTests : IDisposable
     }
 
     [Fact]
-    public void A_library_on_another_volume_than_the_game_is_pointed_out()
-    {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "用的是 Unix 的挂载点；Windows 的规则见 VolumesTests");
-        _host.Mounts.Add(Path.Combine(_temp.Root, "Games"));
-        None(Inspect(), EnvironmentFindingKind.LibraryOnOtherDrive);
-
-        _settings = new AppSettings { KeepSeparateCopies = false };
-        var finding = Assert.Single(Inspect().Findings);
-
-        Assert.Equal(EnvironmentFindingKind.LibraryOnOtherDrive, finding.Kind);
-        Assert.Equal(IssueSeverity.Info, finding.Severity);
-        Assert.Equal([_library, _root], finding.Paths);
-        Assert.Contains(_library, finding.Message);
-    }
-
-    [Fact]
-    public void A_library_on_the_games_volume_or_no_library_at_all_is_fine()
-    {
-        _host.Mounts.Add(Path.Combine(_temp.Root, "Games"));
-        _library = Path.Combine(_temp.Root, "Games", "Mirrorgun", "Library");
-        Assert.Empty(Inspect().Findings);
-
-        _library = string.Empty;
-        Assert.Empty(Inspect().Findings);
-    }
-
-    [Fact]
-    public void Windows_drive_letters_decide_whether_library_and_game_share_a_volume()
-    {
-        _host.Windows = true;
-        _settings = new AppSettings { KeepSeparateCopies = false };
-        var inspector = new EnvironmentInspector(_host);
-        var game = new GameInstall(@"D:\ronmods-no-such-library\Ready Or Not", @"C:\ronmods-no-such-profile\ReadyOrNot", null, null);
-
-        var other = inspector.Inspect(game, @"C:\ronmods-no-such-profile\Mirrorgun\Library", _settings, _managed);
-        var same = inspector.Inspect(game, @"d:\Mirrorgun\Library", _settings, _managed);
-
-        Only(other, EnvironmentFindingKind.LibraryOnOtherDrive);
-        None(same, EnvironmentFindingKind.LibraryOnOtherDrive);
-    }
-
-    [Fact]
     public void A_new_build_since_the_last_deployment_is_a_warning()
     {
         _settings = new AppSettings { LastDeployedBuildId = "13000000" };
@@ -514,8 +472,7 @@ public sealed class EnvironmentInspectorTests : IDisposable
         TempFolder.Touch(_win64, "dwmapi.dll");
         TempFolder.Touch(_win64, "ue4ss", "UE4SS.dll");
         TempFolder.Touch(_voice, "TOC", "a.ogg");
-        _host.Mounts.Add(Path.Combine(_temp.Root, "Games"));
-        _settings = new AppSettings { LastDeployedBuildId = "1", KeepSeparateCopies = false };
+        _settings = new AppSettings { LastDeployedBuildId = "1" };
         if (TempFolder.CanLock)
         {
             Directory.CreateDirectory(Path.Combine(_paks, "private"));
@@ -528,8 +485,7 @@ public sealed class EnvironmentInspectorTests : IDisposable
 
         Assert.Equal(before, after);
         // Changed game files are noticed by StockFileWatch and reported by the manager.
-        var expected = Enum.GetValues<EnvironmentFindingKind>().Where(kind => kind != EnvironmentFindingKind.GameFilesModified && (TempFolder.CanLock || kind != EnvironmentFindingKind.MissingFolder)
-            && (!OperatingSystem.IsWindows() || kind != EnvironmentFindingKind.LibraryOnOtherDrive));
+        var expected = Enum.GetValues<EnvironmentFindingKind>().Where(kind => kind != EnvironmentFindingKind.GameFilesModified && (TempFolder.CanLock || kind != EnvironmentFindingKind.MissingFolder));
         Assert.Equal(expected.Order(), report.Findings.Select(finding => finding.Kind).Order());
         Assert.Equal(report.Findings.OrderByDescending(finding => finding.Severity), report.Findings);
         Assert.All(report.Findings, finding =>
@@ -550,10 +506,9 @@ public sealed class EnvironmentInspectorTests : IDisposable
         var inspector = new EnvironmentInspector(_host);
         var game = new GameInstall(_root, _local, null, null);
 
-        Assert.Throws<ArgumentNullException>(() => inspector.Inspect(null!, _library, _settings, _managed));
-        Assert.Throws<ArgumentNullException>(() => inspector.Inspect(game, _library, null!, _managed));
-        Assert.Throws<ArgumentNullException>(() => inspector.Inspect(game, _library, _settings, null!));
-        Assert.Empty(inspector.Inspect(game, null!, _settings, _managed).Findings);
+        Assert.Throws<ArgumentNullException>(() => inspector.Inspect(null!, _settings, _managed));
+        Assert.Throws<ArgumentNullException>(() => inspector.Inspect(game, null!, _managed));
+        Assert.Throws<ArgumentNullException>(() => inspector.Inspect(game, _settings, null!));
     }
 
     /// <summary>Every file and folder with size and both time stamps: listing a folder must leave no trace.</summary>

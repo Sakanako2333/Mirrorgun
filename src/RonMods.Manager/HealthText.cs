@@ -102,7 +102,8 @@ internal static partial class HealthText
         var losers = string.Join(Tr("、"), conflict.Participants.SkipLast(1).Select(Name).Distinct());
         var winner = Name(conflict.Participants[^1]);
         var example = conflict.Items.Count == 0 ? string.Empty : conflict.Items[0];
-        return conflict.Kind == ConflictKind.Patch
+        return conflict.Kind == ConflictKind.NotTogether ? Trf($"{winner} 和 {losers} 不能一起用，{losers} 没有装进游戏：{conflict.Items.Count} 处，例如 {example}")
+            : conflict.Kind == ConflictKind.Patch
             ? Trf($"{winner} 是 {losers} 的补丁：{conflict.Items.Count} 个 pak，例如 {example}")
             : Trf($"{winner} 盖过 {losers}：{conflict.Items.Count} 个文件，例如 {example}");
     }
@@ -112,8 +113,8 @@ internal static partial class HealthText
         var kinds = mod.InstallFiles.Select(f => f.Kind).ToHashSet();
         var names = new (FileKind Kind, string Name)[]
         {
-            (FileKind.Pak, "pak"), (FileKind.LogicModPak, "LogicMods"), (FileKind.Ue4ssMod, Tr("脚本")), (FileKind.FmodBank, Tr("声音")),
-            (FileKind.VoiceOver, Tr("语音")), (FileKind.Movie, Tr("视频")), (FileKind.WorldGenSave, Tr("地图缓存")),
+            (FileKind.Pak, "pak"), (FileKind.LogicModPak, "LogicMods"), (FileKind.Ue4ssMod, Tr("脚本")), (FileKind.GameDll, "dll"), (FileKind.FmodBank, Tr("声音")),
+            (FileKind.VoiceOver, Tr("语音")), (FileKind.Movie, Tr("视频")), (FileKind.WorldGenSave, Tr("地图缓存")), (FileKind.GameConfig, Tr("游戏配置")),
             (FileKind.ReShadePreset, Tr("画面预设")), (FileKind.ReShadeShader, Tr("着色器")),
         }.Where(k => kinds.Contains(k.Kind)).Select(k => k.Name).ToArray();
         return names.Length == 0 ? Tr("没有可安装的文件") : string.Join("+", names);

@@ -14,7 +14,7 @@ public class RonbankTests
     private static PackageAnalysis AnalyzeNamed(string sourceName, string? dll, params string[] paths) =>
         Analyzer.Analyze(new PackageListing(sourceName, paths.Select(p => new PackageEntry(p, 100)).ToList(), []) { RonbankDll = dll });
 
-    private static bool IsBlocked(PackageAnalysis analysis) => analysis.Issues.Any(i => i.Severity == IssueSeverity.Blocking);
+    private static bool IsHeldBack(PackageAnalysis analysis) => analysis.IsHeldBack();
 
     private static void AssertNeverSelected(PackageAnalysis analysis)
     {
@@ -54,7 +54,7 @@ public class RonbankTests
         Assert.Equal([dll], analysis.BankLoader!.Files.Select(f => f.SourcePath));
         // Settings that lie elsewhere are somebody's example.
         Assert.Equal(FileKind.Config, analysis.File("other/ronbank.ini").Kind);
-        Assert.False(IsBlocked(analysis));
+        Assert.False(IsHeldBack(analysis));
     }
 
     [Theory]
@@ -69,14 +69,14 @@ public class RonbankTests
         Assert.Equal(FileKind.Injector, analysis.File("dsound.dll").Kind);
         Assert.Equal(FileKind.Config, analysis.File("ronbank.ini").Kind);
         Assert.True(analysis.Has(IssueCode.NothingInstallable));
-        Assert.True(IsBlocked(AnalyzeWith(hint, "dsound.dll", Script)));
+        Assert.True(IsHeldBack(AnalyzeWith(hint, "dsound.dll", Script)));
     }
 
     [Fact]
     public void A_mod_that_brings_ronbank_is_imported_without_it()
     {
         var analysis = AnalyzeWith("Win64/dsound.dll", "Win64/dsound.dll", "Win64/ronbank.ini", Script, Bank, "pakchunk99-Mods_Guns_P.pak");
-        Assert.False(IsBlocked(analysis));
+        Assert.False(IsHeldBack(analysis));
         Assert.False(analysis.IsBankLoaderOnly);
         Assert.NotEqual("ronbank", analysis.SuggestedName);
         Assert.Equal(2, analysis.BankLoader!.Files.Count);
@@ -90,21 +90,21 @@ public class RonbankTests
     }
 
     [Fact]
-    public void Another_dll_of_that_kind_still_stops_a_script_mod()
+    public void Another_dll_of_that_kind_is_still_asked_about()
     {
         var analysis = AnalyzeWith("Win64/dsound.dll", "Win64/dsound.dll", "Win64/version.dll", Script);
-        var blocking = Assert.Single(analysis.Issues, i => i.Severity == IssueSeverity.Blocking);
+        var blocking = analysis.WhyHeldBack();
         Assert.Equal(IssueCode.ContainsInjector, blocking.Code);
         Assert.Contains("version.dll", blocking.Message);
         Assert.DoesNotContain("dsound.dll", blocking.Message);
         Assert.Equal(["Win64/version.dll"], blocking.Paths);
 
         // Only the copy that was looked at is known to be ronbank.
-        Assert.True(IsBlocked(AnalyzeWith("dsound.dll", "dsound.dll", "Win64/dsound.dll", Script)));
+        Assert.True(IsHeldBack(AnalyzeWith("dsound.dll", "dsound.dll", "Win64/dsound.dll", Script)));
         var only = AnalyzeWith("dsound.dll", "dsound.dll", "dxgi.dll");
         Assert.True(only.IsBankLoaderOnly);
         Assert.Equal(["dxgi.dll"], only.Issue(IssueCode.ContainsInjector).Paths);
-        Assert.False(IsBlocked(only));
+        Assert.False(IsHeldBack(only));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class RonbankTests
         // A broken UE4SS does not get in the way, but it is mentioned.
         var broken = AnalyzeWith("Win64/dsound.dll", [.. ue4ss.Skip(1), "Win64/dsound.dll"]);
         Assert.True(broken.IsBankLoaderOnly);
-        Assert.False(IsBlocked(broken));
+        Assert.False(IsHeldBack(broken));
         Assert.Contains("dwmapi.dll", broken.Issue(IssueCode.BundledUe4ss).Message);
     }
 
@@ -155,7 +155,7 @@ public class RonbankTests
 
         // With a mod or with ronbank itself it is just a program that is not used.
         var mod = Analyze("ronbank.exe", Bank);
-        Assert.False(IsBlocked(mod));
+        Assert.False(IsHeldBack(mod));
         Assert.True(mod.Has(IssueCode.ContainsExecutable));
         Assert.True(AnalyzeWith("dsound.dll", "dsound.dll", "ronbank.exe").IsBankLoaderOnly);
         Assert.DoesNotContain("转换工具", Analyze("tool.exe").Issue(IssueCode.NothingInstallable).Message);

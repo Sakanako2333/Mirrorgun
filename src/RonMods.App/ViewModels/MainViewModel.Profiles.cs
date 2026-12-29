@@ -12,7 +12,6 @@ public sealed partial class MainViewModel
 
     private readonly Dictionary<Guid, ProfileItemViewModel> _profilesById = [];
     private readonly List<string> _managerNotices = [];
-    private readonly HashSet<string> _dismissedNotices = new(StringComparer.Ordinal);
     private ProfileItemViewModel? _selectedProfile;
     private bool _syncingProfiles;
     /// <summary>Picked last and not answered by the manager yet.</summary>
@@ -163,7 +162,7 @@ public sealed partial class MainViewModel
             foreach (var text in _libraryNotices)
             {
                 _managerNotices.Remove(text);
-                _dismissedNotices.Remove($"note|{text}");
+                Undismiss($"note|{text}");
             }
             _libraryNotices.Clear();
         }
@@ -175,10 +174,12 @@ public sealed partial class MainViewModel
             if (!_managerNotices.Contains(text)) _managerNotices.Add(text);
         }
 
+        LoadDismissed(state.Settings);
+        _standingNotices.Clear();
         var wanted = new List<NoticeViewModel>();
         void Add(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files = null, IReadOnlyList<HelperTool>? downloads = null)
         {
-            if (_dismissedNotices.Contains(key) || wanted.Any(n => n.Key == key)) return;
+            if (IsDismissed(key) || wanted.Any(n => n.Key == key)) return;
             wanted.Add(Notices.FirstOrDefault(n => n.Key == key && n.Text == text) ?? CreateNotice(key, text, serious, action, files, downloads));
         }
 
@@ -203,7 +204,9 @@ public sealed partial class MainViewModel
         foreach (var finding in state.Environment.Findings.Where(f => f.Severity == IssueSeverity.Warning && f.Kind != EnvironmentFindingKind.GameFilesModified
             // The main page says it already, with what to do.
             && !(IsVortexLocked && f.Kind == EnvironmentFindingKind.VortexManaged)))
-            Add($"env|{finding.Kind}|{finding.Message}", finding.Message, false, NoticeAction.Environment);
+            // The message names the versions as well, but in the language of this run.
+            Add(finding.Kind == EnvironmentFindingKind.GameUpdated ? $"env|{finding.Kind}|{state.Settings.LastDeployedBuildId}|{state.Game?.BuildId}" : $"env|{finding.Kind}|{finding.Message}",
+                finding.Message, false, NoticeAction.Environment);
         // A changed pak that only a new import repairs is told at the mod (ModRow.Blocked).
         var lost = state.Preview.Drifted.Where(d => d is { FixedByApply: false, Kind: not DriftKind.Changed }).Select(d => d.Target.RelativePath.Replace('/', '\\')).ToList();
         if (lost.Count > 0)
@@ -211,12 +214,13 @@ public sealed partial class MainViewModel
             Add($"backup|{string.Join('|', lost)}", Trf($"有 {Texts.Count(lost.Count)} 个游戏原文件的备份不见了，移除 mod 时放不回去。需要原文件时，在 Steam 里右键游戏，选“属性 → 已安装文件 → 验证游戏文件的完整性”。"),
                 false, NoticeAction.LostBackup, lost);
         }
-        var drifted = state.Preview.Drifted.Count(d => d.FixedByApply);
-        if (drifted > 0)
-            Add("drift", Trf($"有 {Texts.Count(drifted)} 个已经装进游戏的文件被改动或删除了，可能是 Steam 更新或验证了游戏。{(state.Preview.HasChanges ? Tr("应用后会重新写入。") : Tr("应用后会更新记录。"))}"), false, NoticeAction.Preview);
+        var drifted = state.Preview.Drifted.Where(d => d.FixedByApply).Select(d => $"{d.Kind} {d.Target.RelativePath}").Order(StringComparer.Ordinal).ToList();
+        if (drifted.Count > 0)
+            Add($"drift|{string.Join('|', drifted)}", Trf($"有 {Texts.Count(drifted.Count)} 个已经装进游戏的文件被改动或删除了，可能是 Steam 更新或验证了游戏。{(state.Preview.HasChanges ? Tr("应用后会重新写入。") : Tr("应用后会更新记录。"))}"), false, NoticeAction.Preview);
         if (state.Conflicts.Unreadable.Count > 0)
-            Add("unreadable", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 mod 有没有冲突查不出来。"), false, NoticeAction.None);
+            Add($"unreadable|{string.Join('|', state.Conflicts.Unreadable.Select(p => p.FilePath).Order(StringComparer.Ordinal))}", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 mod 有没有冲突查不出来。"), false, NoticeAction.None);
 
+        ForgetSettledNotices(state);
         var news = wanted.Any(n => n.Urgent && Notices.All(old => old.Key != n.Key));
         ListSync.Apply(Notices, wanted);
         HasNotices = Notices.Count > 0;
@@ -228,9 +232,10 @@ public sealed partial class MainViewModel
 
     private void DismissNotice(NoticeViewModel notice)
     {
-        _dismissedNotices.UnionWith(notice.Key.Split(KeySeparator));
+        Dismiss(notice);
         _managerNotices.Remove(notice.Text);
         if (State is { } state) SyncNotices(state);
+        _ = SaveDismissedAsync();
     }
 
     partial void OnNoticesExpandedChanged(bool value)
@@ -245,9 +250,10 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void DismissAllNotices()
     {
-        foreach (var notice in Notices) _dismissedNotices.UnionWith(notice.Key.Split(KeySeparator));
+        foreach (var notice in Notices) Dismiss(notice);
         _managerNotices.Clear();
         if (State is { } state) SyncNotices(state);
+        _ = SaveDismissedAsync();
     }
 
     private NoticeViewModel CreateNotice(string key, string text, bool serious, NoticeAction action, IReadOnlyList<string>? files, IReadOnlyList<HelperTool>? downloads)

@@ -57,10 +57,11 @@ internal sealed class ProxyLoader
         ? Trf($"游戏里已经有 {path}，不是管理器放的，所以没有动它，也没有装入 mod 库里的 {modName}。如果它不是 ReShade，预设和着色器不会起作用。")
         : Trf($"游戏里已经有 {path}，不是管理器放的，所以没有动它，也没有装入 mod 库里的 {modName}。如果它不是 ronbank，需要 ronbank 的声音不会播放。");
 
-    /// <param name="held">Another program has the file open, as opposed to: it was taken away or refused.</param>
-    public string LeftOut(string fileName, bool held) => this == Ronbank
-        ? Trf($"ronbank 的 {fileName} 没能留在游戏里，多半是被杀毒软件拦下或隔离了。所以这次没有装 ronbank，需要它的声音不会播放，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。")
-        : held
-            ? Trf($"ReShade 的 {fileName} 正被别的程序占用，没能放进游戏。所以这次没有装 ReShade，预设的画面效果不会出现，其他改动已经照常完成。请关闭可能占用它的程序（例如正在扫描的杀毒软件），再点一次“应用”。")
-            : Trf($"ReShade 的 {fileName} 没能留在游戏里，多半是被杀毒软件拦下或隔离了。所以这次没有装 ReShade，预设的画面效果不会出现，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。");
+    public string LeftOut(string fileName, TakenCause cause) => (this == ReShade, cause) switch
+    {
+        (false, TakenCause.Scanner) => Trf($"ronbank 的 {fileName} 没能留在游戏里，多半是被杀毒软件拦下或隔离了。所以这次没有装 ronbank，需要它的声音不会播放，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。"),
+        (false, _) => Trf($"ronbank 的 {fileName} 没能写进游戏，可能是没有写入权限，也可能是被杀毒软件拦下了。所以这次没有装 ronbank，需要它的声音不会播放，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表；如果游戏文件夹是只读的，或者写入需要管理员权限，请先改好。然后再点一次“应用”。"),
+        (true, TakenCause.Scanner) => Trf($"ReShade 的 {fileName} 没能留在游戏里，多半是被杀毒软件拦下或隔离了。所以这次没有装 ReShade，预设的画面效果不会出现，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表，再点一次“应用”。"),
+        (true, _) => Trf($"ReShade 的 {fileName} 没能写进游戏，可能是没有写入权限，也可能是被杀毒软件拦下了。所以这次没有装 ReShade，预设的画面效果不会出现，其他改动已经照常完成。请在杀毒软件里允许它，或者把游戏文件夹加入排除列表；如果游戏文件夹是只读的，或者写入需要管理员权限，请先改好。然后再点一次“应用”。"),
+    };
 }

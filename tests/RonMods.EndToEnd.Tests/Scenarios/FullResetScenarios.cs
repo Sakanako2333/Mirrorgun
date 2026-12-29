@@ -16,6 +16,10 @@ public sealed class FullResetScenarios(ITestOutputHelper output)
         $"{GameFolders.Binaries}/ue4ss/UE4SS.dll",
         $"{GameFolders.Binaries}/ue4ss/UE4SS-settings.ini",
         $"{GameFolders.Binaries}/ue4ss/Mods/FreeCam/Scripts/main.lua",
+        $"{RonbankPaths.ModBanks}/MyGun.bank",
+        $"{GameFolders.Binaries}/Zoom.asi",
+        $"{GameFolders.Binaries}/hid.dll",
+        $"{GameFolders.Paks}/switched-off_P.pak.disabled",
     ];
 
     [Theory(DisplayName = "坏了的话：“还原成原版”后游戏里还有手动放的 mod，或者手动放的文件放不回来")]

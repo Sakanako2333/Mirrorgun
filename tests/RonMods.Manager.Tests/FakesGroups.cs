@@ -78,6 +78,7 @@ public sealed class FakePacks(Probe probe) : IModPackService
     public TaskCompletionSource? HoldExport;
     public TaskCompletionSource ExportStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public (string Group, string[] Mods, string? Build, string[] Contents) Exported;
+    public bool? WithNotes;
 
     public string Add(string root, string group, params (string Name, int? NexusId, (string Path, string Content)[] Files)[] mods)
     {
@@ -90,9 +91,10 @@ public sealed class FakePacks(Probe probe) : IModPackService
     }
 
     public async Task ExportAsync(string groupName, IReadOnlyList<ModPackage> modsInOrder, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
-        string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+        string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes)
     {
         probe.Hit("packs.Export");
+        WithNotes = withNotes;
         ExportStarted.TrySetResult();
         if (HoldExport is { } hold) await hold.Task.WaitAsync(ct);
         Exported = (groupName, modsInOrder.Select(m => m.Name).ToArray(), gameBuildId, modsInOrder.SelectMany(m => m.InstallFiles.Select(f => File.ReadAllText(sourcePath(m, f)))).ToArray());

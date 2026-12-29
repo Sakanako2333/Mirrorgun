@@ -52,7 +52,9 @@ internal static class Gallery
             async w => { var g = (SingleChoiceGroupViewModel)Model(w).Groups[0]; g.SelectedOption = g.Options[1]; await Settle(); });
         yield return new Scene("import-collection", () => Import(Samples.Collection()),
             async w => { var g = (MultiChoiceGroupViewModel)Model(w).Groups[0]; g.Toggle(g.Options[1]); g.Toggle(g.Options[4]); await Settle(); });
+        yield return new Scene("import-beside-refused", () => Import(Samples.BesideRefused()));
         yield return new Scene("import-voice", () => Import(Samples.LooseVoices()));
+        yield return new Scene("import-voice-open", () => Import(Samples.LooseVoices(withSuggestions: false)));
         yield return new Scene("import-voice-invalid", () => Import(Samples.LooseVoices(withSuggestions: false)),
             async w => { Model(w).VoiceQuestions[0].Folder = "SWAT:Judge?"; await Settle(); });
         yield return new Scene("import-issues", () => Import(Samples.WithIssues()),
@@ -60,6 +62,13 @@ internal static class Gallery
         yield return new Scene("import-blocked", () => Import(Samples.Blocked()));
         yield return new Scene("import-nothing-installable", () => Import(Samples.OnlyUe4ss()));
         yield return new Scene("import-update-existing", () => Import(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")));
+        yield return new Scene("import-guessed-versions", () => Import(ImportViewModelTests.Guessed()),
+            async w => { var g = (MultiChoiceGroupViewModel)Model(w).Groups[0]; g.Toggle(g.Options[1]); await Settle(); });
+        var (voices, asPatch) = ImportViewModelTests.Languages();
+        yield return new Scene("import-said-patch-languages", () => new ImportWindow(new ImportViewModel(voices, Samples.Mod("Voices", "0.9"), patchVariants: asPatch)),
+            async w => { Model(w).AddAsPatch = true; await Settle(); });
+        yield return new Scene("import-update-chosen", () => Import(Samples.Simple(), Samples.Mod("Gunfighter Sounds", "2.0")),
+            async w => { Model(w).ReplaceExisting = true; await Settle(); });
         var found = Samples.Mod("Gunfighter Sounds", "2.0");
         yield return new Scene("import-patch", () => new ImportWindow(new ImportViewModel(Samples.UpdatePack(), patchFor: Samples.UpdatePackIsFor())));
         yield return new Scene("import-other-file", () => new ImportWindow(new ImportViewModel(Samples.Simple(), Samples.Mod("Gunfighter Voices", "2.0"), relation: RonMods.Contracts.ExistingRelation.OtherFileOfPage)));
@@ -107,6 +116,17 @@ internal static class Gallery
         yield return new Scene("import-ronbank-replace", () => new ImportWindow(SamplesRonbank.Import(known: true, "0.0.9")));
         yield return new Scene("import-ronbank-unknown", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")));
         yield return new Scene("import-ronbank-trusted", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), async w => { Model(w).Trust = true; await Settle(); });
+        yield return new Scene("enable-question", () => new ConfirmWindow(new ConfirmViewModel("启用前先看一下",
+            "“画质增强”、“自动瞄准修正”里的 version.dll、MyPlugin.dll 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。要装的在下面勾上；没有勾的不启用，一个文件都不装，下次启用时再问。\n\n“无人机”：dxgi.dll 这个文件名归 ReShade 用，装上会和它冲突。所以没有装进游戏，其他文件照常安装。没有它，mod 可能不能正常使用；需要的话请按作者的说明手动安装。", "启用", false)
+            { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。要把 dll 放进游戏的，不勾选就不会启用。",
+                Items = [new("“画质增强”：放到游戏程序旁边（Win64）", "version.dll"), new("“自动瞄准修正”：放到游戏程序旁边（Win64）", "MyPlugin.dll")] }));
+        yield return new Scene("enable-question-one", () => new ConfirmWindow(new ConfirmViewModel("启用前先看一下",
+            "“画质增强”里的 version.dll 要放在游戏程序旁边才有用，但压缩包里没有写明放在哪个文件夹。放过去以后，游戏每次启动都会运行里面的代码。和它在同一个文件夹里、没有别的位置可放的文件也一起放。放过去，整个 mod 才会装；取消的话，这个 mod 一个文件都不装，下次启用时再问。", "放到 Win64 并启用", false)
+            { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。要把 dll 放进游戏的，不勾选就不会启用。" }));
+        yield return new Scene("remove-settings", () => new ConfirmWindow(new ConfirmViewModel("移除 mod", "移除“安静开门”？\n文件会先从游戏目录移出，再从 mod 库里删除。删除后不能恢复，以后要用得重新导入。\n\n这些文件会一起删掉（你改过的，或者 mod 自己生成的）：\nQuietDoors\\Scripts\\config.lua\nQuietDoors\\state.txt", "移除", true)));
+        yield return new Scene("remove-added-files", () => new ConfirmWindow(new ConfirmViewModel("移除 mod", "“安静开门”在 mod 库的文件夹里有 2 个文件是压缩包里没有的，可能是你自己放的：\n\ncolours\\mine.txt\n说明.txt\n\n移除会把它们一起删除，不能恢复。想留着的话，先点“取消”，把它们复制到别的地方再移除。", "移除并删除", true)));
+        yield return new Scene("trust-dll", () => new ConfirmWindow(new ConfirmViewModel("信任这个来源吗？", "“NeoAI”会把 dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。它是从分组文件导入的，当时没有勾选信任。", "启用", false) { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。不勾选就不会启用它。" }));
+        yield return new Scene("import-dll", () => Import(Samples.WithDll()));
         yield return new Scene("import-ronbank-small-screen", () => new ImportWindow(SamplesRonbank.Import(known: false, "0.1.0", "0.1.1")), null, new Size(500, 427));
         yield return new Scene("import-ronbank-converter", () => Import(SamplesRonbank.Converter()));
         yield return new Scene("filelist-ronbank", () => new FileListWindow(SamplesRonbank.Import(known: true).CreateFileList()));
@@ -168,9 +188,34 @@ internal static class Gallery
         yield return new Scene("settings-restored", () => new SettingsWindow(new FakeManager()),
             async w => { ((SettingsViewModel)w.DataContext!).RestoreResult.Set(Tone.Success, "已完成：mod 已经从游戏里移除，游戏原文件已经放回。mod 库没有变化。现在用的是方案“原版”，切回原来的方案就能重新启用 mod。"); await Settle(); });
         yield return new Scene("settings-small-screen", () => new SettingsWindow(new FakeManager()), null, new Size(667, 427));
-        yield return new Scene("settings-copies", () => new SettingsWindow(new FakeManager()),
-            async w => { ((SettingsViewModel)w.DataContext!).ShareFiles = true; await Settle(); });
         yield return new Scene("settings-set-aside", () => new SettingsWindow(WithSetAside()), w => ShowSection(w, "SetAsideSection"));
+        yield return new Scene("settings-old-files", () => new SettingsWindow(WithSetAside(), logs: new SomeLogs()), w => ShowSection(w, "LogsSection"));
+        yield return new Scene("settings-old-files-delete", () => new SettingsWindow(WithSetAside(), logs: new SomeLogs()), async w =>
+        {
+            var m = (SettingsViewModel)w.DataContext!;
+            await m.PutBackCommand.ExecuteAsync(m.Superseded[0]);
+            await ShowSection(w, "SupersededResult");
+        });
+        yield return new Scene("settings-updates", () => new SettingsWindow(new FakeManager()), w => ShowSection(w, "UpdateSection"));
+        yield return new Scene("settings-ue4ss-older", () => Ue4ssSettings(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("3.0.1"))), w => ShowSection(w, "Ue4ssSection"));
+        yield return new Scene("settings-tools-checked", () => Ue4ssSettings(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("4.0.0"))), async w =>
+        {
+            ((FakeManager)w.Tag!).Latest = new("UE4SS", "4.1.0", "", "", "", 1, IsKnown: false);
+            await ((SettingsViewModel)w.DataContext!).CheckUe4ssCommand.ExecuteAsync(null);
+            await ShowSection(w, "Ue4ssSection");
+        });
+        yield return new Scene("settings-tools-download-failed", () => Ue4ssSettings(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("3.0.1"))), async w =>
+        {
+            ((FakeManager)w.Tag!).DownloadFailure = new RonMods.Contracts.ManagerException("现在连不上 GitHub。");
+            await ((SettingsViewModel)w.DataContext!).DownloadUe4ssCommand.ExecuteAsync(null);
+            await ShowSection(w, "Ue4ssSection");
+        });
+        yield return new Scene("confirm-delete-with-own-files", () => new ConfirmWindow(new ConfirmViewModel("删除旧文件",
+            "要删除 2026-12-20 21:40 的这批文件吗？\n3 个文件 · 1.3 GB\n\n这个文件夹里还有 2 个文件不是管理器移出来的，可能是你后来自己放的，会一起删除：\nfiles\\my notes.txt\nbackup\\old.pak\n\n删除后不能恢复，也不能再放回游戏。", "删除", destructive: true)));
+        yield return new Scene("confirm-untested-release", () => new ConfirmWindow(new ConfirmViewModel("下载还没试过的版本",
+            new RonMods.Contracts.ToolRelease("UE4SS", "4.1.0", "", "", "", 1, false).Question(), "下载", destructive: true)));
+        yield return new Scene("confirm-export-notes", () => new ConfirmWindow(new ConfirmViewModel("导出分组",
+            "把“周末联机”的 12 个 mod（共 3.4 GB）存成一个文件，只有本管理器能导入。\n发给别人之前，请先确认 mod 作者允许转发。", "选择保存位置…", destructive: false) { Option = "带上备注", OptionNote = "你给这些 mod 写的备注，拿到文件的人能看到。不勾的话，文件里没有备注。" }));
         yield return new Scene("settings-restore-section", () => new SettingsWindow(new FakeManager()), w => ShowSection(w, "RestoreSection"));
         yield return new Scene("settings-put-back-partly", () => new SettingsWindow(WithSetAside(stay: 1)), async w =>
         {
@@ -225,6 +270,9 @@ internal static class Gallery
             "停用全部 mod", "要停用当前配置方案里的全部 12 个 mod 吗？\n它们会留在 mod 库里，点“应用”后才会从游戏里移除。", "全部停用", false)));
         yield return new Scene("confirm-destructive", () => new ConfirmWindow(new ConfirmViewModel(
             "删除 mod", "要删除“Gunfighter Gameplay Improvement 6.2”吗？\n它会先从游戏里移除，再从 mod 库里删除，库里的文件无法恢复。原来的压缩包不受影响。", "删除", true)));
+        yield return new Scene("confirm-option", () => new ConfirmWindow(new ConfirmViewModel("信任这个来源吗？",
+            "“无线电”的“Radio”会把 dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。你还没有确认过信任它的来源。", "使用", false)
+            { Option = "我信任它的来源", OptionNote = "管理器没有核对过里面的代码。不勾选就保持原来的选择。" }));
         yield return new Scene("prompt-empty", () => new PromptWindow(new PromptViewModel(
             "新建配置方案", "配置方案的名称", "", "新建", Samples.ProfileNameRule)));
         yield return new Scene("prompt-invalid", () => new PromptWindow(new PromptViewModel(
@@ -263,14 +311,23 @@ internal static class Gallery
         await Settle();
     }
 
-    private static SettingsWindow Ue4ssSettings(RonMods.Contracts.Ue4ssStatus status, bool stored = false) =>
-        new(SamplesUe4ss.Manager(status, stored), _ => Task.FromResult(true));
+    private static SettingsWindow Ue4ssSettings(RonMods.Contracts.Ue4ssStatus status, bool stored = false)
+    {
+        var manager = SamplesUe4ss.Manager(status, stored);
+        return new(manager, _ => Task.FromResult(true)) { Tag = manager };
+    }
 
     private static FakeManager WithSetAside(int stay = 0)
     {
         var manager = new FakeManager { StayAside = stay };
-        manager.State = manager.State! with { SetAside = Samples.SetAside() };
+        manager.State = manager.State! with { SetAside = Samples.SetAside(), Superseded = Samples.Superseded() };
         return manager;
+    }
+
+    private sealed class SomeLogs : RonMods.Contracts.IProgramLogs
+    {
+        public (int Files, long Size) Old => (6, 11 << 20);
+        public int Clear() => 6;
     }
 
     private static async Task ShowSection(DialogWindow window, string name)

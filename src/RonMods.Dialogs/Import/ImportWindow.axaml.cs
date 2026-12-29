@@ -21,10 +21,11 @@ public sealed partial class ImportWindow : DialogWindow
     protected override Control? InitialFocus => _model switch
     {
         null => null,
-        { AsksForTrust: true } => TrustBox,
+        { IsLoader: true, AsksForTrust: true } => TrustBox,
         { IsLoader: true } => ImportButton,
         { IsNormal: false } => CancelButton,
-        { HasImportKinds: true } model => model.AddAsPatch ? PatchRadio : model.AddAsNew ? AddRadio : UpdateRadio,
+        // Nothing is picked for the player, and a frame around one of the answers would look as if it were.
+        { HasImportKinds: true } model => model.AddAsPatch ? PatchRadio : model.AddAsNew ? AddRadio : null,
         _ => NameBox,
     };
 

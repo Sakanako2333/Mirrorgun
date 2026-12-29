@@ -57,6 +57,71 @@ public sealed class LogTests : IDisposable
     }
 
     [Fact]
+    public async Task What_the_player_wrote_about_a_mod_is_in_no_line()
+    {
+        const string secret = "只给自己看";
+        var log = new ActivityLog(_folder);
+        var inner = new HookedManager();
+        var manager = LogProxy<IModManager>.Wrap(inner, log);
+        var shell = LogProxy<IShell>.Wrap(new FakeShell(), log);
+        var state = await manager.StartAsync(Ct);
+        foreach (var row in state.Mods) await manager.SetNotesAsync(row.Mod.Id, secret + " 1");
+        await manager.SetNotesAsync(state.Mods[0].Mod.Id, null);
+        await manager.SetNotesAsync(state.Mods[0].Mod.Id, secret + " 2");
+
+        var linked = manager.State!.Mods.First(m => m.Mod.Source.NexusModId is not null).Mod;
+        var lookup = await manager.LookupNexusAsync($"https://www.nexusmods.com/readyornot/mods/{linked.Source.NexusModId}", Ct);
+        // The text a record makes of itself has the notes in it.
+        Assert.Contains(secret, lookup.ToString());
+        await shell.ShowNexusModAsync(lookup, [linked]);
+        var pack = await manager.ReadPackAsync("/x.ronpack", Ct);
+        Assert.Contains(pack.Contents.Mods, m => m.Notes?.Contains(secret) == true);
+        await shell.ShowPackImportAsync(pack, "P", true, _ => null);
+        await manager.ImportPackAsync(pack, "P", true, false, null, Ct);
+        await shell.ShowModExportAsync(linked, manager.PlanModExport(linked.Id));
+        await manager.AddTagAsync([linked.Id], "标签照记");
+
+        for (var i = 0; i < 200 && !Text().Contains("AddTagAsync", StringComparison.Ordinal); i++) await Task.Delay(10, Ct);
+        var text = Text();
+        Assert.DoesNotContain(secret, text);
+        Assert.Contains($"SetNotesAsync(modId: “{state.Mods[0].Mod.Name}”，改了备注)", text);
+        Assert.Contains($"库里已有：“{linked.Name}”", text);
+        Assert.Contains("标签照记", text);
+    }
+
+    [Fact]
+    public void Clearing_spares_the_file_in_use_and_everything_that_is_no_log_of_the_program()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "game"));
+        string[] others = [Path.Combine(_folder, "game", "2026-01-01-UE4SS.log"), Path.Combine(_folder, "game", "2026-01-01.txt"), Path.Combine(_folder, "notes.txt")];
+        foreach (var other in others) File.WriteAllText(other, "not ours");
+        foreach (var name in new[] { "2020-01-01.txt", "2020-01-01-2.txt" }) File.WriteAllText(Path.Combine(_folder, name), "12345");
+        var log = new ActivityLog(_folder);
+        log.Write("before");
+        Assert.Equal((2, 10L), log.Old);
+
+        Assert.Equal(2, log.Clear());
+        log.Write("after");
+        Assert.Equal((0, 0L), log.Old);
+        Assert.All(others, o => Assert.True(File.Exists(o)));
+        Assert.Contains("before", File.ReadAllText(Assert.Single(Directory.GetFiles(_folder, "20*.txt"))));
+        Assert.Contains("after", Text());
+
+        var crash = Path.Combine(_folder, "above", CrashLog.FileName);
+        var withCrash = new ActivityLog(Path.Combine(_folder, "above", "logs")) { CrashFile = crash };
+        withCrash.Write("in use");
+        Assert.Equal((0, 0L), withCrash.Old);
+        CrashLog.Write(Path.GetDirectoryName(crash)!, "boom");
+        Assert.Equal((1, new FileInfo(crash).Length), withCrash.Old);
+        Assert.Equal(1, withCrash.Clear());
+        Assert.False(File.Exists(crash));
+        Assert.Single(Directory.GetFiles(withCrash.Folder));
+
+        Assert.Equal((0, 0L), new ActivityLog(Path.Combine(_folder, "nowhere")).Old);
+        Assert.Equal(0, new ActivityLog(Path.Combine(_folder, "nowhere")).Clear());
+    }
+
+    [Fact]
     public async Task Dialogs_are_written_but_not_the_clipboard()
     {
         var inner = new FakeShell { Clipboard = "secret text" };

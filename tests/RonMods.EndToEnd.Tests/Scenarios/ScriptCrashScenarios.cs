@@ -11,10 +11,10 @@ public abstract class ScriptCrashScenarios(ITestOutputHelper output)
     /// Kills the process while script folders with files of the player come, go, change their place or are updated.
     /// The moment is a random number of files moved, or a random time. RONMODS_E2E_CRASH_OFFSET tries other moments.
     /// </summary>
-    protected async Task KillRounds(int seed, bool saveSpace)
+    protected async Task KillRounds(int seed, bool shared)
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("RONMODS_E2E_CRASH_OFFSET"), out var offset)) seed += offset;
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"script-crash-{seed}");
+        await using var world = await World.CreateAsync(scenario: $"script-crash-{seed}");
         var random = new SplitMix64((ulong)seed);
         var layout = Ue4ssLayout.New;
         var version = 1;
@@ -54,6 +54,7 @@ public abstract class ScriptCrashScenarios(ITestOutputHelper output)
             }
             var before = world.Snapshot();
             await world.CloseAppAsync();
+            if (shared) SharedPaks.Make(world.Sandbox);
             string how;
             await using (var child = await ChildProcess.StartAsync(world.Sandbox, what is "restore" ? what : what is "remove" ? $"remove:{big.Id}" : "apply"))
             {
@@ -80,7 +81,8 @@ public abstract class ScriptCrashScenarios(ITestOutputHelper output)
             if (toBefore.Count > 0)
             {
                 result = "after";
-                world.Edits.Settle(what is "restore" ? ScriptPlan.Nothing : what is "remove" ? world.Edits.Installed with { Folders = new Dictionary<string, IReadOnlyDictionary<string, byte[]>>() } : ScriptPlan.Of(world.State, world.Baseline));
+                if (what == "update") world.Edits.SettleApplied(ScriptPlan.Of(world.State, world.Baseline));
+                else world.Edits.Settle(what is "restore" ? ScriptPlan.Nothing : what is "remove" ? world.Edits.Installed with { Folders = new Dictionary<string, IReadOnlyDictionary<string, byte[]>>() } : ScriptPlan.Of(world.State, world.Baseline));
                 IReadOnlyList<string> toAfter = what switch
                 {
                     "restore" => world.Snapshot().DifferencesFrom(world.Baseline),
@@ -143,24 +145,24 @@ public abstract class ScriptCrashScenarios(ITestOutputHelper output)
 // One class per seed: xunit runs classes in parallel.
 public sealed class ScriptCrashA(ITestOutputHelper output) : ScriptCrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 511，各留一份）")]
-    public Task Killed() => KillRounds(511, saveSpace: false);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 511）")]
+    public Task Killed() => KillRounds(511, shared: false);
 }
 
 public sealed class ScriptCrashB(ITestOutputHelper output) : ScriptCrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 622，省空间）")]
-    public Task Killed() => KillRounds(622, saveSpace: true);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 622，以前的版本留下的共用文件）")]
+    public Task Killed() => KillRounds(622, shared: true);
 }
 
 public sealed class ScriptCrashC(ITestOutputHelper output) : ScriptCrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 733，各留一份）")]
-    public Task Killed() => KillRounds(733, saveSpace: false);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 733）")]
+    public Task Killed() => KillRounds(733, shared: false);
 }
 
 public sealed class ScriptCrashD(ITestOutputHelper output) : ScriptCrashScenarios(output)
 {
-    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 844，省空间）")]
-    public Task Killed() => KillRounds(844, saveSpace: true);
+    [Fact(DisplayName = "坏了的话：断电或崩溃后，玩家改过的脚本文件丢了或变成两份（种子 844，以前的版本留下的共用文件）")]
+    public Task Killed() => KillRounds(844, shared: true);
 }

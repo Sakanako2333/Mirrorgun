@@ -17,12 +17,12 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
 
     internal EnvironmentInspector(HostSystem host) => _host = host;
 
-    public EnvironmentReport Inspect(GameInstall game, string libraryRoot, AppSettings settings, IReadOnlySet<InstallTarget> managed)
+    public EnvironmentReport Inspect(GameInstall game, AppSettings settings, IReadOnlySet<InstallTarget> managed)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(managed);
-        return new Inspection(_host, game, managed).Run(libraryRoot, settings);
+        return new Inspection(_host, game, managed).Run(settings);
     }
 
     private sealed class Inspection(HostSystem host, GameInstall game, IReadOnlySet<InstallTarget> managed)
@@ -55,7 +55,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
         private ReShadeFound _reShade;
         private IReadOnlySet<string> _foreignShaders = new HashSet<string>();
 
-        public EnvironmentReport Run(string? libraryRoot, AppSettings settings)
+        public EnvironmentReport Run(AppSettings settings)
         {
             var hasGame = Path.IsPathFullyQualified(game.RootPath ?? string.Empty) && Directory.Exists(game.RootPath);
             var hasLocal = Path.IsPathFullyQualified(game.LocalAppDataPath ?? string.Empty) && Directory.Exists(game.LocalAppDataPath);
@@ -79,7 +79,6 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             InspectModIoOutsideTheGame(hasLocal);
             ReportModIo();
             InspectVortex(hasGame, hasLocal);
-            ReportLibraryDrive(libraryRoot, settings);
             ReportGameUpdate(settings);
             ReportUnreadable();
 
@@ -278,7 +277,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             {
                 string[] folders =
                 [
-                    string.Empty, "ReadyOrNot", "ReadyOrNot/Content", GameFolders.Fmod, GameFolders.Movies, GameFolders.Binaries,
+                    string.Empty, "ReadyOrNot", "ReadyOrNot/Content", GameFolders.Fmod, GameFolders.Movies, GameConfigPaths.Root, "ReadyOrNot/Binaries", GameFolders.Binaries,
                     GameFolders.Binaries + "/Mods", GameFolders.Binaries + "/ue4ss", GameFolders.Binaries + "/ue4ss/Mods",
                 ];
                 foreach (var folder in folders) CollectVortexManifests(GamePath(folder));
@@ -309,19 +308,6 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             {
                 _unreadable.Add(folder);
             }
-        }
-
-        private void ReportLibraryDrive(string? libraryRoot, AppSettings settings)
-        {
-            // With separate copies every file is copied anyway, whichever drive the library is on.
-            if (settings.KeepSeparateCopies) return;
-            if (string.IsNullOrWhiteSpace(libraryRoot) || string.IsNullOrWhiteSpace(game.RootPath)) return;
-            if (Volumes.Same(libraryRoot, game.RootPath, host)) return;
-            Add(EnvironmentFindingKind.LibraryOnOtherDrive, IssueSeverity.Info,
-                Trf($"mod 库（存放 mod 文件的文件夹，现在是 {libraryRoot}）和游戏不在同一个盘。"
-                + $"设置里选了节省空间，但不同的盘之间没法共用同一份文件，所以启用 mod 时还是会完整复制一份到游戏所在的盘。"
-                + $"想节省空间的话，需要把 mod 库放到游戏所在的盘。"),
-                [libraryRoot, game.RootPath]);
         }
 
         private void ReportGameUpdate(AppSettings settings)

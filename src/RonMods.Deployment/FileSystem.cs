@@ -10,6 +10,13 @@ internal sealed record FileStat(long Size, long MtimeTicks, bool IsDirectory, bo
 /// <summary>Thrown by <see cref="IFileSystem.Rename"/> when the two paths are on different volumes.</summary>
 internal sealed class CrossVolumeException() : IOException("The paths are on different volumes.");
 
+/// <summary>Reading a file is refused. Message is Chinese and shown as is.</summary>
+internal sealed class UnreadableFileException(string path, Exception? inner = null) : IOException(Trf($"读不了 {path}，可能没有读取权限，也可能被杀毒软件拦住了"), inner)
+{
+    /// <summary>That another program holds the file is none: closing that program puts it right.</summary>
+    public static bool IsReason(Exception error) => error is UnauthorizedAccessException || (error is IOException && (error.HResult & 0xFFFF) is 225 or 226);
+}
+
 /// <summary>
 /// Every disk access of the engine goes through here, so tests can fail or "crash" at any call and simulate
 /// Windows-only errors (sharing violation, access denied, disk full) on other systems.
@@ -20,6 +27,8 @@ internal interface IFileSystem
     FileStat? Stat(string path);
     /// <summary>True when both paths are the same file on disk (hard links of each other).</summary>
     bool SameFile(string a, string b);
+    /// <summary>The same, but throws when one of them cannot be opened now: then nobody knows, and "no" would be a guess.</summary>
+    bool IsSameFile(string a, string b);
     /// <summary>Paths need not exist; the nearest existing parent is used.</summary>
     bool SameVolume(string a, string b);
     /// <summary>False when the drive or network share of this path is not connected now.</summary>
@@ -37,6 +46,12 @@ internal interface IFileSystem
     /// when that is ruled out.
     /// </summary>
     bool MayBeInUse(string path);
+    /// <summary>
+    /// False when reading it is not allowed or a virus scanner keeps it from being read. Not when another program holds it, which closing
+    /// that program ends.
+    /// </summary>
+    /// <param name="patient">Scanners refuse a new file for a moment; false = do not wait for that.</param>
+    bool CanRead(string path, bool patient);
 
     void CreateDirectory(string path);
     void RemoveDirectory(string path);
@@ -102,6 +117,12 @@ internal sealed class RealFileSystem : IFileSystem
         }
     }
 
+    public bool IsSameFile(string a, string b)
+    {
+        Native.Id Id(string path) => Retrying(() => Native.FileId(path)) ?? throw new IOException($"Cannot be identified: {path}");
+        return Id(a) == Id(b);
+    }
+
     public bool SameVolume(string a, string b)
     {
         if (OperatingSystem.IsWindows())
@@ -164,6 +185,21 @@ internal sealed class RealFileSystem : IFileSystem
         {
             // File.Exists would say "no" to a file or folder we have no access to as well.
             return null;
+        }
+    }
+
+    public bool CanRead(string path, bool patient)
+    {
+        void Open() { using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0); }
+        try
+        {
+            if (patient) Retrying(Open);
+            else Open();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return !UnreadableFileException.IsReason(e);
         }
     }
 

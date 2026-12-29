@@ -6,15 +6,16 @@ public sealed class LibraryScenarios
 {
     [Theory(DisplayName = "坏了的话：升级后 mod 库自动搬到程序旁边，装好的 mod 要重新应用，或原文件放不回去")]
     [InlineData(false), InlineData(true)]
-    public async Task The_library_moves_to_the_program_while_mods_are_installed(bool saveSpace)
+    public async Task The_library_moves_to_the_program_while_mods_are_installed(bool shared)
     {
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"move-library-{saveSpace}");
+        await using var world = await World.CreateAsync(scenario: $"move-library-{shared}");
         await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
         var mods = new[] { await world.ImportAsync("flashlight", InstallScenarios.AllOptions), await world.ImportAsync("gunsounds-a"), await world.ImportAsync("mixed") };
         await world.EnableAsync(mods);
         await world.ApplyAsync();
         var before = world.Snapshot();
         await world.CloseAppAsync();
+        if (shared) SharedPaks.Make(world.Sandbox);
 
         world.ProgramFolder = Path.Combine(world.Sandbox.Root, "Mirrorgun");
         Directory.CreateDirectory(world.ProgramFolder);
@@ -23,8 +24,10 @@ public sealed class LibraryScenarios
         Assert.True(TestRun.SamePath(Path.Combine(world.ProgramFolder, "Library"), world.State.LibraryRoot), world.State.LibraryRoot);
         Assert.Contains(world.State.Notices, n => n.Contains("已经搬到程序旁边"));
         Assert.Null(world.State.LibraryMove);
-        Assert.False(world.State.Preview.NeedsApply, world.DescribeSteps(world.State.Preview));
-        Assert.All(world.State.Mods, m => Assert.True(m.Applied));
+        // A pak that 1.2.0 shared with the library waits for its own copy, as it did before the move.
+        if (shared) Assert.All(world.State.Preview.Steps, s => Assert.Equal(DeployAction.Update, s.Action));
+        else Assert.All(world.State.Mods, m => Assert.True(m.Applied));
+        Assert.Equal(shared, world.State.Preview.NeedsApply);
         world.AssertUnchangedSince(before, "moving the library");
         Assert.False(Directory.Exists(world.Sandbox.LibraryRoot));
 

@@ -12,10 +12,18 @@ public sealed class DownloadTests : IDisposable
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     [Fact(DisplayName = "UE4SS 还能下载，内容没变")]
-    public async Task Ue4ss() => Assert.True(File.Exists(await new Ue4ssDownload().FetchAsync(_folder, null, Ct)));
+    public async Task Ue4ss()
+    {
+        var download = new Ue4ssDownload();
+        Assert.True(File.Exists(await download.FetchAsync(await download.FindAsync(Ct), _folder, null, Ct)));
+    }
 
     [Fact(DisplayName = "ronbank 还能下载，内容没变")]
-    public async Task Ronbank() => Assert.True(File.Exists(await new RonbankDownload().FetchAsync(_folder, null, Ct)));
+    public async Task Ronbank()
+    {
+        var download = new RonbankDownload();
+        Assert.True(File.Exists(await download.FetchAsync(await download.FindAsync(Ct), _folder, null, Ct)));
+    }
 
     [Fact(DisplayName = "ReShade 还能下载，内容没变")]
     public async Task ReShade() => Assert.True(File.Exists(await new ReShadeSetup().FetchAsync(_folder, null, Ct)));

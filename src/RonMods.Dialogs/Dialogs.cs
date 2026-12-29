@@ -33,8 +33,8 @@ public sealed class Dialogs : IDialogs
     public Task<bool> ShowApplyPreviewAsync(Window owner, DeploymentPreview preview) =>
         Show<bool>(owner, new ApplyPreviewWindow(new ApplyPreviewViewModel(preview)));
 
-    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null) =>
-        Show<object?>(owner, new SettingsWindow(manager, openPage, links));
+    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
+        Show<object?>(owner, new SettingsWindow(manager, openPage, links, logs));
 
     public Task ShowFullResetAsync(Window owner, IModManager manager) => Show<object?>(owner, new FullResetWindow(new FullResetViewModel(manager)));
 
@@ -43,6 +43,18 @@ public sealed class Dialogs : IDialogs
 
     public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive) =>
         Show<bool>(owner, new ConfirmWindow(new ConfirmViewModel(title, message, confirmText, destructive)));
+
+    public async Task<bool?> ConfirmWithOptionAsync(Window owner, string title, string message, string confirmText, bool destructive, string option, string note)
+    {
+        var model = new ConfirmViewModel(title, message, confirmText, destructive) { Option = option, OptionNote = note };
+        return await Show<bool>(owner, new ConfirmWindow(model)) ? model.IsOptionTicked : null;
+    }
+
+    public async Task<Answer?> AskAsync(Window owner, Question question)
+    {
+        var model = new ConfirmViewModel(question.Title, question.Message, question.ConfirmText, destructive: false) { Option = question.Option, OptionNote = question.OptionNote, Items = [.. question.Items.Select(i => new ConfirmChoice(i.Text, i.Note))] }.With(question.Choices.Select(c => (c.Text, c.Note)));
+        return await Show<bool>(owner, new ConfirmWindow(model)) ? new Answer(model.IsOptionTicked, model.Choices.ToList().FindIndex(c => c.IsPicked)) { Items = [.. model.Items.Index().Where(i => i.Item.IsPicked).Select(i => i.Index)] } : null;
+    }
 
     public Task<bool?> ChooseAsync(Window owner, string title, string message, string first, string second) =>
         Show<bool?>(owner, new ChooseWindow(new ChooseViewModel(title, message, first, second)));

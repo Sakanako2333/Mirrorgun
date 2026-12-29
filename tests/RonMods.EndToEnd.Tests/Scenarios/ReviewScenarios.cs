@@ -178,7 +178,7 @@ public sealed class ReviewScenarios(ITestOutputHelper output)
         foreach (var mod in mods) await mine.Manager.SetNotesAsync(mod.Id, "note");
         var group = await mine.Manager.CreateGroupAsync("P", [.. mods.Select(m => m.Id)]);
         var pack = Path.Combine(friends.Sandbox.Root, "P.ronpack");
-        await mine.Manager.ExportGroupAsync(group.Id, pack, null, World.Ct);
+        await mine.Manager.ExportGroupAsync(group.Id, pack, null, World.Ct, withNotes: true);
 
         var preview = await friends.Manager.ReadPackAsync(pack, World.Ct);
         await using var second = Composition.Compose(friends.Sandbox, new SandboxPaths(friends.Sandbox));

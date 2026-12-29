@@ -140,6 +140,7 @@ public sealed class SevenZipTests : IDisposable
         var error = await Run.Fails(() => _service.List(archive));
 
         Assert.Contains("密码", error.Message);
+        Assert.False(error.IsDamaged);
     }
 
     [Fact]

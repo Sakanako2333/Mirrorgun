@@ -49,6 +49,17 @@ internal static class Samples
 
     // ---------- archives ----------
 
+    /// <summary>A dll beside the game's exe, with its settings and a script.</summary>
+    public static PackageAnalysis WithDll(bool optional = false)
+    {
+        PlannedFile Beside(string name, long kilobytes) => new(GameFolders.Binaries + "/" + name, kilobytes * Kb, FileKind.GameDll, InstallTarget.Create(TargetRoot.Game, GameFolders.Binaries + "/" + name));
+        PlannedFile[] dll = [Beside("version.dll", 92), Beside("ImmersiveComms.ini", 7), Beside("ImmersiveComms_beep.wav", 21)];
+        var pak = Simple().Files[0];
+        return Analysis("Immersive Comms", "0.4", "Immersive Comms (BETA)-9165-0-4-1796505534.zip", optional ? [.. dll, pak] : dll,
+            optional ? [new VariantGroup("g1", "选择可选的部分", SelectionMode.AnyNumber, [new VariantOption("g1.o1", "Radio", [.. dll.Select(f => f.SourcePath)], false)])] : null,
+            issues: [Issue(IssueSeverity.Warning, IssueCode.ContainsCode, "这个 mod 会把 version.dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。请只使用你信任的来源。", dll[0].SourcePath)]);
+    }
+
     /// <summary>Nothing to decide: three paks, one bank and a readme.</summary>
     public static PackageAnalysis Simple() => Analysis("Gunfighter Sounds", "2.1", "Gunfighter Sounds-5076-2-1-1797480690.zip",
     [
@@ -114,6 +125,14 @@ internal static class Samples
     ];
 
     /// <summary>Mod 3467: one pak per gun, any number can be installed.</summary>
+    /// <summary>The first part of the collection lies beside a dll that cannot be installed.</summary>
+    public static PackageAnalysis BesideRefused()
+    {
+        var analysis = Collection();
+        var first = analysis.Variants.First(v => v.Mode == SelectionMode.AnyNumber).Options[0];
+        return analysis with { Files = [.. analysis.Files.Select(f => first.SourcePaths.Contains(f.SourcePath) ? f with { BesideRefused = "version.dll" } : f)] };
+    }
+
     public static PackageAnalysis Collection()
     {
         var files = Guns.Select((gun, i) => Pak($"Skins/pakchunk99-Mods_Skin_{gun.Replace(' ', '_')}_P.pak", 9.5 + i % 7 * 3.25)).ToList();
@@ -182,7 +201,7 @@ internal static class Samples
     ],
     issues:
     [
-        Issue(IssueSeverity.Blocking, IssueCode.NothingInstallable, "这个压缩包里的 UE4SS 脚本没有放在自己的文件夹里，不知道该装到哪里。"),
+        Issue(IssueSeverity.Warning, IssueCode.NothingInstallable, "这个压缩包里的 UE4SS 脚本没有放在自己的文件夹里，不知道该装到哪里。"),
     ]);
 
     /// <summary>40 versions, a collection and 3,000 loose voice files at once.</summary>
@@ -325,6 +344,12 @@ internal static class Samples
             ["ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", "ReadyOrNot/Content/Paks/~mods/Pack/a_P.pak", "ReadyOrNot/Content/Paks/~mods/Pack/b_P.pak"], 1310 * Mb, @"D:\Mirrorgun\Library\set-aside\b"),
     ];
 
+    public static IReadOnlyList<SetAsideEntry> Superseded() =>
+    [
+        new("c", new DateTimeOffset(2026, 12, 21, 19, 5, 0, TimeSpan.FromHours(8)), ["Game/ReadyOrNot/Content/FMOD/Desktop/SFX_Weapons.bank", "LocalAppData/Saved/SaveGames/Map_WorldGen_155543.sav"], 310 * Mb, @"D:\Mirrorgun\Library\originals\x\_superseded\c"),
+        new("a", new DateTimeOffset(2026, 12, 2, 20, 15, 0, TimeSpan.FromHours(8)), ["Game/ReadyOrNot/Content/Paks/~mods/0003-Pack/a_P.pak"], 48 * Mb, @"D:\Mirrorgun\Library\originals\x\_superseded\a"),
+    ];
+
     public static FullResetPlan ResetPlan() => new(37,
         ["ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", "ReadyOrNot/Content/Paks/~mods/some folder with a long name/", "ReadyOrNot/Binaries/Win64/dxgi.dll", "ReadyOrNot/Binaries/Win64/ue4ss/"],
         ["ReadyOrNot/Content/Paks/pakchunk0-WindowsNoEditor.pak", "ReadyOrNot/Content/FMOD/Desktop/SFX_Weapons.bank"],
@@ -334,7 +359,7 @@ internal static class Samples
 
     public static EnvironmentReport Environment() => new(
     [
-        new EnvironmentFinding(EnvironmentFindingKind.LibraryOnOtherDrive, IssueSeverity.Info, "mod 库和游戏不在同一个盘，应用时要复制文件，会多占空间，也会慢一些。", [@"C:\Mirrorgun\Library"]),
+        new EnvironmentFinding(EnvironmentFindingKind.LooseVoiceFolder, IssueSeverity.Info, "语音文件夹里有手动放的文件，本工具不会改动它们。", [@"D:\SteamLibrary\steamapps\common\Ready Or Not\ReadyOrNot\Content\VO_MOD\TOC"]),
         new EnvironmentFinding(EnvironmentFindingKind.ForeignPak, IssueSeverity.Warning, "游戏里有 2 个不是由本工具安装的 pak。它们会照常加载，可能和这里的 mod 冲突。本工具不会改动它们。",
         [
             @"D:\SteamLibrary\steamapps\common\Ready Or Not\ReadyOrNot\Content\Paks\pakchunk99-Mods_OldRecoil_P.pak",

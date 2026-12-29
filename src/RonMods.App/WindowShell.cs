@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
@@ -9,19 +10,24 @@ using RonMods.Ui;
 namespace RonMods.App;
 
 /// <summary><see cref="IShell"/> on top of a real window.</summary>
-internal sealed class WindowShell(Window owner, IModManager manager, IDialogs dialogs, IPageOpener pages, string? logFolder = null, INexusLinks? links = null) : IShell
+internal sealed class WindowShell(Window owner, IModManager manager, IDialogs dialogs, IPageOpener pages, ActivityLog? log = null, INexusLinks? links = null) : IShell
 {
     public Task<ImportDecision?> ShowImportAsync(IImportSession session) => dialogs.ShowImportAsync(owner, session);
     public Task<PackDecision?> ShowPackImportAsync(PackPreview pack, string groupName, bool enable, Func<string, string?> validateName) =>
         dialogs.ShowPackImportAsync(owner, pack, groupName, enable, validateName);
     public Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable) => dialogs.ShowNexusModAsync(owner, lookup, linkable);
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) => dialogs.ShowApplyPreviewAsync(owner, preview);
-    public Task ShowSettingsAsync() => dialogs.ShowSettingsAsync(owner, manager, OpenPageAsync, links);
+    public Task ShowSettingsAsync() => dialogs.ShowSettingsAsync(owner, manager, OpenPageAsync, links, log);
     public Task ShowFullResetAsync() => dialogs.ShowFullResetAsync(owner, manager);
     public Task ShowEnvironmentAsync(EnvironmentReport report) => dialogs.ShowEnvironmentAsync(owner, report);
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive) =>
         dialogs.ConfirmAsync(owner, title, message, confirmText, destructive);
+
+    public Task<Answer?> AskAsync(Question question) => dialogs.AskAsync(owner, question);
+
+    public Task<bool?> ConfirmWithOptionAsync(string title, string message, string confirmText, bool destructive, string option, string note) =>
+        dialogs.ConfirmWithOptionAsync(owner, title, message, confirmText, destructive, option, note);
 
     public Task<bool?> ChooseAsync(string title, string message, string first, string second) => dialogs.ChooseAsync(owner, title, message, first, second);
 
@@ -87,19 +93,35 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
 
     public async Task<bool> OpenLogFolderAsync()
     {
-        try { return logFolder is not null && Directory.Exists(logFolder) && await owner.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(logFolder)); }
+        try { return log is not null && Directory.Exists(log.Folder) && await owner.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(log.Folder)); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
     public Task<bool> OpenPageAsync(Uri page) => NexusPages.MayOpen(page) ? pages.OpenAsync(page) : Task.FromResult(false);
+
+    public Task<bool> OpenTextAsync(string file) => pages.OpenTextAsync(file);
 }
 
-/// <summary>The player's default browser.</summary>
+/// <summary>The player's default browser, and Notepad.</summary>
 internal sealed class BrowserPageOpener(TopLevel owner) : IPageOpener
 {
     public async Task<bool> OpenAsync(Uri page)
     {
         try { return await owner.Launcher.LaunchUriAsync(page); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+    }
+
+    public async Task<bool> OpenTextAsync(string file)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows()) return await owner.Launcher.LaunchFileInfoAsync(new FileInfo(file));
+            // By name, not by what is set up for .txt and .md: that may be a program that runs what is in the file.
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false };
+            info.ArgumentList.Add(file);
+            using var process = Process.Start(info);
+            return process is not null;
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 }

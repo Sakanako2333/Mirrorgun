@@ -72,7 +72,7 @@ public class Ue4ssTests
     {
         var model = new ImportViewModel(SamplesUe4ss.WrongPackage());
         Assert.True(model.IsNothingInstallable);
-        Assert.Contains("UE4SS_v4.0.0.zip", model.NothingInstallableText);
+        Assert.Contains(Ue4ssPaths.DownloadName, model.NothingInstallableText);
         Assert.Contains("不是要用的", model.NothingInstallableTitle);
         Assert.DoesNotContain("手动安装", model.NothingInstallableAdvice);
         Assert.Empty(model.Issues);
@@ -122,11 +122,49 @@ public class Ue4ssTests
     }
 
     [Fact]
+    public void The_import_window_names_the_settings_an_update_deletes()
+    {
+        var existing = new ModPackage(Guid.NewGuid(), "KillFeed", "KillFeed", "1", new ModSource(null, null, null, null, null), default, [], null);
+        var analysis = new PackageAnalysis("KillFeed", "2", existing.Source, [], [], [], []);
+        ImportViewModel Window(params string[] changed) => new(analysis, existing, changedSettings: () => changed);
+        Assert.DoesNotContain("删掉", Window().UpdateHint);
+        var hint = Window([.. Enumerable.Range(1, 9).Select(i => $"KillFeed/Scripts/config{i}.lua")]).UpdateHint;
+        Assert.Contains("作者新版的设置", hint);
+        Assert.Contains(@"KillFeed\Scripts\config8.lua 等 9 个文件", hint);
+        Assert.DoesNotContain("config9", hint);
+    }
+
+    [Fact]
+    public void Settings_that_will_be_deleted_are_not_among_what_is_kept()
+    {
+        var preview = SamplesUe4ss.Preview();
+        var notices = new ApplyPreviewViewModel(preview with { PlayerFiles = [.. preview.PlayerFiles, new(PlayerFileAction.Delete, "KillFeed (版本 V1)", "Scripts/config.lua")] }).Rows.OfType<NoticeRow>().Select(r => r.Notice).ToList();
+        var gone = Assert.Single(notices, n => n.Message.Contains("删掉"));
+        Assert.Equal(Tone.Warning, gone.Tone);
+        Assert.Equal([@"KillFeed (版本 V1)\Scripts\config.lua"], gone.PreviewPaths);
+        Assert.DoesNotContain(notices, n => n != gone && n.PreviewPaths.Any(p => p.Contains("V1")));
+    }
+
+    [Fact]
     public void Files_of_ue4ss_stand_under_its_name_even_when_the_step_has_none()
     {
         var steps = SamplesUe4ss.Preview().Steps.Take(2).Select((s, i) => i == 0 ? s with { ModName = null } : s with { ModName = null, ModId = null }).ToList();
         var group = Assert.Single(new ApplyPreviewViewModel(new(steps, [])).Rows.OfType<RonMods.Dialogs.Apply.GroupRow>());
         Assert.Equal("UE4SS", group.Name);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_import_says_that_the_mod_brings_settings(bool canUseBundled)
+    {
+        var model = new ImportViewModel(SamplesUe4ss.Mixed(SamplesUe4ss.Loader("4.0.0")), canUseBundledLoader: canUseBundled);
+        Assert.Contains(model.Issues, i => i.Message == SamplesUe4ss.SettingsSentence);
+        var analysis = SamplesUe4ss.Mixed(SamplesUe4ss.Loader("4.0.0"));
+        analysis = analysis with { Files = [.. analysis.Files.Select(f => f.SourcePath.EndsWith("UE4SS-settings.ini", StringComparison.Ordinal) ? f with { SettingsFor = Ue4ssLayout.New } : f)] };
+        var rows = new ImportViewModel(analysis, canUseBundledLoader: canUseBundled).CreateFileList().Rows;
+        Assert.Contains("用这份设置", Assert.Single(rows, r => r.Source.EndsWith("UE4SS-settings.ini", StringComparison.Ordinal)).Outcome);
+        Assert.Contains("UE4SS 本身的文件", Assert.Single(rows, r => r.Source.EndsWith("UE4SS.dll", StringComparison.Ordinal)).Outcome);
     }
 
     // ---- settings ----
@@ -137,10 +175,11 @@ public class Ue4ssTests
         return new()
         {
             { SamplesUe4ss.Status(), "还没有 UE4SS", "3 个启用的 mod 需要它", true },
-            { SamplesUe4ss.Status(needed: 0), "还没有 UE4SS", "UE4SS_v4.0.0.zip", false },
+            { SamplesUe4ss.Status(needed: 0), "还没有 UE4SS", Ue4ssPaths.DownloadName, false },
             { SamplesUe4ss.Status(loader: ours), "UE4SS 4.0.0，已就绪", "3 个启用的 mod", false },
             { SamplesUe4ss.Status(loader: SamplesUe4ss.Installed(null), needed: 0), "UE4SS 版本不明", "不会装进游戏", false },
             { SamplesUe4ss.Status(Ue4ssOwner.Managed, "4.0.0", Ue4ssProblem.Incomplete, ours), "UE4SS 4.0.0，已就绪", "一起装进游戏", false },
+            { SamplesUe4ss.Status(Ue4ssOwner.Managed, "4.0.0", loader: ours) with { LacksFiles = true }, "UE4SS 4.0.0，少了文件", "重新下载", true },
             { SamplesUe4ss.Status(Ue4ssOwner.Managed, "4.0.0"), "已经移除", "取出", true },
             { SamplesUe4ss.Status(Ue4ssOwner.ByHand, "3.0.1", loader: ours), "UE4SS 3.0.1，手动安装", "不会改动它", false },
             { SamplesUe4ss.Status(Ue4ssOwner.Vortex), "UE4SS 版本不明，由 Vortex 安装", "不会改动它", false },
@@ -210,7 +249,10 @@ public class Ue4ssTests
         // One that came with a mod can be exchanged for the official one.
         var bundled = new SettingsViewModel(SamplesUe4ss.Manager(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed(null))), new Host());
         Assert.True(bundled.CanDownloadUe4ss);
-        Assert.Equal("换成官方的 4.0.0", bundled.DownloadUe4ssText);
+        // New enough, but part of it is gone.
+        var broken = new SettingsViewModel(SamplesUe4ss.Manager(SamplesUe4ss.Status(loader: SamplesUe4ss.Installed("4.0.0")) with { LacksFiles = true }), new Host());
+        Assert.Equal((true, "重新下载 UE4SS"), (broken.CanDownloadUe4ss, broken.DownloadUe4ssText));
+        Assert.Equal("换成 GitHub 最新", bundled.DownloadUe4ssText);
         // A good one put in by hand is used as it is.
         Assert.False(new SettingsViewModel(SamplesUe4ss.Manager(SamplesUe4ss.Status(Ue4ssOwner.ByHand, "4.0.0")), new Host()).CanDownloadUe4ss);
     }

@@ -12,7 +12,7 @@ All code that opens a network connection is in these three files:
 | File | Address | When |
 |---|---|---|
 | `src/RonMods.Nexus/NexusApi.cs` | `https://api.nexusmods.com/v2/graphql` | Update check at start-up if a linked mod was not checked for a day, "check updates", looking up or linking a mod page |
-| `src/RonMods.Nexus/ReleaseDownload.cs` | The official UE4SS 4.0.0 release and ronbank 0.1.0, both on GitHub; the official ReShade 6.9.1 installer on reshade.me its standard shaders, `crosire/reshade-shaders` on GitHub, and the shader packages in `src/RonMods.Contracts/reshade-packages.json`, each in its author's repository on GitHub | Only when the player presses the download button |
+| `src/RonMods.Nexus/ReleaseDownload.cs` | The latest official releases of UE4SS and ronbank, both on GitHub; the official ReShade 6.9.1 installer on reshade.me its standard shaders, `crosire/reshade-shaders` on GitHub, and the shader packages in `src/RonMods.Contracts/reshade-packages.json`, each in its author's repository on GitHub | Only when the player presses the download button |
 | `src/RonMods.Updates/ProgramUpdates.cs` | Releases of this program on GitHub | Looks for a new version once a day, unless switched off, and when the player asks. Downloads one only when the player presses the button |
 
 - `NexusApi.cs` sends read-only GraphQL queries, without a key, login or cookies. `PageReader.cs` in the same folder builds the queries, and `PageStore.cs` caches the answers.

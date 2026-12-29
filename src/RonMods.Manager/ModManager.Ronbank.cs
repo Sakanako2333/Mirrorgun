@@ -73,23 +73,27 @@ public sealed partial class ModManager
         if (import.RonbankDll is not { } found || files.All(f => f.LibraryPath != found.Entry))
             throw new ManagerException(Trf($"这个压缩包里没有找到可以用的 ronbank，mod 库没有改动。请下载 {RonbankPaths.DownloadName}，不用解压，直接拖进来。"));
         var check = CheckOf(found.Sha256);
-        if (!check.IsKnown && !trusted)
-            throw new ManagerException(Trf($"没有核对过这个版本的 ronbank，它会在游戏里运行代码，所以没有收下，mod 库没有改动。确定要用，请单独导入它，并在导入窗口里勾选同意；也可以改用核对过的 {RonbankPaths.DownloadName}。"));
+        if (!check.IsKnown && !trusted && import.Release is null)
+            throw new ManagerException(Trf($"没有核对过这个版本的 ronbank，它会在游戏里运行代码，所以没有收下，mod 库没有改动。确定要用，请单独导入它，并在导入窗口里勾选同意；也可以改用 GitHub 上最新的 {RonbankPaths.DownloadName}。"));
         return Keep(op, import, files, staging =>
         {
             // The archive may have changed since the player saw what it is.
             if (RonbankHash(InStaging(staging, found.Entry)) != found.Sha256)
                 throw new ManagerException(Tr("这次解压出来的 dsound.dll 和刚才检查的不一样，所以没有收下，mod 库没有改动。请重新选择文件导入。"));
-            return store.SetBankLoader(staging, check.Version, source, files);
+            return store.SetBankLoader(staging, import.Release?.Version ?? check.Version, source, files);
         }, progress, ct);
     }
 
-    public Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Download(Tr("下载 ronbank"), RonbankPaths.DownloadName, ronbankDownload is null ? null : ronbankDownload.FetchAsync, session =>
+    public Task<ToolRelease> FindRonbankAsync(CancellationToken ct, bool online = false) =>
+        Find(Tr("查 ronbank 的最新版"), RonbankPaths.DownloadName, ronbankDownload is null ? null : stop => ronbankDownload.FindAsync(stop, online), ct);
+
+    public Task<ModPackage> DownloadRonbankAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        Download(Tr("下载 ronbank"), RonbankPaths.DownloadName, ronbankDownload is null ? null : (folder, report, stop) => ronbankDownload.FetchAsync(release, folder, report, stop), session =>
         {
             // The file was checked, so it is ronbank. Only taking it out of the zip can have failed.
             if (!session.Analysis.IsBankLoaderOnly)
                 throw new ManagerException(Tr("ronbank 已经下载，但解压出来的 dsound.dll 读不到，可能被杀毒软件拦下了，mod 库没有改动。请在杀毒软件里允许它，再下载一次。"));
+            session.Release = release;
         }, progress, ct);
 
     public Task RemoveRonbankAsync() => Enqueue(Tr("移除 ronbank"), op =>
@@ -110,7 +114,7 @@ public sealed partial class ModManager
     }
 
     private IEnumerable<DesiredFile> FilesOf(ModPackage? loader, string name, FileKind kind) => loader is null ? [] : loader.InstallFiles.Where(f => f.Kind == kind)
-        .Select(f => new DesiredFile(loader.Id, name, store.GetSourcePath(loader, f), f.Target!, kind, f.Size) { SeparateCopy = true });
+        .Select(f => new DesiredFile(loader.Id, name, store.GetSourcePath(loader, f), f.Target!, kind, f.Size));
 
     /// <summary>A copy that lost files or was changed cannot be used. It is reported as missing, so that the player is offered a new one.</summary>
     private ModPackage? Usable(ModPackage? loader, bool libraryThere) => loader is not null && (!libraryThere || IsUnchanged(loader)) ? loader : null;
@@ -130,6 +134,8 @@ public sealed partial class ModManager
                 + (ronbank.Game == RonbankFound.Managed ? Tr("在那之前点“应用”，游戏里的那份也会取出来。") : string.Empty));
         if (wanted?.TooLong.GetValueOrDefault(IModStore.BankLoaderId) is { } tooLong)
             notices.Add(Trf($"ronbank 放不进这个游戏文件夹，所以没有安装，有些 mod 的声音不会播放。{tooLong}"));
+        if (wanted?.Unreadable.GetValueOrDefault(IModStore.BankLoaderId) is { } unreadable)
+            notices.Add(Trf($"ronbank 有文件读不了，所以这次没有安装，有些 mod 的声音可能不会播放。{unreadable}"));
         if (GoneFromGame(wanted, preview, IModStore.BankLoaderId).Length > 0)
             notices.Add(Tr("游戏里 ronbank 的 dsound.dll 不见了，可能被杀毒软件隔离了，有些 mod 的声音现在不会播放。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
     }

@@ -29,6 +29,7 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         public IReadOnlyList<string> SourcePaths => [];
         public PackageAnalysis Analysis => analysis;
         public ModPackage? ExistingMod { get; set; } = existing;
+        public IReadOnlyList<VariantGroup> PatchVariants { get; init; } = [];
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -70,6 +71,64 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
     private static T Named<T>(Window window, string name) where T : Control =>
         window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
 
+    [Theory, InlineData("UpdateRadio", true), InlineData("AddRadio", false)]
+    public async Task Import_of_a_mod_that_is_there_waits_for_an_answer(string pick, bool updates)
+    {
+        var existing = Samples.Mod("Gunfighter Sounds", "2.0");
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.Simple(), existing)), async window =>
+        {
+            RadioButton[] answers = [Named<RadioButton>(window, "UpdateRadio"), Named<RadioButton>(window, "PatchRadio"), Named<RadioButton>(window, "AddRadio")];
+            var import = Named<Button>(window, "ImportButton");
+            Assert.All(answers, a => Assert.False(a.IsChecked));
+            Assert.False(import.IsEffectivelyEnabled);
+            Assert.Contains("请选择更新", Named<TextBlock>(window, "BlockReasonText").Text);
+            // Whoever presses Enter without reading gets nowhere, however often.
+            for (var i = 0; i < 3; i++) await Press(window, PhysicalKey.Enter);
+            Assert.True(window.IsVisible);
+            Assert.All(answers, a => Assert.False(a.IsChecked));
+
+            Named<RadioButton>(window, pick).IsChecked = true;
+            await Gallery.Settle();
+            Assert.True(import.IsEffectivelyEnabled);
+            await Press(window, PhysicalKey.Enter);
+        });
+        Assert.Equal(updates ? existing.Id : null, decision!.ReplaceModId);
+    }
+
+    /// <summary>The list on screen is exchanged with the answer. A list that goes away must not take the pick along.</summary>
+    [Fact]
+    public async Task Import_the_languages_change_with_the_answer_and_keep_the_pick()
+    {
+        var (analysis, asPatch) = ImportViewModelTests.Languages();
+        var decision = await Use(owner => _dialogs.ShowImportAsync(owner, new Session(analysis, Samples.Mod("Voices", "0.9")) { PatchVariants = asPatch }), async window =>
+        {
+            ListBox List() => window.GetVisualDescendants().OfType<ListBox>().First(l => l is not ChoiceListBox);
+            string? Shown() => (List().SelectedItem as VariantOptionViewModel)?.Id;
+            async Task Answer(string radio) { Named<RadioButton>(window, radio).IsChecked = true; await Gallery.Settle(); }
+
+            Assert.Equal((3, "zh"), (List().ItemCount, Shown()));
+            await Answer("PatchRadio");
+            Assert.Equal((4, "lang.auto"), (List().ItemCount, Shown()));
+            await Answer("UpdateRadio");
+            Assert.Equal((3, "zh"), (List().ItemCount, Shown()));
+            List().SelectedIndex = 1;
+            foreach (var radio in new[] { "PatchRadio", "AddRadio", "UpdateRadio", "PatchRadio" })
+            {
+                await Answer(radio);
+                Assert.Equal("ja", Shown());
+            }
+            List().SelectedIndex = 0;
+            await Answer("AddRadio");
+            Assert.Equal("ja", Shown());
+            await Answer("PatchRadio");
+            Assert.Equal("lang.auto", Shown());
+            Assert.True(Named<Button>(window, "ImportButton").IsEffectivelyEnabled);
+            await Press(window, PhysicalKey.Enter);
+        });
+        Assert.Equal(["lang.auto"], decision!.Choices.SelectedOptions["lang"]);
+        Assert.True(decision.Choices.AsPatch);
+    }
+
     [Fact]
     public async Task Import_enter_imports_and_escape_cancels()
     {
@@ -86,6 +145,8 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         var session = new Session(Samples.Simple(), Samples.Mod("Main file"));
         var decision = await Use(owner => _dialogs.ShowImportAsync(owner, session), async w =>
         {
+            Named<RadioButton>(w, "UpdateRadio").IsChecked = true;
+            await Gallery.Settle();
             session.ExistingMod = exact;
             await Press(w, PhysicalKey.Enter);
             await Press(w, PhysicalKey.Enter);
@@ -226,7 +287,7 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
 
     [Fact]
     public async Task Import_nothing_installable_closes_with_enter_as_cancelled() =>
-        Assert.Null(await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.OnlyUe4ss())), async w =>
+        Assert.Null(await Use(owner => _dialogs.ShowImportAsync(owner, new Session(Samples.OnlyUe4ss() with { Issues = [Samples.Issue(IssueSeverity.Blocking, IssueCode.NothingInstallable, "里面的 UE4SS 不完整。")] })), async w =>
         {
             Assert.False(Named<Button>(w, "ImportButton").IsEffectivelyVisible);
             await Press(w, PhysicalKey.Enter);
@@ -283,6 +344,31 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         var open = (Window owner) => _dialogs.ConfirmAsync(owner, "标题", "内容", "删除", destructive);
         Assert.Equal(expected, await Use(open, w => Press(w, PhysicalKey.Enter)));
         Assert.False(await Use(open, w => Press(w, PhysicalKey.Escape)));
+    }
+
+    [Fact]
+    public async Task The_box_of_a_question_starts_empty_and_a_cancelled_question_has_no_answer()
+    {
+        var open = (Window owner) => _dialogs.ConfirmWithOptionAsync(owner, "移除 mod", "内容", "移除", true, "同时删除改过的设置", "说明");
+        async Task Confirm(DialogWindow w) { Named<Button>(w, "ConfirmButton").Command!.Execute(null); await Gallery.Settle(); }
+        Assert.False(await Use(open, Confirm));
+        Assert.True(await Use(open, async w =>
+        {
+            var box = Named<CheckBox>(w, "OptionBox");
+            Assert.True(box.IsEffectivelyVisible);
+            Assert.False(box.IsChecked);
+            box.Focus(NavigationMethod.Tab);
+            await Press(w, PhysicalKey.Space);
+            await Confirm(w);
+        }));
+        Assert.Null(await Use(open, async w => { Named<CheckBox>(w, "OptionBox").IsChecked = true; await Press(w, PhysicalKey.Escape); }));
+        // Enter is the safe button here, box or not.
+        Assert.Null(await Use(open, async w => { Named<CheckBox>(w, "OptionBox").IsChecked = true; await Press(w, PhysicalKey.Enter); }));
+        Assert.False(await Use<bool>(owner => _dialogs.ConfirmAsync(owner, "标题", "内容", "删除", true), async w =>
+        {
+            Assert.False(Named<Control>(w, "OptionSection").IsVisible);
+            await Press(w, PhysicalKey.Escape);
+        }));
     }
 
     [Fact]
@@ -433,6 +519,29 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
             await Gallery.Settle();
             await Click(w, back);
             Assert.Equal("putback b", manager.Calls[^1]);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+
+    [Fact]
+    public async Task Enter_does_not_delete_old_files()
+    {
+        var manager = new FakeManager();
+        manager.State = manager.State! with { SetAside = Samples.SetAside() };
+        await Use(async owner => { await _dialogs.ShowSettingsAsync(owner, manager); return true; }, async w =>
+        {
+            var delete = w.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "删除…");
+            delete.BringIntoView();
+            await Gallery.Settle();
+            await Click(w, delete);
+            await Press(w.OwnedWindows.Single(), PhysicalKey.Enter);
+            Assert.Empty(w.OwnedWindows);
+            Assert.Empty(manager.Calls);
+
+            await Click(w, delete);
+            await Click(w.OwnedWindows.Single(), Named<Button>(w.OwnedWindows.Single(), "ConfirmButton"));
+            await Gallery.Settle();
+            Assert.Equal(["delete set aside b"], manager.Calls);
             await Press(w, PhysicalKey.Escape);
         });
     }

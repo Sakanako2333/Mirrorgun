@@ -155,6 +155,7 @@ public class GroupTests
         _shell.Confirm = false;
         await group.DissolveCommand.ExecuteAsync(null);
         Assert.Contains("mod 都会保留", Assert.Single(_shell.Confirms));
+        Assert.True(_shell.EnterCancels);
         Assert.Equal(3, model.Groups.Count);
 
         _shell.Confirm = true;
@@ -175,12 +176,12 @@ public class GroupTests
     });
 
     [Fact]
-    public Task Export_reminds_about_notes_and_permission_then_writes_to_the_picked_file() => Headless.Run(async () =>
+    public Task Export_asks_about_notes_reminds_of_permission_then_writes_to_the_picked_file() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();
         var group = Group(model, "周末联机");
         await group.ExportCommand.ExecuteAsync(null);
-        Assert.Contains("备注", _shell.Confirms[0]);
+        Assert.Equal("带上备注", Assert.Single(_shell.Options));
         Assert.Contains("作者允许", _shell.Confirms[0]);
         Assert.Equal("周末联机.ronpack", _shell.SuggestedPackName);
         Assert.DoesNotContain(manager.Calls, c => c.StartsWith("ExportGroup"));
@@ -189,6 +190,10 @@ public class GroupTests
         await group.ExportCommand.ExecuteAsync(null);
         Assert.Contains("ExportGroup /out/x.ronpack", manager.Calls);
         Assert.Contains("/out/x.ronpack", model.ResultText);
+        Assert.False(manager.WithNotes);
+        _shell.Ticked = true;
+        await group.ExportCommand.ExecuteAsync(null);
+        Assert.True(manager.WithNotes);
     });
 
     [Fact]
@@ -202,8 +207,12 @@ public class GroupTests
         Assert.Contains($"启用的 {model.State.Mods.Count(r => r.Enabled)} 个", _shell.Confirms[0]);
         Assert.Equal(MainViewModel.PackFileName(profile.Name), _shell.SuggestedPackName);
         Assert.Contains("ExportProfile /out/all.ronpack", manager.Calls);
+        Assert.Equal((false, "带上备注"), (manager.WithNotes, Assert.Single(_shell.Options)));
         Assert.Contains("坏掉的 mod", Assert.Single(_shell.Errors).Message);
         Assert.Contains("/out/all.ronpack", model.ResultText);
+        _shell.Ticked = true;
+        await model.ExportProfileCommand.ExecuteAsync(null);
+        Assert.True(manager.WithNotes);
     });
 
     [Fact]

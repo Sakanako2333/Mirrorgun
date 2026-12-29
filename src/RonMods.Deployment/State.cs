@@ -7,26 +7,42 @@ namespace RonMods.Deployment;
 /// <summary>One file in the game or save folder that we put there.</summary>
 /// <param name="MtimeTicks">Time of the installed file as read back after installing; with Size it tells whether the file is still ours.</param>
 /// <param name="SourceMtimeTicks">Time of the library file when it was installed; tells whether the library file was replaced since.</param>
-/// <param name="Sha256">Null for hard links, which are recognised by being the same file as the source.</param>
+/// <param name="Linked">
+/// Only read from records of 1.2.0 and earlier: a pak that is the library file itself, under a second name (hard link). It stays noted
+/// until the next apply puts a copy in its place.
+/// </param>
+/// <param name="Sha256">Null when nobody knows it, as for large shared paks of 1.2.0.</param>
 /// <param name="HasBackup">The file that was there before us is kept at the mirrored path below originals.</param>
-/// <param name="RequestedLink">A hard link was asked for. With Linked false it means linking failed here (exFAT), so it is not tried again on every apply.</param>
 /// <param name="Found">
 /// The file was in the game before us and only has the same content. It is never deleted: when it has to leave, it is
-/// set aside. False also for records written before this was noted.
+/// set aside. False also for records written before this was noted. Set as well for a changed setting of the game that an update of the
+/// game may have brought: whose it is cannot be told any more, so it is not deleted either.
 /// </param>
+/// <param name="FoundUnclear">
+/// <paramref name="Found"/> is only a guess to be safe: the file came back from where an older version had kept it without a note. Such a
+/// file goes with the mod when the player also wants the changed settings deleted.
+/// </param>
+/// <param name="Version">As in <see cref="DesiredFile.Version"/>. An older program does not write it back.</param>
 internal sealed record ManifestEntry(
     TargetRoot Root, string RelativePath, Guid ModId, string ModName, string SourcePath, FileKind Kind,
-    bool Linked, long Size, long MtimeTicks, long SourceMtimeTicks, string? Sha256, bool HasBackup, bool RequestedLink = false, bool Found = false);
+    bool Linked, long Size, long MtimeTicks, long SourceMtimeTicks, string? Sha256, bool HasBackup, bool Found = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool FoundUnclear = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Version = null)
+{
+    /// <summary>For <see cref="StoreIndexFile.Found"/>: null when nobody knows.</summary>
+    [JsonIgnore] public bool? FoundNote => FoundUnclear ? null : Found;
+}
 
 internal sealed record DirRef(TargetRoot Root, string RelativePath);
 
 internal sealed class Manifest
 {
     /// <summary>
-    /// 2 = has files of ronbank, which no program before 0.7.0 knows; 3 = of ReShade, its presets or shaders, unknown before 0.8.0.
+    /// 2 = has files of ronbank, which no program before 0.7.0 knows; 3 = of ReShade, its presets or shaders, unknown before 0.8.0;
+    /// 4 = dlls of mods beside the game's exe, 5 = settings of the game, both unknown before 1.3.0.
     /// Everything else is still written as 1, so that a player who does not use these can go back to an older program.
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 5;
     public int Version { get; set; } = 1;
     /// <summary>The transaction that wrote this file. Equal to the journal's id means that transaction is committed.</summary>
     public string? LastTxId { get; set; }
@@ -42,6 +58,12 @@ internal sealed class Manifest
     /// <summary>In the same way: the entries of ReShade, its presets and shaders.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ManifestEntry>? ReShade { get; set; }
+    /// <summary>In the same way: the entries of <see cref="FileKind.GameDll"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ManifestEntry>? GameDlls { get; set; }
+    /// <summary>In the same way: the entries of <see cref="FileKind.GameConfig"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ManifestEntry>? GameConfigs { get; set; }
     /// <summary>Folders in the game or save folder that did not exist before we created them.</summary>
     public List<DirRef> CreatedDirs { get; set; } = [];
     /// <summary>Saves we installed that the game has rewritten since. They are the game's now; remembered only so that this is said once.</summary>
@@ -54,14 +76,23 @@ internal sealed class Manifest
     /// </summary>
     public List<DirRef> FoundFiles { get; set; } = [];
     /// <summary>
-    /// Library files that were written to through a hard link in the game folder. Not installed anywhere until the
+    /// Library files that were written to through a file in the game folder that 1.2.0 or earlier shared with them. Not installed anywhere until the
     /// mod is imported again (the library file then has another size or time).
     /// </summary>
     public List<DamagedSource> DamagedSources { get; set; } = [];
+    /// <summary>Ids of the <see cref="ResetTask"/>s that were carried out, for as long as the library still lists them. Nothing is deleted twice.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SettledSettings { get; set; }
+
+    /// <summary>Mods whose files a run could not take away and left as they were, see <see cref="Contracts.KeptIn"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KeptIn? KeptIn { get; set; }
 
     /// <summary>The oldest format whose programs know this kind.</summary>
     private static int VersionOf(FileKind kind) => kind switch
     {
+        FileKind.GameConfig => 5,
+        FileKind.GameDll => 4,
         FileKind.ReShadeCore or FileKind.ReShadePreset or FileKind.ReShadeShader => 3,
         FileKind.BankLoader => 2,
         _ => 1,
@@ -73,7 +104,7 @@ internal sealed class Manifest
     {
         var copy = (Manifest)MemberwiseClone();
         List<ManifestEntry>? Of(int version) => Entries.Where(e => VersionOf(e.Kind) == version).ToList() is { Count: > 0 } some ? some : null;
-        (copy.Version, copy.Entries, copy.BankLoader, copy.ReShade) = (VersionFor(Entries), Of(1) ?? [], Of(2), Of(3));
+        (copy.Version, copy.Entries, copy.BankLoader, copy.ReShade, copy.GameDlls, copy.GameConfigs) = (VersionFor(Entries), Of(1) ?? [], Of(2), Of(3), Of(4), Of(5));
         return copy;
     }
 }
@@ -85,7 +116,8 @@ internal enum OpKind { MkDir, Move, Place, Swap, Write, RmDir }
 
 /// <summary>
 /// A step that can be undone by looking at the disk only.
-/// MkDir: To. Move: From -> To (To does not exist before). Place: library file From -> To by link or copy.
+/// MkDir: To. Move: From -> To (To does not exist before). Place: a copy of the library file From at To; in a journal of 1.2.0 or
+/// earlier it can be the library file itself under a second name (hard link).
 /// Swap: like Place, but To holds one of our files, which is replaced in one step and kept as To + ".ronmods-old".
 /// Write: a small text file To with the content Text. RmDir: removes the empty folder To.
 /// </summary>
@@ -94,7 +126,6 @@ internal sealed class JournalOp
     public OpKind Kind { get; set; }
     public string? From { get; set; }
     public string To { get; set; } = "";
-    public bool Link { get; set; }
     public long Size { get; set; }
     public long MtimeTicks { get; set; }
     /// <summary>The moved file is not ours; its progress marker is flushed to disk before the move.</summary>
@@ -126,6 +157,12 @@ internal sealed class Journal
     /// <summary>The higher one of the manifests before and after the run, see <see cref="Manifest.VersionFor"/>.</summary>
     public int Version { get; set; } = 1;
     public string TxId { get; set; } = "";
+    /// <summary>
+    /// There was a manifest when the run began. When it is missing afterwards, it was lost, and with it the answer to whether the run was
+    /// committed. False also in journals of 1.2.0 and earlier, which did not note it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HadRecords { get; set; }
     public List<JournalOp> Ops { get; set; } = [];
     /// <summary>Our own replaced or removed files, parked under a temporary name; deleted once committed.</summary>
     public List<string> Cleanup { get; set; } = [];
@@ -213,7 +250,9 @@ internal static class StateFiles
             var manifest = JsonSerializer.Deserialize(data, StateJson.Default.Manifest);
             if (manifest is null || manifest.Version < 1 || manifest.Entries is null || manifest.CreatedDirs is null) return (new Manifest(), LoadStatus.Damaged);
             if (manifest.Version > Manifest.CurrentVersion) return (new Manifest(), LoadStatus.Newer);
-            (manifest.Entries, manifest.BankLoader, manifest.ReShade) = ([.. manifest.Entries, .. manifest.BankLoader ?? [], .. manifest.ReShade ?? []], null, null);
+            (manifest.Entries, manifest.BankLoader, manifest.ReShade, manifest.GameDlls, manifest.GameConfigs) =
+                ([.. manifest.Entries, .. manifest.BankLoader ?? [], .. manifest.ReShade ?? [], .. manifest.GameDlls ?? [], .. manifest.GameConfigs ?? []], null, null, null, null);
+            if (manifest.KeptIn is { } kept && (kept.Run is null || kept.Mods is null || kept.Numbered is null)) manifest.KeptIn = null;
             manifest.HandedOver ??= [];
             manifest.LeftInPlace ??= [];
             manifest.FoundFiles ??= [];

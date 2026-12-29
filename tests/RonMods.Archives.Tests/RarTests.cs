@@ -127,6 +127,7 @@ public sealed class RarTests : IDisposable
         var error = await Run.Fails(() => _service.List(_box.File("secret.rar", bytes)));
 
         Assert.Contains("密码", error.Message);
+        Assert.False(error.IsDamaged);
     }
 
     [Theory]

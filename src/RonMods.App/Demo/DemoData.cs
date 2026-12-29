@@ -69,7 +69,7 @@ internal static class DemoData
         [
             Pak("pakchunk99-Mods_ForestHouse.pak", 3287),
             new ModFile("Forest_House_WorldGen_155543.sav", FileKind.WorldGenSave, Target(TargetRoot.LocalAppData, $"{GameFolders.SaveGames}/Forest_House_WorldGen_155543.sav"), 48 * Mb, true),
-            Doc(Tr("安装说明.txt")),
+            Doc("README_ZH_CN.txt"), Doc("README_EN.txt"), Doc("CHANGELOG.md"),
         ], Tr("第一次进图要等地图缓存生成，已经带了缓存文件。"), archive: "Forest House-1235-1-0-1-1797480690.zip");
         Add(Tr("Hotel Rooftop 酒店天台"), "Hotel_Rooftop", "0.9", 5870, false, false, [Pak("pakchunk99-Mods_HotelRooftop.pak", 1413)]);
         Add(Tr("真实枪声（Weapons.bank）"), "Real_Gunfire", "5.2", 811, true, true, [Bank("Weapons.bank", 912)]);
@@ -158,7 +158,7 @@ internal static class DemoData
     }
 
     /// <summary>Our copy of ronbank.</summary>
-    public static ModPackage BankLoader(string? version) => new(IModStore.BankLoaderId, "ronbank", "ronbank", version, new ModSource(RonbankPaths.DownloadName, null, null, null, null), Imported,
+    public static ModPackage BankLoader(string? version) => new(IModStore.BankLoaderId, "ronbank", "ronbank", version, new ModSource(RonbankPaths.KnownFileName, null, null, null, null), Imported,
     [
         new ModFile(RonbankPaths.DllName, FileKind.BankLoader, Target(TargetRoot.Game, RonbankPaths.Dll), 313_344, true),
         new ModFile(RonbankPaths.SettingsName, FileKind.BankLoader, Target(TargetRoot.Game, RonbankPaths.Settings), 1_100, true),

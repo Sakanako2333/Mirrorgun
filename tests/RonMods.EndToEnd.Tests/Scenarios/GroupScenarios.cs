@@ -78,6 +78,29 @@ public sealed partial class GroupScenarios
         mine.AssertNothingElseWasTouched();
     }
 
+    [Theory(DisplayName = "坏了的话：没勾“带上备注”，朋友也能看到我写的备注；勾了却没有")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Notes_reach_a_friend_only_when_they_were_added_on_purpose(bool withNotes)
+    {
+        await using var mine = await World.CreateAsync(scenario: "notes-mine");
+        await using var friends = await World.CreateAsync(scenario: "notes-friend");
+        var mod = await mine.ImportAsync("flashlight");
+        await mine.EnableAsync(mod);
+        await mine.Manager.SetNotesAsync(mod.Id, "只给自己看的备注");
+        var group = await mine.Manager.CreateGroupAsync("P", [mod.Id]);
+        var (ofGroup, ofProfile) = (Path.Combine(friends.Sandbox.Root, "group.ronpack"), Path.Combine(friends.Sandbox.Root, "profile.ronpack"));
+        await mine.Manager.ExportGroupAsync(group.Id, ofGroup, null, World.Ct, withNotes);
+        await mine.Manager.ExportProfileAsync(mine.State.ActiveProfile.Id, ofProfile, null, World.Ct, withNotes);
+
+        foreach (var pack in new[] { ofGroup, ofProfile })
+            Assert.Equal(withNotes ? "只给自己看的备注" : null, Assert.Single((await friends.Manager.ReadPackAsync(pack, World.Ct)).Contents.Mods).Notes);
+        await friends.Manager.ImportPackAsync(await friends.Manager.ReadPackAsync(ofGroup, World.Ct), "P", enable: false, trustCode: false, null, World.Ct);
+        Assert.Equal(withNotes ? "只给自己看的备注" : null, Assert.Single(friends.State.Mods).Mod.Notes);
+        // Exporting changes nothing of mine.
+        Assert.Equal("只给自己看的备注", mine.Row(mod).Mod.Notes);
+    }
+
     [Fact(DisplayName = "坏了的话：导出方案时带上了没启用的 mod，或朋友装出来的顺序和我的不一样")]
     public async Task An_exported_profile_is_what_was_switched_on_in_its_order()
     {
@@ -263,5 +286,28 @@ public sealed class NexusScenarios
         await world.Manager.LinkNexusAsync(mod.Id, null, World.Ct);
         Assert.Null(world.Manager.GetNexusPage(mod.Id));
         await world.RestoreAsync();
+    }
+
+    [Fact(DisplayName = "坏了的话：分组预览开着时文件被换成另一份，没看过的代码进了 mod 库")]
+    public async Task A_group_file_that_was_replaced_after_the_preview_is_not_imported()
+    {
+        await using var friends = await World.CreateAsync(scenario: "pack-replaced");
+        async Task<string> PackOf(string script)
+        {
+            await using var mine = await World.CreateAsync(scenario: "pack-replaced-" + script);
+            var mod = await PartScenarios.DropAsync(mine, PartScenarios.Archive("Radio", 78, "1-0", ("Mods/Radio/Scripts/main.lua", script)));
+            var group = await mine.Manager.CreateGroupAsync("G", [mod.Id]);
+            var file = Path.Combine(friends.Sandbox.Root, script + ".ronpack");
+            await mine.Manager.ExportGroupAsync(group.Id, file, null, World.Ct);
+            return file;
+        }
+        var (seen, evil) = (await PackOf("seen"), await PackOf("evil"));
+        var preview = await friends.Manager.ReadPackAsync(seen, World.Ct);
+        File.Copy(evil, seen, overwrite: true);
+        Assert.Contains("被改动过", (await Assert.ThrowsAsync<ManagerException>(() => friends.Manager.ImportPackAsync(preview, "G", enable: true, trustCode: true, null, World.Ct))).Message);
+        Assert.Empty(friends.State.Mods);
+        // Read again it is what is shown.
+        await friends.Manager.ImportPackAsync(await friends.Manager.ReadPackAsync(seen, World.Ct), "G", enable: false, trustCode: false, null, World.Ct);
+        Assert.Single(friends.State.Mods);
     }
 }

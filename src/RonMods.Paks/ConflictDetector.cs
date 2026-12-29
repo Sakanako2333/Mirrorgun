@@ -75,6 +75,8 @@ public sealed class ConflictDetector(IPakPriority priority) : IConflictDetector
             if (group[0].Kind != FileKind.Pak)
                 foreach (var mod in group.Select(f => f.ModId).Distinct()) contents[mod] = contents.GetValueOrDefault(mod) + 1;
             if (group.Count < 2) continue;
+            // Both mods work, whichever text is there.
+            if (group.TrueForAll(f => f.Kind == FileKind.GameDll || (f.Kind == FileKind.Ue4ssMod && ScriptFolder.Of(f.Kind, f.Target) is null)) && GameDllPaths.IsNote(target)) continue;
             var participants = new ConflictParticipant[group.Count];
             for (var i = 0; i < participants.Length; i++) participants[i] = new ConflictParticipant(group[i].ModId, group[i].ModName, group[i].SourcePath);
 

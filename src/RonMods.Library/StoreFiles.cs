@@ -16,19 +16,21 @@ internal sealed class SettingsFile
     [JsonPropertyName("activeProfileId")] public Guid? ActiveProfileId { get; set; }
     [JsonPropertyName("lastDeployedBuildId")] public string? LastDeployedBuildId { get; set; }
     [JsonPropertyName("enableAfterImport")] public bool EnableAfterImport { get; set; } = true;
-    /// <summary>Nullable so that a file written before this setting existed reads as the default, true.</summary>
-    [JsonPropertyName("keepSeparateCopies")] public bool? KeepSeparateCopies { get; set; }
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Language { get; set; }
     [JsonPropertyName("highestPriorityFirst"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool HighestPriorityFirst { get; set; }
     [JsonPropertyName("columnWidths"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, double>? ColumnWidths { get; set; }
     [JsonPropertyName("theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Theme { get; set; }
     [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
+    [JsonPropertyName("autoCheckMods")] public bool? AutoCheckMods { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
     [JsonPropertyName("ignoredVortexRecords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? IgnoredVortexRecords { get; set; }
+    [JsonPropertyName("dismissedNotices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string?>? DismissedNotices { get; set; }
     /// <summary>Id from the marker file of the library at <see cref="LibraryRoot"/> (or at the default place).</summary>
     [JsonPropertyName("libraryId")] public Guid? LibraryId { get; set; }
 
-    /// <summary>Fields written by a newer minor version; kept so that saving here does not drop them.</summary>
+    /// <summary>
+    /// Fields written by a newer minor version, and "keepSeparateCopies" of 1.2.0 and earlier; kept so that saving here does not drop them.
+    /// </summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
@@ -70,7 +72,29 @@ internal sealed class ModDto
     [JsonPropertyName("tags"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Tags { get; set; }
     /// <summary>List of <see cref="ChoiceDto"/>; left out when there is nothing to choose. Any value passes, as with the tags.</summary>
     [JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Choices { get; set; }
+    /// <summary>
+    /// <see cref="ModOption.Version"/> by the id of the option, new in 1.3.0. Not inside <see cref="Choices"/>: older versions keep unknown fields only here.
+    /// When such a version updates the mod, the ids are others, and this fits nothing any more.
+    /// </summary>
+    [JsonPropertyName("versions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Versions { get; set; }
+    /// <summary>Ids of the choices with <see cref="ModChoice.LooksExclusive"/>, new in 1.3.0. Beside <see cref="Choices"/> for the same reason as <see cref="Versions"/>.</summary>
+    [JsonPropertyName("looksExclusive"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LooksExclusive { get; set; }
+    /// <summary><see cref="ModPackage.Voices"/>, new in 1.3.0: <see cref="VoicesDto"/>. Any value passes. Older versions keep it as an unknown field.</summary>
+    [JsonPropertyName("voices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Voices { get; set; }
+    /// <summary><see cref="ModPackage.SettingsReset"/>, new in 1.3.0: <see cref="SettingsResetDto"/>. Any value passes.</summary>
+    [JsonPropertyName("settingsReset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? SettingsReset { get; set; }
     [JsonPropertyName("source")] public SourceDto? Source { get; set; }
+    /// <summary>
+    /// List of <see cref="StoredMod.Others"/>, new in 1.3.0; left out when there are none. Any value passes. Older versions keep it as an
+    /// unknown field.
+    /// </summary>
+    [JsonPropertyName("otherFiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? OtherFiles { get; set; }
+    /// <summary><see cref="ModSource.PatchOf"/>, new in 1.3.0. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>.</summary>
+    [JsonPropertyName("patchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOf { get; set; }
+    /// <summary>True for <see cref="ModPackage.IsSettled"/>, new in 1.3.0.</summary>
+    [JsonPropertyName("settled"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Settled { get; set; }
+    /// <summary>True for <see cref="ModSource.Untrusted"/>. Not inside <see cref="Source"/>: older versions keep unknown fields only here.</summary>
+    [JsonPropertyName("untrusted"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Untrusted { get; set; }
     // "parts" and "ue4ss" are there for people who open the file. They are worked out again on every save and never
     // read; as JsonElement any value typed in by hand passes without making the whole file unreadable.
     [JsonPropertyName("parts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Parts { get; set; }
@@ -92,6 +116,36 @@ internal sealed class Ue4ssDto
     [JsonPropertyName("playerFiles")] public required IReadOnlyList<string> PlayerFiles { get; init; }
     /// <summary>Relative to the app's data folder.</summary>
     [JsonPropertyName("playerFilesKeptIn")] public required IReadOnlyList<string> PlayerFilesKeptIn { get; init; }
+}
+
+internal sealed class SettingsResetDto
+{
+    /// <summary>That of the mod. An older version that updated it kept this as an unknown field, and then it is about another update.</summary>
+    [JsonPropertyName("importedAt")] public DateTimeOffset ImportedAt { get; set; }
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("folders")] public List<string?>? Folders { get; set; }
+}
+
+internal sealed class VoicesDto
+{
+    /// <summary>As in <see cref="SettingsResetDto"/>: after an update by an older version this is about files that are gone.</summary>
+    [JsonPropertyName("importedAt")] public DateTimeOffset ImportedAt { get; set; }
+    [JsonPropertyName("groups")] public List<VoiceGroupDto?>? Groups { get; set; }
+    /// <summary>
+    /// All of <see cref="ModDto.Choices"/> once more, when an option has voices without a character. An older version takes such an option for one
+    /// without its files and drops it when it saves.
+    /// </summary>
+    [JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Choices { get; set; }
+}
+
+internal sealed class VoiceGroupDto
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("from")] public string? From { get; set; }
+    /// <summary>Folder below VO_MOD; left out while there is none.</summary>
+    [JsonPropertyName("character"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Character { get; set; }
+    [JsonPropertyName("suggestions")] public List<string?>? Suggestions { get; set; }
+    [JsonPropertyName("files")] public List<string?>? Files { get; set; }
 }
 
 internal sealed class SourceDto
@@ -126,6 +180,25 @@ internal sealed class FileDto
     [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Loader { get; set; }
     /// <summary>For a preset, a shader or a file of ReShade in a mod: <see cref="ReShadeFileDto"/>. Any value passes, one that makes no sense counts as absent.</summary>
     [JsonPropertyName("reshade"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? ReShade { get; set; }
+    /// <summary>True for a file of <see cref="FileKind.GameDll"/>, new in 1.3.0; <see cref="Kind"/> then says injector, see <see cref="StoreFormat.ToDto(StoredMod)"/>.</summary>
+    [JsonPropertyName("gameDll"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? GameDll { get; set; }
+    /// <summary>True for a file of <see cref="FileKind.GameConfig"/>, new in 1.3.0; <see cref="Kind"/> then says config, which older versions never install.</summary>
+    [JsonPropertyName("gameConfig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? GameConfig { get; set; }
+    /// <summary>Name of a <see cref="RefusalReason"/>, new in 1.3.0, for <see cref="ModFile.Refused"/>. Older versions keep both as unknown fields and install the rest of the mod.</summary>
+    [JsonPropertyName("refused"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Refused { get; set; }
+    /// <summary>True: it lies in an optional part, so only the file itself stays out.</summary>
+    [JsonPropertyName("refusedPart"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? RefusedPart { get; set; }
+    /// <summary><see cref="ModFile.AskedPlace"/>, new in 1.3.0. While the file is not installed, <see cref="Kind"/> is what it is; <see cref="KindUnplaced"/> is there in any case.</summary>
+    [JsonPropertyName("askedPlace"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? AskedPlace { get; set; }
+    [JsonPropertyName("kindUnplaced"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? KindUnplaced { get; set; }
+    /// <summary>True for <see cref="ModFile.LooksOriginal"/>, new in 1.3.0. Only for a remark.</summary>
+    [JsonPropertyName("looksOriginal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LooksOriginal { get; set; }
+    /// <summary><see cref="ModFile.BesideRefused"/>. Only for a remark, so any text passes.</summary>
+    [JsonPropertyName("besideRefused"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? BesideRefused { get; set; }
+    /// <summary>"new" or "old" for <see cref="ModFile.SettingsFor"/>, new in 1.3.0. Older versions keep it as an unknown field and see a file of UE4SS that was left out.</summary>
+    [JsonPropertyName("ue4ssSettings"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Ue4ssSettings { get; set; }
+    /// <summary>Name of a <see cref="BundledScriptState"/>, new in 1.3.0. A value that makes no sense counts as absent.</summary>
+    [JsonPropertyName("bundledScript"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? BundledScript { get; set; }
     // Both or neither.
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Language { get; set; }
     [JsonPropertyName("languageGroup"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LanguageGroup { get; set; }
@@ -169,6 +242,7 @@ internal sealed class ProfileDto
     [JsonPropertyName("name")] public string? Name { get; set; }
     [JsonPropertyName("order")] public List<Guid>? Order { get; set; }
     [JsonPropertyName("enabled")] public List<Guid>? Enabled { get; set; }
+    [JsonPropertyName("keptInRun"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? KeptInRun { get; set; }
     /// <summary>Per mod the picked options by choice; left out when there are none. An older version drops it, and the answers from the import count again.</summary>
     [JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Choices { get; set; }
 }
@@ -185,6 +259,9 @@ internal sealed class ProfileDto
 [JsonSerializable(typeof(ReShadeFileDto))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(List<ChoiceDto>))]
+[JsonSerializable(typeof(VoicesDto))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(SettingsResetDto))]
 [JsonSerializable(typeof(Dictionary<Guid, Dictionary<string, List<string>>>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]
@@ -208,6 +285,12 @@ internal sealed record StoredMod(ModPackage Package, Guid Revision)
 {
     /// <summary>Fields of the entry this version does not know.</summary>
     public Dictionary<string, JsonElement>? Extra { get; init; }
+
+    /// <summary>
+    /// What else came into the folder with the import and is not worth an entry, such as the leavings of a Mac. Whatever is neither here nor
+    /// among the files was put there by the player.
+    /// </summary>
+    public IReadOnlyList<string> Others { get; init; } = [];
 
     /// <summary>The same for its files, by library path. Dropped together with the files when a mod is replaced.</summary>
     public IReadOnlyDictionary<string, Dictionary<string, JsonElement>>? FileExtra { get; init; }
@@ -282,8 +365,8 @@ internal static class StoreFormat
 
     /// <remarks>
     /// A version drops a file whose kind it does not know from the record for good. So a file of ronbank (new in 0.7.0) or for
-    /// ReShade (new in 0.8.0) in a mod is written as what older versions take it for, an injector, with a mark that they keep as
-    /// an unknown field. An injector is never installed, whatever its target. The copies in <see cref="LibraryFile.BankLoader"/>
+    /// ReShade (new in 0.8.0) or a dll beside the exe (new in 1.3.0) in a mod is written as what older versions take it for, an injector, with a mark that they keep as
+    /// an unknown field. An injector is never installed, whatever its target. In the same way a setting of the game (new in 1.3.0) is written as a config. The copies in <see cref="LibraryFile.BankLoader"/>
     /// and <see cref="LibraryFile.ReShade"/> need no such care: they never read them.
     /// </remarks>
     public static ModDto ToDto(StoredMod stored)
@@ -311,12 +394,18 @@ internal static class StoreFormat
                 NexusFileId = mod.Source.NexusFileId,
                 IsPatch = mod.Source.IsPatch,
             },
+            OtherFiles = stored.Others.Count == 0 ? null : JsonSerializer.SerializeToElement(stored.Others, StoreJsonContext.Readable.IReadOnlyListString),
+            PatchOf = mod.Source.PatchOf is { } original ? Element(original.ToString()) : null,
+            Untrusted = mod.Source.Untrusted ? True : null,
+            Settled = mod.IsSettled ? True : null,
             Files = mod.Files.Select(f => (FileDto?)new FileDto
             {
                 Path = f.LibraryPath,
-                Kind = (IsLeftOutRonbank(f) || IsMarked(f) ? FileKind.Injector : f.Kind).ToString(),
+                Kind = (IsLeftOutRonbank(f) || IsMarked(f) || f.Kind == FileKind.GameDll ? FileKind.Injector : f.Kind == FileKind.GameConfig ? FileKind.Config : f.Kind).ToString(),
                 Loader = IsLeftOutRonbank(f) ? Element(LoaderKind.Ronbank.Role) : null,
                 ReShade = IsMarked(f) ? JsonSerializer.SerializeToElement(new ReShadeFileDto { Kind = f.Kind.ToString(), Sha256 = f.Sha256 }, StoreJsonContext.Readable.ReShadeFileDto) : null,
+                GameDll = f.Kind == FileKind.GameDll ? True : null,
+                GameConfig = f.Kind == FileKind.GameConfig ? True : null,
                 TargetRoot = f.Target?.Root.ToString(),
                 Target = f.Target?.RelativePath,
                 Size = f.Size,
@@ -325,6 +414,14 @@ internal static class StoreFormat
                 Editable = f.Editable ? True : null,
                 Kept = f is { Kept: true, Selected: false } ? True : null,
                 Generated = f.Generated ? True : null,
+                BundledScript = f.BundledScript is { } script ? Element(script.ToString()) : null,
+                Refused = f.Refused is null ? null : Element(f.Refused.Reason.ToString()),
+                RefusedPart = f.Refused is { OnlyAPart: true } ? True : null,
+                AskedPlace = f.AskedPlace is null ? null : Element(f.AskedPlace.RelativePath),
+                KindUnplaced = f.AskedPlace is null ? null : Element(f.KindUnplaced.ToString()),
+                LooksOriginal = f.LooksOriginal ? True : null,
+                BesideRefused = f.BesideRefused is null ? null : Element(f.BesideRefused),
+                Ue4ssSettings = f.SettingsFor is { } layout ? Element(NameOf(layout)) : null,
                 Sha256 = f.Sha256 is null || IsMarked(f) ? null : Element(f.Sha256),
                 Language = f.Language is null ? null : Element(f.Language.Language),
                 LanguageGroup = f.Language is null ? null : Element(f.Language.Group),
@@ -332,10 +429,42 @@ internal static class StoreFormat
             }).ToList(),
             Parts = JsonSerializer.SerializeToElement(
                 mod.InstallFiles.Select(f => f.Part).Distinct().Order().Select(PartName).ToArray(), StoreJsonContext.Readable.IReadOnlyListString),
-            Choices = mod.Choices.Count == 0 ? null : JsonSerializer.SerializeToElement(mod.Choices.Select(ToDto).ToList(), StoreJsonContext.Readable.ListChoiceDto),
+            Choices = WriteChoices(mod.Choices),
+            Versions = WriteVersions(mod.Choices),
+            LooksExclusive = mod.Choices.Where(c => c.LooksExclusive).Select(c => c.Id).ToList() is { Count: > 0 } exclusive ? JsonSerializer.SerializeToElement(exclusive, StoreJsonContext.Readable.IReadOnlyListString) : null,
+            Voices = WriteVoices(mod),
+            SettingsReset = WriteSettingsReset(mod),
             Ue4ss = mod.Ue4ss is { } ue4ss ? JsonSerializer.SerializeToElement(ToDto(ue4ss), StoreJsonContext.Readable.Ue4ssDto) : null,
             Extra = stored.Extra,
         };
+    }
+
+    private static JsonElement? WriteChoices(IReadOnlyList<ModChoice> choices) =>
+        choices.Count == 0 ? null : JsonSerializer.SerializeToElement(choices.Select(ToDto).ToList(), StoreJsonContext.Readable.ListChoiceDto);
+
+    private static JsonElement? WriteVoices(ModPackage mod)
+    {
+        if (mod.Voices.Count == 0) return null;
+        var waiting = mod.Voices.Where(v => v.Folder is null).SelectMany(v => v.Files).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return JsonSerializer.SerializeToElement(new VoicesDto
+        {
+            ImportedAt = mod.ImportedAt,
+            Groups = [.. mod.Voices.Select(v => new VoiceGroupDto { Id = v.Id, From = v.SourceFolder, Character = v.Folder, Suggestions = [.. v.Suggestions], Files = [.. v.Files] })],
+            Choices = mod.Choices.Any(c => c.Options.Any(o => o.Files.Any(waiting.Contains))) ? WriteChoices(mod.Choices) : null,
+        }, StoreJsonContext.Readable.VoicesDto);
+    }
+
+    /// <summary>What can be used of whatever stands there. Without it the voices stay as they are, in the game or only in the library.</summary>
+    private static (IReadOnlyList<VoiceGroup> Groups, JsonElement? Choices) ReadVoices(ModDto mod, IReadOnlyList<ModFile> files)
+    {
+        if (mod.Voices is not { ValueKind: JsonValueKind.Object } json) return ([], null);
+        try
+        {
+            var read = json.Deserialize(StoreJsonContext.Readable.VoicesDto)!;
+            if (read.ImportedAt != mod.ImportedAt) return ([], null);
+            return (VoiceGroups.Usable((read.Groups ?? []).OfType<VoiceGroupDto>().Select(g => new VoiceGroup(g.Id ?? "", g.From ?? "", [.. (g.Files ?? []).OfType<string>()], [.. (g.Suggestions ?? []).OfType<string>()], g.Character)), files), read.Choices);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return ([], null); }
     }
 
     private static ChoiceDto ToDto(ModChoice choice) => new()
@@ -358,6 +487,36 @@ internal static class StoreFormat
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return []; }
     }
+
+    private static IReadOnlyList<ModChoice> ReadLooksExclusive(JsonElement? json, IReadOnlyList<ModChoice> choices)
+    {
+        var ids = ReadPaths(json);
+        return !choices.Any(c => c.Mode == SelectionMode.AnyNumber && ids.Contains(c.Id)) ? choices
+            : [.. choices.Select(c => c.Mode == SelectionMode.AnyNumber && ids.Contains(c.Id) ? c with { LooksExclusive = true } : c)];
+    }
+
+    /// <summary>A question about versions always has names; one without gets those it would have had on import.</summary>
+    private static IReadOnlyList<ModChoice> ReadVersions(JsonElement? json, IReadOnlyList<ModChoice> choices, IReadOnlyList<ModFile> files) => choices.Count == 0 ? choices
+        : ModVersions.Named(choices, files, o => json is { ValueKind: JsonValueKind.Object } names && names.TryGetProperty(o.Id, out var name) ? TextOf(name) : null);
+
+    private static JsonElement? WriteVersions(IReadOnlyList<ModChoice> choices) =>
+        choices.SelectMany(c => c.Options).Where(o => o.Version is not null).ToDictionary(o => o.Id, o => o.Version!) is { Count: > 0 } names
+            ? JsonSerializer.SerializeToElement(names, StoreJsonContext.Readable.DictionaryStringString) : null;
+
+    /// <summary>Settings of the player are deleted because of this, so whatever is not as we wrote it is dropped as a whole: then they stay.</summary>
+    private static SettingsReset? ReadSettingsReset(ModDto mod)
+    {
+        if (mod.SettingsReset is not { ValueKind: JsonValueKind.Object } json) return null;
+        try
+        {
+            var read = json.Deserialize(StoreJsonContext.Readable.SettingsResetDto)!;
+            return read.ImportedAt != mod.ImportedAt || string.IsNullOrEmpty(read.Id) || read.Folders is not { Count: > 0 } folders || folders.Any(string.IsNullOrEmpty) ? null : new SettingsReset(read.Id, [.. folders.OfType<string>()]);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
+    }
+
+    private static JsonElement? WriteSettingsReset(ModPackage mod) => mod.SettingsReset is not { } reset ? null
+        : JsonSerializer.SerializeToElement(new SettingsResetDto { ImportedAt = mod.ImportedAt, Id = reset.Id, Folders = [.. reset.Folders] }, StoreJsonContext.Readable.SettingsResetDto);
 
     public static JsonElement? WriteChoices(Profile profile) => profile.Choices.Count == 0 ? null
         : JsonSerializer.SerializeToElement(profile.Choices.ToDictionary(m => m.Key, m => m.Value.ToDictionary(c => c.Key, c => c.Value.Order(StringComparer.Ordinal).ToList())),
@@ -393,10 +552,12 @@ internal static class StoreFormat
         _ => "other",
     };
 
+    private static string NameOf(Ue4ssLayout layout) => layout == Ue4ssLayout.New ? "new" : "old";
+
     private static Ue4ssDto ToDto(Ue4ssInfo info) => new()
     {
         Folders = info.Folders,
-        MadeForLayout = info.MadeForLayout switch { Ue4ssLayout.New => "new", Ue4ssLayout.Old => "old", _ => "unknown" },
+        MadeForLayout = info.MadeForLayout is { } layout ? NameOf(layout) : "unknown",
         Version = info.BundledVersion,
         HasNativeDll = info.HasNativeDll,
         NeedsBpModLoader = info.NeedsBpModLoader,
@@ -416,6 +577,7 @@ internal static class StoreFormat
         var files = new List<ModFile>(dto.Files?.Count ?? 0);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var fileExtra = new Dictionary<string, Dictionary<string, JsonElement>>(StringComparer.OrdinalIgnoreCase);
+        var others = ReadPaths(dto.OtherFiles);
         foreach (var f in dto.Files ?? [])
         {
             if (TryReadFile(f, out var file) && seen.Add(file.LibraryPath))
@@ -423,7 +585,12 @@ internal static class StoreFormat
                 files.Add(file);
                 if (f!.Extra is { Count: > 0 } extra) fileExtra[file.LibraryPath] = extra;
             }
-            else droppedFiles++;
+            else
+            {
+                droppedFiles++;
+                // Of a kind that only a newer version knows. It still came with the archive.
+                if (SafePath.TryNormalize(f?.Path, out var path, out _)) others.Add(path);
+            }
         }
         var s = dto.Source;
         var package = new ModPackage(
@@ -431,13 +598,19 @@ internal static class StoreFormat
             string.IsNullOrWhiteSpace(dto.Name) ? dto.Folder! : dto.Name,
             dto.Folder!,
             dto.Version,
-            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch },
+            new ModSource(s?.OriginalFileName, s?.Sha256, s?.NexusModId, s?.NexusVersion, s?.NexusUploadedAt) { NexusFileId = s?.NexusFileId, IsPatch = s?.IsPatch, PatchOf = dto.PatchOf is { } patched && Guid.TryParse(TextOf(patched), out var original) ? original : null, Untrusted = dto.Untrusted is { ValueKind: JsonValueKind.True } },
             dto.ImportedAt,
             CopyMarks.Repair(files),
             dto.Notes) { Tags = ReadTags(dto.Tags) };
-        package = package with { Choices = ReadChoices(dto.Choices, package.Files) };
-        return new StoredMod(package, dto.Revision) { Extra = dto.Extra, FileExtra = fileExtra.Count > 0 ? fileExtra : null };
+        var (voices, withVoices) = ReadVoices(dto, package.Files);
+        package = package with { Files = VoiceGroups.Kept(package.Files, voices), Voices = voices };
+        package = package with { Choices = ReadVersions(dto.Versions, ReadLooksExclusive(dto.LooksExclusive, ReadChoices(withVoices ?? dto.Choices, package.Files)), package.Files), SettingsReset = ReadSettingsReset(dto), IsSettled = dto.Settled is { ValueKind: JsonValueKind.True } };
+        return new StoredMod(package, dto.Revision) { Extra = dto.Extra, FileExtra = fileExtra.Count > 0 ? fileExtra : null, Others = others };
     }
+
+    /// <summary>Only ever compared with, never opened: what is no path simply matches nothing.</summary>
+    private static List<string> ReadPaths(JsonElement? json) =>
+        json is { ValueKind: JsonValueKind.Array } list ? [.. list.EnumerateArray().Select(TextOf).OfType<string>()] : [];
 
     /// <summary>What can be used of whatever stands there; the rest is left out without a word.</summary>
     private static IReadOnlyList<string> ReadTags(JsonElement? json)
@@ -528,9 +701,21 @@ internal static class StoreFormat
             kind = marked;
             sha256 = mark.TryGetProperty("sha256", out var kept) ? kept : null;
         }
+        if (kind == FileKind.Injector && dto.GameDll is { ValueKind: JsonValueKind.True } && target is not null && GameDllPaths.Fits(target)) kind = FileKind.GameDll;
+        if (kind == FileKind.Config && dto.GameConfig is { ValueKind: JsonValueKind.True } && target is not null && GameConfigPaths.Fits(target)) kind = FileKind.GameConfig;
         file = new ModFile(path, kind, target, dto.Size, dto.Selected) { Generated = dto.Generated is { ValueKind: JsonValueKind.True }, Kept = !dto.Selected && target is not null && dto.Kept is { ValueKind: JsonValueKind.True } };
+        if (kind == FileKind.Ue4ssCore && dto.BundledScript is { ValueKind: JsonValueKind.String } script && TryParseName<BundledScriptState>(TextOf(script), out var state)) file = file with { BundledScript = state };
+        if (dto.AskedPlace is { ValueKind: JsonValueKind.String } asked && SafePath.TryNormalize(TextOf(asked), out var place, out _) && InstallTarget.Create(TargetRoot.Game, place) is var there && (GameDllPaths.Fits(there) || GameConfigPaths.Fits(there))
+            && (target is null || (kind is FileKind.GameDll or FileKind.GameConfig && target.Equals(there))) && dto.KindUnplaced is { ValueKind: JsonValueKind.String } unplaced && TryParseName<FileKind>(TextOf(unplaced), out var other))
+            file = file with { AskedPlace = there, KindUnplaced = other };
+        if ((!file.Selected || file.AskedPlace is not null) && dto.Refused is { ValueKind: JsonValueKind.String } refused && TryParseName<RefusalReason>(TextOf(refused), out var reason))
+            file = file with { Refused = new FileRefusal(reason, dto.RefusedPart is { ValueKind: JsonValueKind.True }) };
+        if (dto.LooksOriginal is { ValueKind: JsonValueKind.True }) file = file with { LooksOriginal = true };
+        if (dto.BesideRefused is { ValueKind: JsonValueKind.String } beside && TextOf(beside) is { Length: > 0 } dlls) file = file with { BesideRefused = dlls };
         if (IsHashed(file) && sha256 is { ValueKind: JsonValueKind.String } text && TextOf(text) is { Length: 64 } hash && hash.All(char.IsAsciiHexDigit))
             file = file with { Sha256 = hash.ToLowerInvariant() };
+        if (kind == FileKind.Ue4ssCore && target is null && !dto.Selected && dto.Ue4ssSettings is { ValueKind: JsonValueKind.String } settings && TextOf(settings) is "new" or "old")
+            file = file with { SettingsFor = TextOf(dto.Ue4ssSettings.Value) == "new" ? Ue4ssLayout.New : Ue4ssLayout.Old };
         if (dto.Language is { ValueKind: JsonValueKind.String } language && dto.LanguageGroup is { ValueKind: JsonValueKind.String } group)
             file = file with { Language = new FileLanguage(group.GetString()!, language.GetString()!) };
         return true;

@@ -19,7 +19,7 @@ public sealed class Ue4ssTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     private EnvironmentReport Inspect() => new EnvironmentInspector(new FakeHost())
-        .Inspect(new GameInstall(_root, _temp.Folder("Local"), null, null), Path.Combine(_temp.Root, "Library"), new AppSettings(), _managed);
+        .Inspect(new GameInstall(_root, _temp.Folder("Local"), null, null), new AppSettings(), _managed);
 
     private Ue4ssState State() => Inspect().Ue4ss;
 

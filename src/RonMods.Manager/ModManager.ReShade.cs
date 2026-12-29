@@ -67,7 +67,7 @@ public sealed partial class ModManager
     }
 
     /// <summary>Only when there is nothing else to install; a mod that brings it along needs no word about it.</summary>
-    private static PackageAnalysis Explain32Bit(PackageAnalysis analysis) => analysis.Issues.All(i => i.Severity != IssueSeverity.Blocking) ? analysis : analysis with
+    private static PackageAnalysis Explain32Bit(PackageAnalysis analysis) => analysis.Issues.All(i => i.Code != IssueCode.NothingInstallable) ? analysis : analysis with
     {
         Issues = [new AnalysisIssue(IssueSeverity.Blocking, IssueCode.ContainsInjector,
             Trf($"这是 32 位的 ReShade，《严阵以待》是 64 位的游戏，用不了它。请下载 {ReShadePaths.DownloadName}，不用运行，直接拖进来。"), []), .. analysis.Issues],
@@ -227,6 +227,8 @@ public sealed partial class ModManager
                 + (reShade.Game == ReShadeFound.Managed ? Tr("在那之前点“应用”，游戏里的那份也会取出来。") : string.Empty));
         if (wanted?.TooLong.GetValueOrDefault(IModStore.ReShadeId) is { } tooLong)
             notices.Add(Trf($"ReShade 放不进这个游戏文件夹，所以没有安装，画面预设不会生效。{tooLong}"));
+        if (wanted?.Unreadable.GetValueOrDefault(IModStore.ReShadeId) is { } unreadable)
+            notices.Add(Trf($"ReShade 有文件读不了，所以这次没有安装，画面预设可能不会生效。{unreadable}"));
         if (GoneFromGame(wanted, preview, IModStore.ReShadeId).Length > 0)
             notices.Add(Tr("游戏里 ReShade 的 dxgi.dll 不见了，可能被杀毒软件隔离了，画面预设现在不会生效。点“应用”会重新放回去；如果又不见了，请在杀毒软件里允许它。"));
     }

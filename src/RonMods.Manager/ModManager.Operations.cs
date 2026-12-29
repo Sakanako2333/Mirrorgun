@@ -24,6 +24,7 @@ public sealed partial class ModManager
         _ = KeepLogs();
         // Recovery comes before the first Preview/Inspect, so nothing reads a half-finished game folder.
         await Recover(op, ct).ConfigureAwait(false);
+        TickKeptLater(op);
         _started = true;
         _startError = null;
         await MoveLibraryByItself(op, ct).ConfigureAwait(false);
@@ -38,6 +39,7 @@ public sealed partial class ModManager
         else LookAgain(op, _game.RootPath);
         EnsureEngine(op.Notices);
         await Recover(op, ct).ConfigureAwait(false);
+        TickKeptLater(op);
         return Finish(op, ct);
     });
 
@@ -71,6 +73,7 @@ public sealed partial class ModManager
         if (modIds.Any(id => !known.Contains(id))) throw new ManagerException(Tr("选中的 mod 里有已经被删除的，什么都没有改动。请在刷新后的列表里重新选择。"));
         var profile = Normalize(store.ActiveProfile, mods);
         var set = profile.Enabled.ToHashSet();
+        if (enabled) RequireAgreed(modIds);
         if (enabled) set.UnionWith(modIds); else set.ExceptWith(modIds);
         op.Mutated = true;
         store.SaveProfile(profile with { Enabled = set });
@@ -137,7 +140,7 @@ public sealed partial class ModManager
     public Task ApplyAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) => Apply(seen, progress, ct);
 
     private Task Apply(ManagerState? seen, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Enqueue(Tr("应用 mod"), ct, op => ApplyCore(op, Tr("应用 mod"), seen, progress, ct));
+        Enqueue(Tr("应用 mod"), ct, op => ApplyCore(op, Tr("应用 mod"), seen, new LeftOutNews(), progress, ct));
 
     public Task ApplyAndLaunchAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => ApplyAndLaunch(null, progress, ct);
 
@@ -147,8 +150,22 @@ public sealed partial class ModManager
     {
         // Before applying: that may take UE4SS out of the game, and its log with it.
         await Task.WhenAny(KeepLogs(), Task.Delay(KeepWait, ct)).ConfigureAwait(false);
-        var applied = await ApplyCore(op, Tr("启动游戏"), seen, progress, ct).ConfigureAwait(false);
+        var news = new LeftOutNews();
+        var applied = await ApplyCore(op, Tr("启动游戏"), seen, news, progress, ct).ConfigureAwait(false);
         if (ct.IsCancellationRequested) throw applied ? new LaunchCancelledException() : new OperationCanceledException(ct);
+        if (news.Mods.Count + news.Tools.Count + news.Kept.Count > 0) throw new ModsLeftOutException(news.Mods, news.Tools) { Kept = news.Kept };
+        Launch();
+    });
+
+    public Task LaunchAsync(CancellationToken ct) => Enqueue<bool>(Tr("启动游戏"), ct, op =>
+    {
+        RequireNotRunning(Tr("启动游戏"));
+        Launch();
+        return Task.FromResult(true);
+    }, publish: false);
+
+    private void Launch()
+    {
         try
         {
             locator.Launch();
@@ -157,49 +174,114 @@ public sealed partial class ModManager
         {
             throw new ManagerException(Trf($"mod 已经应用好，但没能通过 Steam 启动游戏：{ex.Message}。可以自己从 Steam 启动。"), ex);
         }
-    });
+    }
 
+    /// <param name="left">Gets what to tell the player about mods and tools that could not be installed.</param>
     /// <returns>True when something was changed in the game.</returns>
-    private async Task<bool> ApplyCore(Op op, string action, ManagerState? seen, IProgress<OperationProgress>? progress, CancellationToken ct)
+    private async Task<bool> ApplyCore(Op op, string action, ManagerState? seen, LeftOutNews left, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        _staying = [];
+        try { return await ApplyAround(op, action, seen, left, progress, ct).ConfigureAwait(false); }
+        finally
+        {
+            _staying = [];
+            if (_engine is { } used) used.LeaveAlone = LeaveAlone.Nothing;
+        }
+    }
+
+    private async Task<bool> ApplyAround(Op op, string action, ManagerState? seen, LeftOutNews left, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         // Its files would look missing, and every mod with them.
         RequireLibrary();
         var engine = await RequireEngine(op, ct).ConfigureAwait(false);
         RequireNotRunning(action);
         _game = locator.FromFolder(_game!.RootPath) ?? _game;
-        // Before anything is worked out, so that a plan made from older records is never carried out.
-        var records = engine.RecordsVersion;
-        var wanted = Want(engine);
-        var files = engine.Preview(wanted.Files);
-        var preview = WithNextPreset(files, engine, wanted);
-        var newPresets = preview.Steps.Any(s => s.Action == DeployAction.Add && ReShadePaths.FitsMod(FileKind.ReShadePreset, s.Target));
-        if (seen is not null && WhatIsNew(seen, wanted, preview) is { } news)
+        var leftOut = new HashSet<Guid>();
+        IReadOnlyDictionary<Guid, ModBlock>? shownBlocks = null;
+        while (true)
         {
-            op.Mutated = true;
-            throw new PlanChangedException(Trf($"{news}这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
-        }
-        // Another preset alone is no work for the engine's run.
-        if (files.NeedsApply)
-        {
-            ct.ThrowIfCancellationRequested();
-            op.Mutated = true;
-            try
+            // Before anything is worked out, so that a plan made from older records is never carried out.
+            var records = engine.RecordsVersion;
+            _held = null;
+            engine.LeaveAlone = new(_staying, store.ActiveProfile.Id.ToString());
+            var wanted = Want(engine, leftOut);
+            // A plan made without having read it would leave out what depends on it, or take it out of the game.
+            if (_held is { } held) throw new ManagerException(Trf($"文件 {held} 正被别的程序占用，现在读不了，所以这次什么都没有改动。请关掉占用它的程序，再点“应用”。"));
+            shownBlocks ??= wanted.Blocks;
+            var settings = engine.Settings = SettingsNow(wanted, _staying.Count == 0 ? leftOut : leftOut.Union(_staying).ToHashSet());
+            var files = engine.Preview(wanted.Files);
+            var preview = WithNextPreset(files, engine, wanted);
+            // Launching without any change stays possible, for those who play with the mods of Vortex.
+            if (preview.NeedsApply) RequireNoVortex(op, engine, action);
+            var newPresets = preview.Steps.Any(s => s.Action == DeployAction.Add && ReShadePaths.FitsMod(FileKind.ReShadePreset, s.Target));
+            // Once a mod had to be left out the plan is another one than was shown; the player hears about it afterwards.
+            if (seen is not null && leftOut.Count + _staying.Count == 0 && WhatIsNew(seen, wanted, preview) is { } news)
             {
-                var result = await engine.ApplyAsync(wanted.Files, records, progress, ct).ConfigureAwait(false);
-                op.Notices.AddRange(result.Warnings);
+                op.Mutated = true;
+                throw new PlanChangedException(Trf($"{news}这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
             }
-            catch (RecordsChangedException)
+            // Without the ones left out another mod can move up. When that replaces a file that is not ours, the player has to see it first.
+            if (seen is not null && leftOut.Count + _staying.Count > 0 && LeaveOutUnseen(seen, preview, leftOut, left)) continue;
+            IReadOnlyList<string> tools = [];
+            // Another preset alone is no work for the engine's run.
+            // Which mods stay is noted with the records, also when there is nothing else to do.
+            if (files.NeedsApply || _staying.Count > 0)
             {
-                throw new PlanChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，所以这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
+                ct.ThrowIfCancellationRequested();
+                op.Mutated = true;
+                try
+                {
+                    var result = await engine.ApplyAsync(wanted.Files, records, progress, ct).ConfigureAwait(false);
+                    op.Notices.AddRange(result.Warnings);
+                    tools = result.ToolsLeftOut;
+                    ForgetResets(op, settings.Resets);
+                    op.Kept.AddRange(_staying);
+                    if (_staying.Count > 0) TickKeptAfterRun(op, engine);
+                }
+                catch (RecordsChangedException)
+                {
+                    throw new PlanChangedException(Tr("另一个管理器窗口刚刚改动了游戏里的 mod，所以这次什么都没有改动。请看一下现在的列表，确认后再试一次。"));
+                }
+                catch (DeploymentException ex) when (ex.Taken is { } stuck && HoldBack(stuck, leftOut, left))
+                {
+                    continue;
+                }
+                // Planned anew instead of only without its files: another mod may get a dll or a script folder now.
+                catch (DeploymentException ex) when (ex.Taken is { } taken && LeaveOut(taken, wanted, leftOut, left))
+                {
+                    continue;
+                }
             }
+            // Kept out because of one that stays: the player has not seen that yet.
+            foreach (var mod in store.Mods.Where(m => !leftOut.Contains(m.Id) && !shownBlocks.ContainsKey(m.Id) && wanted.Blocks.GetValueOrDefault(m.Id) is { Reason: not BlockReason.NothingToInstall }))
+                left.Add(mod.Id, Trf($"“{mod.Name}”这次没有装：{wanted.Blocks[mod.Id].Message}"));
+            op.Notices.AddRange([.. left.Kept, .. left.Mods, .. left.Tools]);
+            left.Tools.AddRange(tools);
+            AddMissingTools(left.Tools, wanted, leftOut);
+            var chosen = ChoosePreset(op, engine, wanted, newPresets);
+            var applied = files.NeedsApply || _staying.Count > 0 || (chosen && preview.NextPreset is not null);
+            // Starting an updated game with the same mods says nothing about them: the reminder stays until something was applied.
+            if (store.Settings.LastDeployedBuildId != _game.BuildId && (applied || store.Settings.LastDeployedBuildId is null))
+            {
+                op.Mutated = true;
+                RememberDeployedBuild(op);
+            }
+            return applied;
         }
-        var chosen = ChoosePreset(op, engine, wanted, newPresets);
-        if (store.Settings.LastDeployedBuildId != _game.BuildId)
+    }
+
+    /// <returns>False when there is nothing the player has not seen.</returns>
+    private bool LeaveOutUnseen(ManagerState seen, DeploymentPreview preview, HashSet<Guid> leftOut, LeftOutNews left)
+    {
+        var shown = seen.Preview.Steps.Where(s => s.BacksUpOriginal).Select(s => s.Target).ToHashSet();
+        var unseen = preview.Steps.Where(s => s.BacksUpOriginal && !shown.Contains(s.Target)).ToLookup(s => s.ModId);
+        var mods = EnabledInOrder().Where(m => unseen.Contains(m.Id) && !leftOut.Contains(m.Id)).ToArray();
+        foreach (var mod in mods)
         {
-            op.Mutated = true;
-            RememberDeployedBuild(op);
+            leftOut.Add(mod.Id);
+            left.Add(mod.Id, Trf($"“{mod.Name}”这次没有装：它要替换游戏里原有的 {Some([.. unseen[mod.Id].Select(s => Path.GetFileName(s.Target.RelativePath))])}，这一点之前没有给你看过。想装它，先停用上面没装上的 mod，再点“应用”，看过之后再决定。"));
         }
-        return files.NeedsApply || (chosen && preview.NextPreset is not null);
+        return mods.Length > 0;
     }
 
     private void RememberDeployedBuild(Op op)
@@ -226,7 +308,8 @@ public sealed partial class ModManager
         if (!SamePath(seen.Game?.RootPath, _game!.RootPath)) return Tr("游戏文件夹已经换了。");
 
         var knownBlocks = seen.Mods.Where(r => r is { Enabled: true, Blocked: not null } && r.Blocked.Reason != BlockReason.NothingToInstall).Select(r => r.Mod.Id).ToHashSet();
-        var blocked = store.Mods.Where(m => wanted.Blocks.ContainsKey(m.Id) && !knownBlocks.Contains(m.Id)).Select(m => $"“{m.Name}”").ToArray();
+        // That a mod has nothing to install was so from the start.
+        var blocked = store.Mods.Where(m => wanted.Blocks.GetValueOrDefault(m.Id) is { Reason: not BlockReason.NothingToInstall } && !knownBlocks.Contains(m.Id)).Select(m => $"“{m.Name}”").ToArray();
         if (blocked.Length > 0) return Trf($"{string.Join(Tr("、"), blocked)}现在装不进游戏，和刚才显示的不一样。");
 
         var knownSkips = seen.Preview.Skipped.Select(s => s.Target).ToHashSet();
@@ -253,16 +336,17 @@ public sealed partial class ModManager
     {
         var engine = await RequireEngine(op, ct).ConfigureAwait(false);
         RequireNotRunning(Tr("还原游戏"));
+        RequireNoVortex(op, engine, Tr("还原游戏"));
         ct.ThrowIfCancellationRequested();
         var lost = LostBackups(engine, null);
         // Without ours, folders the player put beside our script mods stay but do nothing.
         var ourLayouts = Enum.GetValues<Ue4ssLayout>().Where(l => engine.ManagedTargets.Contains(Ue4ssChoice.Dll(l))).ToArray();
         op.Mutated = true;
-        op.Notices.AddRange((await engine.RestoreAllAsync(progress, ct).ConfigureAwait(false)).Warnings);
+        op.Notices.AddRange((await TakeAllOut(op, engine, progress, ct).ConfigureAwait(false)).Warnings);
         // Counted afterwards, against the profile that was installed: what is still there now was really left behind.
         var unrecorded = Unrecorded(engine);
         var idle = ourLayouts.SelectMany(ScriptFolders).ToArray();
-        if (idle.Length > 0)
+        if (idle.Length > 0 && !op.Kept.Contains(IModStore.LoaderId))
             op.Notices.Add(Trf($"这些脚本 mod 不是管理器安装的，仍然留在游戏里：{string.Join(Tr("、"), idle)}。UE4SS 已经取出，所以它们现在不会运行。"));
         var unsure = new List<string>();
         if (HasUnrecorded(engine, store.Loader, [.. Enum.GetValues<Ue4ssLayout>().Select(Ue4ssChoice.Dll)])) unsure.Add(LoaderName);
@@ -270,8 +354,9 @@ public sealed partial class ModManager
         if (HasUnrecorded(engine, store.ReShade, InstallTarget.Create(TargetRoot.Game, ReShadePaths.Dll))) unsure.Add(ReShadeName);
         foreach (var name in unsure)
             op.Notices.Add(Trf($"{name} 还在游戏里。没有它的安装记录，分不清是管理器装的还是你自己放的，所以没有取出来。想把它也移出去，可以用“还原成原版”。"));
-        ForgetDeployedBuild(op);
+        if (op.Kept.Count == 0) ForgetDeployedBuild(op);
         SwitchToVanilla(op);
+        Tick(op, op.Kept);
         AddLostBackups(op, lost);
         if (unrecorded > 0)
             op.Notices.Add(Trf($"游戏里还有 {unrecorded} 个 mod 文件没有安装记录，所以没有取出来。想把它们也清掉，可以用“还原成原版”。"));

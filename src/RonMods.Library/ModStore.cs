@@ -172,14 +172,15 @@ public sealed partial class ModStore : IModStore, IDisposable
                 ActiveProfileId = settingsFile.ActiveProfileId,
                 LastDeployedBuildId = settingsFile.LastDeployedBuildId,
                 EnableAfterImport = settingsFile.EnableAfterImport,
-                KeepSeparateCopies = settingsFile.KeepSeparateCopies ?? true,
                 Language = settingsFile.Language,
                 Theme = settingsFile.Theme,
                 HighestPriorityFirst = settingsFile.HighestPriorityFirst,
                 ColumnWidths = settingsFile.ColumnWidths,
                 AutoUpdate = settingsFile.AutoUpdate ?? true,
+                AutoCheckMods = settingsFile.AutoCheckMods ?? true,
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
                 IgnoredVortexRecords = settingsFile.IgnoredVortexRecords,
+                DismissedNotices = settingsFile.DismissedNotices?.OfType<string>().ToArray(),
             };
             if (settings.LibraryRoot is not null && !Path.IsPathFullyQualified(settings.LibraryRoot))
             {
@@ -444,13 +445,17 @@ public sealed partial class ModStore : IModStore, IDisposable
     private void RecoverInterruptedReplace(List<StoredMod> mods, List<string> warnings, ref bool dirty)
     {
         if (!Directory.Exists(ReplacedRoot) || SafeFolders.IsLink(ReplacedRoot)) return;
-        foreach (var parked in Directory.GetDirectories(ReplacedRoot))
+        // Those with a record first: beside them a folder without one is not what is left of a mod.
+        foreach (var (parked, old) in Directory.GetDirectories(ReplacedRoot).Where(f => !SafeFolders.IsLink(f)).Select(f => (Folder: f, Old: ReadMeta(f))).OrderBy(f => f.Old is null).ToList())
         {
-            var folderName = Path.GetFileName(parked);
-            if (!FolderNames.IsValid(folderName) || SafeFolders.IsLink(parked)) continue;
+            // Its record has the name of the mod's folder: this one is called differently when something of the player was in the way.
+            var folderName = old?.Package.FolderName ?? Path.GetFileName(parked);
+            if (!FolderNames.IsValid(folderName) || !IsParkedName(Path.GetFileName(parked), folderName)) continue;
             var index = mods.FindIndex(m => m.Package.FolderName.Equals(folderName, StringComparison.OrdinalIgnoreCase));
             var display = index >= 0 ? mods[index].Package.Name : folderName;
             var live = ModFolder(folderName);
+            // Somebody put it there. Only where the files of a mod are missing it may be all that is left of them, with a damaged record.
+            if (old is null ? index < 0 || Directory.Exists(live) || !HasFilesOf(parked, mods[index]) : index >= 0 && old.Package.Id != mods[index].Package.Id) continue;
 
             if (!Directory.Exists(live))
             {
@@ -611,7 +616,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         {
             if (dto is null || dto.Id == Guid.Empty || profiles.Any(p => p.Id == dto.Id)) { dirty = true; continue; }
             var name = string.IsNullOrWhiteSpace(dto.Name) ? Trf($"方案 {profiles.Count + 1}") : dto.Name.Trim();
-            var read = new Profile(dto.Id, name, dto.Order ?? [], (dto.Enabled ?? []).ToHashSet()) { Choices = StoreFormat.ReadChoices(dto.Choices) };
+            var read = new Profile(dto.Id, name, dto.Order ?? [], (dto.Enabled ?? []).ToHashSet()) { Choices = StoreFormat.ReadChoices(dto.Choices), KeptInRun = dto.KeptInRun };
             var fixedUp = Normalize(read, modIds, out var changed, out var unknown);
             stale += unknown;
             dirty |= changed || name != dto.Name;
@@ -766,7 +771,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         var file = new ProfilesFile
         {
             Format = StoreFormat.Current,
-            Profiles = profiles.Select(p => (ProfileDto?)new ProfileDto { Id = p.Id, Name = p.Name, Order = [.. p.Order], Enabled = [.. p.Order.Where(p.Enabled.Contains)], Choices = StoreFormat.WriteChoices(p) }).ToList(),
+            Profiles = profiles.Select(p => (ProfileDto?)new ProfileDto { Id = p.Id, Name = p.Name, Order = [.. p.Order], Enabled = [.. p.Order.Where(p.Enabled.Contains)], Choices = StoreFormat.WriteChoices(p), KeptInRun = p.KeptInRun }).ToList(),
         };
         WriteData(ProfilesName, JsonSerializer.SerializeToUtf8Bytes(file, StoreJsonContext.Readable.ProfilesFile));
     }
@@ -781,14 +786,15 @@ public sealed partial class ModStore : IModStore, IDisposable
             ActiveProfileId = settings.ActiveProfileId,
             LastDeployedBuildId = settings.LastDeployedBuildId,
             EnableAfterImport = settings.EnableAfterImport,
-            KeepSeparateCopies = settings.KeepSeparateCopies,
             Language = settings.Language,
             Theme = settings.Theme,
             HighestPriorityFirst = settings.HighestPriorityFirst,
             ColumnWidths = settings.ColumnWidths is { } widths ? new Dictionary<string, double>(widths) : null,
             AutoUpdate = settings.AutoUpdate,
+            AutoCheckMods = settings.AutoCheckMods,
             LibraryStaysAt = settings.LibraryStaysAt,
             IgnoredVortexRecords = settings.IgnoredVortexRecords,
+            DismissedNotices = settings.DismissedNotices is { Count: > 0 } dismissed ? [.. dismissed] : null,
             LibraryId = _libraryId,
             Extra = _settingsExtra,
         };

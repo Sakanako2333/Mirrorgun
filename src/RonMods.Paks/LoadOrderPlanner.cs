@@ -11,13 +11,6 @@ namespace RonMods.Paks;
 /// </summary>
 public sealed class LoadOrderPlanner : ILoadOrderPlanner
 {
-    /// <summary>
-    /// Longest relative target accepted. Windows programs that do not opt in to long paths, the game included,
-    /// fail on a full path of 260 characters or more. The game folder is not known here, so 100 characters are
-    /// kept for it ("C:\Program Files (x86)\Steam\steamapps\common\Ready Or Not\" is 60).
-    /// </summary>
-    internal const int MaxRelativePathLength = 159;
-
     public LoadOrderPlanner(IPakPriority priority)
     {
         ArgumentNullException.ThrowIfNull(priority);
@@ -27,19 +20,25 @@ public sealed class LoadOrderPlanner : ILoadOrderPlanner
     public LoadOrderPlan Plan(IReadOnlyList<ModPackage> enabledInOrder, Func<ModPackage, ModFile, string> sourcePath) =>
         Plan(enabledInOrder, sourcePath, Ue4ssLayout.New);
 
-    public LoadOrderPlan Plan(IReadOnlyList<ModPackage> enabledInOrder, Func<ModPackage, ModFile, string> sourcePath, Ue4ssLayout layout)
+    public LoadOrderPlan Plan(IReadOnlyList<ModPackage> enabledInOrder, Func<ModPackage, ModFile, string> sourcePath, Ue4ssLayout layout) =>
+        Plan(enabledInOrder, sourcePath, layout, SlotPins.None);
+
+    public LoadOrderPlan Plan(IReadOnlyList<ModPackage> enabledInOrder, Func<ModPackage, ModFile, string> sourcePath, Ue4ssLayout layout, SlotPins pins)
     {
+        ArgumentNullException.ThrowIfNull(pins);
         ArgumentNullException.ThrowIfNull(enabledInOrder);
         ArgumentNullException.ThrowIfNull(sourcePath);
 
         var all = new List<DesiredFile>();
         var refused = new List<RefusedMod>();
-        // The last mod in load order with a file in a script folder gets the whole folder.
-        var folderOwners = new Dictionary<InstallTarget, Guid>();
-        var slot = ManagedPakLayout.FirstSlot - 1;
+        // Counts up; a mod that keeps a number out of this order does not change it.
+        var last = ManagedPakLayout.FirstSlot - 1;
+        var frozen = pins.Slots.Where(p => pins.Frozen.Contains(p.Key)).Select(p => p.Value).ToHashSet();
         foreach (var mod in enabledInOrder)
         {
             var hasSlot = false;
+            var slot = 0;
+            var versions = mod.Choices.Count == 0 ? null : ModVersions.InUse(mod);
             var own = new List<DesiredFile>();
             string? problem = null;
             foreach (var file in mod.InstallFiles)
@@ -52,7 +51,15 @@ public sealed class LoadOrderPlanner : ILoadOrderPlanner
                     if (!hasSlot)
                     {
                         hasSlot = true;
-                        if (++slot > ManagedPakLayout.LastSlot) throw new InvalidOperationException(PlannerMessages.TooManyMods(ManagedPakLayout.LastSlot)).ForPlayer();
+                        if (pins.Slots.TryGetValue(mod.Id, out var pinned) && pinned > last) slot = last = pinned;
+                        else if (pinned > 0 && pins.Frozen.Contains(mod.Id)) slot = pinned;
+                        else
+                        {
+                            do last++;
+                            while (frozen.Contains(last));
+                            slot = last;
+                        }
+                        if (slot > ManagedPakLayout.LastSlot) throw new InvalidOperationException(PlannerMessages.TooManyMods(ManagedPakLayout.LastSlot)).ForPlayer();
                     }
 
                     // Asked for after the number is taken: a refused mod keeps it, so the folders of the others stay as they are.
@@ -60,16 +67,10 @@ public sealed class LoadOrderPlanner : ILoadOrderPlanner
                     target = numbered;
                 }
                 else if (file.Kind == FileKind.Ue4ssMod) target = Ue4ssPaths.ToLayout(target, layout);
-
-                if (target.RelativePath.Length > MaxRelativePathLength)
+                own.Add(new DesiredFile(mod.Id, mod.Name, sourcePath(mod, file), target, file.Kind, file.Size)
                 {
-                    problem = PlannerMessages.PathTooLong(target.RelativePath, MaxRelativePathLength);
-                    // A pak further down may still need the number.
-                    if (!hasSlot && mod.InstallFiles.Any(f => f.Kind == FileKind.Pak) && ++slot > ManagedPakLayout.LastSlot)
-                        throw new InvalidOperationException(PlannerMessages.TooManyMods(ManagedPakLayout.LastSlot)).ForPlayer();
-                    break;
-                }
-                own.Add(new DesiredFile(mod.Id, mod.Name, sourcePath(mod, file), target, file.Kind, file.Size));
+                    Version = versions is { Count: > 0 } && ModVersions.FolderOf(mod, file) is { } folder ? versions.GetValueOrDefault(folder) : null,
+                });
             }
 
             if (problem is not null)
@@ -77,12 +78,10 @@ public sealed class LoadOrderPlanner : ILoadOrderPlanner
                 refused.Add(new RefusedMod(mod.Id, problem));
                 continue;
             }
-            foreach (var file in own)
-                if (ScriptFolder.Of(file.Kind, file.Target) is { } folder) folderOwners[folder] = mod.Id;
             all.AddRange(own);
         }
 
-        // Everywhere else the last file in load order that wants a target gets it.
+        // The last file in load order that wants a target gets it. Mods that cannot share a script folder never come here together.
         var winners = new Dictionary<string, int>(all.Count, StringComparer.Ordinal);
         for (var i = 0; i < all.Count; i++) winners[all[i].Target.Key] = i;
 
@@ -91,9 +90,7 @@ public sealed class LoadOrderPlanner : ILoadOrderPlanner
         for (var i = 0; i < all.Count; i++)
         {
             var file = all[i];
-            var installed = winners[file.Target.Key] == i
-                && (ScriptFolder.Of(file.Kind, file.Target) is not { } folder || folderOwners[folder] == file.ModId);
-            (installed ? files : overridden).Add(file);
+            (winners[file.Target.Key] == i ? files : overridden).Add(file);
         }
 
         return new LoadOrderPlan(files, overridden) { All = all, Refused = refused };
@@ -140,9 +137,6 @@ internal static class PlannerMessages
 
     public static string TooManyMods(int limit) =>
         Trf($"同时启用的 pak 类 mod 超过了 {limit} 个，无法继续编号。游戏目录没有被改动。请停用一部分 mod 后再应用。");
-
-    public static string PathTooLong(string path, int limit) =>
-        Trf($"这个 mod 里有一个文件安装后的路径太长（{path.Length} 个字符，上限 {limit}），游戏会读不到它：{path}，{NotInstalled}请先把压缩包解压，把这个文件或它所在文件夹的名字改短，再重新导入。");
 
     public static string PakOutsideManagedFolder(string path) =>
         Trf($"这个 mod 里的 pak 没有被安排在 mod 专用文件夹下（{path}），管理器无法为它排序，{NotInstalled}请找到原来的压缩包，重新导入一次。");

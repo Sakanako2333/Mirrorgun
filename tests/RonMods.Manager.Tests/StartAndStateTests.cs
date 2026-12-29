@@ -57,8 +57,10 @@ public class StartAndStateTests : TestBase
         var calls = W.Probe.Calls.ToList();
         var recover = calls.IndexOf("engine.Recover");
         Assert.True(recover > calls.IndexOf("store.Load"));
-        foreach (var reader in new[] { "engine.Preview", "engine.ManagedTargets", "inspector.Inspect" })
+        foreach (var reader in new[] { "engine.Preview", "engine.ManagedTargets" })
             Assert.True(calls.IndexOf(reader) > recover, reader);
+        // One look before it, only for the mods of Vortex. What is shown comes from another one.
+        Assert.True(calls.LastIndexOf("inspector.Inspect") > recover);
         Assert.Contains(state.Notices, n => n.Contains("中断"));
         Assert.Contains("有一个文件已放回原处", state.Notices);
         Assert.Contains("设置文件损坏，已使用上一个版本", state.Notices);
@@ -274,9 +276,10 @@ public class StartAndStateTests : TestBase
     }
 
     [Fact]
-    public async Task Game_update_since_the_last_apply_is_noticed_until_the_next_apply()
+    public async Task Game_update_since_the_last_apply_is_noticed_until_something_was_applied()
     {
         W.Store.Seed("A", true, ("a.pak", "X/a"));
+        var b = W.Store.Seed("B", false, ("b.pak", "X/b"));
         await Start();
         await Apply();
         Assert.Empty(W.State.Notices);
@@ -286,10 +289,17 @@ public class StartAndStateTests : TestBase
         Assert.Contains(state.Notices, n => n.Contains("更新"));
         Assert.Equal("101", state.Game!.BuildId);
 
-        await Apply();
+        // Starting the game with the mods as they are does not mean that anybody looked at them.
+        await M.ApplyAndLaunchAsync(null, Ct);
+        Assert.Equal(1, W.Probe.Count("locator.Launch"));
+        Assert.Contains((await M.RefreshAsync(Ct)).Notices, n => n.Contains("更新"));
+        Assert.Equal("100", W.Store.Settings.LastDeployedBuildId);
+
+        await M.SetEnabledAsync([b.Id], true);
+        await M.ApplyAndLaunchAsync(null, Ct);
         Assert.Empty(W.State.Notices);
         Assert.Equal("101", W.Store.Settings.LastDeployedBuildId);
-        Assert.Equal(1, W.Engine.Applies);
+        Assert.Equal(2, W.Engine.Applies);
     }
 
     [Fact]

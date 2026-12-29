@@ -38,11 +38,11 @@ public class ScaleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Inserting_a_mod_at_the_top_renames_the_paks_behind_it_instead_of_writing_them_again(bool copies)
+    public async Task Inserting_a_mod_at_the_top_renames_the_paks_behind_it_instead_of_writing_them_again(bool otherVolume)
     {
         using var box = new Sandbox();
         var mods = Enumerable.Range(0, 300).Select(i => $"Mod{i:000}").ToList();
-        if (copies) box.SplitVolumes();
+        if (otherVolume) box.SplitVolumes();
         await box.Engine().ApplyAsync(mods.Select((m, i) => box.Pak(i + 1, m)).ToList(), null, Ct);
         mods.Insert(0, "NewFirst");
         var next = mods.Select((m, i) => box.Pak(i + 1, m)).ToList();
@@ -57,7 +57,6 @@ public class ScaleTests
         Assert.Contains("0001-NewFirst", written);
         Assert.Equal(301, Directory.GetDirectories(box.G(GameFolders.ManagedPaks)).Length);
         foreach (var file in next) Assert.Equal(File.ReadAllText(file.SourcePath), File.ReadAllText(box.Install.Resolve(file.Target)));
-        if (!copies) Assert.True(new RealFileSystem().SameFile(next[200].SourcePath, box.Install.Resolve(next[200].Target)));
         Assert.False(box.Engine().Preview(next).HasChanges);
     }
 
@@ -94,6 +93,8 @@ public class ScaleTests
         public string Hash(string path, CancellationToken ct) { Hashes++; return inner.Hash(path, ct); }
         public FileStat? Stat(string path) => inner.Stat(path);
         public bool SameFile(string a, string b) => inner.SameFile(a, b);
+        public bool IsSameFile(string a, string b) => inner.IsSameFile(a, b);
+        public bool CanRead(string path, bool patient) => inner.CanRead(path, patient);
         public bool SameVolume(string a, string b) => inner.SameVolume(a, b);
         public bool VolumeIsThere(string path) => inner.VolumeIsThere(path);
         public long FreeSpace(string directory) => inner.FreeSpace(directory);

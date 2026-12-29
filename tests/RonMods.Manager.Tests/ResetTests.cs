@@ -44,13 +44,15 @@ public class ResetTests : TestBase
         var plan = await M.PlanFullResetAsync(Ct);
         // The unknown dll may be a renamed ReShade, so its parts stay together with it.
         Assert.Equal([Win64 + "UE4SS.dll"], plan.ForeignFiles);
-        Assert.Contains("version.dll、winhttp.dll、winmm.dll 不确定是什么程序放的，没有动", Assert.Single(plan.LeftAlone));
+        Assert.Contains(plan.LeftAlone, n => n.Contains("version.dll、winhttp.dll、winmm.dll 不确定是什么程序放的，没有动"));
+        Assert.Contains(plan.LeftAlone, n => n.Contains("Unknown_Steam.dll 可能是游戏自带的"));
+        Assert.Equal(2, plan.LeftAlone.Count);
 
         // One that says it is ReShade goes with its parts; the unknown ones still stay.
         PutDll("d3d11.dll", "ReShade");
         plan = await M.PlanFullResetAsync(Ct);
         Assert.Equal([Win64 + "ReShade.ini", Win64 + "UE4SS.dll", Win64 + "d3d11.dll", Win64 + "reshade-shaders/"], plan.ForeignFiles.Order(StringComparer.Ordinal));
-        Assert.DoesNotContain("d3d11", Assert.Single(plan.LeftAlone));
+        Assert.DoesNotContain(plan.LeftAlone, n => n.Contains("d3d11"));
 
         await M.FullResetAsync(plan.ForeignFiles, null, Ct);
         await Assert.ThrowsAsync<ManagerException>(() => M.FullResetAsync([Win64 + "version.dll"], null, Ct));
@@ -87,7 +89,7 @@ public class ResetTests : TestBase
         await Start();
         const string mods = Win64 + "ue4ss/Mods/";
         foreach (var file in new[] { "Foo/Scripts/main.lua", "Foo/state.txt", "Foo/made.txt", "shared/Lib/a.lua" }) Put(mods + file);
-        foreach (var file in new[] { "Foo/Scripts/main.lua", "shared/Lib/a.lua" }) W.Engine.Installed[Target(mods + file)] = ("x", "M", Guid.NewGuid(), false);
+        foreach (var file in new[] { "Foo/Scripts/main.lua", "shared/Lib/a.lua" }) W.Engine.Installed[Target(mods + file)] = ("x", "M", Guid.NewGuid());
         W.Engine.StayingFiles = new HashSet<InstallTarget> { Target(mods + "Foo/state.txt"), Target(mods + "shared/Lib/a.lua") };
         Assert.Equal([mods + "Foo/state.txt", mods + "shared/Lib/a.lua"], (await M.PlanFullResetAsync(Ct)).ForeignFiles.Order(StringComparer.Ordinal));
     }
@@ -127,6 +129,68 @@ public class ResetTests : TestBase
     }
 
     [Fact]
+    public async Task What_can_only_come_from_a_mod_is_listed()
+    {
+        await Start();
+        foreach (var file in new[] { "ModBanks/Gun.bank", "ModBanks/more/Other.bank" }) Put(GameFolders.Fmod + "/" + file);
+        foreach (var file in new[] { "Zoom.asi", "plugins/Fov.asi", "plugins/Fov.ini", "hid.dll" }) Put(Win64 + file);
+        PutDll("ReShade64.dll", "ReShade");
+        foreach (var file in new[] { "Old_P.pak.disabled", "~mods/sub/Off.pak.DISABLED", "~mods/readme.disabled" }) Put(Paks + file);
+
+        var plan = await M.PlanFullResetAsync(Ct);
+        Assert.Equal(new[]
+        {
+            GameFolders.Fmod + "/ModBanks/Gun.bank", GameFolders.Fmod + "/ModBanks/more/", Win64 + "Zoom.asi", Win64 + "plugins/Fov.asi", Win64 + "hid.dll", Win64 + "ReShade64.dll",
+            Paks + "Old_P.pak.disabled", Paks + "~mods/sub/Off.pak.DISABLED",
+        }.Order(StringComparer.Ordinal), plan.ForeignFiles.Order(StringComparer.Ordinal));
+        Assert.Empty(plan.LeftAlone);
+
+        var result = await M.FullResetAsync(plan.ForeignFiles, null, Ct);
+        Assert.Equal(plan.ForeignFiles.Count, result.SetAside!.Files.Count);
+    }
+
+    [Fact]
+    public async Task What_may_be_the_games_own_is_only_named()
+    {
+        await Start();
+        foreach (var file in new[] { "Weapons.bank", "NewGun.bank" }) Put(GameFolders.Fmod + "/" + file);
+        foreach (var file in new[] { "ReadyOrNot_StartupMovie.mp4", "mine.mp4" }) Put(GameFolders.Movies + "/" + file);
+        foreach (var file in new[] { "steam_api64.dll", "nvngx_dlss.dll", "tbb.dll", "trainer.dll", "D3D12/D3D12Core.dll" }) Put(Win64 + file);
+        // As big as the dwmapi.dll of UE4SS by chance: under any other name that says nothing.
+        File.WriteAllBytes(Path.Combine(W.Game.RootPath, Win64 + "tbb.dll"), new byte[Ue4ssPaths.KnownReleases[0].ProxySize]);
+        Put(Paks + "pakchunk0-Windows.pak.disabled");
+        foreach (var file in new[] { "Saved/Config/Windows/Engine.ini", "Saved/SaveGames/Slot.sav" })
+        {
+            var path = Path.Combine(W.Game.LocalAppDataPath, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "x");
+        }
+
+        var plan = await M.PlanFullResetAsync(Ct);
+        Assert.Empty(plan.ForeignFiles);
+        Assert.Equal(4, plan.LeftAlone.Count);
+        Assert.Contains(plan.LeftAlone, n => n.Contains("tbb.dll、trainer.dll 可能是游戏自带的"));
+        Assert.Contains(plan.LeftAlone, n => n.Contains("pakchunk0-Windows.pak.disabled 是游戏自带的文件"));
+        Assert.Contains(plan.LeftAlone, n => n.Contains("Movies"));
+        Assert.Contains(plan.LeftAlone, n => n.Contains("存档和设置文件（ini）不会动"));
+        await Assert.ThrowsAsync<ManagerException>(() => M.FullResetAsync([GameFolders.Fmod + "/NewGun.bank"], null, Ct));
+    }
+
+    [Fact]
+    public async Task Sounds_and_plugins_of_our_mods_and_of_Vortex_are_not_offered()
+    {
+        await Start();
+        const string banks = GameFolders.Fmod + "/ModBanks/";
+        foreach (var file in new[] { banks + "ours.bank", banks + "covered.bank", banks + "vortex.bank", Win64 + "ours.asi" }) Put(file);
+        foreach (var file in new[] { banks + "ours.bank", banks + "covered.bank", Win64 + "ours.asi" }) W.Engine.Installed[Target(file)] = ("x", "M", Guid.NewGuid());
+        // The player's own, which comes back when our mod leaves.
+        W.Engine.Backups.Add(Target(banks + "covered.bank"));
+        Put(banks + "vortex.deployment.json", """{"files":[{"relPath":"vortex.bank"}]}""");
+        Find(EnvironmentFindingKind.VortexManaged, banks + "vortex.deployment.json");
+        Assert.Equal([banks + "covered.bank"], (await M.PlanFullResetAsync(Ct)).ForeignFiles);
+    }
+
+    [Fact]
     public async Task A_mods_folder_without_a_loader_is_not_touched()
     {
         await Start();
@@ -141,7 +205,7 @@ public class ResetTests : TestBase
         Put(Voice + "Swat/ours.ogg");
         Put(Voice + "Swat/covered.ogg");
         Put(Voice + "Swat/theirs.ogg");
-        foreach (var name in new[] { "ours", "covered" }) W.Engine.Installed[Target(Voice + $"Swat/{name}.ogg")] = ("x", "M", Guid.NewGuid(), true);
+        foreach (var name in new[] { "ours", "covered" }) W.Engine.Installed[Target(Voice + $"Swat/{name}.ogg")] = ("x", "M", Guid.NewGuid());
         W.Engine.Backups.Add(Target(Voice + "Swat/covered.ogg"));
         // Steam puts this one right, it is nobody's mod file.
         W.Engine.Backups.Add(Target(GameFolders.Fmod + "/Weapons.bank"));
@@ -357,6 +421,33 @@ public class ResetTests : TestBase
         await Assert.ThrowsAsync<ManagerException>(() => M.PutBackAsync(entry.Id, null, Ct));
     }
 
+    [Fact]
+    public async Task Old_files_are_deleted_even_while_the_game_runs_but_not_put_back()
+    {
+        W.Engine.Aside.Add(new SetAsideEntry("one", DateTimeOffset.UtcNow, ["a.pak"], 1, "/aside"));
+        // Both kinds can have the id of the same run.
+        W.Engine.Replaced.AddRange([new SetAsideEntry("one", DateTimeOffset.UtcNow, ["Game/b.pak"], 2, "/old"), new SetAsideEntry("two", DateTimeOffset.UtcNow, ["Game/c.pak"], 3, "/old")]);
+        await Start();
+        Assert.Equal((1, 2), (W.State.SetAside.Count, W.State.Superseded.Count));
+
+        W.Locator.Running = true;
+        await Assert.ThrowsAsync<ManagerException>(() => M.PutBackSupersededAsync("two", null, Ct));
+        Assert.Equal(0, W.Probe.Count("engine.PutBackSuperseded"));
+        await M.DeleteSupersededAsync("one", ["Game/b.pak"], Ct);
+        Assert.Equal(1, W.Probe.Count("engine.DeleteSuperseded Game/b.pak"));
+        Assert.Equal((1, "two"), (W.State.SetAside.Count, Assert.Single(W.State.Superseded).Id));
+        var added = await M.ListAddedToSetAsideAsync("one", Ct);
+        await M.DeleteSetAsideAsync("one", added, Ct);
+        Assert.Equal(1, W.Probe.Count("engine.DeleteSetAside mine.txt"));
+        Assert.Empty(W.State.SetAside);
+        await Assert.ThrowsAsync<ManagerException>(() => M.DeleteSetAsideAsync("one", [], Ct));
+
+        W.Locator.Running = false;
+        await M.PutBackSupersededAsync("two", null, Ct);
+        Assert.Empty(W.State.Superseded);
+        Assert.Contains("一个旧文件没有放回", W.State.Notices);
+    }
+
     // ---- changed game files, missing backups, records ----
 
     [Fact]
@@ -423,19 +514,6 @@ public class ResetTests : TestBase
         W.Engine.OnRestore = () => W.Engine.Unrecorded = 0;
         await M.RestoreAllAsync(null, Ct);
         Assert.DoesNotContain(W.State.Notices, n => n.Contains("没有安装记录"));
-    }
-
-    [Fact]
-    public async Task Separate_copies_follow_the_setting_for_paks_only()
-    {
-        W.Store.Seed("A", true, ("a.pak", "X/a"), ("Weapons.bank", "bank"));
-        await Start();
-        await Apply();
-        Assert.All(W.Engine.Installed.Values, f => Assert.True(f.Separate));
-        await M.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
-        Assert.EndsWith("a.pak", Assert.Single(W.State.Preview.Steps).Target.RelativePath);
-        await Apply();
-        Assert.Equal([false, true], W.Engine.Installed.OrderBy(i => i.Key.RelativePath.EndsWith(".bank")).Select(i => i.Value.Separate));
     }
 
     // ---- game folder ----

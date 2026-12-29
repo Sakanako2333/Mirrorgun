@@ -37,7 +37,7 @@ public sealed class ModPackTests : IDisposable
         Mod(name, folder, ("a.pak", FileKind.Pak, Game($"{GameFolders.ManagedPaks}/a.pak"), size, true));
 
     private Task Export(IReadOnlyList<ModPackage> mods, IProgress<OperationProgress>? progress = null, CancellationToken? ct = null) =>
-        _service.ExportAsync("我的分组", mods, Source, "123456", Pack, progress, ct ?? Ct);
+        _service.ExportAsync("我的分组", mods, Source, "123456", Pack, progress, ct ?? Ct, withNotes: true);
 
     private void AssertNoLeftovers() => Assert.Empty(Directory.GetFiles(_folder.Root, "*.tmp"));
 
@@ -56,6 +56,50 @@ public sealed class ModPackTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("ReadyOrNot/Config/Difficulties/Hard.ini", true)]
+    [InlineData("ReadyOrNot/Content/Hard.ini", false)]
+    [InlineData("ReadyOrNot/Config/Hard.txt", false)]
+    public async Task A_setting_of_the_game_only_goes_to_its_folder_and_older_programs_refuse_the_pack(string target, bool fits)
+    {
+        var mod = Mod("Hard", "hard", ("Hard" + Path.GetExtension(target), FileKind.GameConfig, Game(target), 30, true));
+        if (!fits)
+        {
+            await Assert.ThrowsAsync<ArchiveException>(() => Export([mod]));
+            return;
+        }
+        await Export([mod]);
+        Assert.Equal(mod.Files, (await _service.ReadAsync(Pack, Ct)).Mods[0].Files);
+        using var zip = ZipFile.OpenRead(Pack);
+        using var manifest = zip.GetEntry("manifest.json")!.Open();
+        Assert.Equal(4, JsonNode.Parse(manifest)!["formatVersion"]!.GetValue<int>());
+    }
+
+    /// <summary>The dll itself is not handed on, only that it is missing. An older program has to say that it is too old, and not install the rest.</summary>
+    [Fact]
+    public async Task What_keeps_a_mod_out_of_the_game_goes_along_by_name()
+    {
+        var plain = PakMod();
+        await Export([plain]);
+        Assert.Equal(1, Version());
+        File.Delete(Pack);
+        var mod = plain with { Files = [.. plain.Files,
+            new ModFile("Win64/version.dll", FileKind.Injector, null, 9, false) { Refused = new(RefusalReason.PlaceUnknown, false) }, new ModFile("Optional/dxgi.dll", FileKind.Injector, null, 9, false) { Refused = new(RefusalReason.ReservedName, true) }] };
+        await Export([mod]);
+        Assert.Equal(4, Version());
+        var read = (await _service.ReadAsync(Pack, Ct)).Mods[0];
+        Assert.Equal(plain.Files, read.Files);
+        Assert.Equal(mod.Files.Skip(1), read.Refused);
+        using (var zip = ZipFile.OpenRead(Pack)) Assert.DoesNotContain(zip.Entries, e => e.FullName.EndsWith(".dll", StringComparison.Ordinal));
+
+        int Version()
+        {
+            using var zip = ZipFile.OpenRead(Pack);
+            using var manifest = zip.GetEntry("manifest.json")!.Open();
+            return JsonNode.Parse(manifest)!["formatVersion"]!.GetValue<int>();
+        }
+    }
+
     [Fact]
     public async Task Three_mods_come_back_in_order_and_byte_for_byte()
     {
@@ -70,7 +114,7 @@ public sealed class ModPackTests : IDisposable
                 ("x_WorldGen_12.sav", FileKind.WorldGenSave, Save("x_WorldGen_12.sav"), 900, true)),
         ];
         // A patch is still one on the friend's PC.
-        mods[1] = mods[1] with { Source = mods[1].Source with { IsPatch = true } };
+        mods[1] = mods[1] with { Source = mods[1].Source with { IsPatch = true, PatchOf = mods[2].Id } };
         await Export(mods);
         Assert.True(_service.IsPack(Pack));
 
@@ -82,7 +126,9 @@ public sealed class ModPackTests : IDisposable
         {
             Assert.Equal(mods[i].Files, contents.Mods[i].Files);
             Assert.Equal(("1.2", "备注\n第二行"), (contents.Mods[i].Version, contents.Mods[i].Notes));
-            Assert.Equal(mods[i].Source with { OriginalFileName = "原包.zip" }, contents.Mods[i].Source);
+            // Ids mean nothing on another PC: the place in the pack does.
+            Assert.Equal(mods[i].Source with { OriginalFileName = "原包.zip", PatchOf = null }, contents.Mods[i].Source);
+            Assert.Equal(i == 1 ? 2 : null, contents.Mods[i].PatchOf);
             var target = _folder.At($"out{i}");
             await _service.ExtractModAsync(Pack, i, target, null, Ct);
             Assert.Equal(mods[i].Files.Count, Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length);
@@ -101,6 +147,7 @@ public sealed class ModPackTests : IDisposable
             ("setup.exe", FileKind.Executable, null, 10, true),
             ("Player.sav", FileKind.PlayerSave, null, 10, true),
             ("readme.txt", FileKind.Document, null, 10, false),
+            ("preview.png", FileKind.Document, null, 10, false),
             ("link.url", FileKind.Document, null, 10, true),
             ("big.png", FileKind.Document, null, 6 << 20, true));
         await Export([mod]);
@@ -449,7 +496,7 @@ public sealed class ModPackTests : IDisposable
     [Fact]
     public async Task Incomplete_or_newer_manifest_is_refused()
     {
-        await AssertRefused("更新版本", json => { json["formatVersion"] = 4; json["mods"] = "something else"; });
+        await AssertRefused("更新版本", json => { json["formatVersion"] = PackFormat.Version + 1; json["mods"] = "something else"; });
         await AssertRefused("版本信息", json => json["formatVersion"] = "1");
         await AssertRefused("不是本软件", json => json["format"] = "other");
         await AssertRefused("没有 mod", json => json["mods"] = new JsonArray());
@@ -536,6 +583,58 @@ public sealed class ModPackTests : IDisposable
         var error = await Assert.ThrowsAsync<ArchiveException>(() => Export([mod]));
         Assert.Contains("重新导入", error.Message);
         Assert.False(File.Exists(Pack));
+    }
+
+    [Fact]
+    public async Task Settings_for_UE4SS_travel_beside_the_files_and_an_older_program_does_not_stumble_over_them()
+    {
+        var mod = Mod("脚本", "s", ("ue4ss/Mods/Foo/Scripts/main.lua", FileKind.Ue4ssMod, Game($"{NewMods}/Foo/Scripts/main.lua"), 10, true), ("ue4ss/UE4SS-settings.ini", FileKind.Ue4ssCore, null, 40, false));
+        mod = mod with { Files = [mod.Files[0], mod.Files[1] with { SettingsFor = Ue4ssLayout.New }] };
+        await Export([mod]);
+        var read = Assert.Single((await _service.ReadAsync(Pack, Ct)).Mods);
+        Assert.Equal(["ue4ss/Mods/Foo/Scripts/main.lua"], read.Files.Select(f => f.LibraryPath));
+        var settings = Assert.Single(read.Settings);
+        Assert.Equal(("ue4ss/UE4SS-settings.ini", Ue4ssLayout.New), (settings.Path, settings.Layout));
+        Assert.Equal(File.ReadAllBytes(Source(mod, mod.Files[1])), settings.Content);
+        await _service.ExtractModAsync(Pack, 0, _folder.At("out"), null, Ct);
+        Assert.Equal(settings.Content, File.ReadAllBytes(_folder.At("out/ue4ss/UE4SS-settings.ini")));
+
+        // Version and entries are those of a pack without: programs before 1.3.0 refuse any other entry.
+        using (var zip = await ZipFile.OpenReadAsync(Pack, Ct))
+        {
+            Assert.Equal(["manifest.json", "mods/0/ue4ss/Mods/Foo/Scripts/main.lua", "hashes.json"], zip.Entries.Select(e => e.FullName));
+            await using var stream = await zip.Entries[0].OpenAsync(Ct);
+            using var manifest = System.Text.Json.JsonDocument.Parse(stream);
+            Assert.Equal(2, manifest.RootElement.GetProperty("formatVersion").GetInt32());
+        }
+
+        File.Delete(Source(mod, mod.Files[1]));
+        await Export([mod]);
+        Assert.Empty(Assert.Single((await _service.ReadAsync(Pack, Ct)).Mods).Settings);
+    }
+
+    [Theory]
+    [InlineData("other.ini", "New", "eA==", "看不懂")]
+    [InlineData("../UE4SS-settings.ini", "New", "eA==", "跳出")]
+    [InlineData("a.pak/UE4SS-settings.ini", "New", "eA==", "看不懂")]
+    [InlineData("UE4SS-settings.ini", "0", "eA==", "不完整")]
+    [InlineData("UE4SS-settings.ini", null, "eA==", "不完整")]
+    [InlineData("UE4SS-settings.ini", "New", null, "看不懂")]
+    [InlineData("UE4SS-settings.ini", "New", "not base64", "损坏")]
+    public Task Settings_made_up_by_somebody_are_refused(string path, string? layout, string? content, string because) =>
+        AssertRefused(because, json => json["mods"]![0]!["ue4ssSettings"] = new JsonArray(new JsonObject { ["path"] = path, ["layout"] = layout, ["content"] = content }));
+
+    [Fact]
+    public async Task Notes_are_in_the_file_only_when_they_were_asked_for()
+    {
+        await _service.ExportAsync("组", [PakMod()], Source, null, Pack, null, Ct);
+        Assert.Null(Assert.Single((await _service.ReadAsync(Pack, Ct)).Mods).Notes);
+        await using var zip = await ZipFile.OpenReadAsync(Pack, Ct);
+        foreach (var entry in zip.Entries.Where(e => e.FullName.EndsWith(".json", StringComparison.Ordinal)))
+        {
+            using var reader = new StreamReader(await entry.OpenAsync(Ct));
+            Assert.DoesNotContain("第二行", await reader.ReadToEndAsync(Ct));
+        }
     }
 
     /// <summary>The manifest as it was written before scripts could be in a pack; only the time differs between two exports.</summary>

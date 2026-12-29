@@ -18,7 +18,14 @@ public interface IArchiveService
 }
 
 /// <summary>User-presentable archive failure (damaged, password protected, unsupported, disk full). Message is Chinese.</summary>
-public sealed class ArchiveException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class ArchiveException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>Nothing is wrong with the archive: the drive is full.</summary>
+    public bool NoSpace { get; init; }
+
+    /// <summary>The content is damaged, and maybe only that of some files. False when all of it is out of reach: a password, a missing volume, a file that is in use.</summary>
+    public bool IsDamaged { get; init; }
+}
 
 /// <param name="Total">0 when unknown.</param>
 public sealed record OperationProgress(string Message, long Done, long Total);

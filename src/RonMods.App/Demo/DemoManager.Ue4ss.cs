@@ -60,7 +60,7 @@ public sealed partial class DemoManager
         if (info.NeedsBpModLoader && _handMade != Ue4ssState.None && _handMade.BpModLoader == BpModLoaderState.Missing)
             return new(BlockReason.BpModLoaderMissing, Trf($"游戏里的 UE4SS 不完整，缺少 BPModLoaderMod，所以整个 mod 都没有装进游戏。请下载 {ViewModels.BlockInfo.DownloadName}，用里面的文件补全。"));
         return _folderTaken && info.Folders.Contains(TakenFolder)
-            ? new(BlockReason.FolderTaken, Trf($"游戏里已经有一个脚本文件夹 {TakenFolder}，内容和这个 mod 的不同，所以整个 mod 都没有装进游戏。")) : null;
+            ? new(BlockReason.Conflict, Trf($"和“{Tr("安静开门")}”有同名的脚本文件夹 {TakenFolder}，内容不同，不能一起用。“{Tr("安静开门")}”的优先级更高，所以这个 mod 整个没有装进游戏。想用这个 mod，就停用“{Tr("安静开门")}”，或者把这个 mod 的优先级调到它上面。")) : null;
     }
 
     private IEnumerable<Placed> LoaderFiles(Profile profile)
@@ -77,16 +77,12 @@ public sealed partial class DemoManager
         _handMade = Ue4ssState.None;
     });
 
-    public Task SetScriptFoldersAsideAsync(Guid modId, IProgress<OperationProgress>? progress, CancellationToken ct) => WorkAsync(Tr("正在移走同名脚本"), progress, ct, () =>
-    {
-        SetAside([$"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{TakenFolder}/"]);
-        _folderTaken = false;
-    });
-
     private void SetAside(IReadOnlyList<string> files) =>
         _setAside.Add(new SetAsideEntry($"demo-{_setAside.Count + 1}", DateTimeOffset.Now, files, 24L * 1024 * 1024, @"D:\Mirrorgun\Library\set-aside\demo"));
 
-    public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<ToolRelease> FindUe4ssAsync(CancellationToken ct, bool online = false) => Task.FromResult(new ToolRelease("UE4SS", Ue4ssPaths.KnownReleases[0].Version, Ue4ssPaths.KnownFileName, Ue4ssPaths.KnownFileUrl, string.Empty, 0, IsKnown: true));
+
+    public async Task<ModPackage> DownloadUe4ssAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         if (_options.Offline) throw new ManagerException(Trf($"现在连不上 GitHub，UE4SS 没有下载成功，什么都没有改动。可以再试一次，或者自己下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来。"));
         await WorkAsync(Trf($"正在下载 {"UE4SS"}…"), progress, ct, () => _loader = DemoData.Loader("4.0.0"));

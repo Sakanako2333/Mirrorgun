@@ -8,7 +8,35 @@
                 Width="460" SizeToContent="Height" MinHeight="132" MaxHeight="520" CanResize="False">
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <TextBlock Margin="24,22,28,22" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="22" />
+      <StackPanel Margin="24,22,28,22" Spacing="14">
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" LineHeight="22" />
+        <ItemsControl Name="ChoiceList" ItemsSource="{Binding Choices}" IsVisible="{Binding HasChoices}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ConfirmChoice">
+              <StackPanel Spacing="2" Margin="0,0,0,8">
+                <RadioButton GroupName="choice" IsChecked="{Binding IsPicked}" Content="{Binding Text}" AutomationProperties.HelpText="{Binding Note}" />
+                <TextBlock Classes="caption" Margin="28,0,0,0" Text="{Binding Note}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl Name="ItemList" ItemsSource="{Binding Items}" IsVisible="{Binding HasItems}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ConfirmChoice">
+              <StackPanel Spacing="2" Margin="0,0,0,8">
+                <CheckBox IsChecked="{Binding IsPicked}" AutomationProperties.HelpText="{Binding Note}">
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                </CheckBox>
+                <TextBlock Classes="caption" Margin="28,0,0,0" Text="{Binding Note}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Name="OptionSection" Spacing="2" IsVisible="{Binding HasOption}">
+          <CheckBox Name="OptionBox" IsChecked="{Binding IsOptionTicked}" Content="{Binding Option}" />
+          <TextBlock Classes="caption" Margin="28,0,0,0" Text="{Binding OptionNote}" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
     </ScrollViewer>
     <Border Grid.Row="1" Classes="footer">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

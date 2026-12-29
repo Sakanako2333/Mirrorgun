@@ -1,7 +1,7 @@
 <s:DialogWindow xmlns="https://github.com/avaloniaui"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
                 xmlns:s="using:RonMods.Dialogs.Shell"
-                xmlns:vm="using:RonMods.Dialogs.Import"
+                xmlns:vm="using:RonMods.Dialogs.Import" xmlns:c="using:RonMods.Contracts"
                 x:Class="RonMods.Dialogs.Import.ImportWindow"
                 x:DataType="vm:ImportViewModel"
                 Title="{l:Tr '导入 mod'}"
@@ -85,9 +85,9 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- a build of ronbank or ReShade that nobody looked at -->
+        <!-- a build of ronbank or ReShade that nobody looked at, or a mod with a dll -->
         <StackPanel Name="TrustSection" Spacing="2" IsVisible="{Binding AsksForTrust}">
-          <CheckBox Name="TrustBox" IsChecked="{Binding Trust}" Content="{l:Tr '我信任它的来源，仍然保存'}" />
+          <CheckBox Name="TrustBox" IsChecked="{Binding Trust}" Content="{Binding TrustLabel}" />
           <TextBlock Classes="caption" Margin="28,0,0,0" Text="{Binding TrustText}" TextWrapping="Wrap" />
         </StackPanel>
 
@@ -119,12 +119,13 @@
                          AutomationProperties.Name="{Binding Title}">
                   <ListBox.ItemTemplate>
                     <DataTemplate DataType="vm:VariantOptionViewModel">
-                      <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                         <RadioButton IsChecked="{Binding IsSelected, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" IsTabStop="False"
                                      MinHeight="0" MinWidth="0" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}"
                                    VerticalAlignment="Center" Margin="2,0,12,0" />
                         <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="caption" Text="{Binding Remark}" IsVisible="{Binding HasRemark}" TextWrapping="Wrap" Margin="2,2,0,4" />
                       </Grid>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
@@ -149,12 +150,13 @@
                 <vm:ChoiceListBox Classes="rows" ItemsSource="{Binding Options}" MaxHeight="208" AutomationProperties.Name="{Binding Title}">
                   <vm:ChoiceListBox.ItemTemplate>
                     <DataTemplate DataType="vm:VariantOptionViewModel">
-                      <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                         <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" IsTabStop="False"
                                   MinHeight="0" MinWidth="0" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}"
                                    VerticalAlignment="Center" Margin="2,0,12,0" />
                         <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="caption" Text="{Binding Remark}" IsVisible="{Binding HasRemark}" TextWrapping="Wrap" Margin="2,2,0,4" />
                       </Grid>
                     </DataTemplate>
                   </vm:ChoiceListBox.ItemTemplate>
@@ -163,12 +165,6 @@
             </DataTemplate>
           </ItemsControl.DataTemplates>
         </ItemsControl>
-
-        <!-- keep what is not picked -->
-        <StackPanel Name="KeepSection" Spacing="2" IsVisible="{Binding CanKeepOthers}">
-          <CheckBox Name="KeepBox" IsChecked="{Binding KeepOthers}" Content="{l:Tr '没选的也存进 mod 库'}" />
-          <TextBlock Classes="caption" Margin="28,0,0,0" Text="{Binding KeepOthersText}" TextWrapping="Wrap" />
-        </StackPanel>
 
         <!-- open questions: which character the loose voice files are for -->
         <ItemsControl Name="VoiceList" ItemsSource="{Binding VoiceQuestions}" IsVisible="{Binding HasVoiceQuestions}">
@@ -193,6 +189,7 @@
                 </Grid>
                 <TextBlock Classes="path" Text="{Binding TargetText}" IsVisible="{Binding HasTargetText}"
                            TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding TargetText}" />
+                <TextBlock Name="VoiceOpenText" Text="{x:Static c:VoiceGroups.NotYet}" TextWrapping="Wrap" IsVisible="{Binding IsOpen}" />
                 <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding IsApplicable}" />
                 <TextBlock Classes="caption" Text="{l:Tr '选中的内容里不包含这些语音文件，不需要填写。'}" TextWrapping="Wrap" IsVisible="{Binding !IsApplicable}" />
               </StackPanel>

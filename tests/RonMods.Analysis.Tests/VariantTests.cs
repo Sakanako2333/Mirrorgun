@@ -84,7 +84,7 @@ public class VariantTests
     {
         var analysis = Analyze("Taser/CHOOSE ONLY ONE", "Taser/pakchunk99-Taser10Rag_P.pak", "Taser/pakchunk99-Taser10_P.pak", "Taser/pakchunk99-Taser2_P.pak");
         var group = Assert.Single(analysis.Variants);
-        Assert.Equal(SelectionMode.ExactlyOne, group.Mode);
+        Assert.Equal((SelectionMode.AnyNumber, true), (group.Mode, group.LooksExclusive));
         Assert.Equal(3, group.Options.Count);
         Assert.Single(analysis.ResolveDefaults().InstalledSources());
     }
@@ -100,7 +100,7 @@ public class VariantTests
     {
         var analysis = Analyze(paths);
         var group = Assert.Single(analysis.Variants);
-        Assert.Equal(SelectionMode.ExactlyOne, group.Mode);
+        Assert.Equal((SelectionMode.AnyNumber, true), (group.Mode, group.LooksExclusive));
         Assert.Equal(paths.Length, group.Options.Count);
         Assert.Single(group.Options, o => o.SelectedByDefault);
         Assert.All(group.Options, o => Assert.DoesNotContain("pakchunk", o.Title));
@@ -127,7 +127,7 @@ public class VariantTests
         }
         var analysis = Analyze([.. paths]);
         Assert.Equal(2, analysis.Variants.Count);
-        Assert.All(analysis.Variants, g => Assert.Equal(SelectionMode.ExactlyOne, g.Mode));
+        Assert.All(analysis.Variants, g => Assert.Equal((SelectionMode.AnyNumber, true), (g.Mode, g.LooksExclusive)));
         Assert.Equal(["Blue", "Default", "Red"], analysis.Variants[0].Options.Select(o => o.Title));
         Assert.Equal(["标准版", "50", "100"], analysis.Variants[1].Options.Select(o => o.Title));
 
@@ -186,7 +186,7 @@ public class VariantTests
     {
         var analysis = Analyze(paths);
         var group = Assert.Single(analysis.Variants);
-        Assert.Equal(SelectionMode.ExactlyOne, group.Mode);
+        Assert.Equal((SelectionMode.AnyNumber, true), (group.Mode, group.LooksExclusive));
         Assert.Equal(paths.Length, group.Options.Count);
         Assert.Equal(paths.Length, group.Options.Select(o => o.Title).Distinct().Count());
         Assert.Single(analysis.ResolveDefaults().InstalledSources());
@@ -218,7 +218,7 @@ public class VariantTests
     {
         var analysis = Analyze("pakchunk9-CrimsonPepperball_P.pak", "pakchunk9-DefaultPepperball_P.pak", "pakchunk9-GraphiteBlackPepperball_P.pak", "pakchunk9-Pepperspray_P.pak");
         var group = Assert.Single(analysis.Variants);
-        Assert.Equal(SelectionMode.ExactlyOne, group.Mode);
+        Assert.Equal((SelectionMode.AnyNumber, true), (group.Mode, group.LooksExclusive));
         Assert.Equal(["Crimson", "Default", "GraphiteBlack"], group.Options.Select(o => o.Title));
         Assert.Equal("Default", group.Options.Single(o => o.SelectedByDefault).Title);
         Assert.Equal(["pakchunk9-DefaultPepperball_P.pak", "pakchunk9-Pepperspray_P.pak"], analysis.ResolveDefaults().InstalledSources());
@@ -254,7 +254,7 @@ public class VariantTests
     {
         var analysis = Analyze("AI/Easy/pakchunk9-AiA_P.pak", "AI/Hard/pakchunk9-AiB_P.pak", "AI/Insane/pakchunk9-AiC_P.pak");
         var group = Assert.Single(analysis.Variants);
-        Assert.Equal(SelectionMode.ExactlyOne, group.Mode);
+        Assert.Equal((SelectionMode.AnyNumber, true), (group.Mode, group.LooksExclusive));
         Assert.Equal(["Easy", "Hard", "Insane"], group.Options.Select(o => o.Title));
     }
 

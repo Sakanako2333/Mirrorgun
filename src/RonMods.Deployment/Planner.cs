@@ -18,11 +18,13 @@ internal sealed class Plan
     public List<ManifestEntry> Entries { get; } = [];
     /// <summary>Entries that are completed from the result of their Place step.</summary>
     public List<(JournalOp Op, ManifestEntry Entry)> Placed { get; } = [];
+    /// <summary>The mod that a step is for, also one that only makes room or a folder for its file.</summary>
+    public Dictionary<JournalOp, Guid> Owners { get; } = [];
+    /// <summary>The mod whose installed file a step takes away, moves or replaces, or whose original it puts back, with the place in the game.</summary>
+    public Dictionary<JournalOp, (Guid Mod, string Path)> Holders { get; } = [];
     public List<DirRef> CreatedDirs { get; } = [];
     /// <summary>Bytes that will be written, by the folder whose volume receives them.</summary>
     public Dictionary<string, long> SpaceNeeded { get; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Bytes of paks that are copied only because the user did not choose to save space.</summary>
-    public long SeparateCopyBytes { get; set; }
     /// <summary>Files with the right content that are not in the manifest yet.</summary>
     public int Unrecorded { get; set; }
     public SetAsideManifest? SetAside { get; set; }
@@ -33,6 +35,10 @@ internal sealed class Plan
     /// <summary>Wanted files that are deliberately not installed.</summary>
     public List<SkippedFile> Skipped { get; } = [];
     public List<DamagedSource> DamagedSources { get; } = [];
+    /// <summary>False: this run leaves what an update of a mod left to do for the next apply.</summary>
+    public bool Settles { get; set; }
+    /// <summary>With <see cref="Settles"/>: the next <see cref="Manifest.SettledSettings"/>.</summary>
+    public List<string>? SettledSettings { get; set; }
 
     public Journal ToJournal(string txId, Manifest before) => new()
     {
@@ -53,14 +59,19 @@ internal sealed partial class Planner
         public string Path { get; } = path;
         public ManifestEntry? Entry;
         public Status Status;
+        /// <summary>Nobody may read it, so nobody knows whether it was changed. It counts as ours, and the step that takes it away finds out.</summary>
+        public bool Unreadable;
         public FileStat? Stat;
         public DesiredFile? Desired;
         public Incoming In;
         public Slot? RelocateFrom;
         public bool Claimed;
+        /// <summary>For a file recorded as shared: whether it still is.</summary>
         public bool? ActuallyLinked;
         /// <summary>Set for files that may carry changes of the player.</summary>
         public PlayerKey? Key;
+        /// <summary>The file in the game belongs to another mod than the one that comes: what the player changed is kept for that one.</summary>
+        public PlayerKey? OtherModsKey;
         /// <summary>KeepPlayer: the player's file stays, but the mod's own version of it is another one now.</summary>
         public bool NewBase;
         /// <summary>The player's changed file belongs to an older version and makes room for the new one.</summary>
@@ -70,6 +81,10 @@ internal sealed partial class Planner
         public StoredFile? Stored;
         /// <summary>The player's version goes from here to the other layout.</summary>
         public bool CarriedAway;
+        /// <summary>The version of the mod the file in the game belongs to, see <see cref="ModVersions"/>.</summary>
+        public string? Version;
+        /// <summary>The player changed these settings, and the mod was updated since: they make room for the author's.</summary>
+        public ResetTask? Reset;
     }
 
     private readonly IFileSystem _fs;
@@ -105,8 +120,23 @@ internal sealed partial class Planner
     /// up are still in the library. A manifest that is merely missing is a game we never touched.
     /// </summary>
     private bool RecordsLost => _recordsLost ??= _manifestStatus == LoadStatus.Damaged ||
-        (_manifestStatus == LoadStatus.Missing && new[] { TargetRoot.Game, TargetRoot.LocalAppData }
-            .Any(root => _fs.ListFiles(Path.Combine(_originals, root.ToString())).Any(f => !StateFiles.IsReserved(f))));
+        (_manifestStatus == LoadStatus.Missing && new[] { TargetRoot.Game, TargetRoot.LocalAppData }.Any(root => Backups(root).Any(f => !StateFiles.IsReserved(f))));
+
+    /// <summary>Everything that is backed up. Not what lies behind a link: that is somewhere else on the disk, and nobody's original.</summary>
+    private List<string> Backups(TargetRoot root) => [.. PlayerStore.Walk(_fs, Path.Combine(_originals, root.ToString())).Select(f => f.Path)];
+
+    private readonly Dictionary<string, string?> _backupLinks = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A link on the way to this place among the backups. We make none in there, so it leads to files that are somebody else's.</summary>
+    private string? LinkToBackup(string path)
+    {
+        if (path.Length <= _originals.Length || !path.StartsWith(_originals, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!_backupLinks.TryGetValue(path, out var link))
+            _backupLinks[path] = link = _fs.Stat(path) is { IsLink: true } ? path : LinkToBackup(Path.GetDirectoryName(path)!);
+        return link;
+    }
+
+    private FileStat? BackupStat(string backup) => LinkToBackup(backup) is null ? _fs.Stat(backup) : null;
 
     private string RootDir(TargetRoot root) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(root == TargetRoot.Game ? _game.RootPath : _game.LocalAppDataPath));
@@ -119,16 +149,16 @@ internal sealed partial class Planner
 
     /// <summary>Where a file goes that must not be put back but is not ours to delete: an outdated backup, or a file the player put over one of ours.</summary>
     private string SupersededPath(InstallTarget target) =>
-        Path.Combine(_originals, "_superseded", _txId, target.Root.ToString(), target.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        Path.Combine(_originals, SupersededFolder, _txId, target.Root.ToString(), target.RelativePath.Replace('/', Path.DirectorySeparatorChar));
 
     /// <summary>The same for any path below the game, the save folder or the backups. Null for other places.</summary>
     private string? AsidePath(string path, string suffix)
     {
         foreach (var root in new[] { TargetRoot.Game, TargetRoot.LocalAppData })
             if (path.StartsWith(RootDir(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                return Path.Combine(_originals, "_superseded", _txId, root.ToString(), Path.GetRelativePath(RootDir(root), path)) + suffix;
+                return Path.Combine(_originals, SupersededFolder, _txId, root.ToString(), Path.GetRelativePath(RootDir(root), path)) + suffix;
         return path.StartsWith(_originals + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            ? Path.Combine(_originals, "_superseded", _txId, Path.GetRelativePath(_originals, path)) + suffix : null;
+            ? Path.Combine(_originals, SupersededFolder, _txId, Path.GetRelativePath(_originals, path)) + suffix : null;
     }
 
     /// <summary>
@@ -167,8 +197,15 @@ internal sealed partial class Planner
                 _plan.Warnings.Add(Trf($"{Resolve(target)} 被别的程序换掉了，已经不是管理器装的那一份，所以它和它的设置文件都留在原处没有动，以后也不归管理器管。想用回 mod 库里的 {entry.ModName}，请先移走这个文件，再点“应用”。"));
                 continue;
             }
-            var slot = new Slot(target, Resolve(target)) { Entry = entry, Key = PlayerStore.Keeps(entry.Kind) ? PlayerStore.KeyOf(entry.Kind, target) : null };
+            var version = VersionOf(entry, target);
+            var slot = new Slot(target, Resolve(target)) { Entry = entry, Version = version, Key = PlayerStore.Keeps(entry.Kind, target) ? PlayerStore.KeyOf(entry.Kind, target, entry.SourcePath, _libraryRoot, version) : null };
             slots.Add(slot);
+            if (LeaveAlone.Mods.Contains(entry.ModId))
+            {
+                slot.Status = Status.Unsafe;
+                slot.Version = entry.Version;
+                continue;
+            }
             if (PathProblem(target, slot.Path) is { } problem)
             {
                 slot.Status = Status.Unsafe;
@@ -176,23 +213,72 @@ internal sealed partial class Planner
                 continue;
             }
             slot.Stat = _fs.Stat(slot.Path);
-            slot.Status = StatusOf(entry, slot.Path, slot.Stat);
+            try { slot.Status = CanBeRead(entry, slot.Path) ? StatusOf(entry, slot.Path, slot.Stat) : throw new UnreadableFileException(slot.Path); }
+            catch (UnreadableFileException)
+            {
+                _unreadable.Add(entry.ModId);
+                (slot.Status, slot.Unreadable) = (Status.Ours, true);
+            }
+            if (slot.Status == Status.Changed && MayBeOfUpdate(entry, target)) slot.Entry = entry with { Found = true };
             if (slot.Status == Status.Missing) _plan.Drift.Add(new DriftedFile(target, DriftKind.Missing, entry.ModName));
-            else if (slot.Status == Status.Changed && slot.Key is null) _plan.Drift.Add(new DriftedFile(target, DriftKind.Changed, entry.ModName));
-            else if (entry.HasBackup && _fs.Stat(BackupPath(target)) is null) _plan.Drift.Add(new DriftedFile(target, DriftKind.BackupMissing, entry.ModName) { FixedByApply = false });
+            else if (slot.Status == Status.Changed && (slot.Key is null || IsOriginalBack(slot))) _plan.Drift.Add(new DriftedFile(target, DriftKind.Changed, entry.ModName));
+            else if (entry.HasBackup && BackupStat(BackupPath(target)) is null) _plan.Drift.Add(new DriftedFile(target, DriftKind.BackupMissing, entry.ModName) { FixedByApply = false });
         }
         return slots;
+    }
+
+    /// <summary>
+    /// A setting of the game that was changed, and the game was updated since the last run: it may be the game's new file. Noted as one that
+    /// is not ours to delete, because the next run no longer sees that there was an update.
+    /// </summary>
+    private bool MayBeOfUpdate(ManifestEntry entry, InstallTarget target) =>
+        entry is { Kind: FileKind.GameConfig, HasBackup: true, Found: false } && _manifest.GameBuildId is { } before && _game.BuildId is { } now && before != now
+        && !Identical(Resolve(target), BackupPath(target));
+
+    /// <summary>Mods with a file that cannot be read. As a rule there are more, and waiting for each of them would take minutes.</summary>
+    private readonly HashSet<Guid> _unreadable = [];
+    private bool CanBeRead(ManifestEntry entry, string path) => !_unreadable.Contains(entry.ModId) || !ContentDecides(entry) || _fs.CanRead(path, patient: false);
+
+    /// <summary>
+    /// A file the player may edit is ours only by content: file times have coarse steps on some disks, and an edit
+    /// of the same length right after installing keeps both size and time. These files are small.
+    /// </summary>
+    private static bool ContentDecides(ManifestEntry entry) => entry.Sha256 is not null && (entry.Kind == FileKind.GameDll || PlayerStore.Keeps(entry));
+
+    /// <summary>
+    /// Mods for which a file would have to be read that cannot be, in the game or in the library. The others can still be installed without them.
+    /// What is installed stays, or the run that has to take it away finds out that it cannot.
+    /// </summary>
+    public IReadOnlyList<RefusedMod> FindUnreadable(IReadOnlyList<DesiredFile> desired)
+    {
+        var entries = _manifest.Entries.ToDictionary(e => InstallTarget.Create(e.Root, e.RelativePath).Key);
+        var refused = new Dictionary<Guid, RefusedMod>();
+        // What the game has in the save folder stays whatever it is.
+        foreach (var file in desired.Where(f => f.Target.Root == TargetRoot.Game))
+        {
+            var path = Resolve(file.Target);
+            if ((refused.TryGetValue(file.ModId, out var known) && !known.IsInstalled) || _fs.Stat(path) is not { IsDirectory: false, IsLink: false } stat) continue;
+            if (entries.TryGetValue(file.Target.Key, out var entry))
+            {
+                if (known is null && entry.ModId == file.ModId && ContentDecides(entry) && !_fs.CanRead(path, patient: true))
+                    refused[file.ModId] = new RefusedMod(file.ModId, Trf($"{new UnreadableFileException(path).Message}。请先改好它的权限，或者在杀毒软件里允许它。")) { IsInstalled = true };
+                continue;
+            }
+            if (new[] { path, file.SourcePath }.FirstOrDefault(p => !_fs.CanRead(p, patient: true)) is not { } unread) continue;
+            // Of UE4SS, ronbank and ReShade the manager knows what that means for whom.
+            refused[file.ModId] = new RefusedMod(file.ModId, file.ModId == IModStore.LoaderId || file.ModId == IModStore.BankLoaderId || file.ModId == IModStore.ReShadeId
+                ? Trf($"{new UnreadableFileException(unread).Message}。请先改好它的权限，或者在杀毒软件里允许它，再点一次“应用”。")
+                : Trf($"{new UnreadableFileException(unread).Message}，所以这个 mod 整个都没有装进游戏，这个文件留在原处没有动。请先改好它的权限，或者在杀毒软件里允许它，再点一次“应用”。"));
+        }
+        return [.. refused.Values];
     }
 
     /// <summary>Is the file at the target still the one we installed?</summary>
     private Status StatusOf(ManifestEntry entry, string path, FileStat? stat)
     {
         if (stat is null) return Status.Missing;
-        // A file the player may edit is ours only by content: file times have coarse steps on some disks, and an edit
-        // of the same length right after installing keeps both size and time. These files are small.
-        var contentDecides = PlayerStore.Keeps(entry.Kind) && entry.Sha256 is not null;
-        if (stat.Size == entry.Size && stat.MtimeTicks == entry.MtimeTicks && !contentDecides) return Status.Ours;
-        // Being the same file as the library copy proves nothing: writing into a hard link changes both.
+        if (stat.Size == entry.Size && stat.MtimeTicks == entry.MtimeTicks && !ContentDecides(entry)) return Status.Ours;
+        // Being the same file as the library copy proves nothing: writing into a shared file changes both.
         // Same size, other time: a tool that copied the game folder without keeping times. Only the content can tell.
         if (stat.Size == entry.Size && entry.Sha256 is not null && Hash(path) == entry.Sha256) return Status.Ours;
         return Status.Changed;
@@ -232,7 +318,8 @@ internal sealed partial class Planner
         if (!ProxyLoader.IsDll(entry.Kind, target)) return false;
         var path = Resolve(target);
         var stat = _fs.Stat(path);
-        return stat is not null && (stat.IsLink || stat.IsDirectory || StatusOf(entry, path, stat) == Status.Changed);
+        try { return stat is not null && (stat.IsLink || stat.IsDirectory || StatusOf(entry, path, stat) == Status.Changed); }
+        catch (UnreadableFileException) { return false; } // nothing says that it is another one
     }
 
     /// <summary>What we have in the game.</summary>
@@ -240,21 +327,31 @@ internal sealed partial class Planner
 
     // ---------- plan ----------
 
+    public LeaveAlone LeaveAlone { get; init; } = LeaveAlone.Nothing;
+
     /// <param name="restoreOrphans">Also put back backups the manifest does not know (after a lost manifest).</param>
-    public Plan Build(IReadOnlyList<DesiredFile> desired, bool restoreOrphans)
+    /// <param name="settle">Also carry out <see cref="ModSettings.Resets"/>. Not when the player only wants the mods out of the game.</param>
+    public Plan Build(IReadOnlyList<DesiredFile> desired, bool restoreOrphans, bool settle = false)
     {
+        if (settle) PrepareResets(desired);
         var slots = Classify();
+        ResetSettings(slots);
         // Nothing on disk is to be done for these, but the records are wrong until the next run, and the player has not been told.
         // Not part of Drift(): there it would count as a file that applying puts right.
         _plan.Drift.AddRange(_givenUp);
         var byKey = slots.ToDictionary(s => s.Target.Key);
         var wanted = new HashSet<string>();
         foreach (var loader in ProxyLoader.All) desired = WithoutBlockedProxy(loader, desired, byKey);
-        foreach (var file in desired)
+        foreach (var file in desired.Select(AsInLibrary))
         {
             _ct.ThrowIfCancellationRequested();
             Validate(file);
             if (!wanted.Add(file.Target.Key)) throw new DeploymentException(Trf($"有两个文件要装到同一个位置：{file.Target.RelativePath}。没有做任何改动。"));
+            if (IsPlayersNote(file, byKey))
+            {
+                _plan.Skipped.Add(new SkippedFile(file.Target, file.ModId, Trf($"游戏的 Win64 文件夹里已经有你自己放的 {GameDllPaths.Inside(file.Target)}，所以没有动它，{file.ModName} 的这份说明没有放进游戏。mod 不受影响。")));
+                continue;
+            }
             if (!byKey.TryGetValue(file.Target.Key, out var slot))
             {
                 var path = Resolve(file.Target);
@@ -266,14 +363,19 @@ internal sealed partial class Planner
             }
             else if (slot.Status == Status.Unsafe)
             {
-                throw new DeploymentException(Trf($"不能写入 {slot.Path}：{PathProblem(slot.Target, slot.Path)}。没有做任何改动。"));
+                throw new DeploymentException(PathProblem(slot.Target, slot.Path) is { } problem ? Trf($"不能写入 {slot.Path}：{problem}。没有做任何改动。")
+                    : Trf($"不能写入 {slot.Path}：{slot.Entry!.ModName} 的文件还在那里，这次不能动它。没有做任何改动。"));
             }
             slot.Desired = file;
-            if (file.KeepsPlayerChanges) slot.Key ??= PlayerStore.KeyOf(file.Kind, file.Target);
+            if (!file.KeepsPlayerChanges) continue;
+            var key = PlayerStore.KeyOf(file.Kind, file.Target, file.SourcePath, _libraryRoot, file.Version);
+            if ((PlayerStore.IsPerMod(file.Kind) || slot.Version != file.Version) && slot.Key is { } old && old.Id != key.Id) (slot.OtherModsKey, slot.Key) = (old, key);
+            else slot.Key ??= key;
         }
         foreach (var loader in ProxyLoader.All) RefuseTakenDll(loader, slots);
         PreparePlayerFiles(slots);
         FindDamagedSources(slots);
+        FindPutInByHand(slots);
 
         foreach (var slot in slots)
             if (slot.Desired is { } file) slot.In = Decide(slot, file);
@@ -284,18 +386,76 @@ internal sealed partial class Planner
         foreach (var slot in slots)
         {
             _ct.ThrowIfCancellationRequested();
-            Emit(slot);
+            EmitFor(slot, () => Emit(slot));
         }
-        foreach (var putBack in _afterCarry) putBack();
+        foreach (var (slot, putBack) in _afterCarry) EmitFor(slot, putBack);
+        NoteVersions(byKey);
         if (restoreOrphans) RestoreOrphans(byKey);
         // In every plan, so that a preview shows exactly what applying does.
         RemoveUnrecorded(byKey, restoreOrphans);
         FinishPlayerFiles(slots);
         CarryLeftInPlace(restoreOrphans);
         SetFoundAside();
+        NoteLooseHolders();
         PlanDirectoryRemoval();
         SettleLostBackups();
         return _plan;
+    }
+
+    /// <summary>What <paramref name="emit"/> plans is for this file. Who is to blame when a step is refused decides what can be left out for it.</summary>
+    private void EmitFor(Slot slot, Action emit)
+    {
+        var (vacate, folders, arrive) = (_plan.Vacate.Count, _plan.MkDirs.Count, _plan.Arrive.Count);
+        emit();
+        var steps = _plan.Vacate.Skip(vacate).Concat(_plan.MkDirs.Skip(folders)).Concat(_plan.Arrive.Skip(arrive));
+        // A new file in the place of one that is gone, or that made room already, is nothing of what was installed.
+        var holder = slot.Entry ?? slot.RelocateFrom?.Entry;
+        foreach (var op in steps)
+        {
+            if ((slot.Desired?.ModId ?? slot.Entry?.ModId) is { } owner) _plan.Owners[op] = owner;
+            if (holder is not null && op.Kind is OpKind.Move or OpKind.Swap) _plan.Holders[op] = (holder.ModId, slot.Entry is null ? slot.RelocateFrom!.Path : slot.Path);
+        }
+    }
+
+    /// <summary>Files that a mod made in its script folder, and what UE4SS, ronbank and ReShade wrote, leave with it. Then it is theirs as well.</summary>
+    private void NoteLooseHolders()
+    {
+        var root = RootDir(TargetRoot.Game) + Path.DirectorySeparatorChar;
+        foreach (var op in _plan.Vacate.Concat(_plan.Arrive))
+        {
+            if (op.Kind != OpKind.Move || _plan.Holders.ContainsKey(op) || !op.From!.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                || !SafePath.TryNormalize(op.From[root.Length..], out var relative, out _)) continue;
+            var target = InGame(relative);
+            var folder = Ue4ssPaths.ModFolder(target);
+            var owner = _manifest.Entries.Find(e => InstallTarget.Create(e.Root, e.RelativePath).Equals(target)) ?? _manifest.Entries.Find(e => InstallTarget.Create(e.Root, e.RelativePath) is var place && (folder is not null
+                ? Ue4ssPaths.ModFolder(place) is { } other && PlayerStore.Same(other, folder) && PlayerStore.LayoutOf(place) == PlayerStore.LayoutOf(target)
+                : ProxyLoader.Of(e.Kind) is { } proxy ? PlayerStore.Same(relative, proxy.Log) || PlayerStore.Same(relative, proxy.Settings)
+                : e.Kind == FileKind.Ue4ssCore && PlayerStore.IsLoaderDll(e.Kind, place) && relative.StartsWith(Ue4ssPaths.Root(PlayerStore.LayoutOf(place)) + "/", StringComparison.OrdinalIgnoreCase)));
+            if (owner is not null) _plan.Holders[op] = (owner.ModId, op.From);
+        }
+    }
+
+    // ---------- library files that are gone or were changed ----------
+
+    /// <summary>Library files with another size than when they were imported. The player may have put them there, so nobody judges them.</summary>
+    private readonly HashSet<string> _resized = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What is in the library now is what gets installed, so its size counts everywhere, in the records too.</summary>
+    private DesiredFile AsInLibrary(DesiredFile file)
+    {
+        if (SourceStat(file.SourcePath) is not { IsDirectory: false } source || source.Size == file.Size) return file;
+        _resized.Add(file.SourcePath);
+        return file with { Size = source.Size };
+    }
+
+    /// <summary>Wanted files that the library no longer has. In the save folder a file that is not ours stays, so there ours is not needed.</summary>
+    public IReadOnlyList<DesiredFile> FindMissing(IReadOnlyList<DesiredFile> desired)
+    {
+        var gone = desired.Where(f => SourceStat(f.SourcePath) is not { IsDirectory: false }).ToList();
+        if (gone.All(f => f.Target.Root == TargetRoot.Game)) return gone;
+        var ours = _manifest.Entries.Where(e => e.Root != TargetRoot.Game).ToDictionary(e => InstallTarget.Create(e.Root, e.RelativePath).Key);
+        return gone.Where(f => f.Target.Root == TargetRoot.Game || Resolve(f.Target) is var path && _fs.Stat(path) is var there
+            && (there is null || (ours.TryGetValue(f.Target.Key, out var entry) && StatusOf(entry, path, there) == Status.Ours))).ToList();
     }
 
     /// <summary>
@@ -317,15 +477,16 @@ internal sealed partial class Planner
         foreach (var slot in slots)
         {
             _ct.ThrowIfCancellationRequested();
-            if (slot.Entry!.ModId == modId) Emit(slot);
-            else _plan.Entries.Add(slot.Entry);
+            if (slot.Entry!.ModId == modId) EmitFor(slot, () => Emit(slot));
+            else _plan.Entries.Add(slot.Entry with { Version = slot.Version });
         }
-        foreach (var putBack in _afterCarry) putBack();
+        foreach (var (slot, putBack) in _afterCarry) EmitFor(slot, putBack);
         FinishPlayerFiles(slots);
         _plan.HandedOver.AddRange(_manifest.HandedOver);
         _plan.DamagedSources.AddRange(_manifest.DamagedSources);
         CarryLeftInPlace(restoring: false);
         SetFoundAside();
+        NoteLooseHolders();
         PlanDirectoryRemoval();
         return _plan;
     }
@@ -344,7 +505,7 @@ internal sealed partial class Planner
             if (owned.Contains(target.Key) || added.Contains(left)) continue;
             var path = Resolve(target);
             if (PathProblem(target, path) is not null || _fs.Stat(path) is null) continue;
-            var backupIsBack = _fs.Stat(BackupPath(target)) is { IsDirectory: false };
+            var backupIsBack = BackupStat(BackupPath(target)) is { IsDirectory: false };
             // "Remove all mods" has just dealt with it as far as the backup allowed.
             if (restoring && backupIsBack) continue;
             _plan.LeftInPlace.Add(left);
@@ -352,6 +513,34 @@ internal sealed partial class Planner
                 _plan.Warnings.Add(Trf($"{path} 之前因为读不到原文件的备份而留在了游戏里。现在备份又能读到了，“移除所有 mod”可以把原文件放回去。"));
         }
     }
+
+    /// <summary>A text about a mod that we did not put there. It is the player's and stays; the mod works without its own.</summary>
+    private bool IsPlayersNote(DesiredFile file, Dictionary<string, Slot> byKey) =>
+        file.Kind == FileKind.GameDll && GameDllPaths.IsNote(file.Target) && !byKey.ContainsKey(file.Target.Key) && _fs.Stat(Resolve(file.Target)) is { IsDirectory: false };
+
+    private readonly HashSet<Guid> _putInByHand = [];
+
+    /// <summary>
+    /// Dlls and scripts in the place of a mod's that we did not install. As long as there are records, they were put in by hand: they are backed
+    /// up and come back, also a file that is the very same. Without any, as on the first run, they may just as well be ours from before the
+    /// program was installed anew, and if those came "back", the mod could never be switched off. Then only a file with other content shows
+    /// that all of them are the player's. Where everything is the mod's own, it is taken over, and set aside when the mod leaves.
+    /// </summary>
+    private void FindPutInByHand(List<Slot> slots)
+    {
+        if (RecordsLost) return;
+        foreach (var slot in slots)
+            if (slot.Desired is { } file && IsUnrecordedCode(slot, file) && Path.GetFileName(slot.Path) is var name && !name.Equals(Ue4ssPaths.EnabledFile, StringComparison.OrdinalIgnoreCase)
+                && !GameDllPaths.IsNote(InGame(name)) && SourceStat(file.SourcePath) is not null && !SameAsSource(slot, file))
+                _putInByHand.Add(file.ModId);
+    }
+
+    private bool IsUnrecordedCode(Slot slot, DesiredFile file) => slot is { Entry: null, Stat.IsDirectory: false } && file.Kind is FileKind.GameDll or FileKind.Ue4ssMod
+        && (FolderOf(file.Kind, slot.Target, file.Version) is not { } folder || !_oldFolders.ContainsKey(folder.Id) || _found.Contains(slot.Target.Key));
+
+    // One of ours that had to stay behind has no record either.
+    private bool IsByHand(Slot slot, DesiredFile file) => IsUnrecordedCode(slot, file) && !RecordsLost && (_putInByHand.Contains(file.ModId)
+        || (_manifestStatus == LoadStatus.Ok && !_manifest.LeftInPlace.Exists(l => InstallTarget.Create(l.Root, l.RelativePath).Key == slot.Target.Key)));
 
     private void Validate(DesiredFile file)
     {
@@ -362,6 +551,10 @@ internal sealed partial class Planner
             throw new DeploymentException(Trf($"{name} 属于管理器不自动安装的类型（{file.Kind}）。没有做任何改动。"));
         if (file.Kind is FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore && !Ue4ssPaths.Fits(file.Kind, file.Target))
             throw new DeploymentException(Trf($"{name} 不在 UE4SS 或 LogicMods 的文件夹里，管理器不会把这类文件写到别的地方。没有做任何改动。"));
+        if (file.Kind == FileKind.GameDll && !GameDllPaths.Fits(file.Target))
+            throw new DeploymentException(Trf($"{name} 不在游戏程序旁边，或者是游戏和别的工具专用的名字，管理器不会把这类文件写到那里。没有做任何改动。"));
+        if (file.Kind == FileKind.GameConfig && !GameConfigPaths.Fits(file.Target))
+            throw new DeploymentException(Trf($"{name} 不是游戏配置文件夹 ReadyOrNot\\Config 里的 ini，管理器不会把这类文件写到别的地方。没有做任何改动。"));
         if (ProxyLoader.Of(file.Kind) is { } loader && !loader.Fits(file.Target)) throw new DeploymentException(loader.WrongPlace(name));
         if (file.Kind is FileKind.ReShadePreset or FileKind.ReShadeShader && !ReShadePaths.FitsMod(file.Kind, file.Target))
             throw new DeploymentException(Trf($"{name} 不在 ReShade 的预设或着色器文件夹里，管理器不会把这类文件写到别的地方。没有做任何改动。"));
@@ -440,8 +633,9 @@ internal sealed partial class Planner
 
     private string Hash(string path)
     {
-        if (!_hashes.TryGetValue(path, out var hash)) _hashes[path] = hash = _fs.Hash(path, _ct);
-        return hash;
+        if (_hashes.TryGetValue(path, out var hash)) return hash;
+        try { return _hashes[path] = _fs.Hash(path, _ct); }
+        catch (Exception e) when (UnreadableFileException.IsReason(e)) { throw new UnreadableFileException(path, e); }
     }
 
     private bool Identical(string a, string b)
@@ -470,56 +664,51 @@ internal sealed partial class Planner
                 }
                 if (source.Size == entry.Size && source.MtimeTicks == entry.SourceMtimeTicks)
                 {
-                    var want = WantLink(file);
-                    if (want == entry.Linked || entry.Found) return Incoming.Keep;
+                    if (!entry.Linked) return Incoming.Keep;
                     // The record may be out of date (the game folder was copied to another disk); look at the disk.
-                    slot.ActuallyLinked = _fs.SameFile(slot.Path, file.SourcePath);
-                    var linkFailedBefore = want && entry.RequestedLink && !entry.Linked;
-                    return slot.ActuallyLinked == want || linkFailedBefore ? Incoming.Keep : Incoming.Convert;
+                    slot.ActuallyLinked = IsShared(slot, file.SourcePath);
+                    return slot.ActuallyLinked == true ? Incoming.Convert : Incoming.Keep;
                 }
             }
             if (!SameAsSource(slot, file)) return Incoming.Needed;
-            // The same archive was imported again: right content, but the link still leads to the old library file. Taking the
-            // file as it is would leave a copy, and the next look at the game would ask for another apply.
-            return !entry.Found && WantLink(file) is var link && _fs.SameFile(slot.Path, file.SourcePath) != link && !(link && entry.RequestedLink && !entry.Linked)
-                ? Incoming.Convert : Incoming.Adopt;
+            // The right content, but perhaps still shared, also with the file of another mod that has the same.
+            return entry.Linked && (IsShared(slot, file.SourcePath) || IsShared(slot, entry.SourcePath)) ? Incoming.Convert : Incoming.Adopt;
         }
         if (slot.Stat is null) return Incoming.Needed;
-        // Our file was written to in place and it is a hard link: the library copy got the same bytes. Installing
-        // "the mod" from there would pass the damaged copy off as the mod.
-        if (slot.Status == Status.Changed && SourceStat(file.SourcePath) is { IsDirectory: false } source2 && source2.Size == slot.Stat.Size && _fs.SameFile(slot.Path, file.SourcePath))
-            return Incoming.Damaged;
+        var shared = IsShared(slot, file.SourcePath);
+        // Our file was written to in place and is shared: the library copy got the same bytes. Installing "the mod" from there would
+        // pass the damaged copy off as the mod.
+        if (shared && slot.Status == Status.Changed && !_resized.Contains(file.SourcePath)) return Incoming.Damaged;
         // Something that is not ours is there. In the save folder that always wins, whatever it is.
         if (file.Target.Root == TargetRoot.LocalAppData) return Incoming.Skip;
-        return SameAsSource(slot, file) ? Incoming.Adopt : Incoming.Needed;
+        // Also without a record of it: nothing is lost, the library has the file.
+        if (shared) return Incoming.Convert;
+        return SameAsSource(slot, file) && !IsByHand(slot, file) ? Incoming.Adopt : Incoming.Needed;
     }
 
-    // ---------- library files damaged through a hard link ----------
+    // ---------- library files damaged through a file that 1.2.0 or earlier shared with the game ----------
 
     private readonly Dictionary<string, DamagedSource> _damaged = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// A link of ours that was written to in place has changed the library file as well. Seen once, that is remembered
-    /// with the size and time of the damaged library file: the link may leave the game (mod switched off, other load
+    /// A shared file that was written to in place has changed the library file as well. Seen once, that is remembered
+    /// with the size and time of the damaged library file: the file may leave the game (mod switched off, other load
     /// order), and after that nothing else could tell that the library file is not what was imported.
     /// </summary>
     private void FindDamagedSources(List<Slot> slots)
     {
         foreach (var known in _manifest.DamagedSources)
-            if (SourceStat(known.Path) is { IsDirectory: false } now && now.Size == known.Size && now.MtimeTicks == known.MtimeTicks) _damaged[known.Path] = known;
+            if (!_resized.Contains(known.Path) && SourceStat(known.Path) is { IsDirectory: false } now && now.Size == known.Size && now.MtimeTicks == known.MtimeTicks) _damaged[known.Path] = known;
         foreach (var slot in slots)
-            if (slot is { Status: Status.Changed, Entry: { } entry } && IsDamagedLink(slot, entry.SourcePath))
+            if (slot is { Status: Status.Changed, Entry: { } entry } && !_resized.Contains(entry.SourcePath) && IsShared(slot, entry.SourcePath))
                 _damaged[entry.SourcePath] = new DamagedSource(entry.SourcePath, slot.Stat!.Size, SourceStat(entry.SourcePath)!.MtimeTicks);
         _plan.DamagedSources.AddRange(_damaged.Values.OrderBy(d => d.Path, StringComparer.OrdinalIgnoreCase));
     }
 
-    private bool IsDamagedLink(Slot slot, string source) =>
-        slot.Stat is { IsDirectory: false } && SourceStat(source) is { IsDirectory: false } stat && stat.Size == slot.Stat.Size && _fs.SameFile(slot.Path, source);
-
     /// <summary>The file would be installed from a damaged library file: it is left out, the rest of the plan goes on.</summary>
     private void RefuseDamaged(Slot slot, DesiredFile file)
     {
-        var why = Trf($"mod 库里 {file.ModName} 的 {Path.GetFileName(file.SourcePath)} 被别的程序改写过（开着“省空间”时，游戏里和库里是同一个文件），已经不是导入时的内容，所以没有安装。请重新导入 {file.ModName}。");
+        var why = Trf($"mod 库里 {file.ModName} 的 {Path.GetFileName(file.SourcePath)} 被别的程序改写过（以前的版本装的，游戏里和库里可能是同一个文件），已经不是导入时的内容，所以没有安装。请重新导入 {file.ModName}。");
         _plan.Skipped.Add(new SkippedFile(slot.Target, file.ModId, why));
         _plan.Warnings.Add(why);
         // A separate copy that is still as we installed it stays; anything else is treated as not wanted.
@@ -527,13 +716,24 @@ internal sealed partial class Planner
         else (slot.Desired, slot.In) = (null, Incoming.None);
     }
 
-    /// <summary>Hard link (saves the space) or separate copy (the library stays safe when someone writes into the game folder).</summary>
-    private bool WantLink(DesiredFile file) =>
-        !file.SeparateCopy && !file.Kind.AlwaysCopy() && _fs.SameVolume(file.SourcePath, RootDir(file.Target.Root));
+    /// <summary>
+    /// The file in the game is the library file itself, under a second name (hard link). 1.2.0 and earlier could install paks like that;
+    /// the next apply makes a copy of its own of each.
+    /// </summary>
+    private bool IsShared(Slot slot, string source) =>
+        slot.Stat is { IsDirectory: false } && SourceStat(source) is { IsDirectory: false } stat && stat.Size == slot.Stat.Size
+        // Taking "cannot be told now" for "no" would drop the note, and with it the copy that is still to be made.
+        && (slot.Entry is { Linked: true } ? IsSameOrRefused(slot.Path, source) : _fs.SameFile(slot.Path, source));
 
-    /// <summary>The file at the target already has the content we would install. A library file of the wrong size is damaged and never matches.</summary>
-    private bool SameAsSource(Slot slot, DesiredFile file) =>
-        SourceStat(file.SourcePath)?.Size == file.Size && Identical(slot.Path, file.SourcePath);
+    /// <summary>Where looking is refused, the copy is made all the same: what stays in the way of that is found out then.</summary>
+    private bool IsSameOrRefused(string path, string source)
+    {
+        try { return _fs.IsSameFile(path, source); }
+        catch (Exception e) when (UnreadableFileException.IsReason(e)) { return true; }
+    }
+
+    /// <summary>The file at the target already has the content we would install.</summary>
+    private bool SameAsSource(Slot slot, DesiredFile file) => !slot.Unreadable && Identical(slot.Path, file.SourcePath);
 
     /// <summary>Is this file, by content, one of the files in the mod library? Then it is a mod file, not an original of the game.</summary>
     private bool IsLibraryFile(string path)
@@ -580,8 +780,6 @@ internal sealed partial class Planner
         var source = SourceStat(file.SourcePath);
         if (source is null || source.IsDirectory)
             throw new DeploymentException(Trf($"mod 库里找不到 {file.ModName} 的文件：{file.SourcePath}。没有做任何改动，可以重新导入这个 mod。"));
-        if (source.Size != file.Size)
-            throw new DeploymentException(Trf($"mod 库里 {file.ModName} 的文件大小和导入时不一样，可能已损坏：{file.SourcePath}。没有做任何改动，可以重新导入这个 mod。"));
         return source;
     }
 
@@ -593,7 +791,7 @@ internal sealed partial class Planner
         var file = slot.Desired;
         var target = slot.Target;
         var backup = BackupPath(target);
-        var backupStat = entry is { HasBackup: true } || (file is not null && slot.Status != Status.Ours) ? _fs.Stat(backup) : null;
+        var backupStat = entry is { HasBackup: true } || (file is not null && slot.Status != Status.Ours) ? BackupStat(backup) : null;
         var hasBackup = backupStat is { IsDirectory: false };
 
         if (IsPlayerCase(slot, backup, hasBackup))
@@ -618,12 +816,12 @@ internal sealed partial class Planner
                 if (slot.In == Incoming.Adopt)
                 {
                     _plan.Unrecorded++;
-                    _plan.Entries.Add(AdoptedEntry(slot, file!, entry.Sha256, entry.HasBackup, entry.Found));
+                    _plan.Entries.Add(AdoptedEntry(slot, file!, entry.Sha256, entry.HasBackup, entry.Found) with { FoundUnclear = entry.FoundUnclear });
                     return;
                 }
                 if (file is not null && !slot.Claimed && !entry.Found && slot.In is Incoming.Convert or Incoming.Place)
                 {
-                    // Our file gives way to another of ours (new version, other mod, or link <-> copy): replaced in one step.
+                    // Our file gives way to another of ours (new version, other mod, or a copy instead of the shared file): replaced in one step.
                     var action = entry.ModId == file.ModId ? DeployAction.Update : DeployAction.Replace;
                     _plan.Steps.Add(new DeployStep(action, target, file.ModName, file.Size, false) { ModId = file.ModId });
                     EmitSwap(slot, file, entry.HasBackup);
@@ -687,6 +885,14 @@ internal sealed partial class Planner
                 return;
         }
 
+        if (slot.In == Incoming.Convert)
+        {
+            // Changed, or not in our records, but the library file itself.
+            _plan.Steps.Add(new DeployStep(DeployAction.Update, target, file!.ModName, file.Size, false) { ModId = file.ModId });
+            EmitSwap(slot, file, entry?.HasBackup ?? hasBackup);
+            return;
+        }
+
         // Status.Changed or no entry: whatever is at the target is not ours.
         if (slot.In == Incoming.Damaged)
         {
@@ -694,10 +900,12 @@ internal sealed partial class Planner
             // Only importing the mod again helps, so applying is not offered for it.
             var drift = _plan.Drift.FindIndex(d => d.Kind == DriftKind.Changed && d.Target.Equals(target));
             if (drift >= 0) _plan.Drift[drift] = _plan.Drift[drift] with { FixedByApply = false };
-            _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序直接改写了。它和 mod 库里 {file!.ModName} 的文件是同一个文件（硬链接），所以库里那一份也跟着变了，已经不是导入时的内容。管理器没有改动它，也不会把它当作 {file.ModName} 重新安装；请重新导入 {file.ModName}。"));
+            _plan.Warnings.Add(Trf($"{slot.Path} 被别的程序直接改写了。它是以前的版本装的，和 mod 库里 {file!.ModName} 的是同一个文件，所以库里那一份也跟着变了，已经不是导入时的内容。管理器没有改动它，也不会把它当作 {file.ModName} 重新安装；请重新导入 {file.ModName}。"));
             return;
         }
-        if (slot.Status == Status.Changed && !entry!.HasBackup && target.Root == TargetRoot.Game && slot.In != Incoming.Adopt)
+        // Beside the game's exe the game has nothing of its own that a mod could replace: what was there before us stays the original.
+        var keepsOriginal = slot.Status == Status.Changed && entry is { HasBackup: true, Kind: FileKind.GameDll } && !(hasBackup && Identical(slot.Path, backup));
+        if (slot.Status == Status.Changed && (!entry!.HasBackup || keepsOriginal) && target.Root == TargetRoot.Game && slot.In != Incoming.Adopt)
         {
             // The player put a file over one of ours in a place where the game never had a file of its own (our
             // pak folder, a voice folder). It is not an original, so it must not come back on restore, and it is
@@ -707,17 +915,18 @@ internal sealed partial class Planner
             EnsureLibraryDirs(parked);
             AddSpace(slot.Path, parked, slot.Stat!.Size);
             _plan.Vacate.Add(MoveOp(slot.Path, parked, foreign: true));
-            _plan.Warnings.Add(file is null && IsDamagedLink(slot, entry.SourcePath)
+            _plan.Warnings.Add(file is null && IsShared(slot, entry.SourcePath)
                 ? Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的程序直接改写过，mod 库里那一份也跟着变了。它没有删除，从游戏里移到了 {parked}；要再用 {entry.ModName}，请重新导入。")
                 : Trf($"{slot.Path} 是 {entry.ModName} 的文件，但被别的文件直接覆盖了。覆盖进来的文件没有删除，另存到了 {parked}") +
                   (file is null ? Tr("。") : Trf($"；{file.ModName} 的文件已从 mod 库重新装上。")) + Tr("以后要更新 mod，把新的压缩包拖进管理器就可以，不需要手动覆盖游戏里的文件。"));
             if (file is null)
             {
-                _plan.Steps.Add(new DeployStep(DeployAction.Remove, target, entry.ModName, slot.Stat.Size, false) { ModId = entry.ModId });
+                if (keepsOriginal && hasBackup) PutBack(slot, backup, entry.ModName, entry.ModId);
+                else _plan.Steps.Add(new DeployStep(DeployAction.Remove, target, entry.ModName, slot.Stat.Size, false) { ModId = entry.ModId });
                 return;
             }
             _plan.Steps.Add(new DeployStep(DeployAction.Update, target, file.ModName, file.Size, false) { ModId = file.ModId });
-            Arrive(slot, false);
+            Arrive(slot, keepsOriginal);
             return;
         }
         var duplicateOfBackup = false;
@@ -775,13 +984,19 @@ internal sealed partial class Planner
             return;
         }
 
+        if (slot.In == Incoming.Adopt && file.Kind == FileKind.GameConfig)
+        {
+            AdoptConfig(slot, file, backup, hasBackup);
+            return;
+        }
+
         if (slot.In == Incoming.Adopt)
         {
             // Already the right content (installed by hand, or by us before the manifest was lost). A bank or movie
             // usually took the place of a file of the game; without a backup we cannot know, so the entry says "an
             // original belongs here" and a later removal leaves the file instead of leaving a hole.
             _plan.Unrecorded++;
-            _plan.Entries.Add(AdoptedEntry(slot, file, null, hasBackup || file.Kind.MayReplaceGameFile(), entry?.Found ?? !(RecordsLost || IsOurPlace(target))));
+            _plan.Entries.Add(AdoptedEntry(slot, file, null, hasBackup || file.Kind.MayReplaceGameFile(), entry?.Found ?? !(RecordsLost || IsOurPlace(target))) with { FoundUnclear = entry?.FoundUnclear == true });
             return;
         }
 
@@ -816,23 +1031,38 @@ internal sealed partial class Planner
             EnsureLibraryDirs(backup);
             AddSpace(slot.Path, backup, slot.Stat.Size);
             var move = MoveOp(slot.Path, backup, foreign: true);
-            move.AsideTo = SupersededPath(target) + ".interrupted";
+            move.AsideTo = SupersededPath(target) + InterruptedSuffix;
             _plan.Vacate.Add(move);
         }
         _plan.Steps.Add(new DeployStep(DeployAction.Replace, target, file.ModName, file.Size, true) { ModId = file.ModId });
         Arrive(slot, true);
     }
 
+    /// <summary>
+    /// The game (or somebody by hand) has the very same file. It counts as the original, and unlike a bank it is small: a copy goes to
+    /// the backups, so that there is something to put back whatever the player changes from now on.
+    /// </summary>
+    private void AdoptConfig(Slot slot, DesiredFile file, string backup, bool hasBackup)
+    {
+        // Most likely ours, only the records are gone or older. Had there been an original, its backup would still be there.
+        var isOurs = slot.Entry is not null || RecordsLost;
+        _plan.Unrecorded++;
+        // With lost records it may also be the game's own, and the mod was never installed. Nobody can know, so it is set aside when the mod leaves.
+        _plan.Entries.Add(AdoptedEntry(slot, file, null, slot.Entry?.HasBackup ?? (hasBackup || !isOurs), found: slot.Entry is null && RecordsLost && !hasBackup));
+        if (isOurs || hasBackup) return;
+        var source = SourceStat(file.SourcePath)!;
+        EnsureLibraryDirs(backup);
+        _plan.SpaceNeeded[_originals] = _plan.SpaceNeeded.GetValueOrDefault(_originals) + source.Size;
+        _plan.Arrive.Add(new JournalOp { Kind = OpKind.Place, From = file.SourcePath, To = backup, Size = source.Size, MtimeTicks = source.MtimeTicks, Sha256 = Hash(file.SourcePath) });
+    }
+
     private ManifestEntry AdoptedEntry(Slot slot, DesiredFile file, string? sha, bool hasBackup, bool found)
     {
-        var linked = _fs.SameFile(slot.Path, file.SourcePath);
-        if (!linked) sha ??= _hashes.GetValueOrDefault(slot.Path);
+        sha ??= _hashes.GetValueOrDefault(slot.Path);
         return new ManifestEntry(slot.Target.Root, slot.Target.RelativePath, file.ModId, file.ModName, file.SourcePath, file.Kind,
-            linked, slot.Stat!.Size, slot.Stat.MtimeTicks, SourceStat(file.SourcePath)!.MtimeTicks,
+            false, slot.Stat!.Size, slot.Stat.MtimeTicks, SourceStat(file.SourcePath)!.MtimeTicks,
             // Of a file the player may change, the original content must be known whatever happens to the library.
-            slot.Key is not null ? sha ?? Hash(slot.Path) : linked ? null : sha, hasBackup,
-            // That linking does not work here is still true.
-            linked || (slot is { Status: Status.Ours, Entry: { RequestedLink: true, Linked: false } } && WantLink(file)), found && !linked);
+            slot.Key is not null ? sha ?? Hash(slot.Path) : sha, hasBackup, found);
     }
 
     private static JournalOp MoveOp(string from, string to, bool foreign) => new() { Kind = OpKind.Move, From = from, To = to, Foreign = foreign };
@@ -842,7 +1072,7 @@ internal sealed partial class Planner
     {
         FreeName(slot.Path, suffix);
         var op = Expecting(MoveOp(slot.Path, slot.Path + suffix, foreign: false), slot);
-        if (suffix == StateFiles.Old) op.AsideTo = AsidePath(slot.Path, KeptSuffix);
+        op.AsideTo = AsidePath(slot.Path, KeptSuffix);
         return op;
     }
 
@@ -851,7 +1081,7 @@ internal sealed partial class Planner
     private static JournalOp Expecting(JournalOp op, Slot slot)
     {
         // For a file the player may edit, the content we installed: see StatusOf.
-        if (slot.Key is not null) op.ExpectedSha256 = slot.Entry?.Sha256;
+        if (slot.Key is not null || slot.Entry?.Kind == FileKind.GameDll || slot.Unreadable) op.ExpectedSha256 = slot.Entry?.Sha256;
         return Expecting(op, slot.Stat!);
     }
 
@@ -877,6 +1107,7 @@ internal sealed partial class Planner
 
     private void PutBack(Slot slot, string backup, string? modName, Guid? modId)
     {
+        _returned.Add(slot.Target);
         var size = _fs.Stat(backup)!.Size;
         EnsureTargetDirs(slot.Target.Root, slot.Path, track: false);
         AddSpace(backup, slot.Path, size);
@@ -899,9 +1130,9 @@ internal sealed partial class Planner
             var from = slot.RelocateFrom!;
             _plan.Arrive.Add(MoveOp(from.Path + StateFiles.Moving, slot.Path, foreign: false));
             var moved = from.Entry!;
-            if (WantLink(file) != moved.Linked && !(moved.RequestedLink && !moved.Linked))
+            if (moved.Linked)
             {
-                // Moved in the load order and switched between link and copy in the same run.
+                // It moves in the load order, and is still shared with the library.
                 EmitSwap(slot, file, hasBackup);
                 return;
             }
@@ -926,21 +1157,16 @@ internal sealed partial class Planner
     {
         var source = SourceStat(file.SourcePath)!;
         var root = RootDir(slot.Target.Root);
-        var link = WantLink(file);
-        if (!link)
-        {
-            _plan.SpaceNeeded[root] = _plan.SpaceNeeded.GetValueOrDefault(root) + source.Size;
-            if (file.SeparateCopy && !file.Kind.AlwaysCopy()) _plan.SeparateCopyBytes += source.Size;
-        }
-        var op = new JournalOp { Kind = kind, From = file.SourcePath, To = slot.Path, Link = link, Size = source.Size, MtimeTicks = source.MtimeTicks };
-        if (kind == OpKind.Swap && slot is { Status: Status.Ours, In: not Incoming.Relocate })
+        _plan.SpaceNeeded[root] = _plan.SpaceNeeded.GetValueOrDefault(root) + source.Size;
+        var op = new JournalOp { Kind = kind, From = file.SourcePath, To = slot.Path, Size = source.Size, MtimeTicks = source.MtimeTicks };
+        if (kind == OpKind.Swap && slot.In != Incoming.Relocate)
         {
             Expecting(op, slot);
             op.AsideTo = AsidePath(slot.Path, KeptSuffix);
         }
         _plan.Arrive.Add(op);
         _plan.Placed.Add((op, new ManifestEntry(slot.Target.Root, slot.Target.RelativePath, file.ModId, file.ModName, file.SourcePath, file.Kind,
-            false, source.Size, 0, source.MtimeTicks, null, hasBackup, link)));
+            false, source.Size, 0, source.MtimeTicks, null, hasBackup)));
     }
 
     private void AddSpace(string from, string to, long size)
@@ -980,6 +1206,8 @@ internal sealed partial class Planner
 
     private void EnsureLibraryDirs(string filePath)
     {
+        if (LinkToBackup(filePath) is { } link)
+            throw new DeploymentException(Trf($"备份原文件的文件夹里，{link} 是一个链接，指向别的地方，管理器不会把文件存到那里。没有做任何改动。请先移走这个链接再试。"));
         var missing = new List<string>();
         for (var dir = Path.GetDirectoryName(filePath); dir is not null && !_knownDirs.Contains(dir) && !_plannedDirs.Contains(dir); dir = Path.GetDirectoryName(dir))
         {
@@ -1013,14 +1241,14 @@ internal sealed partial class Planner
         foreach (var root in new[] { TargetRoot.Game, TargetRoot.LocalAppData })
         {
             var folder = Path.Combine(_originals, root.ToString());
-            foreach (var backup in _fs.ListFiles(folder).Order(StringComparer.OrdinalIgnoreCase))
+            foreach (var backup in Backups(root).Order(StringComparer.OrdinalIgnoreCase))
             {
                 _ct.ThrowIfCancellationRequested();
                 if (StateFiles.IsReserved(backup)) continue;
                 if (!SafePath.TryNormalize(Path.GetRelativePath(folder, backup), out var relative, out _)) continue;
                 var target = InstallTarget.Create(root, relative);
                 byKey.TryGetValue(target.Key, out var known);
-                if (known is { Entry.HasBackup: true }) continue;
+                if (known is { Entry.HasBackup: true } or { Status: Status.Unsafe }) continue;
                 var path = Resolve(target);
                 if (PathProblem(target, path) is { } problem)
                 {
@@ -1159,7 +1387,7 @@ internal sealed partial class Planner
 
         // What is left empty in the folders that exist only for mods goes too, these folders themselves
         // included: an empty VO_MOD/<character> mutes that character. Removed after the commit, and only if empty then.
-        string[] modOnly = [GameFolders.VoiceMod, GameFolders.ManagedPaks, GameFolders.LogicMods, .. ReShadeFolders];
+        string[] modOnly = [GameFolders.VoiceMod, RonbankPaths.ModBanks, GameFolders.ManagedPaks, GameFolders.LogicMods, .. ReShadeFolders];
         var tops = modOnly.Select(f => Resolve(InstallTarget.Create(TargetRoot.Game, f))).ToArray();
         var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var moved in files.Select(f => f.Path).Concat(dirs.Select(d => d.Path)))
@@ -1218,9 +1446,7 @@ internal sealed partial class Planner
             for (; dir.Length > filesRoot.Length; dir = Path.GetDirectoryName(dir)!) prune.Add(dir);
         }
 
-        var skipped = 0;
         var held = new HeldFolders(Owned);
-        var heldBack = new HashSet<(string Place, string Mod, string SwitchOff)>();
         foreach (var relative in manifest.Dirs)
         {
             var target = InstallTarget.Create(TargetRoot.Game, relative);
@@ -1229,13 +1455,29 @@ internal sealed partial class Planner
             PruneUpFrom(Path.Combine(filesRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
             if (PathProblem(target, path, allowDirectory: true) is null && _fs.Stat(path) is null) EnsureTargetDirs(TargetRoot.Game, Path.Combine(path, "x"), track: false);
         }
-        foreach (var relative in manifest.Files)
+        var files = manifest.Files.Select(f => (From: Path.Combine(filesRoot, f.Replace('/', Path.DirectorySeparatorChar)), Target: InstallTarget.Create(TargetRoot.Game, f))).ToList();
+        foreach (var file in files) PruneUpFrom(Path.GetDirectoryName(file.From)!);
+        if (PutBackFiles(files, filesRoot, held) == 0)
+        {
+            var manifestPath = Path.Combine(folder, "manifest.json");
+            _plan.Vacate.Add(MoveOp(manifestPath, manifestPath + StateFiles.Old, foreign: false));
+            _plan.Cleanup.Add(manifestPath + StateFiles.Old);
+            _plan.PruneDirs.AddRange(prune.OrderByDescending(d => d.Length));
+        }
+        KeepRecords();
+        return _plan;
+    }
+
+    /// <returns>How many stay where they are, because their place is taken or cannot be used. Each has its warning.</returns>
+    private int PutBackFiles(IEnumerable<(string From, InstallTarget Target)> files, string filesRoot, HeldFolders held)
+    {
+        var skipped = 0;
+        var heldBack = new HashSet<(string Place, string Mod, string SwitchOff)>();
+        var filled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (from, target) in files)
         {
             _ct.ThrowIfCancellationRequested();
-            var from = Path.Combine(filesRoot, relative.Replace('/', Path.DirectorySeparatorChar));
-            PruneUpFrom(Path.GetDirectoryName(from)!);
             if (_fs.Stat(from) is not { IsDirectory: false } stat) continue;
-            var target = InstallTarget.Create(TargetRoot.Game, relative);
             var path = Resolve(target);
             if (held.Find(target) is { } holder)
             {
@@ -1247,14 +1489,14 @@ internal sealed partial class Planner
                 skipped++;
                 _plan.Warnings.Add(Trf($"{path} 没有放回：{problem}。它仍保存在 {from}。"));
             }
-            else if (_fs.Stat(path) is not null)
+            else if (_fs.Stat(path) is not null || !filled.Add(path))
             {
                 skipped++;
                 _plan.Warnings.Add(Trf($"{path} 这个位置现在已经有别的文件，所以没有放回，免得覆盖它。原来移走的那一份仍保存在 {from}。"));
             }
             else
             {
-                EnsureTargetDirs(TargetRoot.Game, path, track: false);
+                EnsureTargetDirs(target.Root, path, track: false);
                 AddSpace(from, path, stat.Size);
                 _plan.Arrive.Add(MoveOp(from, path, foreign: true));
                 _plan.Steps.Add(new DeployStep(DeployAction.RestoreOriginal, target, null, stat.Size, false));
@@ -1262,15 +1504,7 @@ internal sealed partial class Planner
         }
         foreach (var group in heldBack.GroupBy(h => (h.Mod, h.SwitchOff)))
             _plan.Warnings.Add(Trf($"{string.Join(Tr("、"), group.Select(h => h.Place))} 没有放回：管理器现在装着 {group.Key.Mod}，用的是同一个位置，两份混在一起就分不开了。你的那份保留在 {filesRoot}，没有动；先停用 {group.Key.SwitchOff} 并点“应用”，再来放回。"));
-        if (skipped == 0)
-        {
-            var manifestPath = Path.Combine(folder, "manifest.json");
-            _plan.Vacate.Add(MoveOp(manifestPath, manifestPath + StateFiles.Old, foreign: false));
-            _plan.Cleanup.Add(manifestPath + StateFiles.Old);
-            _plan.PruneDirs.AddRange(prune.OrderByDescending(d => d.Length));
-        }
-        KeepRecords();
-        return _plan;
+        return skipped;
     }
 
     /// <summary>
@@ -1287,7 +1521,7 @@ internal sealed partial class Planner
             foreach (var entry in entries)
             {
                 var target = InstallTarget.Create(entry.Root, entry.RelativePath);
-                if (FolderOf(entry.Kind, target) is { } folder) _folders.TryAdd(folder.Id, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 mod") : entry.ModName));
+                if (FolderOf(entry.Kind, target, null) is { } folder) _folders.TryAdd(folder.Place, ($"{Ue4ssPaths.ModsRoot(folder.Layout)}/{folder.Name}", entry.ModName, folder.OfLoader ? Tr("需要 UE4SS 的 mod") : entry.ModName));
                 if (PlayerStore.IsLoaderDll(entry.Kind, target)) _runtime.AddRange(Ue4ssPaths.RuntimeFiles(PlayerStore.LayoutOf(target)).Select(p => (p, entry.ModName, Tr("需要 UE4SS 的 mod"))));
                 if (ProxyLoader.IsDll(entry.Kind, target) && ProxyLoader.Of(entry.Kind) is { } loader)
                     foreach (var path in new[] { loader.Dll, loader.Settings, loader.Log }) _runtime.Add((path, entry.ModName, loader.ModsThatNeedIt));
@@ -1296,7 +1530,7 @@ internal sealed partial class Planner
 
         public (string Place, string Mod, string SwitchOff)? Find(InstallTarget target)
         {
-            if (Ue4ssPaths.ModFolder(target) is { } name && _folders.TryGetValue(new ModsFolder(name, PlayerStore.LayoutOf(target), false).Id, out var found)) return found;
+            if (Ue4ssPaths.ModFolder(target) is { } name && _folders.TryGetValue(new ModsFolder(name, PlayerStore.LayoutOf(target), false).Place, out var found)) return found;
             foreach (var (path, mod, switchOff) in _runtime)
                 if (path.EndsWith('/') ? target.RelativePath.StartsWith(path, StringComparison.OrdinalIgnoreCase) : PlayerStore.Same(target.RelativePath, path)) return (path.TrimEnd('/'), mod, switchOff);
             return null;
@@ -1306,7 +1540,8 @@ internal sealed partial class Planner
     /// <summary>For runs that move files that are not ours: the manifest stays as it is.</summary>
     private void KeepRecords()
     {
-        _plan.Entries.AddRange(Owned);
+        _plan.Entries.AddRange(Owned.Select(e => InstallTarget.Create(e.Root, e.RelativePath) is var target && MayBeOfUpdate(e, target) && PathProblem(target, Resolve(target)) is null
+            && StatusOf(e, Resolve(target), _fs.Stat(Resolve(target))) == Status.Changed ? e with { Found = true } : e));
         _plan.CreatedDirs.AddRange(_manifest.CreatedDirs);
         _plan.HandedOver.AddRange(_manifest.HandedOver);
         _plan.LeftInPlace.AddRange(_manifest.LeftInPlace);

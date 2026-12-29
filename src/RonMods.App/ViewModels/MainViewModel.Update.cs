@@ -62,15 +62,17 @@ public sealed partial class MainViewModel
             { Available: { } found } => new UpdateBanner($"update-found|{found.Version}", Trf($"有新版 {found.Version}"), found.Notes, Trf($"更新到 {found.Version}"), Tr("下载新版，换上后再打开，先看说明再决定"), InstallUpdateCommand),
             _ => null,
         };
-        UpdateBanner = banner is null || _dismissedNotices.Contains(banner.Key) ? null : banner;
+        UpdateBanner = banner is null || _closedBanner == banner.Key ? null : banner;
     }
+
+    private string? _closedBanner;
 
     /// <summary>Until the next start; the menu still has it.</summary>
     [RelayCommand]
     private void CloseUpdateBanner()
     {
         if (UpdateBanner is not { } banner) return;
-        _dismissedNotices.Add(banner.Key);
+        _closedBanner = banner.Key;
         UpdateBanner = null;
     }
 
@@ -156,10 +158,9 @@ public sealed partial class MainViewModel
 
     private async Task AskToMoveLibraryAsync(bool asked)
     {
-        if (State is not { LibraryMove: { } offer } state) return;
+        if (State is not { LibraryMove: { } offer }) return;
         var time = offer.SameDrive ? Tr("在同一个硬盘上，马上就好。") : Trf($"要复制到另一个硬盘，大约 {Texts.Size(offer.Size)}，需要一些时间。每个文件都会核对，全部复制好以后才删除旧的，中途可以取消。");
-        var shared = !offer.SameDrive && !state.Settings.KeepSeparateCopies ? "\n" + Tr("搬过去以后，如果 mod 库和游戏不在同一个硬盘，“省空间”就不起作用了。") : "";
-        var message = Trf($"把 mod 库搬到程序旁边？\n\n现在：{offer.From}\n搬到：{offer.To}\n\n{time}已经装进游戏的 mod 不受影响。{shared}");
+        var message = Trf($"把 mod 库搬到程序旁边？\n\n现在：{offer.From}\n搬到：{offer.To}\n\n{time}已经装进游戏的 mod 不受影响。");
         if (!await _shell.ConfirmAsync(Tr("搬 mod 库"), message, Tr("搬过去"), destructive: false))
         {
             // Asked once; the menu still has it.

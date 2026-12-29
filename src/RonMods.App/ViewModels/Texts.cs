@@ -34,6 +34,8 @@ public static class Texts
         FileKind.ReShadePreset => Tr("画面预设"),
         FileKind.ReShadeShader => Tr("着色器"),
         FileKind.ReShadeCore => "ReShade",
+        FileKind.GameDll => "dll",
+        FileKind.GameConfig => Tr("游戏配置"),
         FileKind.PlayerSave => Tr("游戏存档"),
         FileKind.Config => Tr("配置文件"),
         FileKind.Injector => Tr("注入文件"),
@@ -44,7 +46,7 @@ public static class Texts
     };
 
     private static readonly FileKind[] KindOrder =
-        [FileKind.Pak, FileKind.LogicModPak, FileKind.Ue4ssMod, FileKind.FmodBank, FileKind.VoiceOver, FileKind.Movie, FileKind.WorldGenSave, FileKind.ReShadePreset, FileKind.ReShadeShader];
+        [FileKind.Pak, FileKind.LogicModPak, FileKind.Ue4ssMod, FileKind.GameDll, FileKind.FmodBank, FileKind.VoiceOver, FileKind.Movie, FileKind.WorldGenSave, FileKind.GameConfig, FileKind.ReShadePreset, FileKind.ReShadeShader];
 
     /// <summary>The installable kinds a mod contains, e.g. "pak · 音频".</summary>
     public static string Kinds(ModPackage mod)

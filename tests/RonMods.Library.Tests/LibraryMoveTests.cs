@@ -49,8 +49,45 @@ public class LibraryMoveTests : Sandbox
         Assert.Equal("the game's", File.ReadAllText(Path.Combine(Beside, "originals", "1", "Game", "a.bank")));
         Assert.False(Directory.Exists(LibraryDir));
         Assert.False(File.Exists(Data("library-move.json")));
-        Assert.False(Directory.Exists(Beside + ".moving"));
+        Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(Beside)!, "*.moving*"));
         Assert.Null(store.MoveOffer);
+    }
+
+    [Theory(DisplayName = "坏了的话：程序旁边有一个叫 Library.moving 的文件夹，搬 mod 库时里面的东西全没了")]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_folder_of_somebody_else_called_moving_survives(bool copy, bool fails)
+    {
+        var (mod, time) = OldVersionWithAMod();
+        Published();
+        var mine = Path.Combine(Beside + ".moving", "holiday", "photo.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+        File.WriteAllText(mine, "mine");
+        var store = Start(copy);
+        if (fails) store.Fault = s => { if (s == "move:noted") throw new IOException("in use"); };
+        if (fails) Assert.Throws<IOException>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+        else store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        Assert.Equal("mine", File.ReadAllText(mine));
+        Assert.Equal(!fails, Directory.Exists(Path.Combine(Beside, "mods", mod.FolderName)));
+        Assert.Empty(Directory.GetDirectories(Program, "Library.moving-*"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_an_older_version_left_half_copied_is_still_cleaned_up(bool isOurs)
+    {
+        OldVersionWithAMod();
+        Published();
+        var id = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(LibraryDir, LibraryLocation.MarkerFileName)))!["libraryId"]!.GetValue<Guid>();
+        Directory.CreateDirectory(Beside + ".moving");
+        File.WriteAllText(Path.Combine(Beside + ".moving", "half.pak"), "x");
+        if (isOurs) File.Copy(Path.Combine(LibraryDir, LibraryLocation.MarkerFileName), Path.Combine(Beside + ".moving", LibraryLocation.MarkerFileName));
+        File.WriteAllText(Data("library-move.json"), $$"""{"format":1,"from":{{System.Text.Json.JsonSerializer.Serialize(LibraryDir)}},"to":{{System.Text.Json.JsonSerializer.Serialize(Beside)}},"libraryId":"{{id}}","copied":true}""");
+        Start();
+        Assert.Equal(!isOurs, Directory.Exists(Beside + ".moving"));
+        Assert.False(File.Exists(Data("library-move.json")));
     }
 
     [Fact]

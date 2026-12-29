@@ -113,5 +113,8 @@
  "这是最后一个配置方案，不能删除。至少要保留一个方案。": "This is the last profile, so it cannot be deleted. At least one profile has to remain.",
  "这个配置方案正在使用，不能删除。请先切换到别的方案。": "This profile is in use, so it cannot be deleted. Switch to another profile first.",
  "配置方案需要一个名字。没有保存。": "The profile needs a name. Nothing was saved.",
- "已经有一个叫“{0}”的配置方案，请换个名字。没有保存。": "There is already a profile called “{0}”. Choose a different name. Nothing was saved."
+ "已经有一个叫“{0}”的配置方案，请换个名字。没有保存。": "There is already a profile called “{0}”. Choose a different name. Nothing was saved.",
+  "mod 库里的 {0} 不是这个 mod 的文件夹。没有补文件。": "{0} in the mod library is not the folder of this mod. No files were added.",
+  "要补的文件和库里的记录对不上。没有补文件。": "The files to add do not match the record in the library. No files were added.",
+ "mod 库里的 {0} 是一个链接，不是普通文件夹，所以没有更新，文件没有动。请手动删除这个链接后再试。": "{0} in the mod library is a link and not an ordinary folder, so nothing was updated and no file was changed. Delete this link by hand and try again."
 }

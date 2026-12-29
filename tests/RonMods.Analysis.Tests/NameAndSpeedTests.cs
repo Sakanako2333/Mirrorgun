@@ -29,27 +29,37 @@ public class SourceNameTests
     [InlineData("KFC HUD 9600 1 2026-19-47T14-37Z EFI1bKfQz.zip")]
     public void Names_that_only_look_similar_are_not_taken_for_Nexus(string file) => Assert.Null(AnalyzeNamed(file, "pakchunk99-X_P.pak").Source.NexusModId);
 
+    private static PackageAnalysis Copies(params (string Path, long Size, uint? Crc)[] paks) =>
+        Analyzer.Analyze(new PackageListing("Gun.zip", [.. paks.Select(p => new PackageEntry(p.Path, p.Size) { Crc = p.Crc })], []));
+
     // Pak names from the game folder of a real player.
     [Fact]
-    public void Browser_copy_of_a_pak_is_not_installed_beside_the_first_one()
+    public void Browser_copy_of_a_pak_is_not_installed_beside_the_same_one()
     {
         const string first = "pakchunk999-Mods_ExsaitX_AERO_M4E1_Pro_P.pak", copy = "pakchunk999-Mods_ExsaitX_AERO_M4E1_Pro_P (1).pak";
-        var pair = Analyze(copy, first);
+        var pair = Copies((copy, 100, 7), (first, 100, 7));
         Assert.Equal([first], pair.ResolveDefaults().InstalledSources());
         Assert.Empty(pair.Variants);
         Assert.Contains("(1)", pair.Issue(IssueCode.DuplicateTarget).Message);
 
-        var among = Analyze(copy, first, "pakchunk999-Mods_ExsaitX_BCM_P.pak", "pakchunk999-Mods_ExsaitX_Vulcan_P.pak");
+        var among = Copies((copy, 100, 7), (first, 100, 7), ("pakchunk999-Mods_ExsaitX_BCM_P.pak", 100, 1), ("pakchunk999-Mods_ExsaitX_Vulcan_P.pak", 100, 2));
         Assert.Equal([first, "pakchunk999-Mods_ExsaitX_BCM_P.pak", "pakchunk999-Mods_ExsaitX_Vulcan_P.pak"], among.ResolveDefaults().InstalledSources());
         Assert.Equal(["pakchunk999-Mods_ExsaitX_BCM_P (1).pak"], Analyze("pakchunk999-Mods_ExsaitX_BCM_P (1).pak").ResolveDefaults().InstalledSources());
     }
 
-    [Fact]
-    public void Numbered_copy_of_another_size_is_a_choice()
+    /// <summary>Only the same content makes it the same file. A folder comes without checksums, and there nobody knows.</summary>
+    [Theory]
+    [InlineData(100L, 8u)]
+    [InlineData(100L, null)]
+    [InlineData(200L, 7u)]
+    public void A_numbered_pak_with_another_content_is_installed_as_well(long size, uint? crc)
     {
-        var analysis = Analyzer.Analyze(new PackageListing("Gun.zip", [new PackageEntry("pakchunk99-Mods_Gun_P (1).pak", 200), new PackageEntry("pakchunk99-Mods_Gun_P.pak", 100)], []));
-        Assert.Equal(["Mods_Gun_P (1)", "Mods_Gun_P"], Assert.Single(analysis.Variants).Options.Select(o => o.Title));
-        Assert.Equal(["pakchunk99-Mods_Gun_P.pak"], analysis.ResolveDefaults().InstalledSources());
+        const string first = "pakchunk99-Mods_Gun_P.pak", second = "pakchunk99-Mods_Gun_P (1).pak";
+        var pair = Copies((second, size, crc), (first, 100, crc is null ? null : 7u));
+        Assert.Equal([second, first], pair.ResolveDefaults().InstalledSources());
+        Assert.False(pair.Has(IssueCode.DuplicateTarget));
+        var among = Copies((second, size, crc), (first, 100, crc is null ? null : 7u), ("pakchunk99-Mods_Knife_P.pak", 5, 1));
+        Assert.Equal([second, first, "pakchunk99-Mods_Knife_P.pak"], among.ResolveDefaults().InstalledSources());
     }
 
     [Fact]

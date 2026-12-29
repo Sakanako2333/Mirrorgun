@@ -25,6 +25,8 @@ internal static class SamplesUe4ss
     private static IEnumerable<PlannedFile> Untargeted(BundledLoader loader) => loader.Files.Select(f => f with { Target = null });
 
     /// <summary>A pak, a LogicMods pak and a script, with or without its own UE4SS.</summary>
+    public const string SettingsSentence = "它带了自己的 UE4SS 设置（UE4SS-settings.ini）。启用后，管理器装的 UE4SS 会用这份设置，停用后换回来。几个 mod 都带设置时，用优先级最高的那个。";
+
     public static PackageAnalysis Mixed(BundledLoader? loader = null)
     {
         List<AnalysisIssue> issues =
@@ -33,6 +35,7 @@ internal static class SamplesUe4ss
             Samples.Issue(IssueSeverity.Info, IssueCode.ContainsCode, CodeSentence),
         ];
         if (loader is not null) issues.Add(Samples.Issue(IssueSeverity.Info, IssueCode.BundledUe4ss, "压缩包里自带 UE4SS，它不算 mod 的一部分，不会随 mod 导入。"));
+        if (loader is not null) issues.Add(Samples.Issue(IssueSeverity.Info, IssueCode.BundledUe4ssSettings, SettingsSentence));
         return Samples.Analysis("RPG-7", "2.0", "RPG-7-9339-2-0-1797480690.zip",
         [
             Samples.Pak("Paks/pakchunk99-RPG7_P.pak", 84),
@@ -51,7 +54,7 @@ internal static class SamplesUe4ss
 
     public static PackageAnalysis WrongPackage() => Samples.Analysis("zDEV-UE4SS", "4.0.0", "zDEV-UE4SS_v4.0.0.zip",
         [.. Untargeted(Loader("4.0.0")), Samples.Other("ue4ss/UE4SS.pdb", FileKind.Unknown, 90_000)],
-        issues: [Samples.Issue(IssueSeverity.Blocking, IssueCode.WrongUe4ssPackage, "这是给开发者用的 UE4SS。请下载同一页面上的 UE4SS_v4.0.0.zip，不用解压，直接拖进来。")]);
+        issues: [Samples.Issue(IssueSeverity.Blocking, IssueCode.WrongUe4ssPackage, $"这是给开发者用的 UE4SS。请下载同一页面上的 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来。")]);
 
     public static ModPackage Installed(string? version) => Samples.Mod("UE4SS", version) with { Id = IModStore.LoaderId };
 

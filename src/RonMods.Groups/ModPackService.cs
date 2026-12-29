@@ -26,8 +26,9 @@ public sealed class ModPackService : IModPackService
 
     // Task.Run: opening, hashing and the zip directory are synchronous work that must not run on the window's thread.
     public Task ExportAsync(string groupName, IReadOnlyList<ModPackage> modsInOrder, Func<ModPackage, ModFile, string> sourcePath, string? gameBuildId,
-        string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        Task.Run(() => ExportCoreAsync(groupName, modsInOrder, sourcePath, gameBuildId, Path.GetFullPath(destination), progress, ct), ct);
+        string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false) =>
+        // Taken off here, so that nothing further on can write them by mistake.
+        Task.Run(() => ExportCoreAsync(groupName, withNotes ? modsInOrder : [.. modsInOrder.Select(m => m with { Notes = null })], sourcePath, gameBuildId, Path.GetFullPath(destination), progress, ct), ct);
 
     public Task ExportZipAsync(ModPackage mod, string? language, Func<ModFile, string> sourcePath, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => ExportZipCoreAsync(mod, language, sourcePath, Path.GetFullPath(destination), progress, ct), ct);
@@ -54,7 +55,7 @@ public sealed class ModPackService : IModPackService
                 throw new ArchiveException(Trf($"“{mods[i].Name}”里没有可以导出的文件，没有导出任何内容。请先把它移出分组。"));
         }
 
-        var manifest = NewManifest(groupName, mods, files, gameBuildId);
+        var manifest = NewManifest(groupName, mods, files, gameBuildId, sourcePath);
         PackContents contents;
         try { contents = PackFormat.Validate(manifest); }
         catch (PackRuleException e) { throw new ArchiveException(Trf($"这个分组不能导出，没有生成文件。原因：{e.Message}。请先把有问题的 mod 移出分组。"), e); }
@@ -101,25 +102,44 @@ public sealed class ModPackService : IModPackService
         catch (PackRuleException e) { throw new ArchiveException(Trf($"“{mod.Name}”不能导出，没有生成文件。原因：{e.Message}。请重新导入这个 mod 再试。"), e); }
 
         var shown = contents.Mods[0];
-        var guide = ZipLayout.Guide(shown.Name, shown.Version, mod.Source.IsPatch is true, languages.Length > 1 ? language : null, files);
+        // The files in the zip are laid out for a new UE4SS, so its settings are as well.
+        var settings = Ue4ssSettings.Of(mod, Ue4ssLayout.New) is { } own && File.Exists(sourcePath(own)) ? await File.ReadAllBytesAsync(sourcePath(own), ct).ConfigureAwait(false) : null;
+        // Whoever gets the zip is asked too, so it must not look as if the author had said the place.
+        if (mod.WaitsForPlace) files = [.. files.Select(f => f.AskedPlace is null ? f : f with { Target = null })];
+        var guide = ZipLayout.Guide(shown.Name, shown.Version, mod.Source.IsPatch is true, languages.Length > 1 ? language : null, files, settings is not null);
         var names = ZipLayout.EntryNames(files);
         await WriteZipAsync(destination, contents.TotalSize, guide.Length, progress, async (zip, meter) =>
         {
             meter.Message = Trf($"正在导出“{shown.Name}”");
             await WriteSmallAsync(zip, ZipLayout.GuideName, guide, ct).ConfigureAwait(false);
+            if (settings is not null) await WriteSmallAsync(zip, Ue4ssSettings.Target(Ue4ssLayout.New).RelativePath, settings, ct).ConfigureAwait(false);
             for (var i = 0; i < files.Length; i++)
                 await AddFileAsync(zip, names[i], mod, files[i], sourcePath(files[i]), meter, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }
 
-    /// <summary>What of a mod is handed on: the installable files, then the documents.</summary>
-    private static ModFile[] FilesOf(ModPackage mod, Func<ModFile, string> sourcePath) =>
-        [.. mod.InstallFiles.Where(f => PackFormat.IsPackable(f.Kind)), .. mod.Files.Where(f => PackFormat.IsPackableDocument(f) && IsIntact(f, sourcePath(f)))];
+    /// <summary>What of a mod is handed on: the installable files, then the documents. A dll without a place comes along, with the place there is to ask about.</summary>
+    private static ModFile[] FilesOf(ModPackage mod, Func<ModFile, string> sourcePath) => FilesOfPlaced(mod.WaitsForPlace ? mod.WithDlls(true) : mod, sourcePath);
 
-    private static ManifestDto NewManifest(string groupName, IReadOnlyList<ModPackage> mods, IReadOnlyList<ModFile[]> files, string? gameBuildId) =>
-        new(PackFormat.FormatName, PackFormat.VersionFor(files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
+    private static ModFile[] FilesOfPlaced(ModPackage mod, Func<ModFile, string> sourcePath) =>
+        [.. mod.InstallFiles.Where(f => PackFormat.IsPackable(f.Kind)), .. mod.Files.Where(f => PackFormat.IsPackableDocument(f) && (f.Selected || !IsPictureOrPdf(f)) && IsIntact(f, sourcePath(f)))];
+
+    /// <summary>The library has everything that was in the archive. Pictures and PDFs, which nobody uses there, would only make the file bigger.</summary>
+    private static bool IsPictureOrPdf(ModFile file) => Path.GetExtension(file.LibraryPath).ToLowerInvariant() is ".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp";
+
+    private static ManifestDto NewManifest(string groupName, IReadOnlyList<ModPackage> mods, IReadOnlyList<ModFile[]> files, string? gameBuildId, Func<ModPackage, ModFile, string>? settingsPath = null) =>
+        new(PackFormat.FormatName, PackFormat.VersionFor(mods, files.SelectMany(f => f)), groupName, gameBuildId, DateTimeOffset.UtcNow,
             [.. mods.Select((m, i) => (ModDto?)new ModDto(m.Name, m.Version, m.Notes, PackFormat.ToDto(m.Source),
-                [.. files[i].Select(f => (FileDto?)new FileDto(f.LibraryPath, f.Kind.ToString(), f.Target?.Root.ToString(), f.Target?.RelativePath, f.Size, f.Language?.Language, f.Language?.Group))]))]);
+                [.. files[i].Select(f => (FileDto?)new FileDto(f.LibraryPath, f.Kind.ToString(), f.Target?.Root.ToString(), f.Target?.RelativePath, f.Size, f.Language?.Language, f.Language?.Group, m.WaitsForPlace && f.AskedPlace is not null ? f.KindUnplaced.ToString() : null))],
+                PackFormat.RefusedOf(m).Select(f => (RefusedDto?)new RefusedDto(f.LibraryPath, f.Size, f.Refused!.Reason.ToString(), f.Refused.OnlyAPart)).ToList() is { Count: > 0 } refused ? refused : null,
+                settingsPath is null ? null : SettingsOf(m, f => settingsPath(m, f)) is { Count: > 0 } settings ? settings : null,
+                m.Source.PatchOf is { } original && mods.Index().FirstOrDefault(o => o.Item.Id == original) is { Item: not null } found ? found.Index : null,
+                m.IsMapProject ? m.Files.First(f => f.LibraryPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)).LibraryPath : null))]);
+
+    /// <summary>What the mod has for UE4SS. As it is in the library now, and without a word when it is gone: the mod works without it too.</summary>
+    private static List<SettingsDto?> SettingsOf(ModPackage mod, Func<ModFile, string> sourcePath) =>
+        [.. Ue4ssSettings.InUse(mod).Where(f => new FileInfo(sourcePath(f)) is { Exists: true, Length: <= PackFormat.MaxDocumentSize })
+            .Select(f => new SettingsDto(f.LibraryPath, f.SettingsFor.ToString(), File.ReadAllBytes(sourcePath(f))))];
 
     /// <summary>Writes beside the destination first, so that a failed or cancelled export leaves nothing and an existing file as it was.</summary>
     /// <param name="total">Bytes of the mod files, for the progress.</param>
@@ -191,6 +211,12 @@ public sealed class ModPackService : IModPackService
                 var (hash, size) = await CopyAsync(input, output, file.Size, meter, ct).ConfigureAwait(false);
                 if (size != file.Size || !string.Equals(hash, pack.Hash(modIndex, i), StringComparison.OrdinalIgnoreCase))
                     throw new ArchiveException(Trf($"“{mod.Name}”的文件 {file.LibraryPath} 已损坏，没有导入这个 mod，解压出的文件已清理。请重新获取分组文件。"));
+            }
+            foreach (var settings in mod.Settings)
+            {
+                var path = Path.Combine(destination, settings.Path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(path, settings.Content, ct).ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
         }

@@ -14,12 +14,13 @@ public sealed class OverwriteScenarios(ITestOutputHelper output)
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(true, false)]
-    public async Task Pak_copied_over_the_installed_one(bool saveSpace, bool intoTheSameFile)
+    public async Task Pak_copied_over_the_installed_one(bool shared, bool intoTheSameFile)
     {
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"overwrite-{saveSpace}-{intoTheSameFile}");
+        await using var world = await World.CreateAsync(scenario: $"overwrite-{shared}-{intoTheSameFile}");
         var mod = await world.ImportAsync("nightvision");
         await world.EnableAsync(mod);
         await world.ApplyAsync();
+        if (shared) await world.UpgradeWithSharedPaksAsync();
         var pak = Assert.Single(Directory.GetFiles(world.Sandbox.GameFile(GameFolders.ManagedPaks), "*.pak", SearchOption.AllDirectories));
         var original = world.Sandbox.Archive("nightvision").Entry(".pak").Data;
         var bytes = ModArchiveCatalog.PakBytes("the player's newer download", ModArchiveCatalog.RootMount, [ModArchiveCatalog.FlashlightAsset], 3, null);
@@ -27,27 +28,66 @@ public sealed class OverwriteScenarios(ITestOutputHelper output)
         FileTools.OverwriteInPlace(pak, bytes, DateTime.UtcNow);
 
         await world.Manager.RefreshAsync(World.Ct);
-        var libraryLost = saveSpace && intoTheSameFile;
+        var libraryLost = shared && intoTheSameFile;
         Assert.Equal(!libraryLost, world.SnapshotOwnData().WithContent(original).Any());
-        // Applying repairs it from the library. When the library copy is gone too, only a new import helps, and the row says so.
-        if (libraryLost) Assert.Equal(BlockReason.ReimportNeeded, world.Row(mod).Blocked?.Reason);
-        else Assert.True(world.State.Preview.NeedsApply, "The installed pak was overwritten, but the manager shows nothing. " + world.WhatThePlayerSees());
+        // Applying repairs it from the library. When the library has the player's pak too, that is what the mod is from now on.
+        Assert.Null(world.Row(mod).Blocked);
+        Assert.True(world.State.Preview.NeedsApply, "The installed pak was overwritten, but the manager shows nothing. " + world.WhatThePlayerSees());
         Assert.False(world.Row(mod).Applied);
         if (libraryLost)
         {
-            // One file on disk under two names: nothing can bring the mod's version back. The player must be told what to do.
-            await World.Within(world.Manager.ApplyAsync(null, World.Ct), "ApplyAsync");
+            // One file on disk under two names. Its size is another one than at the import, and nobody judges why.
+            await world.ApplyAsync();
+            Assert.True(world.Row(mod).Applied);
+            Assert.Equal(bytes, File.ReadAllBytes(pak));
+            await world.RestoreAsync();
             world.AssertSurvives(bytes, "The pak the player copied over the installed one");
-            Assert.Contains("重新导入", world.Row(mod).Blocked!.Message);
-            await world.ImportAsync("nightvision", replaceExisting: true);
+            return;
         }
         await world.ApplyAsync();
         var kept = world.SnapshotOwnData().WithContent(bytes).ToList();
         Assert.True(kept.Any(f => f.Key.Contains("_superseded")), $"The player's pak is not in _superseded; found at: {string.Join(", ", kept.Select(f => f.Key).DefaultIfEmpty("nowhere"))}. {world.WhatThePlayerSees()}");
-        if (!libraryLost) Assert.True(world.State.Notices.Any(n => n.Contains(Path.GetFileName(pak))), "Nobody tells the player where their pak went. " + world.WhatThePlayerSees());
-        output.WriteLine($"saveSpace={saveSpace} sameFile={intoTheSameFile}: {string.Join(" | ", world.State.Notices)}");
+        Assert.True(world.State.Notices.Any(n => n.Contains(Path.GetFileName(pak))), "Nobody tells the player where their pak went. " + world.WhatThePlayerSees());
+        output.WriteLine($"shared={shared} sameFile={intoTheSameFile}: {string.Join(" | ", world.State.Notices)}");
         await world.RestoreAsync();
         world.AssertSurvives(bytes, "The player's pak after the restore");
+    }
+
+    [Fact(DisplayName = "坏了的话：被换下来的旧文件在设置里看不到、放不回去，或者没让删就不见了")]
+    public async Task What_was_replaced_can_be_put_back_or_deleted()
+    {
+        await using var world = await World.CreateAsync(scenario: "replaced-files");
+        var mod = await world.ImportAsync("nightvision");
+        await world.EnableAsync(mod);
+        await world.ApplyAsync();
+        var pak = Assert.Single(Directory.GetFiles(world.Sandbox.GameFile(GameFolders.ManagedPaks), "*.pak", SearchOption.AllDirectories));
+        var players = ModArchiveCatalog.PakBytes("the player's newer download", ModArchiveCatalog.RootMount, [ModArchiveCatalog.FlashlightAsset], 3, null);
+        File.Delete(pak);
+        FileTools.OverwriteInPlace(pak, players, DateTime.UtcNow);
+        await world.Manager.RefreshAsync(World.Ct);
+        await world.ApplyAsync();
+
+        await world.RestartAppAsync();
+        var kept = Assert.Single(world.State.Superseded);
+        Assert.Equal((1, (long)players.Length), (kept.Files.Count, kept.TotalSize));
+        // The mod has the place, so its file stays as it is.
+        await world.Manager.PutBackSupersededAsync(kept.Id, null, World.Ct);
+        Assert.Single(world.State.Superseded);
+        Assert.False(File.ReadAllBytes(pak).AsSpan().SequenceEqual(players));
+
+        await world.RestoreAsync();
+        await world.Manager.PutBackSupersededAsync(kept.Id, null, World.Ct);
+        Assert.Empty(world.State.Superseded);
+        Assert.Equal(players, File.ReadAllBytes(pak));
+
+        // From now on it is a file of the player like any other. Set aside, it goes only when they say so.
+        await world.Manager.FullResetAsync([Path.GetRelativePath(world.Sandbox.GameFile(""), pak).Replace('\\', '/')], null, World.Ct);
+        var aside = Assert.Single(world.State.SetAside);
+        await world.RestartAppAsync();
+        world.AssertSurvives(players, "The player's pak before anybody asked to delete it");
+        await world.Manager.DeleteSetAsideAsync(aside.Id, await world.Manager.ListAddedToSetAsideAsync(aside.Id, World.Ct), World.Ct);
+        Assert.Empty(world.State.SetAside);
+        Assert.Empty(world.SnapshotOwnData().WithContent(players));
     }
 
     [Theory(DisplayName = "坏了的话：玩家自己换过枪声，装过 mod 再还原后，他换的文件没了")]
@@ -74,13 +114,11 @@ public sealed class OverwriteScenarios(ITestOutputHelper output)
     }
 
     [Theory(DisplayName = "坏了的话：装好 mod 后玩家又手动换了枪声，应用或还原把他的文件弄没了")]
-    [InlineData("apply", false)]
-    [InlineData("apply", true)]
-    [InlineData("restore", false)]
-    [InlineData("restore", true)]
-    public async Task Bank_overwritten_after_the_mod(string then, bool saveSpace)
+    [InlineData("apply")]
+    [InlineData("restore")]
+    public async Task Bank_overwritten_after_the_mod(string then)
     {
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"bank-after-{then}-{saveSpace}");
+        await using var world = await World.CreateAsync(scenario: $"bank-after-{then}");
         var mod = await world.ImportAsync("gunsounds-a");
         await world.EnableAsync(mod);
         await world.ApplyAsync();
@@ -134,18 +172,34 @@ public sealed class OverwriteScenarios(ITestOutputHelper output)
         Assert.DoesNotContain(world.State.Environment.Findings, f => f.Kind == EnvironmentFindingKind.GameFilesModified);
     }
 
-    [Fact(DisplayName = "坏了的话：切换“省空间”后，mod 装不上或还原不干净")]
-    public async Task Switching_between_copies_and_links()
+    [Fact(DisplayName = "坏了的话：以前开着“省空间”的人升级后，pak 还和 mod 库共用一个文件，或者库里的文件被弄坏")]
+    public async Task Paks_shared_by_1_2_0_get_a_copy_of_their_own()
     {
         await using var world = await World.CreateAsync();
-        await LibraryScenarios.InstallMix(world);
-        foreach (var copies in new[] { false, true, false })
-        {
-            await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = copies });
-            Assert.True(world.State.PendingChanges > 0, $"KeepSeparateCopies = {copies} changed nothing for the installed paks.");
-            await world.ApplyAsync();
-        }
+        var mods = await LibraryScenarios.InstallMix(world);
+        var library = TreeSnapshot.Capture(("mods", Path.Combine(world.State.LibraryRoot, "mods")));
+        var installed = world.Snapshot();
+        await world.UpgradeWithSharedPaksAsync();
+        Assert.NotEmpty(SharedPaks.In(world));
+        // Nothing happens before the player applies, and until then all of it works.
+        world.AssertUnchangedSince(installed, "the update of the program");
+        Assert.True(world.State.PendingChanges > 0);
+        Assert.Empty(world.State.Preview.Drifted);
+        Assert.All(world.State.Mods, m => Assert.Null(m.Blocked));
+        await world.ApplyAsync();
+        Assert.Empty(SharedPaks.In(world));
+        world.AssertUnchangedSince(installed, "the copies");
+        await world.RestartAppAsync();
+        Assert.False(world.State.Preview.NeedsApply);
+
+        // Taken out before anything was applied.
+        await world.UpgradeWithSharedPaksAsync();
+        await world.RemoveAsync(mods[1]);
         await world.RestoreAsync();
+        var now = TreeSnapshot.Capture(("mods", Path.Combine(world.State.LibraryRoot, "mods")));
+        Assert.All(now.DifferencesFrom(library), d => Assert.Contains(mods[1].FolderName, d));
+        Assert.Contains("\"keepSeparateCopies\": false", File.ReadAllText(Path.Combine(world.Sandbox.DataRoot, "settings.json")));
+        world.AssertNothingElseWasTouched();
     }
 
     [Theory(DisplayName = "坏了的话：地图玩过一次以后，mod 永远显示“未应用”，或每次应用都重复同一个警告")]

@@ -218,6 +218,7 @@ public class MainWindowTests
         var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();
         await Headless.WaitFor(() => window.Model.State is not null, "start");
+        await manager.ApplyAsync(null, TestContext.Current.CancellationToken);
         await Click(window, 1);
         window.Model.Detail!.Notes = "关窗前写的";
         var closed = false;

@@ -130,7 +130,7 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
     {
         if (result.SteamStarted)
         {
-            SetResult(Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 mod。"));
+            SetResult(manager.State is { KeptInGame.Count: > 0 } ? Tone.Warning : Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 mod。"));
         }
         else
         {

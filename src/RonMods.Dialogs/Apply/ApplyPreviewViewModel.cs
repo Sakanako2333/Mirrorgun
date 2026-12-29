@@ -37,6 +37,14 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
         var (rest, moved, rewritten) = FindMoves(preview.Steps.Where(s => !s.BacksUpOriginal).ToList());
         var parts = new List<string>();
 
+        // Beside the game's exe there is nothing of the game that a mod may replace, so what lies there was put in by hand.
+        var byHand = backups.Where(s => s.Target.Root == TargetRoot.Game && s.Target.RelativePath.StartsWith(GameFolders.Binaries + "/", StringComparison.OrdinalIgnoreCase)).ToList();
+        var folders = byHand.Select(s => Ue4ssPaths.ModFolder(s.Target)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        backups = [.. backups.Except(byHand)];
+        AddSection(byHand, Tr("替换游戏里已有的文件"), Tr("这些文件不是管理器放的，可能是你手动放的。它们会先移到 mod 库的备份文件夹，停用 mod 后换回来。只换同名的，其他文件留在原处。"),
+            n => Trf($"替换 {n} 个已有的文件（先备份）"), parts, open: byHand.Count <= OpenBackupsUpTo);
+        if (folders.Count > 0)
+            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："), Trf($"脚本文件夹 {string.Join(Tr("、"), folders.Take(4))} 里原来就有脚本。你自己放的其他文件会留在里面，和 mod 的混在一起可能运行不起来。出问题的话，停用这个 mod 就会换回原来的。"), [])));
         AddSection(backups, Tr("替换游戏原文件"), Tr("游戏原文件会先移到 mod 库的备份文件夹，停用 mod 或还原游戏时再放回。"),
             n => Trf($"替换 {n} 个游戏原文件（先备份）"), parts, open: backups.Count <= OpenBackupsUpTo);
         AddSection(rest.Where(s => s.Action == DeployAction.Add).ToList(), Tr("新增"), null, n => Trf($"新增 {n} 个"), parts);
@@ -48,7 +56,7 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
             Tr("移除 mod 的文件，并把备份的游戏原文件放回原位。"), n => Trf($"放回 {n} 个游戏原文件"), parts);
 
         // A moved file is one file, although it takes two steps.
-        var count = backups.Count + rest.Count + moved.Count + rewritten.Count;
+        var count = byHand.Count + backups.Count + rest.Count + moved.Count + rewritten.Count;
         Summary = preview.HasChanges
             ? Trf($"将改动 {Format.Files(count)}：{string.Join(Tr("，"), parts)}。")
             : preset is not null && preview.Unrecorded == 0 && !preview.Drifted.Any(d => d.FixedByApply) ? Tr("不会复制或移除任何 mod 文件，只改 ReShade 的设置。")
@@ -170,7 +178,10 @@ public sealed partial class ApplyPreviewViewModel : ObservableObject
             Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："),
                 Trf($"你改过的 {Format.Files(outdated.Count)}会换成新版。改过的那份不会丢，会单独保管；需要的话，应用后照着它重新改一遍。"), Paths(outdated, false))));
         }
-        var kept = files.Where(f => f.Action != PlayerFileAction.Outdated).ToList();
+        var deleted = files.Where(f => f.Action == PlayerFileAction.Delete).ToList();
+        if (deleted.Count > 0)
+            Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Warning, Tr("注意："), Trf($"mod 更新后会换成作者新版的设置，你改过的 {Format.Files(deleted.Count)}会删掉，不能恢复。"), Paths(deleted, false))));
+        var kept = files.Where(f => f.Action is not (PlayerFileAction.Outdated or PlayerFileAction.Delete)).ToList();
         if (kept.Count > 0)
         {
             Rows.Add(new NoticeRow(new NoticeViewModel(Tone.Info, Tr("说明："),

@@ -27,8 +27,8 @@ public sealed partial class MainViewModel
 
     private static IEnumerable<ModPackage> Linked(ManagerState state) => state.Mods.Select(m => m.Mod).Where(m => m.Source.NexusModId is not null);
 
-    /// <summary>At most once a day while the last results are known; without them there is nothing to show, so it runs.</summary>
-    private bool IsCheckDue() => State is { } state && Linked(state).Any(m =>
+    /// <summary>At most once a day while the last results are known; without them there is nothing to show, so it runs. Never when the player switched it off.</summary>
+    private bool IsCheckDue() => State is { Settings.AutoCheckMods: true } state && Linked(state).Any(m =>
         !state.Updates.TryGetValue(m.Id, out var info) || _clock.GetUtcNow() - info.CheckedAt >= CheckInterval);
 
     /// <summary>One check at a time, beside everything else. Returns what went wrong, or null.</summary>

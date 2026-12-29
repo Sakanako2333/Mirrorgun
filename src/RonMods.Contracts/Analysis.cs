@@ -12,6 +12,9 @@ public sealed record PackageEntry(string Path, long Size)
 /// <param name="Rejected">Entries dropped for safety (path escapes, illegal names), with the reason.</param>
 public sealed record PackageListing(string SourceName, IReadOnlyList<PackageEntry> Entries, IReadOnlyList<RejectedEntry> Rejected)
 {
+    /// <summary>Paths of files that an operating system left there (.DS_Store, desktop.ini). Of no use to anybody, but the library keeps them with the rest.</summary>
+    public IReadOnlyList<string> Ignored { get; init; } = [];
+
     /// <summary>
     /// Set by the manager after it looked at the content: the entry (SourcePath) that is ronbank's dsound.dll. The analyzer sees names
     /// only, and other tools use that name as well; without this the file counts as an injector.
@@ -31,6 +34,24 @@ public sealed record PlannedFile(string SourcePath, long Size, FileKind Kind, In
 {
     /// <summary>See <see cref="PackageEntry.Crc"/>.</summary>
     public uint? Crc { get; init; }
+
+    /// <summary>See <see cref="ModFile.Refused"/>. Such a file has no <see cref="Target"/>.</summary>
+    public FileRefusal? Refused { get; init; }
+
+    /// <summary>See <see cref="ModFile.AskedPlace"/>.</summary>
+    public InstallTarget? AskedPlace { get; init; }
+
+    /// <summary>See <see cref="ModFile.BesideRefused"/>.</summary>
+    public string? BesideRefused { get; init; }
+
+    /// <summary>See <see cref="ModFile.LooksOriginal"/>.</summary>
+    public bool LooksOriginal { get; init; }
+
+    /// <summary>See <see cref="ModFile.SettingsFor"/>.</summary>
+    public Ue4ssLayout? SettingsFor { get; init; }
+
+    /// <summary>For a script that comes with UE4SS: which one, see <see cref="BundledScripts.PlaceOf"/>.</summary>
+    public string? BundledScript { get; init; }
 }
 
 public enum SelectionMode
@@ -52,17 +73,36 @@ public sealed record VariantOption(string Id, string Title, IReadOnlyList<string
     public bool FollowsLanguage { get; init; }
 }
 
-public sealed record VariantGroup(string Id, string Title, SelectionMode Mode, IReadOnlyList<VariantOption> Options);
+public sealed record VariantGroup(string Id, string Title, SelectionMode Mode, IReadOnlyList<VariantOption> Options)
+{
+    /// <summary>
+    /// With <see cref="SelectionMode.AnyNumber"/>: by their names the options are versions of one thing, but that is a guess. One is picked to start
+    /// with, more are possible, and <see cref="ModChoices.LooksExclusiveNote"/> stands beside them.
+    /// </summary>
+    public bool LooksExclusive { get; init; }
+}
 
-/// <summary>Loose voice files without a character folder: the user must say which character they are for.</summary>
+/// <summary>Loose voice files without a character folder: the user says which character they are for, now or after the import (<see cref="VoiceGroup"/>).</summary>
 /// <param name="Suggestions">Likely folder names, best first; may be empty.</param>
-public sealed record VoiceFolderQuestion(string Id, string SourceFolder, IReadOnlyList<string> SourcePaths, IReadOnlyList<string> Suggestions);
+public sealed record VoiceFolderQuestion(string Id, string SourceFolder, IReadOnlyList<string> SourcePaths, IReadOnlyList<string> Suggestions)
+{
+    /// <summary>What the mod that this would update has: a folder, or empty for voices that are not installed. Null when it had no such question.</summary>
+    public string? Before { get; init; }
 
+    /// <summary>The answer to start with. Empty: none, and the files stay out of the game until there is one.</summary>
+    public string Default => Before ?? Suggestions.FirstOrDefault() ?? string.Empty;
+}
+
+/// <summary>
+/// Blocking is for what cannot be imported at all: an empty archive, or a wrong download of UE4SS or ReShade. That something in it cannot
+/// be installed is no reason, the archive goes into the library all the same.
+/// </summary>
 public enum IssueSeverity { Info, Warning, Blocking }
 
 /// <summary>Stable codes so tests and UI do not depend on the wording.</summary>
 public enum IssueCode
 {
+    /// <summary>Warning: the mod is imported, but nothing of it goes into the game. Blocking when it is a tool or empty, see <see cref="IssueSeverity"/>.</summary>
     NothingInstallable,
     ContainsPlayerSave,
     ContainsConfig,
@@ -98,6 +138,8 @@ public enum IssueCode
     NeedsUe4ss,
     /// <summary>Info: the archive brings its own UE4SS, which is not part of the mod.</summary>
     BundledUe4ss,
+    /// <summary>Info: the archive has settings for UE4SS, which are used while the mod is on (<see cref="Ue4ssSettings"/>).</summary>
+    BundledUe4ssSettings,
     /// <summary>Blocking: zDEV build, zCustomGameConfigs or zMapGenBP. Says which file to download.</summary>
     WrongUe4ssPackage,
     /// <summary>Warning: has a dll that may work with one UE4SS version only.</summary>
@@ -106,6 +148,8 @@ public enum IssueCode
     DotInScriptFolder,
     /// <summary>Info/Warning: the script folder got the name of the archive, because the archive has none for it.</summary>
     ScriptFolderNamed,
+    /// <summary>Info: settings lay outside the only script folder and go into it.</summary>
+    ScriptSettingsMoved,
     /// <summary>Warning: brings a mods.txt without UE4SS, so the author may expect a start order, which is not kept.</summary>
     MayNeedScriptOrder,
 
@@ -114,6 +158,8 @@ public enum IssueCode
     PatchWithoutMod,
     /// <summary>Warning: the mod that is updated has a patch in the library, which would keep covering the new files.</summary>
     OldPatchStaysOnTop,
+    /// <summary>Warning or Info: brings scripts of UE4SS with another content, see <see cref="BundledScripts"/>.</summary>
+    ChangesUe4ssScripts,
 }
 
 /// <param name="Message">Chinese, one or two short sentences, says what happens to the files.</param>
@@ -132,6 +178,9 @@ public sealed record PackageAnalysis(
 
     /// <summary>Name of the script folder when it was taken from the archive's name; null when the archive has one itself.</summary>
     public string? NamedScriptFolder { get; init; }
+
+    /// <summary>The same with the numbers at the end of that name, for when another mod has the folder already. Null when it has none.</summary>
+    public string? NamedScriptFolderInFull { get; init; }
 
     /// <summary>
     /// UE4SS found in the archive. Its files are also in <see cref="Files"/>, but there without a target, and
@@ -188,22 +237,28 @@ public sealed record ImportChoices(
     /// <summary>Also keep the UE4SS from the archive. Ignored when the library or the game already has one, except for an archive that is only UE4SS.</summary>
     public bool UseBundledLoader { get; init; }
 
-    /// <summary>Also keep the files of the answers that were not picked, see <see cref="ModChoices.Plan"/>, so that every profile can pick others later.</summary>
-    public bool KeepOthers { get; init; }
-
     /// <summary>The player wants to keep a build of ronbank that nobody looked at (<see cref="RonbankCheck.IsKnown"/> is false).</summary>
     public bool TrustBankLoader { get; init; }
 
     /// <summary>The same for ReShade, <see cref="ReShadeCheck.IsKnown"/>.</summary>
     public bool TrustReShade { get; init; }
 
+    /// <summary>The player trusts the source of the <see cref="FileKind.GameDll"/> files. Without it a mod that installs one is kept in the library and stays off, see <see cref="ModSource.Untrusted"/>.</summary>
+    public bool TrustGameDll { get; init; }
+
     /// <summary>The player's answer to "a patch, or another mod?". Null = not asked; what the files look like counts then.</summary>
     public bool? AsPatch { get; init; }
+
+    /// <summary>For <see cref="AsPatch"/>: the mod the window named, see <see cref="ModSource.PatchOf"/>.</summary>
+    public Guid? PatchOf { get; init; }
+
+    /// <summary>For an update: those of <see cref="IModManager.ListAddedFilesAsync"/> the player agreed to lose. When there are others, nothing is changed.</summary>
+    public IReadOnlyCollection<string> AddedFilesToDelete { get; init; } = [];
 
     public static ImportChoices Defaults(PackageAnalysis analysis) => new(
         analysis.SuggestedName,
         analysis.Variants.ToDictionary(v => v.Id, v => (IReadOnlySet<string>)v.Options.Where(o => o.SelectedByDefault).Select(o => o.Id).ToHashSet()),
-        analysis.VoiceQuestions.Where(q => q.Suggestions.Count > 0).ToDictionary(q => q.Id, q => q.Suggestions[0]))
+        analysis.VoiceQuestions.Where(q => q.Default.Length > 0).ToDictionary(q => q.Id, q => q.Default))
     {
         UseBundledLoader = analysis.Loader is { Complete: true },
     };
@@ -217,6 +272,9 @@ public interface IPackageAnalyzer
     /// <summary>Applies the choices and returns the final file list for the library.</summary>
     /// <exception cref="ImportChoiceException">A required choice is missing or invalid.</exception>
     IReadOnlyList<ModFile> Resolve(PackageAnalysis analysis, ImportChoices choices);
+
+    /// <summary>The folder of a character as the game spells it. Any other name as it is.</summary>
+    string CharacterFolder(string name) => name;
 }
 
 public sealed class ImportChoiceException(string message) : Exception(message);

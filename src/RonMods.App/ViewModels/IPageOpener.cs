@@ -7,6 +7,10 @@ public interface IPageOpener
 {
     /// <returns>False when the system could not open it.</returns>
     Task<bool> OpenAsync(Uri page);
+
+    /// <summary>Opens a text file in the editor of Windows. Only for files that the manager named, see <see cref="Contracts.IModManager.FindDocumentAsync"/>.</summary>
+    /// <returns>False when that did not work.</returns>
+    Task<bool> OpenTextAsync(string file) => Task.FromResult(false);
 }
 
 public static class NexusPages

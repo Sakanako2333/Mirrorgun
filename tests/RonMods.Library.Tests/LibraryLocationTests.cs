@@ -387,18 +387,33 @@ public class LibraryLocationTests : Sandbox
     }
 
     [Fact]
-    public void The_separate_copies_setting_survives_and_defaults_to_on_when_the_file_does_not_have_it()
+    public void The_check_for_new_mods_is_on_until_it_is_switched_off()
     {
         Directory.CreateDirectory(Paths.DataRoot);
-        File.WriteAllText(Data("settings.json"), """{ "format": 1, "enableAfterImport": false }""");
+        File.WriteAllText(Data("settings.json"), """{ "format": 1, "enableAfterImport": false, "ofANewerVersion": 7 }""");
         var store = Open();
-        Assert.True(store.Settings.KeepSeparateCopies);
-        store.SaveSettings(store.Settings with { KeepSeparateCopies = false });
-        Assert.Contains("\"keepSeparateCopies\": false", File.ReadAllText(Data("settings.json")));
-        var again = Open();
-        Assert.False(again.Settings.KeepSeparateCopies);
-        again.SaveSettings(again.Settings with { LastDeployedBuildId = "1" });
-        Assert.False(Open().Settings.KeepSeparateCopies);
+        Assert.True(store.Settings.AutoCheckMods);
+        store.SaveSettings(store.Settings with { AutoCheckMods = false });
+        Assert.False(Open().Settings.AutoCheckMods);
+        Assert.True(Open().Settings.AutoUpdate);
+        // What a version does not know it writes back, so 1.2.0 keeps this setting in the same way.
+        Assert.Contains("\"ofANewerVersion\": 7", File.ReadAllText(Data("settings.json")));
+    }
+
+    /// <summary>1.2.0 had a choice between copies and files shared with the game. It finds its own answer again.</summary>
+    [Theory]
+    [InlineData("false")]
+    [InlineData("true")]
+    public void The_dropped_setting_of_1_2_0_stays_in_the_file(string value)
+    {
+        Directory.CreateDirectory(Paths.DataRoot);
+        File.WriteAllText(Data("settings.json"), $$"""{ "format": 1, "enableAfterImport": false, "keepSeparateCopies": {{value}} }""");
+        var store = Open();
+        Assert.False(store.Settings.EnableAfterImport);
+        Assert.Empty(store.LoadWarnings);
+        store.SaveSettings(store.Settings with { LastDeployedBuildId = "1" });
+        Open().SaveSettings(Open().Settings with { LastDeployedBuildId = "2" });
+        Assert.Contains($"\"keepSeparateCopies\": {value}", File.ReadAllText(Data("settings.json")));
     }
 
     // ---------------------------------------------------------------- files held open by a scanner

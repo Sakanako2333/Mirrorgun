@@ -43,7 +43,11 @@ public sealed partial class ConflictViewModel : ObservableObject
     public IAsyncRelayCommand MoveBelowWinnerCommand { get; }
 
     internal static string KeyOf(ModConflict conflict) =>
-        $"{conflict.Kind}|{string.Join('|', conflict.Participants.Select(p => p.ModId?.ToString() ?? p.FilePath).Order(StringComparer.Ordinal))}";
+        $"{conflict.Kind}|{string.Join('|', conflict.Participants.Select(p => p.ModId?.ToString() ?? p.FilePath).Order(StringComparer.Ordinal))}|{conflict.Participants[^1].ModId?.ToString() ?? conflict.Participants[^1].FilePath}|{ScriptFolder(conflict)}";
+
+    /// <summary>One entry for everything that the same mods share and the same one wins; the report has one for each file.</summary>
+    internal static List<ModConflict> Merged(IEnumerable<ModConflict> conflicts) =>
+        [.. conflicts.GroupBy(KeyOf).Select(g => g.Skip(1).Any() ? g.First() with { Items = [.. g.SelectMany(c => c.Items).Distinct(StringComparer.OrdinalIgnoreCase)] } : g.First())];
 
     /// <param name="logicMods">A LogicMods pak takes part.</param>
     /// <param name="highestFirst">The list is shown with the winners at the top; "above" and "below" follow it.</param>
@@ -58,17 +62,24 @@ public sealed partial class ConflictViewModel : ObservableObject
         var folder = ScriptFolder(conflict);
         CanShowItems = folder is null;
         Sentence = folder is not null
-            ? Trf($"和 {otherNames} 都带有脚本文件夹“{folder}”，只能用一个，现在用的是{winnerName} 的。")
+            ? Trf($"和 {otherNames} 都带有脚本文件夹“{folder}”，内容一样，两个都能用。")
+            : conflict.Kind == ConflictKind.NotTogether
+            ? selfWins
+                ? Trf($"和 {otherNames} 有同名但内容不同的文件，不能一起用。这个 mod 的优先级更高，所以 {otherNames} 整个没有装进游戏。")
+                : Trf($"和 {otherNames} 有同名但内容不同的文件，不能一起用。{otherNames} 的优先级更高，所以这个 mod 整个没有装进游戏。")
             : conflict.Kind == ConflictKind.Patch
             ? selfWins
                 ? Trf($"这是 {otherNames} 的补丁，换掉了同名的 {Texts.Count(conflict.Items.Count)} 个文件。")
                 : Trf($"{otherNames} 是它的补丁，换掉了同名的 {Texts.Count(conflict.Items.Count)} 个文件。")
+            : conflict is { Kind: ConflictKind.SameTarget, Items.Count: > 1 }
+            ? Trf($"和 {otherNames} 都要替换这 {Texts.Count(conflict.Items.Count)} 个文件：{Texts.Names([.. conflict.Items.Select(Texts.FileName)])}。每个文件游戏里只能留一份，现在生效的是{winnerName}。")
             : conflict.Kind == ConflictKind.SameTarget
             ? Trf($"和 {otherNames} 都要替换 {Texts.FileName(conflict.Items.Count > 0 ? conflict.Items[0] : Tr("同一个文件"))}，游戏里只能留一个，现在生效的是{winnerName}。")
             : Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件，现在生效的是{winnerName}。");
 
         var canMove = conflict.Kind != ConflictKind.Patch && !conflict.DecidedByFileName && !selfWins && winner.ModId is not null;
-        Advice = conflict.Kind == ConflictKind.Patch
+        Advice = folder is not null ? Tr("不用处理。")
+            : conflict.Kind == ConflictKind.Patch
             ? Tr("这是正常的，不用处理。游戏里只有新的文件，停用补丁就换回原来的。")
             : conflict.DecidedByFileName && logicMods
             ? Tr("调整顺序不会改变结果。想用另一个，就停用现在生效的那个。")
@@ -92,7 +103,7 @@ public sealed partial class ConflictViewModel : ObservableObject
         CanMoveBelowWinner = canMove;
         MoveBelowWinnerCommand.NotifyCanExecuteChanged();
 
-        ItemsHeader = conflict.Kind == ConflictKind.SameTarget || conflict.Items.Count == 1
+        ItemsHeader = conflict.Items.Count <= 1
             ? Tr("看看是哪个文件")
             : Trf($"看看是哪 {Texts.Count(conflict.Items.Count)} 个文件");
         var shown = conflict.Items.Count > MaxItems ? conflict.Items.Take(MaxItems).ToList() : conflict.Items;
@@ -117,6 +128,9 @@ public sealed partial class DetailViewModel : ObservableObject
     private readonly Func<Guid, string?, Task<bool>> _saveNotes;
     private readonly Func<Guid, Guid, Task> _moveBelow;
     private readonly Func<Guid, string, IReadOnlyCollection<string>, Action, Task> _choose;
+    private readonly Func<Guid, Task<IReadOnlyList<ModDocument>>> _readDocuments;
+    private readonly IDictionary<Guid, string> _openDocuments;
+    private string _documentFiles = string.Empty;
     private string _savedNotes = string.Empty;
     private Task<bool>? _savingNotes;
 
@@ -139,24 +153,52 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private bool _hasSkipped;
     [ObservableProperty] private ScriptInfo? _script;
     [ObservableProperty] private bool _hasScript;
+    /// <summary>Whether the UE4SS settings that came with the mod are used. Empty when it has none.</summary>
+    [ObservableProperty] private string _ue4ssSettingsText = string.Empty;
+    [ObservableProperty] private bool _hasUe4ssSettings;
     [ObservableProperty] private ToolInfo? _ronbank;
     [ObservableProperty] private bool _hasRonbank;
     [ObservableProperty] private ReShadeInfo? _reShade;
     [ObservableProperty] private bool _hasReShade;
     /// <summary>Versions and parts that can be switched without importing the mod again.</summary>
     [ObservableProperty] private IReadOnlyList<ConfigViewModel> _configs = [];
+    /// <summary>Voices of which the archive does not say whose they are.</summary>
+    [ObservableProperty] private IReadOnlyList<VoiceConfigViewModel> _voices = [];
     [ObservableProperty] private bool _hasConfigs;
     [ObservableProperty] private string _configHint = string.Empty;
+    /// <summary>Where the dlls go whose archive does not say it: the answer from before the mod was enabled, to be changed here.</summary>
+    [ObservableProperty] private ConfigViewModel? _dllPlace;
+    [ObservableProperty] private bool _hasDllPlace;
+    [ObservableProperty] private string _dllPlaceLabel = string.Empty;
+    [ObservableProperty] private string _dllPlaceNote = string.Empty;
+    private readonly Func<Guid, bool, Action, Task> _placeDlls;
+    /// <summary>An older version left files out, and only the author's archive brings them.</summary>
+    [ObservableProperty] private string _incompleteText = string.Empty;
+    [ObservableProperty] private bool _isIncomplete;
+    [ObservableProperty] private bool _canFetchAgain;
+    /// <summary>What the author wrote, the one to show first at the front.</summary>
+    [ObservableProperty] private IReadOnlyList<DocumentViewModel> _documents = [];
+    [ObservableProperty] private DocumentViewModel? _selectedDocument;
+    [ObservableProperty] private bool _hasDocuments;
+    [ObservableProperty] private bool _hasSeveralDocuments;
+    /// <summary>How many of them the list marks as not or not completely shown; empty when the list is not there or marks none.</summary>
+    [ObservableProperty] private string _cutDocumentsText = string.Empty;
+    [ObservableProperty] private bool _hasCutDocuments;
     /// <summary>The player wants to see every missing shader.</summary>
     [ObservableProperty] private bool _showAllShaders;
 
+    /// <param name="openDocuments">Per mod the path of the document the player picked, for the next time the mod is selected.</param>
     internal DetailViewModel(Guid modId, Func<Guid, string?, Task<bool>> saveNotes, Func<Guid, Guid, Task> moveBelow,
-        Func<Guid, string, IReadOnlyCollection<string>, Action, Task> choose)
+        Func<Guid, string, IReadOnlyCollection<string>, Action, Task> choose, Func<Guid, Task<IReadOnlyList<ModDocument>>> readDocuments, IDictionary<Guid, string> openDocuments,
+        Func<Guid, bool, Action, Task>? placeDlls = null)
     {
         ModId = modId;
         _saveNotes = saveNotes;
         _moveBelow = moveBelow;
         _choose = choose;
+        _readDocuments = readDocuments;
+        _openDocuments = openDocuments;
+        _placeDlls = placeDlls ?? ((_, _, settled) => { settled(); return Task.CompletedTask; });
     }
 
     public Guid ModId { get; }
@@ -192,12 +234,17 @@ public sealed partial class DetailViewModel : ObservableObject
         Name = mod.Name;
         Summary = $"{Texts.Kinds(mod)} · {Texts.Size(mod.TotalSize)}";
         var skipped = enabled ? state.Preview.Skipped.Where(s => s.ModId == mod.Id).ToList() : [];
-        SkippedText = string.Join('\n', skipped.Select(s => s.Reason).Distinct());
-        HasSkipped = skipped.Count > 0;
+        // Without a file that was skipped nothing in the mod can be installed at all.
+        var reasons = status == RowStatus.Skipped && skipped.Count == 0 && row.Blocked is { } nothing ? [nothing.Message] : skipped.Select(s => s.Reason).ToList();
+        var left = enabled && status != RowStatus.Skipped ? [.. mod.Files.Where(f => f is { Refused.Reason: not RefusalReason.OfATool, Target: null })] : (IReadOnlyList<ModFile>)[];
+        // Of a mod that waits for a place the reason stands above, with what to do.
+        if (left.Count > 0 && !mod.WaitsForPlace) reasons.AddRange(Refusals.Remarks(mod));
+        SkippedText = string.Join('\n', reasons.Distinct());
+        HasSkipped = reasons.Count > 0;
         StateLine = status switch
         {
             RowStatus.Skipped => Tr("已启用，但它的文件都没有装进游戏。"),
-            RowStatus.Applied when HasSkipped => Trf($"已启用，已经应用到游戏，有 {Texts.Count(skipped.Count)} 个文件没有安装。"),
+            RowStatus.Applied when HasSkipped => Trf($"已启用，已经应用到游戏，有 {Texts.Count(skipped.Count + left.Count)} 个文件没有安装。"),
             RowStatus.Unknown => enabled ? Tr("已启用。现在读不到游戏文件夹，不知道有没有应用。") : Tr("未启用。现在读不到游戏文件夹，不知道里面还有没有它的文件。"),
             RowStatus.Applied => Tr("已启用，已经应用到游戏。"),
             RowStatus.Blocked => state.Preview.Steps.Any(s => s.ModId == mod.Id)
@@ -221,8 +268,15 @@ public sealed partial class DetailViewModel : ObservableObject
 
         Block = status == RowStatus.Blocked && row.Blocked is { } blocked ? BlockInfo.Of(blocked, state.Ue4ss) : null;
         HasBlock = Block is not null;
+        IsIncomplete = row.MayBeIncomplete;
+        CanFetchAgain = row.MayBeIncomplete && mod.Source.NexusModId is not null;
+        IncompleteText = !row.MayBeIncomplete ? string.Empty : CanFetchAgain
+            ? Tr("以前的版本给这个 mod 漏装了文件，它可能没有效果。请重新下载一次，把压缩包拖进来，选“更新现有的 mod”。以后压缩包里的文件都会留在 mod 库里，不用再下载。")
+            : Tr("以前的版本给这个 mod 漏装了文件，它可能没有效果。请把它的压缩包再拖进来一次，选“更新现有的 mod”。以后压缩包里的文件都会留在 mod 库里，不用再找。");
         Script = ScriptInfo.Of(mod, state);
         HasScript = Script is not null;
+        Ue4ssSettingsText = ScriptInfo.SettingsOf(row);
+        HasUe4ssSettings = Ue4ssSettingsText.Length > 0;
         Ronbank = RonbankInfo.Of(mod, state, enabled);
         HasRonbank = Ronbank is not null;
         ReShade = ReShadeInfo.Of(row, state, enabled, highestFirst);
@@ -231,9 +285,22 @@ public sealed partial class DetailViewModel : ObservableObject
         // The same boxes stay as long as the questions are the same, so that an open list does not close.
         if (Configs.Count == mod.Choices.Count && Configs.Zip(mod.Choices).All(c => c.First.IsFor(c.Second)))
             foreach (var (config, choice) in Configs.Zip(mod.Choices)) config.Update(choice);
-        else Configs = mod.Choices.Select(c => new ConfigViewModel(c, (id, picked, settled) => _choose(ModId, id, picked, settled))).ToList();
-        HasConfigs = Configs.Count > 0;
+        else Configs = mod.Choices.Select(c => new ConfigViewModel(c, (id, picked, settled) => _choose(ModId, id, picked, settled),
+            o => Refusals.Remark(mod.Files.Where(f => (f.BesideRefused is not null || f.LooksOriginal) && o.Files.Contains(f.LibraryPath, StringComparer.OrdinalIgnoreCase)).Select(f => (f.BesideRefused, f.LooksOriginal))))).ToList();
+        if (Voices.Count == mod.Voices.Count && Voices.Zip(mod.Voices).All(v => v.First.IsFor(v.Second)))
+            foreach (var (voice, now) in Voices.Zip(mod.Voices)) voice.Update(now, VoiceGroups.IsAsked(mod, now));
+        else Voices = mod.Voices.Select(v => new VoiceConfigViewModel(v, VoiceGroups.IsAsked(mod, v), (id, picked, settled) => _choose(ModId, id, picked, settled))).ToList();
+        HasConfigs = Configs.Count + Voices.Count > 0;
         ConfigHint = !HasConfigs ? string.Empty : Trf($"只改方案“{state.ActiveProfile.Name}”，其他方案不变。{(enabled ? Tr("应用后生效。") : Tr("启用并应用后生效。"))}");
+
+        var place = PlaceChoice(mod);
+        if (place is null) DllPlace = null;
+        else if (DllPlace?.IsFor(place) == true) DllPlace.Update(place);
+        else DllPlace = new ConfigViewModel(place, (_, picked, settled) => _placeDlls(ModId, picked.Contains(PlaceId), settled));
+        HasDllPlace = DllPlace is not null;
+        (DllPlaceLabel, DllPlaceNote) = mod.PlacesFilesOfTheGame
+            ? (Tr("和游戏程序一起打包的文件"), Tr("作者可能把整个游戏文件夹打包了，分不清哪些是 mod 需要的。这里的选择对所有方案都一样，应用后生效。"))
+            : (Tr("没有写明位置的 dll"), Tr("压缩包里没有写明它放在哪个文件夹。选了位置，整个 mod 才会装；改成不放，就停用整个 mod，下次启用时再问。位置对所有方案都一样，应用后生效。"));
 
         var facts = BuildFacts(mod);
         if (!Facts.SequenceEqual(facts)) Facts = facts;
@@ -250,11 +317,52 @@ public sealed partial class DetailViewModel : ObservableObject
         }
 
         UpdateConflicts(state, mod.Id, highestFirst);
+        UpdateDocuments(mod);
+    }
+
+    private const string PlaceId = "place";
+
+    private static ModChoice? PlaceChoice(ModPackage mod) => !mod.CanPlaceDlls ? null
+        : new ModChoice("dlls", string.Join(Tr("、"), mod.Files.Where(f => f is { AskedPlace: not null, Refused: not null }).Select(f => Texts.FileName(f.LibraryPath)).Distinct(StringComparer.OrdinalIgnoreCase)), Contracts.SelectionMode.ExactlyOne,
+            [new ModOption(PlaceId, mod.PlacesFilesOfTheGame ? Tr("装这些文件") : Tr("放到游戏程序旁边（Win64）"), [], mod.HasPlacedDlls), new ModOption("leave", mod.PlacesFilesOfTheGame ? Tr("只装其余的") : Tr("不放，整个 mod 都不装"), [], !mod.HasPlacedDlls)]);
+
+    /// <summary>Reads them once, and again after the mod was updated.</summary>
+    private async void UpdateDocuments(ModPackage mod)
+    {
+        IReadOnlyList<ModFile> wanted = [.. ModDocuments.Of(mod), .. ModDocuments.BeyondLimits(mod).Select(f => f.File)];
+        var files = wanted.Count == 0 ? string.Empty : $"{mod.ImportedAt.Ticks}|{mod.Source.Sha256}|{string.Join('|', wanted.Select(f => $"{f.LibraryPath}:{f.Size}"))}";
+        if (files == _documentFiles) return;
+        _documentFiles = files;
+        IReadOnlyList<ModDocument> found = [];
+        if (wanted.Count > 0)
+        {
+            // Nothing to tell the player: a mod without documents is an ordinary thing.
+            try { found = await _readDocuments(ModId); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+            if (files != _documentFiles) return;
+        }
+        var shown = DocumentViewModel.Of(found);
+        SelectedDocument = null;
+        Documents = shown;
+        HasSeveralDocuments = shown.Count > 1;
+        HasCutDocuments = HasSeveralDocuments && shown.Any(d => d.IsCut);
+        CutDocumentsText = HasCutDocuments ? Trf($"有 {Texts.Count(shown.Count(d => d.IsCut))} 份没有显示或没有显示完，列表里有标明。选中它，就能用记事本打开。") : string.Empty;
+        _selectingFirst = true;
+        SelectedDocument = shown.FirstOrDefault(d => _openDocuments.TryGetValue(ModId, out var path) && path == d.Path) ?? shown.FirstOrDefault();
+        _selectingFirst = false;
+        HasDocuments = shown.Count > 0;
+    }
+
+    private bool _selectingFirst;
+
+    partial void OnSelectedDocumentChanged(DocumentViewModel? value)
+    {
+        if (!_selectingFirst && value is not null) _openDocuments[ModId] = value.Path;
     }
 
     private void UpdateConflicts(ManagerState state, Guid self, bool highestFirst)
     {
-        var wanted = state.Conflicts.Conflicts.Where(c => c.Participants.Count > 1 && c.Participants.Any(p => p.ModId == self)).ToList();
+        var wanted = ConflictViewModel.Merged(state.Conflicts.Conflicts.Where(c => c.Participants.Count > 1 && c.Participants.Any(p => p.ModId == self)));
         var existing = Conflicts.ToDictionary(c => c.Key);
         var target = new List<ConflictViewModel>(wanted.Count);
         foreach (var conflict in wanted)
@@ -292,8 +400,9 @@ public sealed partial class DetailViewModel : ObservableObject
         {
             var files = folder.ToList();
             var place = InstallTarget.Create(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(layout)}/{folder.Key}/x");
-            result.Add(new DetailFile(Trf($"{folder.Key}（{Texts.Count(files.Count)} 个脚本文件）"), Texts.Size(files.Sum(f => f.Size)),
-                Trf($@"放进 {Texts.Folder(place)[(GameFolders.Binaries.LastIndexOf('/') + 1)..]}。你改过的设置会保留"),
+            var destination = Trf($@"放进 {Texts.Folder(place)[(GameFolders.Binaries.LastIndexOf('/') + 1)..]}。你改过的设置会保留");
+            if (files.Any(f => f.Generated)) destination += Trf($"。其中 {string.Join(Tr("、"), files.Where(f => f.Generated).Select(f => Texts.FileName(f.Target!.RelativePath)))} 是本程序补的空文件，压缩包里没有；有了它，UE4SS 才会启动这个脚本");
+            result.Add(new DetailFile(Trf($"{folder.Key}（{Texts.Count(files.Count)} 个脚本文件）"), Texts.Size(files.Sum(f => f.Size)), destination,
                 NameList(files.Select(f => Texts.FullPath(Ue4ssPaths.ToLayout(f.Target!, layout)))), true));
         }
         foreach (var group in mod.InstallFiles.Where(f => f.Kind is not (FileKind.Ue4ssMod or FileKind.ReShadeShader)).GroupBy(f => (f.Kind, Folder: Texts.Folder(f.Target!), ByRonbank: f.Kind == FileKind.FmodBank && RonbankPaths.NeedsLoader(f.Target!))))
@@ -303,10 +412,12 @@ public sealed partial class DetailViewModel : ObservableObject
             {
                 FileKind.FmodBank when group.Key.ByRonbank => Trf($@"放进 {group.Key.Folder}，是新增的声音，由 ronbank 加载"),
                 FileKind.FmodBank or FileKind.Movie => Trf($@"放进 {group.Key.Folder}。同名的游戏原文件会先备份，停用后还原"),
+                FileKind.GameConfig => Trf($@"放进 {group.Key.Folder}。同名的游戏原文件会先备份，停用后还原；你在游戏里改过的会保留"),
                 FileKind.LogicModPak => Trf($@"放进 {group.Key.Folder}，由 UE4SS 加载"),
                 FileKind.WorldGenSave => Trf($@"放进 {group.Key.Folder}。这是地图缓存，不是你的游戏进度；要和地图版本一致"),
                 FileKind.VoiceOver => Trf($@"放进 {group.Key.Folder}，是新增的文件。语音包里缺的台词会没有声音，不会改放原版"),
                 FileKind.ReShadePreset => Trf($@"放进 {group.Key.Folder}。你在游戏里调过的参数会保留"),
+                FileKind.GameDll => Trf($@"放进 {group.Key.Folder}，游戏启动时会加载。你改过的设置会保留"),
                 _ => Trf($@"放进 {group.Key.Folder}，是新增的文件"),
             };
             var orderNote = group.Key.Kind == FileKind.Pak ? Tr("\n应用时会放在 ~mods 里按顺序编号的子文件夹中。") : string.Empty;
@@ -337,9 +448,13 @@ public sealed partial class DetailViewModel : ObservableObject
         if (lost.Count > 0)
             result.Add(new DetailFile(Trf($"{Texts.Count(lost.Count)} 个脚本文件不在 mod 库里"), string.Empty, Tr("导入时的版本还不支持脚本，重新导入后才能用"), NameList(lost.Select(f => f.LibraryPath)), false));
 
-        var bundled = mod.Files.Where(f => f.Kind == FileKind.Ue4ssCore).ToList();
-        if (bundled.Count > 0)
-            result.Add(new DetailFile(Tr("自带的 UE4SS"), Texts.Size(bundled.Sum(f => f.Size)), Tr("不算 mod 的一部分，不会覆盖你在用的 UE4SS"), NameList(bundled.Select(f => f.LibraryPath)), false));
+        // Its settings have a line of their own, see Ue4ssSettingsText.
+        var bundled = mod.Files.Where(f => f is { Kind: FileKind.Ue4ssCore, SettingsFor: null }).ToList();
+        var changed = bundled.Where(f => f.BundledScript is not null).ToList();
+        if (bundled.Except(changed).ToList() is { Count: > 0 } core)
+            result.Add(new DetailFile(Tr("自带的 UE4SS"), Texts.Size(core.Sum(f => f.Size)), Tr("不算 mod 的一部分，不会覆盖你在用的 UE4SS"), NameList(core.Select(f => f.LibraryPath)), false));
+        if (BundledScripts.Describe(changed.Select(f => (f.LibraryPath, f.BundledScript))) is { } why)
+            result.Add(new DetailFile(Trf($"{Texts.Count(changed.Count)} 个 UE4SS 自带的脚本没有安装"), Texts.Size(changed.Sum(f => f.Size)), why, NameList(changed.Select(f => f.LibraryPath)), false));
 
         foreach (var (kind, title) in new[] { (FileKind.BankLoader, Tr("自带的 ronbank")), (FileKind.ReShadeCore, Tr("自带的 ReShade")) })
         {
@@ -349,19 +464,46 @@ public sealed partial class DetailViewModel : ObservableObject
             bundled.AddRange(tool);
         }
 
-        var skipped = mod.Files.Except(lost).Except(bundled).Where(f => f.Selected && (f.Target is null || !f.Kind.CanDeploy())).ToList();
+        // Documents have a place of their own in the panel.
+        var skipped = mod.Files.Except(lost).Except(bundled).Except(ModDocuments.Of(mod)).Where(f => f.Selected && (f.Target is null || !f.Kind.CanDeploy())).ToList();
         if (skipped.Count > 0)
         {
             var kinds = string.Join(Tr("、"), skipped.Select(f => Texts.Kind(f.Kind)).Distinct());
             result.Add(new DetailFile(Trf($"{Texts.Count(skipped.Count)} 个文件不会安装"), Texts.Size(skipped.Sum(f => f.Size)), Trf($"{kinds}：这一版不安装这类文件"), NameList(skipped.Select(f => f.LibraryPath)), false));
         }
 
-        var kept = mod.Files.Where(f => f is { Selected: false, Kept: true }).ToList();
+        var open = VoiceGroups.Waiting(mod).SelectMany(v => v.Files).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var voices = mod.Files.Where(f => open.Contains(f.LibraryPath)).ToList();
+        if (voices.Count > 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(voices.Count)} 个语音文件没有选角色"), Texts.Size(voices.Sum(f => f.Size)), Tr("存在 mod 库里，在“配置”里选了角色才会放进游戏"), NameList(voices.Select(f => f.LibraryPath)), false));
+
+        var kept = mod.Files.Where(f => f is { Selected: false, Kept: true } && !open.Contains(f.LibraryPath)).ToList();
         if (kept.Count > 0)
             result.Add(new DetailFile(Trf($"{Texts.Count(kept.Count)} 个文件属于没有用的配置"), Texts.Size(kept.Sum(f => f.Size)), Tr("存在 mod 库里，不会放进游戏"), NameList(kept.Select(f => f.LibraryPath)), false));
 
-        var unselected = mod.Files.Except(lost).Except(bundled).Where(f => !f.InLibrary).ToList();
-        if (unselected.Count > 0)
+        // Nobody left these out on import, and no other answer would install them.
+        var programs = mod.HasGameDll ? mod.Files.Where(f => f is { Kind: FileKind.Executable, Selected: false, Target: null } && GameDllPaths.IsProgram(f.LibraryPath)).ToList() : [];
+        if (programs.Count > 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(programs.Count)} 个程序文件不会安装"), Texts.Size(programs.Sum(f => f.Size)), Tr(".exe、.bat 一类的程序只存在 mod 库里，不放进游戏，也不会运行"), NameList(programs.Select(f => f.LibraryPath)), false));
+
+        var unplaced = mod.WaitsForPlace ? mod.Files.Where(f => f.AskedPlace is not null).ToList() : [];
+        if (unplaced.Count > 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(unplaced.Count)} 个文件还没有选放哪里"), Texts.Size(unplaced.Sum(f => f.Size)), Tr("压缩包里没有写明。启用时会问你，不选就整个 mod 都不装"), NameList(unplaced.Select(f => f.LibraryPath)), false));
+
+        var ofTools = mod.Files.Where(f => f is { Refused.Reason: RefusalReason.OfATool }).ToList();
+        if (ofTools.Count > 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(ofTools.Count)} 个文件是附带的工具自己用的"), Texts.Size(ofTools.Sum(f => f.Size)), Tr("旁边有 exe，所以不当作给游戏用的 dll。只存在 mod 库里"), NameList(ofTools.Select(f => f.LibraryPath)), false));
+
+        var refused = mod.Files.Except(bundled).Except(unplaced).Except(ofTools).Where(f => f is { Refused: not null, Target: null }).ToList();
+        if (refused.Count > 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(refused.Count)} 个文件不能安装"), Texts.Size(refused.Sum(f => f.Size)),
+                string.Join(Tr("；"), new[] { Refusals.Why(refused.Select(f => (f.LibraryPath, f.Refused)), false), Refusals.Why(refused.Select(f => (f.LibraryPath, f.Refused)), true) }.Where(w => w.Length > 0)),
+                NameList(refused.Select(f => f.LibraryPath)), false));
+
+        var unselected = mod.Files.Except(lost).Except(bundled).Except(programs).Except(unplaced).Except(ofTools).Except(refused).Where(f => !f.InLibrary).ToList();
+        if (unselected.Count > 0 && !mod.InstallFiles.Any() && lost.Count == 0)
+            result.Add(new DetailFile(Trf($"{Texts.Count(unselected.Count)} 个文件不会安装"), Texts.Size(unselected.Sum(f => f.Size)), Tr("里面没有能装进游戏的文件，只存在 mod 库里"), NameList(unselected.Select(f => f.LibraryPath)), false));
+        else if (unselected.Count > 0)
             result.Add(new DetailFile(Trf($"{Texts.Count(unselected.Count)} 个文件没有选用"), Texts.Size(unselected.Sum(f => f.Size)), Tr("导入时没有选这些文件"), NameList(unselected.Select(f => f.LibraryPath)), false));
 
         return result;

@@ -13,20 +13,37 @@ namespace RonMods.Groups;
 // The hashes are only known after the files were streamed, and an entry of a zip cannot be changed afterwards. The
 // separate last entry keeps the manifest in front and needs only one pass over the files.
 // Version 2 has the same layout and says that the pack has script mods or LogicMods paks in it, which a program that only
-// knows version 1 cannot install. Version 3 says the same about presets and shaders for ReShade (since 0.8.0). A pack is always
+// knows version 1 cannot install. Version 3 says the same about presets and shaders for ReShade (since 0.8.0), version 4 about
+// dlls beside the game's exe, settings of the game and files that keep a mod out of the game (since 1.3.0). A pack is always
 // written as the lowest version that has what is in it; an older program says that it has to be updated for a higher one.
 // Hashes detect damage. They are no proof of who made the pack.
 
 internal sealed record ManifestDto(string? Format, int FormatVersion, string? GroupName, string? GameBuildId, DateTimeOffset CreatedAt, List<ModDto?>? Mods);
 
-internal sealed record ModDto(string? Name, string? Version, string? Notes, SourceDto? Source, List<FileDto?>? Files);
+internal sealed record ModDto(string? Name, string? Version, string? Notes, SourceDto? Source, List<FileDto?>? Files,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<RefusedDto?>? Refused = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<SettingsDto?>? Ue4ssSettings = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PatchOf = null,
+    // Path of the .uproject, which is not in the pack: what the mod installs was made for an editor, and whoever imports it is asked as well. Since 1.3.0.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MapProject = null);
+
+/// <summary>
+/// UE4SS settings of a mod, since 1.3.0. The whole file (some 10 KB) is in here and not an entry of the zip: programs before 1.3.0 refuse
+/// a pack with an entry they do not know, but skip this and import the mod as they always did.
+/// </summary>
+internal sealed record SettingsDto(string? Path, string? Layout, byte[]? Content);
+
+/// <summary>A file that is not in the pack because it is never installed, and why. Since version 4.</summary>
+internal sealed record RefusedDto(string? Path, long Size, string? Reason, bool OnlyAPart);
 
 internal sealed record SourceDto(string? OriginalFileName, string? Sha256, int? NexusModId, string? NexusVersion, DateTimeOffset? NexusUploadedAt, long? NexusFileId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? IsPatch = null);
 
 internal sealed record FileDto(string? Path, string? Kind, string? TargetRoot, string? Target, long Size,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Language = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? LanguageGroup = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? LanguageGroup = null,
+    // The archive did not say where it goes and the sender has not either: whoever imports the pack is asked. What kind it is until then. Since version 4.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Unplaced = null);
 
 internal sealed record HashesDto(List<List<string?>?>? Sha256);
 
@@ -34,9 +51,10 @@ internal static partial class PackFormat
 {
     public const string FormatName = "ronmods-pack";
     /// <summary>Newest version that can be read.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
     private const int VersionWithUe4ss = 2;
     private const int VersionWithReShade = 3;
+    private const int VersionWithGameDll = 4;
     public const string ManifestEntry = "manifest.json";
     public const string HashesEntry = "hashes.json";
 
@@ -92,9 +110,15 @@ internal static partial class PackFormat
     /// <summary>What a pack or an exported zip may install. UE4SS itself, ronbank and ReShade are never part of one.</summary>
     public static bool IsPackable(FileKind kind) => kind.CanDeploy() && kind is not (FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore);
 
+    /// <summary>The files that say why something stays out. One that the player gave a place is a file like any other.</summary>
+    public static IEnumerable<ModFile> RefusedOf(ModPackage mod) => mod.Files.Where(f => f is { Refused.Reason: not RefusalReason.OfATool, Target: null } && !(mod.WaitsForPlace && f.AskedPlace is not null));
+
+    /// <summary>An older program does not know about refused files and would install the rest of the mod without a word.</summary>
+    public static int VersionFor(IReadOnlyList<ModPackage> mods, IEnumerable<ModFile> files) => mods.Any(m => RefusedOf(m).Any()) ? VersionWithGameDll : VersionFor(files);
+
     public static int VersionFor(IEnumerable<ModFile> files) => files.Select(f => VersionFor(f.Kind)).Append(1).Max();
 
-    private static int VersionFor(FileKind kind) => NeedsReShade(kind) ? VersionWithReShade : NeedsUe4ss(kind) ? VersionWithUe4ss : 1;
+    private static int VersionFor(FileKind kind) => kind is FileKind.GameDll or FileKind.GameConfig ? VersionWithGameDll : NeedsReShade(kind) ? VersionWithReShade : NeedsUe4ss(kind) ? VersionWithUe4ss : 1;
 
     /// <summary>
     /// Turns the manifest into contents, or throws. Nothing in it is trusted. The exporter sends its own manifest
@@ -104,7 +128,7 @@ internal static partial class PackFormat
     {
         if (manifest.Mods is not { Count: > 0 } mods) throw Refuse(Tr("里面没有 mod"));
         if (mods.Count > MaxMods) throw Refuse(Trf($"mod 数量过多，最多 {MaxMods} 个"));
-        if (mods.Sum(m => (long)(m?.Files?.Count ?? 0)) > MaxFiles) throw Refuse(Trf($"文件数量过多，最多 {MaxFiles} 个"));
+        if (mods.Sum(m => (long)(m?.Files?.Count ?? 0) + (m?.Refused?.Count ?? 0)) > MaxFiles) throw Refuse(Trf($"文件数量过多，最多 {MaxFiles} 个"));
 
         long total = 0;
         var result = new List<PackMod>();
@@ -133,7 +157,35 @@ internal static partial class PackFormat
                 for (var slash = key.LastIndexOf('/'); slash > 0; slash = key.LastIndexOf('/', slash - 1))
                     if (targetKeys.Contains(key[..slash])) throw Refuse(Trf($"“{name}”里有文件和文件夹要装到同一个位置"));
             if (targets.Count == 0) throw Refuse(Trf($"“{name}”里没有可以安装的文件"));
-            result.Add(new PackMod(name, CleanText(mod.Version, 100), CleanSource(mod.Source), CleanText(mod.Notes, 20_000), files));
+            var refused = new List<ModFile>();
+            foreach (var dto in mod.Refused ?? [])
+            {
+                if (dto is null || manifest.FormatVersion < VersionWithGameDll) throw Refuse(Tr("mod 清单不完整"));
+                var path = CheckPath(dto.Path);
+                if (dto.Size < 0 || !filePaths.Add(path) || !Enum.TryParse<RefusalReason>(dto.Reason, out var reason) || reason.ToString() != dto.Reason) throw Refuse(Trf($"“{name}”里有一个文件的记录看不懂：{path}"));
+                refused.Add(new ModFile(path, FileKind.Injector, null, dto.Size, false) { Refused = new FileRefusal(reason, dto.OnlyAPart) });
+            }
+            if (mod.MapProject is not null)
+            {
+                var path = CheckPath(mod.MapProject);
+                if (!path.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) || !filePaths.Add(path)) throw Refuse(Trf($"“{name}”里有一个文件的记录看不懂：{path}"));
+                refused.Add(new ModFile(path, FileKind.Unknown, null, 0, false));
+            }
+            var settings = new List<PackSettings>();
+            foreach (var dto in mod.Ue4ssSettings ?? [])
+            {
+                if (dto is null || !Enum.TryParse<Ue4ssLayout>(dto.Layout, out var layout) || layout.ToString() != dto.Layout || settings.Any(s => s.Layout == layout)) throw Refuse(Tr("mod 清单不完整"));
+                var path = CheckPath(dto.Path);
+                if (dto.Content is null || dto.Content.Length > MaxDocumentSize || !path.Split('/')[^1].Equals(Contracts.Ue4ssSettings.FileName, StringComparison.OrdinalIgnoreCase) || !filePaths.Add(path)
+                    || filePaths.Any(f => f.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase) || path.StartsWith(f + "/", StringComparison.OrdinalIgnoreCase))) throw Refuse(Trf($"“{name}”里有一个文件的记录看不懂：{path}"));
+                settings.Add(new PackSettings(path, layout, dto.Content));
+            }
+            result.Add(new PackMod(name, CleanText(mod.Version, 100), CleanSource(mod.Source), CleanText(mod.Notes, 20_000), files)
+            {
+                Refused = refused, Settings = settings,
+                // Skipped by programs before 1.3.0. One that makes no sense only costs itself: the mod is still a patch.
+                PatchOf = mod.PatchOf is { } original && original >= 0 && original < mods.Count && original != result.Count && mod.Source?.IsPatch == true ? original : null,
+            });
         }
 
         return new PackContents(CleanText(manifest.GroupName, 100) ?? throw Refuse(Tr("没有分组名称")), result,
@@ -164,7 +216,10 @@ internal static partial class PackFormat
             throw Refuse(Trf($"“{mod}”里有文件的安装位置不对：{target.RelativePath}"));
         // The other languages are never in the game together with it.
         var language = kind == FileKind.Pak && CleanText(dto.Language, 20) is { } l && CleanText(dto.LanguageGroup, 100) is { } g ? new FileLanguage(g, l) : null;
-        return new ModFile(path, kind, target, dto.Size, true) { Language = language };
+        var file = new ModFile(path, kind, target, dto.Size, true) { Language = language };
+        if (dto.Unplaced is null) return file;
+        if (kind != FileKind.GameDll || !Enum.TryParse<FileKind>(dto.Unplaced, out var before) || before.ToString() != dto.Unplaced || before.CanDeploy()) throw Refuse(Trf($"“{mod}”里有一个文件的记录看不懂：{path}"));
+        return file with { AskedPlace = target, KindUnplaced = before, Refused = GameDllPaths.IsDll(target) ? new FileRefusal(RefusalReason.PlaceUnknown, false) : null };
     }
 
     private static bool TargetFits(FileKind kind, InstallTarget target)
@@ -174,6 +229,8 @@ internal static partial class PackFormat
             return Ue4ssPaths.Fits(kind, target) && Ue4ssPaths.ToLayout(target, Ue4ssLayout.New) == target
                 && (kind == FileKind.LogicModPak || !IsDisguisedBundledFolder(target));
         if (NeedsReShade(kind)) return ReShadePaths.FitsMod(kind, target);
+        if (kind == FileKind.GameDll) return GameDllPaths.Fits(target);
+        if (kind == FileKind.GameConfig) return GameConfigPaths.Fits(target);
         var (root, folder) = kind switch
         {
             FileKind.Pak => (TargetRoot.Game, GameFolders.ManagedPaks),

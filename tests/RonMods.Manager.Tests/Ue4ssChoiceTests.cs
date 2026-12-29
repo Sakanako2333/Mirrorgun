@@ -71,7 +71,7 @@ public class Ue4ssChoiceTests
             Block(Loader(Ue4ssLayout.New), there: false), Block(Loader(Ue4ssLayout.New, 58_368)), Block(Loader(Ue4ssLayout.New, without: "UE4SS.dll")),
             Block(Loader(Ue4ssLayout.Old, without: "dwmapi.dll")), Block(Loader(Ue4ssLayout.Old, without: "settings.ini")),
         };
-        Assert.All(blocks, b => { Assert.Equal(BlockReason.Ue4ssMissing, b.Reason); Assert.Contains("UE4SS_v4.0.0.zip", b.Message); });
+        Assert.All(blocks, b => { Assert.Equal(BlockReason.Ue4ssMissing, b.Reason); Assert.Contains($"下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来", b.Message); });
         Assert.Contains("杀毒软件", blocks[0].Message);
     }
 }

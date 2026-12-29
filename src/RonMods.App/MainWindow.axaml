@@ -16,6 +16,9 @@
   </Window.KeyBindings>
 
   <Window.Resources>
+    <DataTemplate x:Key="DocumentItem" x:DataType="vm:DocumentViewModel">
+      <TextBlock Text="{Binding Title}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}" />
+    </DataTemplate>
     <ItemsPanelTemplate x:Key="LinkRow"><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
     <DataTemplate x:Key="NoticeLinkTemplate" x:DataType="vm:NoticeLink">
       <Button Classes="link" Content="{Binding Text}" Command="{Binding Command}" ToolTip.Tip="{Binding Tip}" />
@@ -131,7 +134,9 @@
     </DataTemplate>
   </Window.Resources>
 
-  <Grid RowDefinitions="*,Auto">
+  <Panel>
+  <!-- Off while LockPage lies over it: neither the mouse nor the keyboard gets at it then -->
+  <Grid Name="MainPage" RowDefinitions="*,Auto" IsEnabled="{Binding !IsVortexLocked}">
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
 
     <!-- ===== Side bar: profile, what narrows the list down, the rest of the program. In a narrow window it becomes a bar of icons
@@ -263,7 +268,7 @@
       </DockPanel>
     </Border>
 
-    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*">
+    <Grid Grid.Column="1" Name="MainArea" RowDefinitions="Auto,Auto,Auto,*">
 
     <!-- ===== Toolbar: search, order, notices, import, launch ===== -->
     <Grid Grid.Row="0" Margin="16,12,16,10">
@@ -462,22 +467,6 @@
         </Grid>
       </Border>
 
-      <!-- Mods from Vortex are in the game: move over, or stay there. Nothing is applied meanwhile -->
-      <Border Name="VortexPanel" DockPanel.Dock="Top" Classes="notice" Padding="16,12" Margin="0,0,0,10" IsVisible="{Binding IsVortexLocked}">
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <Path Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,3,10,0" VerticalAlignment="Top" />
-          <StackPanel Grid.Column="1" Spacing="4">
-            <TextBlock Text="{l:Tr 'Vortex 装的 mod 还在游戏里，“应用”已锁住'}" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock TextWrapping="Wrap" Text="{l:Tr '想改用 Mirrorgun：先迁移，再到 Vortex 里清除部署（Purge），回到这个窗口就会自动解锁。继续用 Vortex 的话，这里不用管。'}" />
-            <Button Name="IgnoreVortexButton" Classes="link small" Content="{l:Tr '已经卸载了 Vortex？'}" Command="{Binding IgnoreVortexCommand}" HorizontalAlignment="Left" Margin="-6,0,0,0" />
-          </StackPanel>
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
-            <Button Name="MigrateButton" Classes="primary" Content="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" />
-            <Button Name="CheckVortexButton" Content="{l:Tr '重新检查'}" Command="{Binding RefreshCommand}" ToolTip.Tip="{l:Tr '清除部署以后没有自动解锁，就点这里（F5）'}" />
-          </StackPanel>
-        </Grid>
-      </Border>
-
       <!-- The list, and the detail panel while something is selected -->
       <Grid IsVisible="{Binding ShowWorkspace}" ColumnDefinitions="*,Auto">
         <Grid Grid.Column="0" RowDefinitions="Auto,*">
@@ -626,13 +615,17 @@
               <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '空格键：一起启用或停用。Delete 键：移除。'}" />
             </StackPanel>
 
-            <!-- One selected -->
-            <Grid RowDefinitions="*,Auto" IsVisible="{Binding ShowDetailSingle}">
+            <!-- One selected. The same panel moves to DetailPage when it fills the window (MainWindow.Layout.cs) -->
+            <Decorator Name="DetailSide">
+            <Grid Name="DetailSingle" RowDefinitions="*,Auto" ColumnDefinitions="*,Auto" IsVisible="{Binding ShowDetailSingle}">
               <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="16,16,16,12" Spacing="18" DataContext="{Binding Detail}" x:DataType="vm:DetailViewModel">
+                <StackPanel Name="DetailFacts" Margin="16,16,16,12" Spacing="18" DataContext="{Binding Detail}" x:DataType="vm:DetailViewModel">
                   <StackPanel Spacing="6">
                     <DockPanel>
-                      <Button Classes="icon close" Click="OnCloseDetail" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,-4,-8,0" AutomationProperties.Name="{l:Tr '收起详情'}" ToolTip.Tip="{l:Tr '收起详情（Esc）'}"><Path Classes="icon strong" Data="{StaticResource IconClose}" Width="12" Height="12" /></Button>
+                      <Button Name="DetailCloseButton" Classes="icon close" Click="OnCloseDetail" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,-4,-8,0" AutomationProperties.Name="{l:Tr '收起详情'}" ToolTip.Tip="{l:Tr '收起详情（Esc）'}"><Path Classes="icon strong" Data="{StaticResource IconClose}" Width="12" Height="12" /></Button>
+                      <Button Name="DetailFullButton" Classes="icon close" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="4,-4,0,0"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleDetailFullCommand}"
+                              AutomationProperties.Name="{l:Tr '全屏'}" ToolTip.Tip="{l:Tr '全屏：占满整个窗口，方便看说明'}"><Path Classes="icon strong" Data="{StaticResource IconExpand}" Width="13" Height="13" /></Button>
                       <TextBlock Classes="section" Text="{Binding Name}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                     </DockPanel>
                     <TextBlock Classes="caption" Text="{Binding Summary}" TextWrapping="Wrap" />
@@ -662,6 +655,31 @@
                     </WrapPanel>
                   </StackPanel>
 
+                  <!-- Imported by a version that left files out -->
+                  <Border Name="IncompletePanel" Classes="conflict" IsVisible="{Binding IsIncomplete}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="{Binding IncompleteText}" TextWrapping="Wrap" />
+                      <Button Name="FetchAgainButton" Classes="small" Content="{l:Tr '打开下载页'}" IsVisible="{Binding CanFetchAgain}" HorizontalAlignment="Left"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenSelectedPageCommand}" />
+                    </StackPanel>
+                  </Border>
+
+                  <!-- What the author wrote: the beginning here, all of it when the panel fills the window -->
+                  <StackPanel Name="DocumentPanel" Spacing="8" IsVisible="False">
+                    <TextBlock Classes="label" Text="{l:Tr '作者的说明'}" />
+                    <ComboBox Name="DocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
+                              IsVisible="{Binding HasSeveralDocuments}" HorizontalAlignment="Stretch" MaxDropDownHeight="320" AutomationProperties.Name="{l:Tr '选择要看的说明'}" />
+                    <TextBlock Name="CutDocumentsLine" Classes="caption" Text="{Binding CutDocumentsText}" IsVisible="{Binding HasCutDocuments}" TextWrapping="Wrap" />
+                    <TextBlock Name="DocumentPreview" Classes="muted" Text="{Binding SelectedDocument.Preview, FallbackValue=''}" IsVisible="{Binding SelectedDocument.HasText, FallbackValue=False}" TextWrapping="Wrap" MaxLines="6" TextTrimming="CharacterEllipsis" FontSize="13" />
+                    <TextBlock Name="DocumentMissing" Text="{Binding SelectedDocument.Missing, FallbackValue=''}" IsVisible="{Binding SelectedDocument.IsCut, FallbackValue=False}" TextWrapping="Wrap" FontSize="13" />
+                    <WrapPanel>
+                      <Button Name="ReadDocumentButton" Classes="small" Content="{l:Tr '全屏查看'}" IsVisible="{Binding SelectedDocument.HasText, FallbackValue=False}" Margin="0,0,8,0"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleDetailFullCommand}" />
+                      <Button Name="OpenDocumentButton" Classes="small" Content="{l:Tr '用记事本打开'}" IsVisible="{Binding SelectedDocument.IsCut, FallbackValue=False}"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenDocumentCommand}" />
+                    </WrapPanel>
+                  </StackPanel>
+
                   <!-- What keeps the mod out of the game, and the way out of it -->
                   <Border Name="BlockPanel" Classes="conflict" IsVisible="{Binding HasBlock}">
                     <StackPanel Spacing="8">
@@ -672,6 +690,19 @@
                   </Border>
 
                   <!-- Versions and parts that are in the library and can be switched -->
+                  <StackPanel Name="DllPlacePanel" Spacing="8" IsVisible="{Binding HasDllPlace}">
+                    <TextBlock Classes="label" Text="{Binding DllPlaceLabel}" />
+                    <TextBlock Classes="muted" Text="{Binding DllPlace.Title, FallbackValue=''}" TextTrimming="CharacterEllipsis" FontSize="13" />
+                    <ComboBox ItemsSource="{Binding DllPlace.Options, FallbackValue={x:Null}}" SelectedItem="{Binding DllPlace.Selected, FallbackValue={x:Null}}" HorizontalAlignment="Stretch"
+                              IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}" AutomationProperties.Name="{Binding DllPlaceLabel}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ConfigOptionViewModel">
+                          <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Classes="caption" Text="{Binding DllPlaceNote}" TextWrapping="Wrap" />
+                  </StackPanel>
                   <StackPanel Name="ConfigPanel" Spacing="8" IsVisible="{Binding HasConfigs}">
                     <TextBlock Classes="label" Text="{l:Tr '配置'}" />
                     <ItemsControl ItemsSource="{Binding Configs}" IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}">
@@ -691,17 +722,40 @@
                                 </DataTemplate>
                               </ComboBox.ItemTemplate>
                             </ComboBox>
+                            <TextBlock Classes="caption" Text="{Binding Selected.Remark, FallbackValue=''}" IsVisible="{Binding Selected.HasRemark, FallbackValue=False}" TextWrapping="Wrap" />
+                            <TextBlock Name="ConfigNoteText" Classes="caption" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
                             <ScrollViewer MaxHeight="220" IsVisible="{Binding IsMany}" HorizontalScrollBarVisibility="Disabled">
                               <ItemsControl ItemsSource="{Binding Options}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ConfigOptionViewModel">
-                                    <CheckBox IsChecked="{Binding IsPicked, Mode=OneWay}" Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding Title}">
-                                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
-                                    </CheckBox>
+                                    <StackPanel>
+                                      <CheckBox IsChecked="{Binding IsPicked, Mode=OneWay}" Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Remark}">
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                                      </CheckBox>
+                                      <TextBlock Classes="caption" Text="{Binding Remark}" IsVisible="{Binding HasRemark}" TextWrapping="Wrap" Margin="28,-4,0,4" />
+                                    </StackPanel>
                                   </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                               </ItemsControl>
                             </ScrollViewer>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- The same question as in the import window -->
+                    <ItemsControl Name="VoicePanel" ItemsSource="{Binding Voices}" IsEnabled="{Binding $parent[Window].((vm:MainViewModel)DataContext).CanEdit}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:VoiceConfigViewModel">
+                          <StackPanel Spacing="4">
+                            <TextBlock Classes="muted" Text="{Binding Question.Description}" TextWrapping="Wrap" FontSize="13" />
+                            <ComboBox IsEditable="True" ItemsSource="{Binding Choices}" Text="{Binding Text, Mode=TwoWay}" IsEnabled="{Binding Question.IsApplicable}"
+                                      HorizontalAlignment="Stretch" MaxDropDownHeight="320" AutomationProperties.Name="{l:Tr '这些语音属于哪个角色'}"
+                                      DropDownClosed="OnVoiceClosed" LostFocus="OnVoiceLeft" KeyDown="OnVoiceKeyDown" />
+                            <TextBlock Foreground="{DynamicResource DangerBrush}" Text="{Binding Question.VisibleError}" IsVisible="{Binding Question.HasVisibleError}" TextWrapping="Wrap" FontSize="13" />
+                            <TextBlock Classes="path" Text="{Binding Question.TargetText}" IsVisible="{Binding Question.HasTargetText}" TextWrapping="Wrap" />
+                            <TextBlock Classes="caption" Text="{l:Tr '没有选角色，不会装进游戏。可以从列表里选，也可以自己输入游戏里的角色文件夹名称。'}" IsVisible="{Binding Question.IsOpen}" TextWrapping="Wrap" />
+                            <TextBlock Classes="caption" Text="{l:Tr '选中的内容里不包含这些语音文件，不需要填写。'}" IsVisible="{Binding !Question.IsApplicable}" TextWrapping="Wrap" />
                           </StackPanel>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
@@ -805,6 +859,11 @@
                     </ItemsControl>
                   </StackPanel>
 
+                  <StackPanel Name="Ue4ssSettingsPanel" Spacing="6" IsVisible="{Binding HasUe4ssSettings}">
+                    <TextBlock Classes="label" Text="{l:Tr 'UE4SS 设置'}" />
+                    <TextBlock Text="{Binding Ue4ssSettingsText}" FontSize="13" TextWrapping="Wrap" />
+                  </StackPanel>
+
                   <!-- The script part: what the player may edit, and what is kept of it -->
                   <StackPanel Name="ScriptPanel" Spacing="6" IsVisible="{Binding HasScript}">
                     <TextBlock Classes="label" Text="{l:Tr '脚本'}" />
@@ -873,13 +932,44 @@
                   <Button Classes="small danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveSelectedCommand}" />
                 </StackPanel>
               </Border>
+
+              <!-- Only when the panel fills the window -->
+              <Border Name="DocumentReader" Grid.Column="1" Grid.RowSpan="2" IsVisible="False" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0">
+                <Grid RowDefinitions="Auto,Auto,*" DataContext="{Binding Detail}" x:DataType="vm:DetailViewModel">
+                  <Grid ColumnDefinitions="Auto,*" Margin="24,14,24,10" MinHeight="34">
+                    <TextBlock Classes="label" Text="{l:Tr '作者的说明'}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <ComboBox Grid.Column="1" Name="ReaderDocumentBox" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" ItemTemplate="{StaticResource DocumentItem}"
+                              IsVisible="{Binding HasSeveralDocuments}" MinWidth="260" MaxWidth="520" HorizontalAlignment="Left" MaxDropDownHeight="420" AutomationProperties.Name="{l:Tr '选择要看的说明'}" />
+                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding SelectedDocument.Title, FallbackValue=''}" IsVisible="{Binding !HasSeveralDocuments}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                  <!-- Above the text: at its end nobody would find it -->
+                  <StackPanel Grid.Row="1" Spacing="8" Margin="24,0,24,12" IsVisible="{Binding SelectedDocument.IsCut, FallbackValue=False}">
+                    <TextBlock Name="ReaderMissing" Text="{Binding SelectedDocument.Missing, FallbackValue=''}" TextWrapping="Wrap" />
+                    <Button Name="ReaderOpenButton" Classes="small" Content="{l:Tr '用记事本打开'}" HorizontalAlignment="Left"
+                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenDocumentCommand}" />
+                  </StackPanel>
+                  <ScrollViewer Grid.Row="2" Name="DocumentScroll" HorizontalScrollBarVisibility="Disabled">
+                    <SelectableTextBlock Name="DocumentText" Text="{Binding SelectedDocument.Text, FallbackValue=''}" TextWrapping="Wrap" LineHeight="22" MaxWidth="860" HorizontalAlignment="Left" Margin="24,0,24,24" />
+                  </ScrollViewer>
+                </Grid>
+              </Border>
             </Grid>
+            </Decorator>
           </Panel>
         </Border>
       </Grid>
       </DockPanel>
     </Panel>
     </Grid>
+    </Grid>
+
+    <!-- ===== The selected mod in the whole window, instead of everything above the bottom bar ===== -->
+    <Grid Grid.Row="0" Name="DetailPage" RowDefinitions="Auto,*" IsVisible="False" Margin="16,12,16,12">
+      <DockPanel Margin="0,0,0,10">
+        <Button Name="LeaveFullButton" DockPanel.Dock="Right" Content="{l:Tr '退出全屏'}" Command="{Binding ToggleDetailFullCommand}" ToolTip.Tip="{l:Tr '回到 mod 列表（Esc）'}" />
+        <TextBlock Classes="title" Text="{l:Tr 'mod 详情'}" VerticalAlignment="Center" />
+      </DockPanel>
+      <Border Grid.Row="1" Name="DetailPageHost" Classes="panel" ClipToBounds="True" />
     </Grid>
 
     <!-- ===== Bottom bar: status, pending changes, progress ===== -->
@@ -924,4 +1014,37 @@
       </Panel>
     </Border>
   </Grid>
+
+  <!-- ===== Mods from Vortex are in the game: nothing else can be done until they are out ===== -->
+  <Border Name="LockPage" IsVisible="{Binding IsVortexLocked}" Background="{DynamicResource WindowBrush}">
+    <Grid RowDefinitions="*,Auto">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560" Margin="24" Spacing="14">
+          <TextBlock Name="LockTitle" Classes="title" Text="{l:Tr 'Vortex 装的 mod 还在游戏里，Mirrorgun 先锁住了'}" TextWrapping="Wrap" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr 'Vortex 和 Mirrorgun 会替换同样的游戏文件。两边一起用，各自的备份会互相打乱，可能没法还原成原版。'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '要用 Mirrorgun，请先在 Vortex 里清除部署（Purge），再回到这个窗口，会自动解锁。想把 Vortex 里的 mod 搬过来，要在清除部署之前先点“从 Vortex 迁移”。'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '继续用 Vortex 的话，这里不用管，从 Vortex 或 Steam 启动游戏就行。'}" />
+          <TextBlock Name="InterruptedNote" IsVisible="{Binding InterruptedRunWaits}" TextWrapping="Wrap" LineHeight="22" FontWeight="SemiBold" Text="{l:Tr '上一次应用到一半时被意外中断，还没有处理完。现在不会动游戏文件，等 Vortex 的 mod 清除后会自动接着处理。'}" />
+          <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,6,0,0">
+            <Button Name="CheckVortexButton" Classes="primary" Content="{l:Tr '重新检查'}" Command="{Binding RefreshCommand}" ToolTip.Tip="{l:Tr '清除部署以后没有自动解锁，就点这里（F5）'}" />
+            <Button Name="MigrateButton" Content="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" />
+            <Button Name="IgnoreVortexButton" Content="{l:Tr '已经卸载了 Vortex？'}" Command="{Binding IgnoreVortexCommand}" />
+            <Button Name="LockSettingsButton" Content="{l:Tr '打开设置'}" Command="{Binding OpenSettingsCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <!-- The bottom bar is covered, but copying mods takes a while and tells its result there -->
+      <Panel Grid.Row="1" Margin="24,0" Height="52">
+        <TextBlock Text="{Binding ResultText}" IsVisible="{Binding !IsBusy}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding ResultText}" AutomationProperties.LiveSetting="Polite" />
+        <Grid ColumnDefinitions="*,220,Auto" IsVisible="{Binding IsBusy}" VerticalAlignment="Center">
+          <TextBlock Text="{Binding BusyMessage}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BusyMessage}" />
+          <ProgressBar Grid.Column="1" Height="4" Margin="16,0" VerticalAlignment="Center" IsIndeterminate="{Binding BusyIndeterminate}" Value="{Binding BusyValue}" Maximum="{Binding BusyMaximum}"
+                       Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource LineBrush}" />
+          <Button Grid.Column="2" Name="LockCancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" IsVisible="{Binding BusyCancellable}" />
+        </Grid>
+      </Panel>
+    </Grid>
+  </Border>
+  </Panel>
 </Window>

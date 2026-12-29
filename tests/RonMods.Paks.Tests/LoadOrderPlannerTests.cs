@@ -38,6 +38,22 @@ public sealed class LoadOrderPlannerTests
         Assert.Equal(TargetRoot.Game, first.Target.Root);
     }
 
+    /// <summary>The paks of the third mod are in the game as number 5, 3 or 1 and cannot be renamed.</summary>
+    [Theory]
+    [InlineData(5, false, "1,2,5,6")]
+    [InlineData(3, false, "1,2,3,4")]
+    // Too many come before it now. One that can be renamed gets the next number; one that cannot keeps its own, and nobody else gets that.
+    [InlineData(1, false, "1,2,3,4")]
+    [InlineData(1, true, "2,3,1,4")]
+    [InlineData(5, true, "1,2,5,6")]
+    public void Numbers_that_cannot_change_are_counted_around(int installed, bool frozen, string expected)
+    {
+        var mods = Enumerable.Range(1, 4).Select(i => Make.Mod(i, $"M{i}", Make.PakFile("x.pak"))).ToArray();
+        var pins = new SlotPins(new Dictionary<Guid, int> { [mods[2].Id] = installed }, frozen ? new HashSet<Guid> { mods[2].Id } : []);
+        var plan = _planner.Plan(mods, Source, Ue4ssLayout.New, pins);
+        Assert.Equal(expected, string.Join(',', plan.Files.Select(f => int.Parse(f.Target.RelativePath.AsSpan(Make.Mods.Length, 4)))));
+    }
+
     [Fact]
     public void A_later_mod_wins_among_equal_paks_according_to_the_priority_model()
     {
@@ -134,30 +150,20 @@ public sealed class LoadOrderPlannerTests
         Assert.Equal(_planner.Plan(mods, Source, Ue4ssLayout.New).Files, _planner.Plan(mods, Source).Files);
     }
 
+    /// <summary>Only mods with the same content, and a patch and its mod, get here with one folder. The others are kept apart before, see Rivals in the manager.</summary>
     [Theory]
     [InlineData(Ue4ssLayout.New)]
     [InlineData(Ue4ssLayout.Old)]
-    public void A_script_folder_comes_from_the_later_mod_only_even_the_files_that_mod_does_not_have(Ue4ssLayout layout)
+    public void A_script_folder_is_decided_file_by_file(Ue4ssLayout layout)
     {
         var plan = _planner.Plan(
         [
-            Make.Mod(1, "A", Make.Script("Camo/Scripts/main.lua"), Make.Script("Camo/Scripts/extra.lua"), Make.Script("Other/Scripts/main.lua"), Make.PakFile("a.pak")),
-            Make.Mod(2, "B", Make.Script("CAMO/Scripts/config.lua")),
-            Make.Mod(3, "C", Make.Script("camo/scripts/MAIN.lua"), Make.Script("camo/enabled.txt")),
-            Make.Mod(4, "D", Make.Script("Camo2/Scripts/main.lua")),
+            Make.Mod(1, "A", Make.Script("Camo/Scripts/main.lua"), Make.Script("Camo/Scripts/extra.lua"), Make.PakFile("a.pak")),
+            Make.Mod(2, "Patch", Make.Script("camo/scripts/MAIN.lua")),
         ], Source, layout);
-
         string Path(string rest) => Ue4ssPaths.ModsRoot(layout) + "/" + rest;
-        Assert.Equal(
-        [
-            Path("Other/Scripts/main.lua"),
-            Make.Mods + "0001-A/a.pak",
-            Path("camo/scripts/MAIN.lua"),
-            Path("camo/enabled.txt"),
-            Path("Camo2/Scripts/main.lua"),
-        ], plan.Files.Select(f => f.Target.RelativePath));
-        Assert.Equal([Path("Camo/Scripts/main.lua"), Path("Camo/Scripts/extra.lua"), Path("CAMO/Scripts/config.lua")], plan.Overridden.Select(f => f.Target.RelativePath));
-        Assert.Equal(8, plan.All.Count);
+        Assert.Equal([Path("Camo/Scripts/extra.lua"), Make.Mods + "0001-A/a.pak", Path("camo/scripts/MAIN.lua")], plan.Files.Select(f => f.Target.RelativePath));
+        Assert.Equal([Path("Camo/Scripts/main.lua")], plan.Overridden.Select(f => f.Target.RelativePath));
     }
 
     [Theory]
@@ -186,17 +192,6 @@ public sealed class LoadOrderPlannerTests
     }
 
     [Fact]
-    public void The_length_limit_applies_to_the_path_in_the_layout_in_use()
-    {
-        // Fits only without the "ue4ss/" of the new layout.
-        var name = new string('a', LoadOrderPlanner.MaxRelativePathLength - (Ue4ssPaths.ModsRoot(Ue4ssLayout.Old) + "/Foo/").Length);
-        ModPackage[] mods = [Make.Mod(1, "Long", Make.Script("Foo/" + name))];
-
-        Assert.Single(_planner.Plan(mods, Source, Ue4ssLayout.Old).Files);
-        Assert.Contains("太长", Assert.Single(_planner.Plan(mods, Source, Ue4ssLayout.New).Refused).Message);
-    }
-
-    [Fact]
     public void Same_root_relative_path_in_different_roots_is_not_the_same_target()
     {
         var plan = _planner.Plan(
@@ -219,27 +214,14 @@ public sealed class LoadOrderPlannerTests
         Assert.Empty(plan.All);
     }
 
+    /// <summary>Whether it fits depends on where the game is. Only the engine knows that, see FindTooLong.</summary>
     [Fact]
-    public void A_path_too_long_for_windows_refuses_only_that_mod_and_names_the_file()
+    public void A_long_path_is_no_reason_to_refuse_a_mod()
     {
-        var okName = new string('a', LoadOrderPlanner.MaxRelativePathLength - (Make.Mods + "0001-Long/").Length - 4) + ".pak";
-        var tooLong = "b" + okName;
-
-        Assert.Single(_planner.Plan([Make.Mod(1, "Long", Make.PakFile(okName))], Source).Files);
-        ModPackage[] mods = [Make.Mod(1, "Fine", Make.PakFile("a.pak")), Make.Mod(2, "Long", Make.PakFile("ok.pak"), Make.PakFile(tooLong)), Make.Mod(3, "Last", Make.PakFile("c.pak"))];
-        var plan = _planner.Plan(mods, Source);
-        var refused = Assert.Single(plan.Refused);
-        Assert.Equal(mods[1].Id, refused.ModId);
-        Assert.Contains("太长", refused.Message);
-        Assert.Contains(tooLong, refused.Message);
-        // Nothing of it, and its number stays free: the mod after it does not move.
-        Assert.Equal([Make.Mods + "0001-Fine/a.pak", Make.Mods + "0003-Last/c.pak"], plan.All.Select(f => f.Target.RelativePath));
-        Assert.Equal(plan.All, plan.Files);
-
-        var longVoice = GameFolders.VoiceMod + "/" + new string('v', 200) + ".ogg";
-        plan = _planner.Plan([Make.Mod(1, "Voice", Make.Other(FileKind.VoiceOver, TargetRoot.Game, longVoice), Make.PakFile("v.pak")), mods[0]], Source);
-        Assert.Single(plan.Refused);
-        Assert.Equal(Make.Mods + "0002-Fine/a.pak", Assert.Single(plan.Files).Target.RelativePath);
+        var name = new string('a', 180);
+        var plan = _planner.Plan([Make.Mod(1, "Pak", Make.PakFile(name + ".pak")), Make.Mod(2, "Script", Make.Script("Foo/" + name)), Make.Mod(3, "Voice", Make.Other(FileKind.VoiceOver, TargetRoot.Game, $"{GameFolders.VoiceMod}/{name}.ogg"))], Source);
+        Assert.Empty(plan.Refused);
+        Assert.Equal(3, plan.Files.Count);
     }
 
     [Fact]
@@ -248,7 +230,7 @@ public sealed class LoadOrderPlannerTests
         var plan = _planner.Plan(
         [
             Make.Mod(1, "Good", Make.Script("Foo/Scripts/main.lua")),
-            Make.Mod(2, "Long", Make.Script("Foo/Scripts/main.lua"), Make.Script("Foo/" + new string('x', 150))),
+            Make.Mod(2, "Bad", Make.Script("Foo/Scripts/main.lua"), Make.PakFile("a.pak")) with { FolderName = "a/b" },
         ], Source, Ue4ssLayout.New);
 
         Assert.Single(plan.Refused);

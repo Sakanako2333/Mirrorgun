@@ -55,7 +55,7 @@ public sealed class RealEnvironmentTests : IDisposable
         Assert.Equal(game, install.RootPath);
         Assert.Equal(saves, install.LocalAppDataPath);
 
-        var report = new EnvironmentInspector().Inspect(install, library, new AppSettings(), new HashSet<InstallTarget>());
+        var report = new EnvironmentInspector().Inspect(install, new AppSettings(), new HashSet<InstallTarget>());
         Assert.Equal(["ReadyOrNot/Content/Paks/~mods/manual_P.pak"], report.ForeignPaks);
 
         // Starting the game is refused here, so nothing can be launched by accident from a test or a development run.

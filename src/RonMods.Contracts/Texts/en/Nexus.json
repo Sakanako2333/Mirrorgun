@@ -33,5 +33,13 @@
  "Nexus 的下载服务器太久没有回应": "The Nexus download server took too long to respond",
  "Nexus 的下载服务器没有给出这个文件（{0}）": "The Nexus download server did not provide this file ({0})",
  "现在连不上 Nexus 的下载服务器": "Cannot connect to the Nexus download server now",
- "Windows 没有接受这个设置：{0}": "Windows did not accept this setting: {0}"
+ "Windows 没有接受这个设置：{0}": "Windows did not accept this setting: {0}",
+ "GitHub 没有说最新版是哪个（{0}）": "GitHub did not say what the latest version is ({0})",
+ "GitHub 的回答读到一半断开了": "The connection to GitHub broke off",
+ "GitHub 的回答看不懂": "GitHub gave an answer that makes no sense",
+ "GitHub 给出的不是正式版": "What GitHub offered is not an official release",
+ "GitHub 上的最新版 {0} 里没有找到 {1}": "The latest version on GitHub, {0}, has no {1}",
+ "GitHub 没有公布 {0} 的校验值，没法核对文件": "GitHub does not publish a checksum for {0}, so the file cannot be checked",
+ "GitHub 上的 {0} 和管理器核对过的不是同一个文件": "{0} on GitHub is not the file that was checked for this manager",
+ "{0}，所以没有下载 {1}，什么都没有改动。可以再试一次，或者自己从 GitHub 下载 {2}，不用解压，直接拖进来。": "{0}. {1} was not downloaded and nothing was changed. Try again, or download {2} from GitHub yourself and drag it in without extracting it."
 }

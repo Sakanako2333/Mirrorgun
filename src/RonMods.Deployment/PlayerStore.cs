@@ -22,7 +22,10 @@ internal sealed class StoreIndex
 /// <param name="Path">For an outdated file the place inside the store folder, beginning with <see cref="PlayerStore.OutdatedFolder"/>.</param>
 /// <param name="Original">Hash of the file as the mod brought it, before the player changed it. Null: not from the mod's archive.</param>
 /// <param name="Loader">For UE4SS-settings.ini: hash of the UE4SS.dll it was used with.</param>
-internal sealed record StoreIndexFile(string Path, string? Original, string? Loader);
+/// <param name="Found">
+/// It was in the game before us, see <see cref="ManifestEntry.Found"/>. Null for files that an older version stored: nobody noted it.
+/// </param>
+internal sealed record StoreIndexFile(string Path, string? Original, string? Loader, bool? Found = null);
 
 internal static class PlayerStore
 {
@@ -42,13 +45,51 @@ internal static class PlayerStore
 
     private static readonly string[] Taken = [IndexFile, IndexFile + ".tmp", OutdatedFolder, LogFolder, EscapeFolder];
 
-    public static bool Keeps(FileKind kind) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore or FileKind.ReShadePreset;
+    /// <summary>Not for a dll of a mod: only the library's copy of that ever goes into the game.</summary>
+    public static bool Keeps(FileKind kind, InstallTarget target) => kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader or FileKind.ReShadeCore or FileKind.ReShadePreset or FileKind.GameConfig
+        || (kind == FileKind.GameDll && !GameDllPaths.IsCode(target));
+
+    /// <summary>Asked about every installed file, so the target is only made when it matters.</summary>
+    public static bool Keeps(ManifestEntry entry) => entry.Kind == FileKind.GameDll ? !GameDllPaths.IsCode(InstallTarget.Create(entry.Root, entry.RelativePath)) : Keeps(entry.Kind, null!);
 
     public static Ue4ssLayout LayoutOf(InstallTarget target) =>
         target.RelativePath.StartsWith(Ue4ssPaths.Root(Ue4ssLayout.New) + "/", StringComparison.OrdinalIgnoreCase) ? Ue4ssLayout.New : Ue4ssLayout.Old;
 
     /// <summary>The store folder of a loader that a script folder of this name would share. Null for all other names.</summary>
-    private static string? LoaderNamed(string folder) => Same(folder, LoaderFolder) ? LoaderFolder : ProxyLoader.All.FirstOrDefault(l => Same(folder, l.Folder))?.Folder;
+    private static string? LoaderNamed(string folder) => Same(folder, LoaderFolder) ? LoaderFolder : GameDllPaths.IsStoreFolder(folder) || GameConfigPaths.IsStoreFolder(folder) || ModVersions.IsStoreFolder(folder) ? folder : ProxyLoader.All.FirstOrDefault(l => Same(folder, l.Folder))?.Folder;
+
+    /// <summary>What the player changed belongs to one mod, although others can have a file for the same place.</summary>
+    public static bool IsPerMod(FileKind kind) => kind is FileKind.GameDll or FileKind.GameConfig;
+
+    /// <param name="source">The file in the library. It names the mod, see <see cref="IsPerMod"/>.</param>
+    /// <param name="version">See <see cref="ModVersions"/>. Null for every mod without versions.</param>
+    public static PlayerKey KeyOf(FileKind kind, InstallTarget target, string source, string libraryRoot, string? version) => kind switch
+    {
+        FileKind.GameDll => new PlayerKey(ModVersions.StoreFolder(FolderOf(kind, target, source, libraryRoot)!, version), GameDllPaths.Inside(target)!),
+        FileKind.GameConfig => new PlayerKey(ModVersions.StoreFolder(FolderOf(kind, target, source, libraryRoot)!, version), GameConfigPaths.Inside(target)!),
+        FileKind.Ue4ssMod when version is not null && Ue4ssPaths.ModFolder(target) is { } folder => new PlayerKey(ModVersions.StoreFolder(folder, version), Ue4ssPaths.PathInModFolder(target)!),
+        _ => KeyOf(kind, target),
+    };
+
+    /// <summary>What a version is chosen for, as <see cref="ModVersions.FolderOf"/> names it. Null when there is no such thing for this file.</summary>
+    public static string? FolderOf(FileKind kind, InstallTarget target, string source, string libraryRoot) => kind switch
+    {
+        FileKind.GameDll => GameDllPaths.StoreFolder(ModFolderOf(source, libraryRoot)),
+        FileKind.GameConfig => GameConfigPaths.StoreFolder(ModFolderOf(source, libraryRoot)),
+        FileKind.Ue4ssMod => Ue4ssPaths.ModFolder(target),
+        _ => null,
+    };
+
+    /// <summary>&lt;library&gt;/mods/&lt;folder&gt;/... Records may still name an earlier place of the library; then the folder is found by what follows it.</summary>
+    private static string ModFolderOf(string source, string libraryRoot)
+    {
+        var parts = source.Split('/', '\\');
+        var start = System.IO.Path.Combine(libraryRoot, "mods") + System.IO.Path.DirectorySeparatorChar;
+        if (source.StartsWith(start, StringComparison.OrdinalIgnoreCase)) return source[start.Length..].Split('/', '\\')[0];
+        var inGame = Array.FindLastIndex(parts, p => Same(p, "ReadyOrNot"));
+        var mods = Array.FindLastIndex(parts, inGame < 0 ? parts.Length - 1 : inGame, p => Same(p, "mods"));
+        return mods >= 0 && mods + 1 < parts.Length ? parts[mods + 1] : "mod";
+    }
 
     public static PlayerKey KeyOf(FileKind kind, InstallTarget target)
     {
@@ -75,8 +116,8 @@ internal static class PlayerStore
     public static bool IsPreset(PlayerKey key) => key.Folder == ProxyLoader.ReShade.Folder && key.Path.StartsWith(ReShadePaths.PresetsName + "/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What the keys of all files in one folder below Mods begin with. The store folder comes first.</summary>
-    public static (string Folder, string Prefix) KeysOf(string modFolder, bool ofLoader) =>
-        ofLoader ? (LoaderFolder, $"Mods/{modFolder}/") : LoaderNamed(modFolder) is { } shared ? (shared, SameNamePrefix) : (modFolder, "");
+    public static (string Folder, string Prefix) KeysOf(string modFolder, bool ofLoader, string? version = null) =>
+        version is not null ? (ModVersions.StoreFolder(modFolder, version), "") : ofLoader ? (LoaderFolder, $"Mods/{modFolder}/") : LoaderNamed(modFolder) is { } shared ? (shared, SameNamePrefix) : (modFolder, "");
 
     /// <summary>Where a file lies inside its store folder.</summary>
     public static string ToStored(string path) => Taken.Contains(path.Split('/')[0], StringComparer.OrdinalIgnoreCase) ? $"{EscapeFolder}/{path}" : path;
@@ -92,8 +133,12 @@ internal static class PlayerStore
         kind == FileKind.Ue4ssCore && KeyOf(kind, target) is { } key && Same(key.Path, LoaderDll);
 
     /// <summary>Settings: the player's version is right for every version of the mod or loader.</summary>
-    public static bool IsEditable(InstallTarget target) =>
-        Ue4ssPaths.IsPlayerEditable(target) || ProxyLoader.IsSettings(target);
+    public static bool IsEditable(FileKind kind, InstallTarget target) => kind switch
+    {
+        FileKind.GameConfig => true,
+        FileKind.GameDll => GameDllPaths.IsPlayerEditable(target),
+        _ => Ue4ssPaths.IsPlayerEditable(target) || ProxyLoader.IsSettings(target),
+    };
 
     public static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
@@ -122,19 +167,19 @@ internal static class PlayerStore
         return files;
     }
 
-    /// <summary>A missing or unreadable index is an empty one: then no changed code is taken for current.</summary>
-    public static StoreIndex LoadIndex(IFileSystem fs, string path)
+    /// <summary>A missing index is an empty one: then no changed code is taken for current. Null when it is damaged: what it said is lost.</summary>
+    public static StoreIndex? LoadIndex(IFileSystem fs, string path)
     {
         if (fs.ReadAll(path) is not { } data) return new StoreIndex();
         try
         {
             var index = JsonSerializer.Deserialize(data, StateJson.Default.StoreIndex);
-            if (index?.Files is null || index.Files.Any(f => f?.Path is null)) return new StoreIndex();
+            if (index?.Files is null || index.Files.Any(f => f?.Path is null)) return null;
             return index;
         }
         catch (JsonException)
         {
-            return new StoreIndex();
+            return null;
         }
     }
 }

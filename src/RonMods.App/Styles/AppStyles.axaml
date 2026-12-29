@@ -23,6 +23,7 @@
       <StreamGeometry x:Key="IconPlay">M6 5h0ZM20 19h0ZM8 5v14l11-7L8 5Z</StreamGeometry>
       <StreamGeometry x:Key="IconMore">M4.5 4.5h0ZM19.5 19.5h0ZM6 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z</StreamGeometry>
       <StreamGeometry x:Key="IconGrip">M4.5 4.5h0ZM19.5 19.5h0ZM9 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM9 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM9 16.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z</StreamGeometry>
+      <StreamGeometry x:Key="IconExpand">M3 3h0ZM21 21h0ZM4 4h6v2H7.4l3.8 3.8-1.4 1.4L6 7.4V10H4V4Zm16 16h-6v-2h2.6l-3.8-3.8 1.4-1.4 3.8 3.8V14h2v6Z</StreamGeometry>
       <StreamGeometry x:Key="IconImport">M3.5 3h0ZM20.5 20h0ZM11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4L11 12.2V3ZM4 18h16v2H4v-2Z</StreamGeometry>
 
       <!-- A row of the mod list: 32 px, selection shown by a soft fill AND a bar at the left edge, keyboard focus by a frame. -->

@@ -19,6 +19,11 @@ internal static partial class Variants
         public int DefaultIndex { get; set; }
         /// <summary>The options may exclude each other, but that could not be told for sure.</summary>
         public bool Doubtful { get; init; }
+        /// <summary>
+        /// Only their names look like versions of one thing; nothing keeps them from being in the game together. So one of them is ticked to
+        /// start with, like for a real choice, and the player may tick more.
+        /// </summary>
+        public bool Guessed { get; init; }
     }
 
     /// <summary>Where a file sits relative to the "pick one folder" choice it belongs to.</summary>
@@ -33,7 +38,7 @@ internal static partial class Variants
     private sealed record Slot(string Name, string Stem, string Dir, List<Item> Files);
 
     [GeneratedRegex(@"(choose|pick|select|use|install)\s*(only\s*)?(one|1)\b|only\s*(one|1)\b|\bone\s*only\b|[选選]一|只能?[装用选選裝]一", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex ChooseOneNote();
+    public static partial Regex ChooseOneNote();
 
     [GeneratedRegex(@"^\W*(optional|options?|add-?ons?|extras?|可选|可選)(?![a-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex OptionalFolder();
@@ -58,7 +63,8 @@ internal static partial class Variants
         collidingPaths = [];
         doubtfulPaths = [];
         var groups = new List<Group>();
-        var sets = LanguageFolders.Find(items);
+        // One language is always on. What may do nothing without its dll must start off, so it is offered with the optional parts.
+        var sets = LanguageFolders.Find([.. items.Where(i => i.BesideRefused is null)]);
         var spoken = sets.SelectMany(s => s.Choices).SelectMany(c => c.Files).ToHashSet();
         var others = items.Where(i => !spoken.Contains(i)).ToList();
         foreach (var set in sets)
@@ -75,7 +81,7 @@ internal static partial class Variants
         groups.AddRange(Choices(others, collidingPaths, doubtfulPaths));
         // What is left to choose inside one language. A list where everything is ticked anyway would only be noise.
         foreach (var choice in sets.SelectMany(s => s.Choices))
-            groups.AddRange(Choices(choice.Files, collidingPaths, doubtfulPaths).Where(g => g.Mode == SelectionMode.ExactlyOne || g.Options.Any(o => o.OffByDefault)));
+            groups.AddRange(Choices(choice.Files, collidingPaths, doubtfulPaths).Where(g => g.Mode == SelectionMode.ExactlyOne || g.Guessed || g.Options.Any(o => o.OffByDefault)));
 
         var result = new List<VariantGroup>();
         foreach (var group in groups)
@@ -85,18 +91,72 @@ internal static partial class Variants
                 $"{id}.o{index + 1}",
                 o.Title,
                 o.Files.Select(f => f.Path).ToList(),
-                group.Mode == SelectionMode.ExactlyOne ? index == group.DefaultIndex : !o.OffByDefault) { Language = o.Language }).ToList();
-            result.Add(new VariantGroup(id, group.Title, group.Mode, options));
+                group.Mode == SelectionMode.ExactlyOne || group.Guessed ? index == group.DefaultIndex : !o.OffByDefault) { Language = o.Language }).ToList();
+            result.Add(new VariantGroup(id, group.Title, group.Mode, options) { LooksExclusive = group.Guessed });
         }
         return result;
+    }
+
+    // ---- copies of the game's files that the author keeps ----
+
+    /// <summary>
+    /// What <see cref="Item.LooksOriginal"/>: by its name it is no part of the mod, but a name can deceive. Off at first; where the mod has a file
+    /// for the same place, one of the two. Made after all other questions, which know nothing of these files.
+    /// </summary>
+    public static IEnumerable<VariantGroup> Originals(List<Item> items, int before)
+    {
+        var originals = items.Where(i => i.LooksOriginal).ToList();
+        if (originals.Count == 0) yield break;
+
+        static string PartOf(Item item) => Classifier.OriginalFolderDepth(item) is > 0 and var depth && item.Kind != FileKind.Pak ? string.Join('/', item.Lower, 0, depth) + "/" : LowerPath(item);
+        static bool HasTwice(IEnumerable<Item> files) => files.Where(i => i.OriginalTarget is not null).GroupBy(i => i.OriginalTarget!.Key).Any(g => g.Count() > 1);
+        // One folder can hold several copies for the same place, one per version of the game.
+        var parts = originals.GroupBy(PartOf, StringComparer.Ordinal)
+            .SelectMany(p => HasTwice(p) ? p.GroupBy(i => string.Join('/', i.Lower, 0, i.Lower.Length - 1) + "/", StringComparer.Ordinal) : [p])
+            .SelectMany(p => HasTwice(p) ? p.GroupBy(i => i.Path, StringComparer.Ordinal) : [p])
+            .Select(p => (p.Key, Files: p.OrderBy(i => i.Path, StringComparer.Ordinal).ToList())).OrderBy(p => p.Key, NaturalComparer.Instance).ToList();
+        var ownByPlace = items.Where(i => i.Target is not null).ToLookup(i => i.Target!.Key, StringComparer.Ordinal);
+
+        // Parts that want a common place belong to one question.
+        var questions = new List<(List<(string Key, List<Item> Files)> Parts, HashSet<string> Places)>();
+        foreach (var part in parts)
+        {
+            var places = part.Files.Select(i => i.OriginalTarget?.Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var same = questions.Where(q => q.Places.Overlaps(places)).ToList();
+            foreach (var question in same) places.UnionWith(question.Places);
+            questions.RemoveAll(same.Contains);
+            questions.Add(([.. same.SelectMany(q => q.Parts), part], places));
+        }
+
+        var titles = parts.ToDictionary(p => p.Key, p => p.Key.EndsWith('/') ? string.Join('/', p.Files[0].Segments, 0, p.Key.Count(c => c == '/')) : string.Join('/', p.Files[0].Segments), StringComparer.Ordinal);
+        var free = new List<(string Key, List<Item> Files)>();
+        foreach (var question in questions)
+        {
+            var own = question.Places.SelectMany(p => ownByPlace[p]).Distinct().OrderBy(i => i.Path, StringComparer.Ordinal).ToList();
+            if (own.Count == 0 && question.Parts.Count == 1)
+            {
+                free.Add(question.Parts[0]);
+                continue;
+            }
+            var id = $"g{++before}";
+            List<VariantOption> options = [new($"{id}.o1", own.Count > 0 ? Tr("用 mod 自己的文件") : NoneTitle, [.. own.Select(i => i.Path)], true)];
+            options.AddRange(question.Parts.Select((p, n) => new VariantOption($"{id}.o{n + 2}", titles[p.Key], [.. p.Files.Select(i => i.Path)], false)));
+            yield return new VariantGroup(id, Tr("和原版备份二选一"), SelectionMode.ExactlyOne, options);
+        }
+        if (free.Count == 0) yield break;
+        var rest = $"g{++before}";
+        yield return new VariantGroup(rest, Tr("看起来是原版备份的文件"), SelectionMode.AnyNumber,
+            [.. free.OrderBy(p => p.Key, NaturalComparer.Instance).Select((p, n) => new VariantOption($"{rest}.o{n + 1}", titles[p.Key], [.. p.Files.Select(i => i.Path)], false))]);
     }
 
     private static List<Group> Choices(List<Item> items, List<string> collidingPaths, List<string> doubtfulPaths)
     {
         var candidates = items.Where(i => i.Target is not null || i.LooseVoiceFolder is not null).ToList();
         var placement = new Dictionary<Item, Placement>();
-        var groups = Collisions(candidates, placement);
-        collidingPaths.AddRange(groups.SelectMany(g => g.Options).SelectMany(o => o.Files).Where(f => f.Target is not null)
+        // Dlls that the player is asked about are versions as well when they would go to one place.
+        var asked = items.Where(i => i.AskedPlace is not null).ToList();
+        var groups = Collisions(asked.GroupBy(i => i.AskedPlace!.Key).Any(g => g.Count() > 1) ? [.. candidates, .. asked] : candidates, placement);
+        collidingPaths.AddRange(groups.SelectMany(g => g.Options).SelectMany(o => o.Files).Where(f => (f.Target ?? f.AskedPlace) is not null)
             .GroupBy(PlaceKey).Where(g => g.Select(Source).Distinct(StringComparer.Ordinal).Count() > 1).SelectMany(g => g).Select(f => f.Path).Distinct());
 
         var optional = OptionalScripts(candidates, placement);
@@ -120,7 +180,7 @@ internal static partial class Variants
 
     // Two script folders of one name can never be used together, even when they share no file; so a script folder
     // counts as one thing with one place, and its files are never looked at one by one.
-    private static string PlaceKey(Item item) => item.ScriptFolder is null ? item.Target!.Key : "script:" + Ue4ssPaths.ModFolder(item.Target!)!.ToUpperInvariant();
+    private static string PlaceKey(Item item) => item.ScriptFolder is null ? (item.Target ?? item.AskedPlace)!.Key : "script:" + Ue4ssPaths.ModFolder(item.Target!)!.ToUpperInvariant();
 
     private static string Source(Item item) => item.ScriptFolder is null ? item.Path : item.ScriptFolder + "/";
 
@@ -134,7 +194,7 @@ internal static partial class Variants
     private static List<Group> Collisions(List<Item> files, Dictionary<Item, Placement> placement)
     {
         var result = new List<Group>();
-        var sets = files.Where(f => f.Target is not null).GroupBy(PlaceKey)
+        var sets = files.Where(f => (f.Target ?? f.AskedPlace) is not null).GroupBy(PlaceKey)
             .Select(g => g.GroupBy(Source, StringComparer.Ordinal).Select(s => s.MinBy(f => f.Path, StringComparer.Ordinal)!).ToList()).Where(g => g.Count > 1 && !IsSameShader(g))
             .Select(g => (Files: g, Depth: CommonFolderDepth(g))).ToList();
         if (sets.Count == 0) return result;
@@ -220,6 +280,18 @@ internal static partial class Variants
                     group.DefaultIndex = group.Options.Count;
                     group.Options.Add(new Option(NoneTitle, []));
                 }
+                else if (group.Options[group.DefaultIndex].Files.Any(f => f.BesideRefused is not null))
+                {
+                    // The one beside a dll that cannot be installed may do nothing, so it is never the starting point.
+                    var sound = group.Options.Where(o => o.Files.All(f => f.BesideRefused is null)).ToList();
+                    if (sound.Count > 0) group.DefaultIndex = group.Options.IndexOf(sound[PreferredOption(sound)]);
+                    else
+                    {
+                        foreach (var file in group.Options.SelectMany(o => o.Files)) placement[file].CanBeLeftOut = true;
+                        group.DefaultIndex = group.Options.Count;
+                        group.Options.Add(new Option(NoneTitle, []));
+                    }
+                }
                 result.Add(group);
                 result.AddRange(nested);
             }
@@ -249,32 +321,32 @@ internal static partial class Variants
 
     // ---- optional scripts ----
 
-    private static readonly HashSet<string> GameFolderNames = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> GameFolderNames = new(StringComparer.Ordinal)
     {
         "readyornot", "binaries", "win64", "ue4ss", "mods", "content", "paks", "~mods", "logicmods",
     };
 
-    /// <summary>Index of the "optional" folder the file is in, or -1. Folders inside a script folder do not count.</summary>
-    private static int OptionalIndex(Item item)
+    /// <summary>Index of the "optional" folder the file is in, or -1. Folders inside a script folder or in the game's folder of a dll or setting do not count.</summary>
+    internal static int OptionalIndex(Item item)
     {
-        var limit = item.ScriptFolder is null ? item.Segments.Length - 1 : item.ScriptFolderDepth - 1;
+        var limit = item.ScriptFolder is not null ? item.ScriptFolderDepth - 1 : item.GameRootDepth > 0 ? item.GameRootDepth : item.Segments.Length - 1;
         for (var i = 0; i < limit; i++) if (OptionalFolder().IsMatch(item.Segments[i])) return i;
         return -1;
     }
 
     /// <summary>
-    /// Scripts and LogicMods paks in an "optional" folder: one tick, off at first, for everything that lies together there,
-    /// so that a script and the pak beside it are never taken apart.
+    /// Scripts, dlls, settings of the game and LogicMods paks in an "optional" folder: one tick, off at first, for everything that lies together there,
+    /// so that a script and the pak beside it are never taken apart. The same for anything beside a dll that cannot be installed: it may do nothing.
     /// </summary>
     private static Group? OptionalScripts(List<Item> files, Dictionary<Item, Placement> placement)
     {
         var free = files.Where(f => !placement.ContainsKey(f)).Select(f => (File: f, At: OptionalIndex(f))).ToList();
-        // When everything is in that folder, its name says nothing.
-        if (free.All(f => f.At >= 0) && placement.Count == 0) return null;
+        // When everything is in that folder, its name says nothing. A dll beside it that cannot be installed does.
+        var isAll = free.All(f => f.At >= 0) && placement.Count == 0;
 
         static int PartDepth(Item file, int at) => GameFolderNames.Contains(file.Lower[at + 1]) ? at + 1 : at + 2;
         var parts = free.Where(f => f.At >= 0).GroupBy(f => string.Join('/', f.File.Lower, 0, PartDepth(f.File, f.At)), StringComparer.Ordinal)
-            .Where(p => p.Any(f => f.File.IsScript || f.File.Kind == FileKind.LogicModPak))
+            .Where(p => p.Any(f => f.File.BesideRefused is not null || (!isAll && (f.File.IsScript || f.File.Kind is FileKind.LogicModPak or FileKind.GameDll or FileKind.GameConfig))))
             .OrderBy(p => p.Key, NaturalComparer.Instance).ToList();
         if (parts.Count == 0) return null;
 
@@ -282,6 +354,19 @@ internal static partial class Variants
         foreach (var part in parts)
         {
             var members = part.Select(f => f.File).OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
+            if (members.TrueForAll(f => f.Kind == FileKind.Pak))
+            {
+                // Only here because of the dll beside them. Paks of an optional folder are picked one by one, they may be alternatives.
+                foreach (var pak in members.GroupBy(f => f.Dir + "/" + StemOf(f.Name), StringComparer.OrdinalIgnoreCase))
+                {
+                    foreach (var file in pak) placement[file] = new Placement { CanBeLeftOut = true };
+                    var name = FileTitle(pak.First());
+                    // "CN/Voice" and "JP/Voice": the folder tells them apart.
+                    var isTwice = members.Any(f => f.Dir != pak.First().Dir && FileTitle(f).Equals(name, StringComparison.OrdinalIgnoreCase));
+                    group.Options.Add(new Option(isTwice ? $"{pak.First().Segments[^2]} / {name}" : name, [.. pak], OffByDefault: true));
+                }
+                continue;
+            }
             var depth = PartDepth(members[0], part.First().At);
             var names = members.Where(f => f.ScriptFolder is not null).Select(f => f.Segments[f.ScriptFolderDepth - 1]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var title = depth == part.First().At + 2 && depth < members[0].Segments.Length ? members[0].Segments[depth - 1]
@@ -317,7 +402,8 @@ internal static partial class Variants
     /// What tells alternatives apart below their common folder: the next folder, or the file itself when it
     /// lies directly there. Files are keyed by their exact name so that two names differing only in case stay apart.
     /// </summary>
-    private static string KeyAt(Item item, int depth) => item.Lower.Length == depth + 1 ? "\0" + item.Name : item.Lower[depth];
+    // What lies loose beside a dll without a place goes with it, so together they are one version.
+    private static string KeyAt(Item item, int depth) => item.AskedPlace is not null && item.Lower.Length == depth + 1 ? "\0" : item.Lower.Length == depth + 1 ? "\0" + item.Name : item.Lower[depth];
 
     private static string LowerPrefix(Item item, int depth) => depth == 0 ? "" : string.Join('/', item.Lower, 0, depth) + "/";
 
@@ -352,7 +438,10 @@ internal static partial class Variants
                 var inside = dir.Length > place.Root.Length ? dir[(place.Root.Length + 1)..] : "";
                 dir = Combine(place.Base, inside).TrimEnd('/');
             }
-            return new Slot(first.Name, SourceNames.ReadablePakName(StemOf(first.Name)), dir, g.ToList());
+            // "X (1)" beside another "X": two files, not two builds of one, see Classifier.DropSecondDownloads.
+            var mark = Classifier.SecondDownloadMark().Match(first.Name.ToLowerInvariant());
+            var isSecond = mark.Success && paks.Any(p => p != first && p.Dir.Equals(first.Dir, StringComparison.OrdinalIgnoreCase) && p.LowerName == first.LowerName.Remove(mark.Index, mark.Length));
+            return new Slot(first.Name, SourceNames.ReadablePakName(StemOf(first.Name)) + (isSecond ? " " + mark.Value.Trim() : ""), dir, g.ToList());
         }).OrderBy(s => s.Dir, NaturalComparer.Instance).ThenBy(s => s.Name, NaturalComparer.Instance).ToList();
         if (slots.Count < 2 || IsNumberedSeries(slots)) return result;
 
@@ -374,11 +463,11 @@ internal static partial class Variants
         var labelSets = analyses.Select(a => string.Join('\n', a.Labels.Select(l => l.ToUpperInvariant()).OrderBy(l => l, StringComparer.Ordinal))).ToList();
         if (analyses.All(a => a.Relation == NameRelation.Alternatives) && labelSets.Distinct().Count() == 1)
         {
-            var byFolder = new Group { Title = Tr("选择一个款式"), Mode = SelectionMode.ExactlyOne };
+            var byFolder = new Group { Title = Tr("选择款式"), Mode = SelectionMode.AnyNumber, Guessed = true };
             for (var i = 0; i < folders.Count; i++) byFolder.Options.Add(new Option(folderTitles[i], folders[i].SelectMany(s => s.Files).ToList()));
             byFolder.DefaultIndex = PreferredOption(byFolder.Options);
 
-            var byLabel = new Group { Title = Tr("选择一个版本"), Mode = SelectionMode.ExactlyOne, DefaultIndex = analyses[0].DefaultIndex };
+            var byLabel = new Group { Title = Tr("选择版本"), Mode = SelectionMode.AnyNumber, Guessed = true, DefaultIndex = analyses[0].DefaultIndex };
             var titles = Titles(analyses[0].Labels, folders[0], true);
             for (var i = 0; i < analyses[0].Labels.Count; i++)
             {
@@ -400,7 +489,7 @@ internal static partial class Variants
         if (folders.All(f => f.Count == 1)
             && NameAnalysis.Analyze(folders.Select(f => LastSegment(f[0].Dir)).ToList(), false) is { Relation: NameRelation.Alternatives } byName)
         {
-            var group = new Group { Title = Tr("选择一个版本"), Mode = SelectionMode.ExactlyOne, DefaultIndex = byName.DefaultIndex };
+            var group = new Group { Title = Tr("选择版本"), Mode = SelectionMode.AnyNumber, Guessed = true, DefaultIndex = byName.DefaultIndex };
             for (var i = 0; i < folders.Count; i++) group.Options.Add(new Option(folderTitles[i].Length > 0 ? folderTitles[i] : folders[i][0].Stem, folders[i][0].Files));
             result.Add(group);
             return result;
@@ -504,7 +593,7 @@ internal static partial class Variants
         if (analysis.Relation == NameRelation.Parts) return;
         if (analysis.Relation == NameRelation.Alternatives)
         {
-            var group = new Group { Title = Tr("选择一个版本"), Mode = SelectionMode.ExactlyOne, DefaultIndex = analysis.DefaultIndex };
+            var group = new Group { Title = Tr("选择版本"), Mode = SelectionMode.AnyNumber, Guessed = true, DefaultIndex = analysis.DefaultIndex };
             var titles = Titles(analysis.Labels, slots, true);
             for (var i = 0; i < slots.Count; i++) group.Options.Add(new Option(titles[i], slots[i].Files));
             // Of two builds with the same name the "_P" one is the usual mod form.
@@ -530,7 +619,7 @@ internal static partial class Variants
         var rest = slots.Where(s => !families.Any(f => f.Members.Contains(s))).ToList();
         foreach (var family in families)
         {
-            var group = new Group { Title = Trf($"选择一个版本：{family.Word}"), Mode = SelectionMode.ExactlyOne, DefaultIndex = family.Analysis.DefaultIndex };
+            var group = new Group { Title = Trf($"选择版本：{family.Word}"), Mode = SelectionMode.AnyNumber, Guessed = true, DefaultIndex = family.Analysis.DefaultIndex };
             var titles = Titles(family.Analysis.Labels, family.Members, true);
             for (var i = 0; i < family.Members.Count; i++) group.Options.Add(new Option(titles[i], family.Members[i].Files));
             result.Add(group);

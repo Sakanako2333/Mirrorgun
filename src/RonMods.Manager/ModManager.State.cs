@@ -98,7 +98,7 @@ public sealed partial class ModManager
         var libraryMissing = libraryProblem is not null;
         if (libraryProblem is not null) notices.Add(libraryProblem);
 
-        IReadOnlyList<SetAsideEntry> setAside = [];
+        IReadOnlyList<SetAsideEntry> setAside = [], superseded = [];
         IReadOnlySet<InstallTarget>? managed = null;
         IReadOnlyDictionary<InstallTarget, Guid>? owners = null;
         DeploymentPreview? preview = null;
@@ -109,7 +109,7 @@ public sealed partial class ModManager
         {
             managed = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedTargets);
             if (managed is not null) owners = Guard(notices, Tr("读取已安装的 mod 文件记录"), () => engine!.ManagedOwners);
-            if (managed is not null) environment = Guard(notices, Tr("检查游戏目录"), () => inspector.Inspect(game!, libraryRoot, settings, managed));
+            if (managed is not null) environment = Guard(notices, Tr("检查游戏目录"), () => inspector.Inspect(game!, settings, managed));
             found = environment;
             if (managed is not null && ModifiedGameFiles(game!, managed, notices) is { Count: > 0 } modified)
             {
@@ -117,7 +117,10 @@ public sealed partial class ModManager
                 environment = environment with { Findings = environment.Findings.Append(ModifiedFinding(game!, modified)).OrderByDescending(f => f.Severity).ToArray() };
             }
             setAside = Guard(notices, Tr("读取移出游戏的文件"), () => engine!.SetAside) ?? [];
+            superseded = Guard(notices, Tr("读取被换下来的旧文件"), () => engine!.Superseded) ?? [];
         }
+        // The window locks itself by these findings, also while nothing else is looked at.
+        else if (game is not null && engine is not null) environment = _recoveryWaitsForVortex;
 
         Wanted? wanted;
         try
@@ -137,8 +140,11 @@ public sealed partial class ModManager
         var needReShade = enabled.Count(m => m.NeedsReShade);
         // Where to put script files, and whether to put ronbank and ReShade there, follows from the game folder. Not knowing it, nothing
         // true can be said about the steps.
+        if (engine is not null) engine.Settings = SettingsNow(wanted);
         if (wanted is not null && owners is not null && !libraryMissing && (found is not null || (needUe4ss == 0 && needRonbank == 0 && needReShade == 0)))
             preview = Guard(notices, Tr("比较游戏目录和当前配置"), () => WithNextPreset(engine!.Preview(wanted.Files), engine, wanted));
+        if (wanted is not null && !libraryMissing) AddUnneededNotices(notices, enabled, wanted);
+        if (wanted is not null) notices.AddRange(wanted.UnreadHere);
         if (wanted is not null && preview is not null) wanted = WithSkipped(wanted, preview, owners!);
         if (wanted is not null && found is not null) AddLoaderNotices(notices, wanted, found.Ue4ss, preview);
         var ronbank = RonbankNow(found?.Ronbank ?? RonbankFound.None, needRonbank, !libraryMissing);
@@ -174,14 +180,14 @@ public sealed partial class ModManager
                 conflictDetector.Detect([.. plan.All.Where(f => f.Kind != FileKind.ReShadeShader)], pakPriority.Sort(paks))) ?? EmptyConflicts;
             if (ShaderConflicts(plan, byId) is { Count: > 0 } shaders) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. shaders] };
             if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks)] };
+            conflicts = conflicts with { Conflicts = Describe(conflicts.Conflicts, wanted!.Clashes, wanted.Patches) };
         }
 
         if (game is not null && settings.LastDeployedBuildId is { } lastBuild && game.BuildId is { } build && lastBuild != build
             && environment?.Findings.Any(f => f.Kind == EnvironmentFindingKind.GameUpdated) != true)
             notices.Add(Tr("游戏在上次应用 mod 之后更新过，部分 mod 可能已经失效或让游戏出错。可以先看看这些 mod 有没有新版本，确认后点“应用”。"));
 
-        static bool LostFiles(ModPackage m) => m.Files.Count > 0 && m.Files.All(f => f.Kind == FileKind.Unknown && f.Target is null);
-        var lost = mods.Where(LostFiles).ToArray();
+        var lost = mods.Where(LostRecord).ToArray();
         if (lost.Length > 0)
         {
             static string Names(IEnumerable<ModPackage> list) => string.Join(Tr("、"), list.Select(m => $"“{m.Name}”"));
@@ -196,6 +202,8 @@ public sealed partial class ModManager
 
         var rows = BuildRows(mods, active, wanted, usable ? preview : null, owners, libraryMissing, conflicts);
         if (found is not null && wanted is not null && !libraryMissing) AddMissingShaders(rows, wanted, found.ForeignShaders, owners, preview);
+        if (!libraryMissing) MarkIncomplete(rows, notices);
+        if (!libraryMissing) MarkSettings(rows, wanted, found?.Ue4ss, preview);
         if (reShade.Game != ReShadeFound.OtherTool) reShade = reShade with { Fetchable = MarkFetchable(rows, reShade.Core) };
         return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
@@ -204,12 +212,15 @@ public sealed partial class ModManager
             CanUndoSort = CanUndoSort(active),
             Updates = CurrentUpdates(mods),
             SetAside = setAside,
-            Ue4ss = new Ue4ssStatus(found?.Ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss),
+            Superseded = superseded,
+            Ue4ss = new Ue4ssStatus(found?.Ue4ss ?? Ue4ssState.None, store.Loader, needUe4ss) { LacksFiles = !libraryMissing && store.Loader is not null && !LoaderFilesThere() },
             Ronbank = ronbank,
             ReShade = reShade,
             StoredPlayerFiles = stored,
             UnreachableGameFolder = _unreachableGame,
+            ComparisonFailed = usable && !libraryMissing && preview is null,
             RestoreWarning = libraryMissing ? RestoreWithoutLibrary : null,
+            InterruptedRunWaits = _recoveryWaitsForVortex is not null,
             LibraryMove = store.MoveOffer,
             OtherLibraryFound = libraryMissing && store.IsOtherLibrary,
         };

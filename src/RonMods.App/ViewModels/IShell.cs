@@ -21,6 +21,10 @@ public interface IShell
     /// <summary>Looks at everything and shows what was found. The mod the player wants to see in the list, or null.</summary>
     Task<Guid?> ShowHealthAsync();
     Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive);
+    /// <summary>With a box to tick, which starts empty. Null = cancelled, otherwise whether it was ticked.</summary>
+    Task<bool?> ConfirmWithOptionAsync(string title, string message, string confirmText, bool destructive, string option, string note);
+    /// <summary>With ways to choose from, a box to tick, or both. Null = cancelled.</summary>
+    Task<Answer?> AskAsync(Question question);
     /// <summary>True = <paramref name="first"/>, false = <paramref name="second"/>, null = cancelled.</summary>
     Task<bool?> ChooseAsync(string title, string message, string first, string second);
     Task<string?> PromptAsync(string title, string label, string initial, string confirmText, Func<string, string?> validate);
@@ -52,6 +56,9 @@ public interface IShell
 
     /// <summary>Opens a page in the browser; false when that did not work.</summary>
     Task<bool> OpenPageAsync(Uri page);
+
+    /// <summary>Opens a text file of the library in Notepad; false when that did not work.</summary>
+    Task<bool> OpenTextAsync(string file) => Task.FromResult(false);
 
     /// <summary>Shows the folder with the log files in the file manager; false when that did not work.</summary>
     Task<bool> OpenLogFolderAsync() => Task.FromResult(false);

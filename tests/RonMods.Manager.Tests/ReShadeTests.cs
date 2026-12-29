@@ -193,7 +193,6 @@ public class ReShadeTests : TestBase
         Assert.Equal(2, W.State.ReShade.NeededBy);
         await Apply();
         Assert.Equal(3, Ours().Length);
-        Assert.All(W.Engine.Installed.Where(i => i.Value.Id == IModStore.ReShadeId), i => Assert.True(i.Value.Separate));
         Assert.Equal((0, ReShadeFound.Managed), (W.State.PendingChanges, W.State.ReShade.Game));
         await M.SetEnabledAsync([look.Id], false);
         await Apply();

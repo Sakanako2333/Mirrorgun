@@ -129,6 +129,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             // Quiet by design: being offline is not worth a message at every start.
             if (IsCheckDue()) AutoCheck = RunUpdateCheckAsync();
             ProgramCheck = LookForProgramQuietlyAsync();
+            CatchingUp = CatchUpQuietlyAsync();
             if (State?.LibraryMove is { Kind: LibraryMoveKind.Ask }) await ExclusiveAsync(() => AskToMoveLibraryAsync(asked: false));
             return;
         }
@@ -136,6 +137,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         UpdateContentFlags();
         UpdateCommands();
         await _shell.ShowErrorAsync(Tr("没有读取成功"), error);
+    }
+
+    /// <summary>For tests, which wait for it.</summary>
+    internal Task CatchingUp { get; private set; } = Task.CompletedTask;
+
+    private async Task CatchUpQuietlyAsync()
+    {
+        // What went wrong with one mod comes as a notice; when nothing at all is possible, the list already says why.
+        try { await _manager.CatchUpAsync(CancellationToken.None); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
     }
 
     [RelayCommand]
@@ -165,6 +176,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncGroups(state);
         SyncTags(state);
         SyncRows(state);
+        // Last: the answer can come at once, and brings the next state with it.
+        if (_dismissedChanges.Count > 0) _ = SaveDismissedAsync();
     }
 
     /// <summary>Shows what the manager knows now. Called after every call into it, so a failed change is taken back on screen.</summary>

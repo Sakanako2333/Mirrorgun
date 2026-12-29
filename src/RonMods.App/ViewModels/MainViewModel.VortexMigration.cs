@@ -10,14 +10,16 @@ public sealed partial class MainViewModel
     private Task MigrateVortexAsync() => ExclusiveAsync(async () =>
     {
         if (State is not { Game: { } game } state) return;
-        var found = new VortexMigration.Found([], []);
+        var found = new VortexMigration.Found([], [], []);
         if (!await RunBusyAsync(Tr("正在读取 Vortex 部署记录…"), Tr("没有读取成功"), true, async (_, ct) =>
             found = await Task.Run(() => VortexMigration.Scan(game, state.Environment, ct), ct))) return;
 
         var packages = found.Packages;
         var skipped = found.Unusable.Select(u => Trf($"{u.Source}：{u.Reason}")).ToList();
+        var leftOut = found.LeftOut.Select(l => Trf($"{l.Source}：存档位置里只搬 pak，这些文件没有搬过来：{string.Join(Tr("、"), l.Files.Select(f => f.Replace('/', '\\')))}。")).ToList();
         if (packages.Count == 0)
         {
+            skipped.AddRange(leftOut);
             if (skipped.Count > 0)
             {
                 await ShowNotMigratedAsync(skipped);
@@ -33,6 +35,7 @@ public sealed partial class MainViewModel
         var message = Trf($"找到 {packages.Count} 个来源，共 {size}。只复制已部署的文件，不会更改 Vortex 或游戏目录。新导入的 mod 保持停用。\n\n{preview}\n\n迁移后请先核对文件，再在 Vortex 中清除部署（Purge），然后回来刷新并启用。");
         if (!await _shell.ConfirmAsync(Tr("从 Vortex 迁移"), message, Tr("复制到 mod 库"), destructive: false)) return;
 
+        skipped.AddRange(leftOut);
         var imported = new List<Guid>();
         var handled = 0;
         await RunBusyAsync(Tr("正在复制…"), Tr("没有导入成功"), true, async (progress, ct) =>

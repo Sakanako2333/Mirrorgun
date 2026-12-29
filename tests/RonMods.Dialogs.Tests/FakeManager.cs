@@ -47,6 +47,39 @@ internal sealed class FakeManager : IModManager
         return Reset?.Invoke(setAside, progress, ct) ?? Task.FromResult(new FullResetResult(null, true, []));
     }
 
+    public Task PutBackSupersededAsync(string id, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        Record("putback superseded " + id);
+        if (StayAside == 0) Update(State! with { Superseded = [.. State.Superseded.Where(e => e.Id != id)] });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>What the player put into the folders of files that were set aside.</summary>
+    public IReadOnlyList<string> Added { get; set; } = [];
+    public Task<IReadOnlyList<string>> ListAddedToSetAsideAsync(string setAsideId, CancellationToken ct) => Task.FromResult(Added);
+
+    public Task DeleteSetAsideAsync(string setAsideId, IReadOnlyCollection<string> added, CancellationToken ct)
+    {
+        Record(string.Join("|", ["delete set aside " + setAsideId, .. added]));
+        Update(State! with { SetAside = [.. State.SetAside.Where(e => e.Id != setAsideId)] });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>What the player puts into the folder of replaced files while the question is on the screen.</summary>
+    public string? JustAdded { get; set; }
+
+    public Task DeleteSupersededAsync(string id, IReadOnlyCollection<string> seen, CancellationToken ct)
+    {
+        if (JustAdded is { } file && !seen.Contains(file))
+        {
+            Update(State! with { Superseded = [.. State.Superseded.Select(e => e.Id == id ? e with { Files = [.. e.Files, file] } : e)] });
+            throw new ManagerException($"another file: {file}");
+        }
+        Record("delete superseded " + id);
+        Update(State! with { Superseded = [.. State.Superseded.Where(e => e.Id != id)] });
+        return Task.CompletedTask;
+    }
+
     public Task PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         Record("putback " + setAsideId);
@@ -108,12 +141,29 @@ internal sealed class FakeManager : IModManager
     /// <summary>Downloading UE4SS takes until this is done.</summary>
     public Task Downloading { get; set; } = Task.CompletedTask;
 
-    public async Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    /// <summary>What GitHub has now; null = the release that is known.</summary>
+    public ToolRelease? Latest { get; set; }
+
+    public Task<ToolRelease> FindUe4ssAsync(CancellationToken ct, bool online = false)
+    {
+        Record(online ? "check ue4ss" : "find ue4ss");
+        if (online && DownloadFailure is not null) throw DownloadFailure;
+        return Task.FromResult(Latest ?? new("UE4SS", "4.0.0", Ue4ssPaths.KnownFileName, Ue4ssPaths.KnownFileUrl, "", 1, IsKnown: true));
+    }
+
+    public Task<ToolRelease> FindRonbankAsync(CancellationToken ct, bool online = false)
+    {
+        Record(online ? "check ronbank" : "find ronbank");
+        if (online && DownloadFailure is not null) throw DownloadFailure;
+        return Task.FromResult(Latest ?? new("ronbank", "0.1.0", RonbankPaths.KnownFileName, RonbankPaths.KnownFileUrl, "", 1, IsKnown: true));
+    }
+
+    public async Task<ModPackage> DownloadUe4ssAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         Record("download ue4ss");
         await Downloading;
         if (DownloadFailure is not null) throw DownloadFailure;
-        var loader = SamplesUe4ss.Installed("4.0.0");
+        var loader = SamplesUe4ss.Installed(release.Version);
         Update(State! with { Ue4ss = State.Ue4ss with { Loader = loader } });
         return loader;
     }
@@ -125,11 +175,11 @@ internal sealed class FakeManager : IModManager
         return Task.CompletedTask;
     }
 
-    public Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<ModPackage> DownloadRonbankAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         Record("download ronbank");
         if (DownloadFailure is not null) throw DownloadFailure;
-        var loader = SamplesRonbank.Installed();
+        var loader = SamplesRonbank.Installed(release.Version);
         Update(State! with { Ronbank = State.Ronbank with { Loader = loader } });
         return Task.FromResult(loader);
     }

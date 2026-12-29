@@ -45,9 +45,19 @@ public enum FileKind
     /// </summary>
     ReShadeCore,
 
+    /// <summary>
+    /// A dll or .asi that runs because it lies beside the game's exe, or any other file that comes with it: settings, sounds, texts.
+    /// See <see cref="GameDllPaths"/>. Installed only after the player said that they trust the source.
+    /// </summary>
+    GameDll,
+
+    /// <summary>An .ini for the game's folder ReadyOrNot/Config, see <see cref="GameConfigPaths"/>. May replace one that ships with the game.</summary>
+    GameConfig,
+
     // ---- recognised, never installed ----
     /// <summary>Any other .sav. May be the player's real progress. Never installed.</summary>
     PlayerSave,
+    /// <summary>Any other .ini.</summary>
     Config,
     /// <summary>dxgi.dll and similar, add-ons of ReShade.</summary>
     Injector,
@@ -64,19 +74,10 @@ public static class FileKindExtensions
     public static bool CanDeploy(this FileKind kind) =>
         kind is FileKind.Pak or FileKind.FmodBank or FileKind.VoiceOver or FileKind.Movie or FileKind.WorldGenSave
             or FileKind.LogicModPak or FileKind.Ue4ssMod or FileKind.Ue4ssCore or FileKind.BankLoader
-            or FileKind.ReShadePreset or FileKind.ReShadeShader or FileKind.ReShadeCore;
+            or FileKind.ReShadePreset or FileKind.ReShadeShader or FileKind.ReShadeCore or FileKind.GameDll or FileKind.GameConfig;
 
-    /// <summary>
-    /// True when the target may be a file Steam owns. Those are always copied, never hard linked: Steam may patch
-    /// the file in place, which through a hard link would also change the copy in the mod library.
-    /// </summary>
-    public static bool MayReplaceGameFile(this FileKind kind) => kind is FileKind.FmodBank or FileKind.Movie;
-
-    /// <summary>
-    /// True for files that are never hard linked, whatever the settings say: Steam may patch banks and movies in
-    /// place, the game may rewrite a WorldGen save in place, voice files (with subtitles) are small, players edit script files, and ReShade writes to presets.
-    /// </summary>
-    public static bool AlwaysCopy(this FileKind kind) => kind is not (FileKind.Pak or FileKind.LogicModPak);
+    /// <summary>True when the target may be a file Steam owns.</summary>
+    public static bool MayReplaceGameFile(this FileKind kind) => kind is FileKind.FmodBank or FileKind.Movie or FileKind.GameConfig;
 }
 
 /// <summary>One file kept in the mod library.</summary>
@@ -87,17 +88,52 @@ public static class FileKindExtensions
 /// </param>
 /// <param name="Selected">
 /// True = the file is in the library and in use. False = it was left out on import (another variant, an optional part, or not
-/// installable) and is only remembered by name; it does not exist on disk, unless <see cref="Kept"/> is set.
+/// installable). Since 1.3.0 it lies in the mod's folder all the same, as everything that was in the archive; before, only its name was remembered.
 /// </param>
 public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? Target, long Size, bool Selected)
 {
     /// <summary>
-    /// Only when not <see cref="Selected"/>: the file is in the library all the same, for another answer to one of <see cref="ModPackage.Choices"/>.
+    /// Only when not <see cref="Selected"/>: the file is in the library all the same, for another answer to one of <see cref="ModPackage.Choices"/>
+    /// or <see cref="ModPackage.Voices"/>.
     /// Whoever does not know about this takes the file for one that was left out, which is safe.
     /// </summary>
     public bool Kept { get; init; }
 
     public bool InLibrary => Selected || Kept;
+
+    /// <summary>Why it does not go into the game. Null for nearly every file. Counts only without a <see cref="Target"/>: see <see cref="AskedPlace"/>.</summary>
+    public FileRefusal? Refused { get; init; }
+
+    /// <summary>
+    /// Where it goes when the player says so: a dll whose archive does not name a folder, and what lies in one folder with it; or dlls and
+    /// settings that came with the game's own program (<see cref="RefusalReason.WithTheGame"/>). Until then,
+    /// and when they leave the latter out, the file has no <see cref="Target"/>. See <see cref="ModPackage.WithDlls"/>.
+    /// </summary>
+    public InstallTarget? AskedPlace { get; init; }
+
+    /// <summary>With <see cref="AskedPlace"/>: its kind while it is not installed.</summary>
+    public FileKind KindUnplaced { get; init; }
+
+    /// <summary>
+    /// The dll that the author put beside this file in an optional part and that cannot be installed; several are separated by '/'. The file
+    /// itself can, but may do nothing without it. For <see cref="Refusals.Beside"/>.
+    /// </summary>
+    public string? BesideRefused { get; init; }
+
+    /// <summary>By the name of its folder or its own a copy of the game's file that the author keeps, not a part of the mod. Only a guess: it is offered, and off at first.</summary>
+    public bool LooksOriginal { get; init; }
+
+    /// <summary>
+    /// Settings of UE4SS that belong to this mod, and the layout of the UE4SS they lay beside, see <see cref="Ue4ssSettings"/>. Null for every other file.
+    /// Such a file is never <see cref="Selected"/> and has no <see cref="Target"/>.
+    /// </summary>
+    public Ue4ssLayout? SettingsFor { get; init; }
+
+    /// <summary>For a script that comes with UE4SS and has another content here. Null for the same content, for every other file and for mods from an older version.</summary>
+    public BundledScriptState? BundledScript { get; init; }
+
+    /// <summary>Could not be unpacked when the mod was imported, so it is not in the library although the mod needs it. Only said to the store, which does not keep it.</summary>
+    public bool IsBroken { get; init; }
 
     /// <summary>Not in the archive but written by the manager on import, e.g. an empty enabled.txt.</summary>
     public bool Generated { get; init; }
@@ -125,7 +161,7 @@ public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? T
     };
 
     /// <summary>A settings file: the player's version survives an update of the mod.</summary>
-    public bool Editable => Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore && Target is not null && Ue4ssPaths.IsPlayerEditable(Target);
+    public bool Editable => Target is not null && (Kind == FileKind.GameConfig || (Kind == FileKind.GameDll ? GameDllPaths.IsPlayerEditable(Target) : Kind is FileKind.Ue4ssMod or FileKind.Ue4ssCore && Ue4ssPaths.IsPlayerEditable(Target)));
 }
 
 /// <param name="Group">The choice it belongs to; a mod can have several.</param>
@@ -153,6 +189,19 @@ public sealed record ModSource(string? OriginalFileName, string? Sha256, int? Ne
 
     /// <summary>What the player said on import: a patch for other mods or not. Null when nobody was asked, or before 0.5.1.</summary>
     public bool? IsPatch { get; init; }
+
+    /// <summary>
+    /// With <see cref="IsPatch"/>: the mod the import window asked about when the player said so. Settles for this pair what names and pages
+    /// can only suggest; for all other mods those count as ever. It may be gone from the library, or null when none was named.
+    /// </summary>
+    public Guid? PatchOf { get; init; }
+
+    /// <summary>
+    /// Came in a group file, and the player did not say that they trust its sender. Only matters for a mod with a dll
+    /// (<see cref="ModPackage.NeedsTrust"/>). Or was imported from an archive with a dll without a yes; it is in the library and stays off until
+    /// there is one.
+    /// </summary>
+    public bool Untrusted { get; init; }
 }
 
 /// <summary>An installed ("in the library") mod.</summary>
@@ -176,6 +225,12 @@ public sealed record ModPackage(
     /// <summary>Questions of the import that can be answered again. Empty for most mods.</summary>
     public IReadOnlyList<ModChoice> Choices { get; init; } = [];
 
+    /// <summary>Voices of which the archive does not say whose they are. Empty for most mods.</summary>
+    public IReadOnlyList<VoiceGroup> Voices { get; init; } = [];
+
+    /// <summary>Set by an update until the next apply.</summary>
+    public SettingsReset? SettingsReset { get; init; }
+
     /// <summary>Of the files in use.</summary>
     public long TotalSize => Files.Where(f => f.Selected).Sum(f => f.Size);
     /// <summary>With the files that wait for another answer to <see cref="Choices"/>.</summary>
@@ -192,8 +247,72 @@ public sealed record ModPackage(
     /// <summary>Has presets or shaders for ReShade. They are installed without it too.</summary>
     public bool NeedsReShade => InstallFiles.Any(f => f.Kind is FileKind.ReShadePreset or FileKind.ReShadeShader);
 
+    /// <summary>A patch with several languages, of which the one of the voices that are on goes into the game.</summary>
+    public bool FollowsLanguage => Source.IsPatch == true && InstallFiles.Any(f => f.Language is not null);
+
+    /// <summary>Puts a dll beside the game's exe.</summary>
+    public bool HasGameDll => InstallFiles.Any(f => f.Kind == FileKind.GameDll);
+
+    /// <summary>Has settings of the game itself.</summary>
+    public bool HasGameConfig => InstallFiles.Any(f => f.Kind == FileKind.GameConfig);
+
+    /// <summary>The player is asked before it is enabled for the first time, or when they pick the part with the dll, see <see cref="IModManager.TrustAsync"/>.</summary>
+    public bool NeedsTrust => Source.Untrusted && HasGameDll;
+
+    /// <summary>The player has answered what is asked before the mod is enabled for the first time, see <see cref="AsksFirst"/>.</summary>
+    public bool IsSettled { get; init; }
+
+    /// <summary>Has dlls or settings that go into the game only when the player says so, whatever they said so far.</summary>
+    public bool CanPlaceDlls => Files.Any(f => f is { AskedPlace: not null, Refused: not null });
+
+    /// <summary>The archive has the game's own program too (<see cref="RefusalReason.WithTheGame"/>). Then the rest can be installed without them.</summary>
+    public bool PlacesFilesOfTheGame => Files.Any(f => f is { AskedPlace: not null, Refused.Reason: RefusalReason.WithTheGame });
+
+    /// <summary>
+    /// Has a dll of which the archive does not say where it goes, and the player has not said it either. Until they do nothing of the mod is
+    /// installed: with the dll or not at all.
+    /// </summary>
+    public bool WaitsForPlace => CanPlaceDlls && !PlacesFilesOfTheGame && !HasPlacedDlls;
+
+    /// <summary>They said yes.</summary>
+    public bool HasPlacedDlls => Files.Any(f => f is { AskedPlace: not null, Refused: not null, Target: not null });
+
+    /// <summary>What maps are made with: its settings are for the editor and may upset the game. Installed like any others, but never without asking.</summary>
+    public bool IsMapProject => HasGameConfig && Files.Any(f => f.LibraryPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Something the program cannot judge is to be settled by the player before the mod is enabled for the first time: where a dll goes, that
+    /// a file is left out, or that this is a <see cref="IsMapProject"/>. See <see cref="IModManager.SettleAsync"/>.
+    /// </summary>
+    public bool AsksFirst => WaitsForPlace || (!IsSettled && (CanPlaceDlls || IsMapProject || (InstallFiles.Any() && Refusals.LeftOut(Files) is not null)));
+
+    /// <summary>The mod after the player's answer about <see cref="CanPlaceDlls"/>.</summary>
+    public ModPackage WithDlls(bool placed)
+    {
+        if (!CanPlaceDlls) return this;
+        // Of two versions of a dll only the picked one is in use. The other one is ready to be switched to.
+        var left = placed ? ModChoices.LeftOut(this) : new HashSet<string>();
+        return this with
+        {
+            Files = [.. Files.Select(f => f.AskedPlace is null ? f : placed
+                ? f with { Kind = GameConfigPaths.Fits(f.AskedPlace) ? FileKind.GameConfig : FileKind.GameDll, Target = f.AskedPlace, Selected = !left.Contains(f.LibraryPath), Kept = left.Contains(f.LibraryPath) }
+                : f with { Kind = f.KindUnplaced, Target = null, Selected = f.KindUnplaced == FileKind.Document, Kept = false })],
+        };
+    }
+
+    /// <summary>Folders of <see cref="StoredPlayerFiles"/> that hold what the player changed in this mod, for the versions that are in use. All there can be: <see cref="ModVersions.MayOwn"/>.</summary>
+    public IReadOnlyList<string> StoreFolders
+    {
+        get
+        {
+            string[] folders = [.. Ue4ss?.Folders ?? [], .. HasGameDll || CanPlaceDlls ? new[] { GameDllPaths.StoreFolder(FolderName) } : [], .. HasGameConfig ? new[] { GameConfigPaths.StoreFolder(FolderName) } : []];
+            var versions = Choices.Count == 0 ? null : ModVersions.InUse(this);
+            return versions is null or { Count: 0 } ? folders : [.. folders.Select(f => ModVersions.StoreFolder(f, versions.GetValueOrDefault(f)))];
+        }
+    }
+
     /// <summary>Contains scripts or dlls that run on the player's PC.</summary>
-    public bool HasCode => Files.Any(f => f.Selected && f.Kind == FileKind.Ue4ssMod);
+    public bool HasCode => Files.Any(f => f.Selected && f.Kind is FileKind.Ue4ssMod or FileKind.GameDll);
 }
 
 /// <summary>A named set of enabled mods with their order.</summary>
@@ -204,10 +323,14 @@ public sealed record Profile(Guid Id, string Name, IReadOnlyList<Guid> Order, IR
     private static readonly IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> NoChoices = new Dictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>>();
 
     /// <summary>
-    /// The answers of this profile to <see cref="ModPackage.Choices"/>: per mod the picked options by choice. A mod or choice that is
+    /// The answers of this profile to <see cref="ModPackage.Choices"/> and <see cref="ModPackage.Voices"/>: per mod the picked options by choice, and the
+    /// folder of the character by group of voices. A mod or choice that is
     /// missing has the answer from the import. For <see cref="ModChoices.With"/>.
     /// </summary>
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> Choices { get; init; } = NoChoices;
+
+    /// <summary>The last <see cref="KeptIn.Run"/> after which the mods that could not be taken out were ticked again here.</summary>
+    public string? KeptInRun { get; init; }
 }
 
 public sealed record AppSettings
@@ -220,12 +343,6 @@ public sealed record AppSettings
     /// <summary>Steam build id seen at the last successful deploy; used to warn after a game update.</summary>
     public string? LastDeployedBuildId { get; init; }
     public bool EnableAfterImport { get; init; } = true;
-
-    /// <summary>
-    /// True: the game gets its own copy of every mod file, so that a file overwritten in the game folder can be put
-    /// right from the library. False: paks share one file with the library (hard link), which saves space.
-    /// </summary>
-    public bool KeepSeparateCopies { get; init; } = true;
 
     /// <summary><see cref="Contracts.Language.Chinese"/>, <see cref="Contracts.Language.EnglishCode"/>, or null for the language of Windows. Used from the next start on.</summary>
     public string? Language { get; init; }
@@ -242,9 +359,15 @@ public sealed record AppSettings
     /// <summary>The program looks for new versions of itself by itself. It never downloads one unasked.</summary>
     public bool AutoUpdate { get; init; } = true;
 
+    /// <summary>After a start the program asks Nexus by itself whether linked mods have new versions. False = only when the player asks for it.</summary>
+    public bool AutoCheckMods { get; init; } = true;
+
     /// <summary>The library folder the player wants to keep where it is; asked about once.</summary>
     public string? LibraryStaysAt { get; init; }
 
     /// <summary>Names the records of Vortex that the player no longer cares about, e.g. after uninstalling it without a purge. A new deployment has others.</summary>
     public string? IgnoredVortexRecords { get; init; }
+
+    /// <summary>Names of notices above the main list that the player dismissed and that would still be shown otherwise. Null = none.</summary>
+    public IReadOnlyList<string>? DismissedNotices { get; init; }
 }

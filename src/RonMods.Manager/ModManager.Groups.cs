@@ -101,6 +101,7 @@ public sealed partial class ModManager
         var group = FindGroup(groupId);
         var profile = Normalize(store.ActiveProfile, store.Mods);
         var set = profile.Enabled.ToHashSet();
+        if (enabled) RequireAgreed(group.ModIds);
         if (enabled) set.UnionWith(group.ModIds.Where(profile.Order.Contains)); else set.ExceptWith(group.ModIds);
         if (set.SetEquals(profile.Enabled)) return;
         op.Mutated = true;

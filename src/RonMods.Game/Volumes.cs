@@ -3,7 +3,7 @@ using RonMods.Contracts;
 namespace RonMods.Game;
 
 /// <summary>
-/// Tells whether two folders are on the same volume, which hard links require. Works on the path text alone, so the
+/// Tells whether two folders are on the same volume. Works on the path text alone, so the
 /// Windows rules run and are tested on any system and never wake a sleeping or missing drive.
 /// </summary>
 internal static class Volumes
@@ -46,30 +46,23 @@ internal static class Volumes
     public static string? RootOf(string path, bool windows, IReadOnlyList<string> mountPoints) =>
         windows ? WindowsRoot(path) : UnixRoot(path, mountPoints);
 
-    /// <summary>Paths whose volume cannot be told count as the same volume: only a known difference is reported.</summary>
+    /// <summary>Paths whose volume cannot be told count as the same volume: only a known difference matters.</summary>
     public static bool Same(string first, string second, bool windows, IReadOnlyList<string> mountPoints) =>
-        SameRoot(RootOf(first, windows, mountPoints), RootOf(second, windows, mountPoints), windows);
-
-    public static bool Same(string first, string second, HostSystem host) =>
-        Same(first, second, host.IsWindows, host.IsWindows ? [] : host.MountPoints());
+        RootOf(first, windows, mountPoints) is not { } one || RootOf(second, windows, mountPoints) is not { } other
+        || string.Equals(one, other, windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     /// <summary>
     /// The rule documented on IAppPaths.DefaultLibraryRoot. "On the system drive" is taken as "on the drive that
-    /// holds the data folder": that is what decides whether a library beside the data can be hard linked into the game.
+    /// holds the data folder".
     /// </summary>
     public static string DefaultLibraryRoot(string dataRoot, string? gameRoot, bool windows, IReadOnlyList<string> mountPoints)
     {
         var separator = windows ? '\\' : '/';
         var besideData = Join(dataRoot, "Library", separator);
         if (string.IsNullOrWhiteSpace(gameRoot)) return besideData;
-        var gameVolume = RootOf(gameRoot, windows, mountPoints);
-        if (gameVolume is null || SameRoot(gameVolume, RootOf(dataRoot, windows, mountPoints), windows)) return besideData;
+        if (RootOf(gameRoot, windows, mountPoints) is not { } gameVolume || Same(gameRoot, dataRoot, windows, mountPoints)) return besideData;
         return Join(Join(gameVolume, "Mirrorgun", separator), IAppPaths.LibraryFolderName, separator);
     }
-
-    private static bool SameRoot(string? first, string? second, bool windows) =>
-        first is null || second is null
-        || string.Equals(first, second, windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static string Join(string folder, string name, char separator) => folder.TrimEnd(separator) + separator + name;
 }

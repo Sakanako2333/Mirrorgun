@@ -37,11 +37,19 @@ public sealed partial class SettingsViewModel
     public bool HasPlayerFiles => PlayerFiles.Count > 0;
     [ObservableProperty] private string _downloadUe4ssText = Tr("下载 UE4SS");
 
-    /// <summary>Also offered to replace one that came with a mod or is older. Nothing to download while the official one is there or the game has a good one of its own.</summary>
+    /// <summary>Also offered to replace one that came with a mod or is older. Nothing to download while the one this program knows or a newer one is there, or the game has a good one of its own.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowUe4ssPage))]
     [NotifyCanExecuteChangedFor(nameof(DownloadUe4ssCommand))]
     private bool _canDownloadUe4ss;
+
+    /// <summary>With a copy of ours that could be exchanged. Without one the download gets the newest anyway.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckUe4ssCommand))]
+    private bool _canCheckUe4ss;
+
+    /// <summary>What GitHub had when the player asked in this window. From then on it counts instead of the version this program knows.</summary>
+    private ToolRelease? _latestUe4ss;
 
     /// <summary>One button at a time; the page is also offered when a download failed.</summary>
     public bool ShowUe4ssPage => _host.CanOpenPages && (!CanDownloadUe4ss || _downloadFailed);
@@ -56,8 +64,10 @@ public sealed partial class SettingsViewModel
     {
         var status = state?.Ue4ss ?? Ue4ssStatus.None;
         HasOwnUe4ss = status.Loader is not null;
-        DownloadUe4ssText = status.Loader is null ? Tr("下载 UE4SS") : Trf($"换成官方的 {Ue4ssPaths.KnownReleases[0].Version}");
-        CanDownloadUe4ss = state is not null && status.Loader?.Version != Ue4ssPaths.KnownReleases[0].Version && (status.Game.Owner is Ue4ssOwner.None or Ue4ssOwner.Managed || status.CanTakeOver);
+        DownloadUe4ssText = status.Loader is null ? Tr("下载 UE4SS") : status.LacksFiles ? Tr("重新下载 UE4SS") : Tr("换成 GitHub 最新");
+        var canUseOwn = state is not null && (status.Game.Owner is Ue4ssOwner.None or Ue4ssOwner.Managed || status.CanTakeOver);
+        CanDownloadUe4ss = canUseOwn && (status.LacksFiles || ToolVersions.MayBeOlder(status.Loader?.Version, _latestUe4ss?.Version ?? Ue4ssPaths.KnownReleases[0].Version));
+        CanCheckUe4ss = canUseOwn && HasOwnUe4ss;
         (Ue4ssText, Ue4ssNote, Ue4ssNeedsAttention) = Describe(status);
         PlayerFiles = state?.StoredPlayerFiles.Where(s => s.Files.Count > 0).OrderBy(s => s.Folder, StringComparer.OrdinalIgnoreCase).Select(s => new PlayerFilesRow(s)).ToList() ?? [];
     }
@@ -88,6 +98,11 @@ public sealed partial class SettingsViewModel
             return (Trf($"UE4SS {Format.Ue4ssVersion(game.Version)}，{by}"),
                 Trf($"{(status.NeededBy > 0 ? Trf($"{mods}在用它。") : Tr("现在没有启用的 mod 需要它。"))}本工具直接用它，不会改动它。"), false);
         }
+        if (status is { Loader: { } broken, LacksFiles: true })
+        {
+            return (Trf($"UE4SS {Format.Ue4ssVersion(broken.Version)}，少了文件"),
+                Trf($"mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了。{(status.NeededBy > 0 ? Trf($"{mods}需要它，可能都装不进游戏。") : string.Empty)}点“重新下载 UE4SS”就会补全；如果又少了，请在杀毒软件里允许它。"), true);
+        }
         if (status.Loader is { } loader)
         {
             return (Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)}，已就绪，由本工具管理"),
@@ -105,11 +120,17 @@ public sealed partial class SettingsViewModel
     private bool MayDownloadUe4ss() => IsIdle && CanDownloadUe4ss;
 
     [RelayCommand(CanExecute = nameof(MayDownloadUe4ss))]
-    private Task DownloadUe4ssAsync() => DownloadToolAsync(Ue4ssMessage, Tr("正在从 GitHub 下载 UE4SS（约 9 MB）…"), _manager.DownloadUe4ssAsync, failed =>
+    private Task DownloadUe4ssAsync() => DownloadToolAsync(Ue4ssMessage, Tr("正在从 GitHub 下载 UE4SS（约 9 MB）…"),
+        (progress, ct) => DownloadLatestAsync(_latestUe4ss, stop => _manager.FindUe4ssAsync(stop), _manager.DownloadUe4ssAsync, progress, ct), failed =>
     {
         _downloadFailed = failed;
         OnPropertyChanged(nameof(ShowUe4ssPage));
     }, loader => Trf($"UE4SS {Format.Ue4ssVersion(loader.Version)} 已就绪。有启用的 mod 需要它时，点“应用”会一起装进游戏。"));
+
+    private bool MayCheckUe4ss() => IsIdle && CanCheckUe4ss;
+
+    [RelayCommand(CanExecute = nameof(MayCheckUe4ss))]
+    private Task CheckUe4ssAsync() => CheckLatestAsync(Ue4ssMessage, "UE4SS", () => _manager.State?.Ue4ss.Loader?.Version, ct => _manager.FindUe4ssAsync(ct, online: true), release => _latestUe4ss = release);
 
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private Task OpenUe4ssPageAsync() => OpenToolPageAsync(Ue4ssMessage, Ue4ssPaths.DownloadPage, Ue4ssZip);
@@ -126,22 +147,52 @@ public sealed partial class SettingsViewModel
 
     // ---- the same for UE4SS, ronbank and ReShade ----
 
+    /// <param name="download">Null when the player said no.</param>
     /// <param name="report">Whether it failed; then the page in the browser is offered as well.</param>
-    internal Task DownloadToolAsync(InlineMessage message, string text, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download, Action<bool> report, Func<ModPackage, string> done) =>
+    internal Task DownloadToolAsync(InlineMessage message, string text, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage?>> download, Action<bool> report, Func<ModPackage, string> done) =>
         RunAsync(message, async () =>
         {
             message.Set(Tone.Info, text);
-            ModPackage loader;
+            ModPackage? loader;
             try { loader = await download(null, CancellationToken.None); }
             catch
             {
                 report(true);
                 throw;
             }
+            if (loader is null)
+            {
+                message.Clear();
+                return;
+            }
             report(false);
             Load();
             message.Set(Tone.Success, done(loader));
         });
+
+    /// <summary>Of a tool whose newest version comes from GitHub. One that nobody tried yet is only fetched when the player agrees.</summary>
+    /// <param name="found">What the player was just told about; null = asks GitHub now.</param>
+    internal async Task<ModPackage?> DownloadLatestAsync(ToolRelease? found, Func<CancellationToken, Task<ToolRelease>> find,
+        Func<ToolRelease, IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        var release = found ?? await find(ct);
+        return release.IsKnown || await _host.ConfirmAsync(Tr("下载还没试过的版本"), release.Question(), Tr("下载")) ? await download(release, progress, ct) : null;
+    }
+
+    /// <summary>Only tells what there is; exchanging it is another click.</summary>
+    /// <param name="own">The version in the library.</param>
+    internal Task CheckLatestAsync(InlineMessage message, string name, Func<string?> own, Func<CancellationToken, Task<ToolRelease>> find, Action<ToolRelease> found) => RunAsync(message, async () =>
+    {
+        message.Set(Tone.Info, Trf($"正在 GitHub 上查 {name} 的最新版…"));
+        var release = await find(CancellationToken.None);
+        found(release);
+        Load();
+        var mine = own();
+        if (string.IsNullOrWhiteSpace(mine)) message.Set(Tone.Info, Trf($"GitHub 上最新的是 {release.Version}，mod 库里那份认不出是哪个版本。想换的话，点“换成 GitHub 最新”。"));
+        else if (ToolVersions.MayBeOlder(mine, release.Version)) message.Set(Tone.Info, Trf($"有新版：GitHub 上最新的是 {release.Version}，mod 库里是 {mine}。想换的话，点“换成 GitHub 最新”。"));
+        else if (ToolVersions.MayBeOlder(release.Version, mine)) message.Set(Tone.Success, Trf($"不用换：mod 库里的 {mine} 比 GitHub 上最新的 {release.Version} 还新。"));
+        else message.Set(Tone.Success, Trf($"已经是最新版（{mine}）。"));
+    });
 
     internal Task OpenToolPageAsync(InlineMessage message, string page, string file) => RunAsync(message, async () =>
     {

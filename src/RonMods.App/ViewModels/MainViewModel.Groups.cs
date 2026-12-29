@@ -160,7 +160,7 @@ public sealed partial class MainViewModel
         return ExclusiveAsync(async () =>
         {
             var message = Trf($"解散分组“{group.Name}”？\n里面的 mod 都会保留，启用状态和顺序也不变，只是不再编在一起。");
-            if (!await _shell.ConfirmAsync(Tr("解散分组"), message, Tr("解散"), destructive: false)) return;
+            if (!await _shell.ConfirmAsync(Tr("解散分组"), message, Tr("解散"), destructive: true)) return;
             var name = group.Name;
             if (await GuardAsync(Tr("没有解散成功"), () => _manager.DeleteGroupAsync(group.Id))) ResultText = Trf($"已解散分组“{name}”，mod 都还在。");
         });
@@ -174,13 +174,15 @@ public sealed partial class MainViewModel
             var members = group.Members;
             if (members.Count == 0) return;
             var message = Trf($"把“{group.Name}”的 {Texts.Count(members.Count)} 个 mod（共 {Texts.Size(members.Sum(m => m.Row.Mod.TotalSize))}）存成一个文件，只有本管理器能导入。\n" +
-                $"文件里有 mod 本身和你写的备注。发给别人之前，请先确认 mod 作者允许转发。");
-            var scripts = members.Count(m => m.Row.Mod.HasCode);
+                $"发给别人之前，请先确认 mod 作者允许转发。");
+            var scripts = members.Count(m => m.Row.Mod.Ue4ss is { Folders.Count: > 0 });
             if (scripts > 0) message += Trf($"\n其中 {Texts.Count(scripts)} 个含脚本。不会带上 UE4SS 和你改过的脚本设置，对方要自己准备 UE4SS。");
-            if (!await _shell.ConfirmAsync(Tr("导出分组"), message, Tr("选择保存位置…"), destructive: false)) return;
+            var dlls = members.Count(m => m.Row.Mod.HasGameDll);
+            if (dlls > 0) message += Trf($"\n其中 {Texts.Count(dlls)} 个带有放在游戏程序旁边的 dll。对方要用 Mirrorgun 1.3.0 或更新的版本才能导入。");
+            if (await ConfirmExportAsync(Tr("导出分组"), message) is not { } withNotes) return;
             var path = await _shell.PickPackDestinationAsync(PackFileName(group.Name));
             if (path is null) return;
-            if (await RunBusyAsync(Trf($"正在导出 {group.Name}"), Tr("没有导出成功"), cancellable: true, (progress, ct) => _manager.ExportGroupAsync(group.Id, path, progress, ct)))
+            if (await RunBusyAsync(Trf($"正在导出 {group.Name}"), Tr("没有导出成功"), cancellable: true, (progress, ct) => _manager.ExportGroupAsync(group.Id, path, progress, ct, withNotes)))
                 ResultText = Trf($"已导出分组“{group.Name}”：{path}");
         });
     }

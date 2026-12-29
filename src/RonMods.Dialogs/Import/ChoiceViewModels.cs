@@ -13,6 +13,10 @@ public sealed partial class VariantOptionViewModel(VariantOption option, string 
     /// <summary>What the option contains, e.g. "1 个 pak · 12 MB"; empty for "none of these".</summary>
     public string Detail { get; } = detail;
 
+    /// <summary>What to know before picking it; empty for most.</summary>
+    public string Remark { get; internal set; } = string.Empty;
+    public bool HasRemark => Remark.Length > 0;
+
     public IReadOnlyList<string> SourcePaths { get; } = option.SourcePaths;
     public bool FollowsLanguage { get; } = option.FollowsLanguage;
     public bool SelectedByDefault { get; } = option.SelectedByDefault;
@@ -21,7 +25,7 @@ public sealed partial class VariantOptionViewModel(VariantOption option, string 
     private bool _isSelected;
 
     // Read out by screen readers as the name of the list row.
-    public override string ToString() => Detail.Length == 0 ? Title : Trf($"{Title}，{Detail}");
+    public override string ToString() => (Detail.Length == 0 ? Title : Trf($"{Title}，{Detail}")) + (HasRemark ? "\n" + Remark : string.Empty);
 }
 
 /// <summary>One question about alternative or optional parts of the archive.</summary>
@@ -75,11 +79,29 @@ public sealed class SingleChoiceGroupViewModel : VariantGroupViewModel
             if (!SetProperty(ref _selectedOption, value)) return;
             foreach (var option in Options) option.IsSelected = ReferenceEquals(option, value);
             OnPropertyChanged(nameof(IsMissing));
+            if (value is not null) _twin?.Take(value.Id);
             RaiseChanged();
         }
     }
 
     public override bool IsMissing => _selectedOption is null;
+
+    private SingleChoiceGroupViewModel? _twin;
+
+    /// <summary>
+    /// The same question in two forms, of which one is on screen. What the player picks counts in both, unless the other form does not
+    /// have it. Without a pick each keeps what it started with.
+    /// </summary>
+    internal static void Join(SingleChoiceGroupViewModel one, SingleChoiceGroupViewModel other) => (one._twin, other._twin) = (other, one);
+
+    private void Take(string id)
+    {
+        if (Options.FirstOrDefault(o => o.Id == id) is not { } option || option == _selectedOption) return;
+        _selectedOption = option;
+        foreach (var each in Options) each.IsSelected = ReferenceEquals(each, option);
+        OnPropertyChanged(nameof(SelectedOption));
+        OnPropertyChanged(nameof(IsMissing));
+    }
 }
 
 /// <summary>A collection: any number of parts, including none.</summary>
@@ -122,7 +144,7 @@ public sealed partial class MultiChoiceGroupViewModel : VariantGroupViewModel
     }
 }
 
-/// <summary>Loose voice files: which character folder do they belong to.</summary>
+/// <summary>Loose voice files: which character folder do they belong to. No answer is fine: then they only go into the library.</summary>
 public sealed partial class VoiceQuestionViewModel : ObservableObject
 {
     private bool _edited;
@@ -137,9 +159,9 @@ public sealed partial class VoiceQuestionViewModel : ObservableObject
             ? Trf($"压缩包里有 {Format.VoiceFiles(SourcePaths)}没有放在角色文件夹里。")
             : Trf($"“{SourceFolder}”里有 {Format.VoiceFiles(SourcePaths)}没有按角色分文件夹。");
         Hint = Suggestions.Count > 0
-            ? Tr("可以从列表里选，也可以自己输入游戏里的角色文件夹名称。")
-            : Tr("输入游戏里的角色文件夹名称，例如 SWATJudge。");
-        _folder = Suggestions.Count > 0 ? Suggestions[0] : string.Empty;
+            ? Tr("可以从列表里选，也可以自己输入游戏里的角色文件夹名称。不想现在选，就留空。")
+            : Tr("输入游戏里的角色文件夹名称，例如 SWATJudge。不想现在选，就留空。");
+        _folder = question.Default;
         Validate();
     }
 
@@ -167,15 +189,18 @@ public sealed partial class VoiceQuestionViewModel : ObservableObject
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(Folder);
 
-    /// <summary>The validated folder name; empty while <see cref="Error"/> is set.</summary>
+    /// <summary>The validated folder name; empty while <see cref="Error"/> is set, and without an answer.</summary>
     public string NormalizedFolder { get; private set; } = string.Empty;
 
     /// <summary>Where the files will end up, as a line under the field.</summary>
-    public string TargetText => Error is null
+    public string TargetText => Error is null && !IsEmpty
         ? Tr("会放到 ") + Format.TargetPath(TargetRoot.Game, $"{GameFolders.VoiceMod}/{NormalizedFolder}") + "\\"
         : string.Empty;
 
-    public bool HasTargetText => Error is null && IsApplicable;
+    public bool HasTargetText => Error is null && !IsEmpty && IsApplicable;
+
+    /// <summary>They stay out of the game for now.</summary>
+    public bool IsOpen => IsEmpty && IsApplicable;
 
     public event Action? Changed;
 
@@ -191,7 +216,8 @@ public sealed partial class VoiceQuestionViewModel : ObservableObject
 
     private void Validate()
     {
-        Error = VoiceFolderRule.Check(Folder, Suggestions, out var folder);
+        var folder = string.Empty;
+        Error = IsEmpty ? null : VoiceFolderRule.Check(Folder, Suggestions, out folder);
         NormalizedFolder = folder;
     }
 
@@ -204,6 +230,7 @@ public sealed partial class VoiceQuestionViewModel : ObservableObject
         OnPropertyChanged(nameof(NormalizedFolder));
         OnPropertyChanged(nameof(TargetText));
         OnPropertyChanged(nameof(HasTargetText));
+        OnPropertyChanged(nameof(IsOpen));
     }
 }
 

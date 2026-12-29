@@ -25,6 +25,16 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         foreach (var path in new[] { "Mods/Theirs/Scripts/main.lua", "Mods/Theirs/config.ini", "Mods/Theirs/enabled.txt", "Mods/shared/TheirLib.lua", "UE4SS.log" }) Put(world, root + path, Own(root + path));
     }
 
+    /// <summary>Nothing is written beside mods of Vortex, until the player says that Vortex is gone and its records are left over.</summary>
+    private static async Task UnlockAsync(World world)
+    {
+        var before = world.Snapshot();
+        var refused = await Assert.ThrowsAsync<ManagerException>(() => world.Manager.ApplyAsync(null, World.Ct));
+        Assert.Contains("Vortex", refused.Message);
+        world.AssertUnchangedSince(before, "a refused apply");
+        await world.Manager.UpdateSettingsAsync(s => s with { IgnoredVortexRecords = VortexRecords.NameOf(VortexRecords.In(world.State.Environment)) });
+    }
+
     [Theory(DisplayName = "坏了的话：玩家自己（或 Vortex）装的 UE4SS 和里面的 mod 被管理器改了")]
     [InlineData(Ue4ssLayout.New, false, true)]
     [InlineData(Ue4ssLayout.New, false, false)]
@@ -47,6 +57,7 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         Assert.Null(world.State.Ue4ss.Loader);
         var scripts = await world.ImportAsync("scripts");
         await world.EnableAsync(mod, bundled, scripts);
+        if (vortex) await UnlockAsync(world);
         await world.ApplyAsync();
         Assert.DoesNotContain(world.State.Mods, r => r.Blocked is not null);
 
@@ -103,6 +114,7 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         var mod = await world.ImportAsync("mixed");
         var pak = await world.ImportAsync("flashlight");
         await world.EnableAsync(mod, pak);
+        if (how == "vortex-both") await UnlockAsync(world);
         await World.Within(world.Manager.ApplyAsync(null, World.Ct), "ApplyAsync");
         Assert.Equal(BlockReason.Ue4ssBroken, world.Row(mod).Blocked?.Reason);
         Assert.True(world.Row(pak).Applied);
@@ -149,10 +161,10 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         world.AssertEditsKept("taking over and putting back");
     }
 
-    [Theory(DisplayName = "坏了的话：玩家自己放的同名脚本文件夹被覆盖，或移到一边之后放不回去")]
+    [Theory(DisplayName = "坏了的话：玩家自己放的同名脚本文件夹被覆盖时没有备份，停用后换不回来，或者他后来改的丢了")]
     [InlineData(Ue4ssLayout.New)]
     [InlineData(Ue4ssLayout.Old)]
-    public async Task A_folder_of_the_same_name_is_not_overwritten(Ue4ssLayout layout)
+    public async Task A_folder_of_the_same_name_makes_room_and_comes_back(Ue4ssLayout layout)
     {
         await using var world = await World.CreateAsync(start: false, scenario: "taken-" + layout);
         PutUe4ss(world, layout);
@@ -164,18 +176,14 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         await world.StartAppAsync();
         var mod = await world.ImportAsync("mixed");
         await world.EnableAsync(mod);
+        Assert.Contains(world.State.Preview.Steps, s => s.BacksUpOriginal && s.Target.RelativePath.EndsWith("TacMenu/Scripts/main.lua", StringComparison.Ordinal));
         await world.ApplyAsync();
-        Assert.Equal(BlockReason.FolderTaken, world.Row(mod).Blocked?.Reason);
-        world.AssertPristine("a mod whose folder is taken");
-        await world.Manager.SetScriptFoldersAsideAsync(mod.Id, null, World.Ct);
-        await world.DisableAsync(mod);
-        world.Rebaseline();
-        await world.EnableAsync(mod);
-        await world.ApplyAsync();
-        Assert.True(world.Row(mod).Applied);
+        Assert.True(world.Row(mod) is { Applied: true, Blocked: null });
+        // What has no counterpart in the mod does not move.
+        Assert.Equal(Own(folder + "notes.txt"), File.ReadAllBytes(world.Sandbox.GameFile($"{GameFolders.Binaries}/{folder}notes.txt")));
         PlayerFileScenarios.EditAll(world);
         await world.RestoreAsync();
-        await world.Manager.PutBackAsync(Assert.Single(world.State.SetAside).Id, null, World.Ct);
+        Assert.Empty(world.State.SetAside);
         var differences = world.Snapshot().DifferencesFrom(theirs);
         Assert.True(differences.Count == 0, TreeSnapshot.Format(differences));
     }

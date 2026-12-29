@@ -21,10 +21,11 @@ public sealed partial class ModExportViewModel : ObservableObject
         var left = new List<string>();
         if (!string.IsNullOrWhiteSpace(mod.Notes)) left.Add(Tr("你写的备注"));
         if (mod.Tags.Count > 0) left.Add(Tr("你加的标签"));
-        if (mod.HasCode) left.Add(Tr("你改过的脚本设置，对方拿到的是 mod 原来的"));
+        if (mod.HasCode) left.Add(Tr("你改过的设置，对方拿到的是 mod 原来的"));
         if (mod.InstallFiles.Any(f => f.Kind == FileKind.ReShadePreset)) left.Add(Tr("你在游戏里调过的画面参数，对方拿到的是 mod 原来的"));
         if (plan.LeavesConfigsOut) left.Add(Tr("现在没有用的配置，zip 里只有这个方案正在用的"));
-        if (plan.LeftOutOnImport) left.Add(Tr("导入时没有选的部分，它们不在 mod 库里"));
+        if (plan.LeftOutOnImport) left.Add(Tr("导入时没有选的部分"));
+        if (plan.LeavesRefusedOut) left.Add(Tr("不能安装的 dll。mod 可能要有它才能用"));
         LeftOut = left;
 
         var needs = new List<string>();

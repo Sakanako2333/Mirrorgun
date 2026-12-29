@@ -5,6 +5,9 @@ namespace RonMods.Nexus;
 /// <summary>Saves what an address sends. Every caller decides itself whether the result is the right file.</summary>
 internal static class FileFetch
 {
+    /// <summary>Names the program and nothing else.</summary>
+    public static ProductInfoHeaderValue UserAgent { get; } = new("Mirrorgun", typeof(FileFetch).Assembly.GetName().Version?.ToString(3) ?? "0");
+
     /// <param name="silence">How long the server may send nothing. There is no limit for the whole file: slow is better than never.</param>
     /// <param name="report">Bytes so far, and the size the server announced or 0.</param>
     /// <returns>False when it is bigger than <paramref name="maxBytes"/>; it is not read to the end then.</returns>
@@ -13,7 +16,7 @@ internal static class FileFetch
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(silence);
         using var request = new HttpRequestMessage(HttpMethod.Get, address);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Mirrorgun", typeof(FileFetch).Assembly.GetName().Version?.ToString(3) ?? "0"));
+        request.Headers.UserAgent.Add(UserAgent);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var total = response.Content.Headers.ContentLength ?? 0;

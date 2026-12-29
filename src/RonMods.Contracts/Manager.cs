@@ -22,6 +22,12 @@ public sealed record ModRow(ModPackage Mod, bool Enabled, int Order, bool Applie
 
     /// <summary>Those of <see cref="MissingShaders"/> that <see cref="IModManager.DownloadShadersAsync"/> would bring.</summary>
     public IReadOnlyList<string> FetchableShaders { get; init; } = [];
+
+    /// <summary>An older version left out files the mod needs, and the library does not have them: it has to be imported once more.</summary>
+    public bool MayBeIncomplete { get; init; }
+
+    /// <summary>Whether the UE4SS settings this mod brings are the ones in use. Null when it has none, is off or is not installed.</summary>
+    public Ue4ssSettingsState? Ue4ssSettings { get; init; }
 }
 
 /// <summary>Everything the UI needs, computed together so that it is consistent.</summary>
@@ -58,17 +64,32 @@ public sealed record ManagerState(
     /// <summary>Files of others that an earlier full reset moved out of the game.</summary>
     public IReadOnlyList<SetAsideEntry> SetAside { get; init; } = [];
 
+    /// <summary>Old files that something else took the place of, see <see cref="IDeploymentEngine.Superseded"/>. They stay until the player deletes them.</summary>
+    public IReadOnlyList<SetAsideEntry> Superseded { get; init; } = [];
+
     /// <summary>
     /// The saved game folder cannot be read but mods are still installed there (drive not connected?). Game is null
     /// then; the app must not switch to another installation by itself. The user can pick a folder in the settings.
     /// </summary>
     public string? UnreachableGameFolder { get; init; }
 
+    /// <summary>The game folder could not be compared with the profile; a notice says why. <see cref="Preview"/> is empty then, which does not mean that nothing is waiting to be applied.</summary>
+    public bool ComparisonFailed { get; init; }
+
     /// <summary>
     /// Set while the library, and with it the backups of the original files, cannot be read. Both ways to restore the
     /// game still work, but this has to be said in the confirmation first. Chinese, complete sentences.
     /// </summary>
     public string? RestoreWarning { get; init; }
+
+    /// <summary>
+    /// Only in the state right after an operation: mods, and UE4SS and its like, whose files it was to take out of the game or replace and could
+    /// not. They are as they were; a notice for each says why. Such a mod is enabled again.
+    /// </summary>
+    public IReadOnlyList<Guid> KeptInGame { get; init; } = [];
+
+    /// <summary>An earlier run was interrupted, and it is settled only once the mods of Vortex are out of the game.</summary>
+    public bool InterruptedRunWaits { get; init; }
 
     /// <summary>A different mod library is at the library folder now; the player can go on with it (<see cref="IModManager.AdoptLibraryAsync"/>).</summary>
     public bool OtherLibraryFound { get; init; }
@@ -106,15 +127,28 @@ public interface IImportSession : IAsyncDisposable
 {
     IReadOnlyList<string> SourcePaths { get; }
     PackageAnalysis Analysis { get; }
+    /// <summary>After the commit: every file of the archive is in the library, so the player's own copy is not needed any more.</summary>
+    bool KeptEverything => true;
     /// <summary>A mod already in the library that this looks like an update of (same Nexus id, or same name).</summary>
     ModPackage? ExistingMod { get; }
-    /// <summary>Only for <see cref="ExistingRelation.SameMod"/> is updating the answer to start with.</summary>
+    /// <summary>For <see cref="ExistingRelation.SameMod"/> there is no answer to start with: whether to update is for the player to say.</summary>
     ExistingRelation Relation => ExistingRelation.SameMod;
+    /// <summary>Settings of <see cref="ExistingMod"/> the player changed. An update deletes them; the author's new ones take their place.</summary>
+    IReadOnlyList<string> ChangedSettings => [];
+    /// <summary>
+    /// Waits until <see cref="ExistingMod"/> is final. The commit has to wait for the same thing, so asking before it costs no time.
+    /// </summary>
+    Task<ModPackage?> FindExistingAsync(CancellationToken ct) => Task.FromResult(ExistingMod);
     /// <summary>
     /// When this looks like a patch: per file in the package the mod in the library whose file it covers. Files that
     /// cover nothing are missing. Empty when it is no patch.
     /// </summary>
     IReadOnlyDictionary<string, PatchedMod> PatchFor => new Dictionary<string, PatchedMod>();
+    /// <summary>
+    /// What takes the place of <see cref="PackageAnalysis.Variants"/> when the player says "a patch" (<see cref="ImportChoices.AsPatch"/>): a
+    /// patch keeps every language and follows the voices. The other groups are the same objects. Empty when nothing changes.
+    /// </summary>
+    IReadOnlyList<VariantGroup> PatchVariants => [];
 
     /// <summary>The UE4SS already in the library, for "replace 3.0.1 with 4.0.0?".</summary>
     ModPackage? CurrentLoader => null;
@@ -149,9 +183,17 @@ public interface IModManager
     ManagerState? State { get; }
     event EventHandler<ManagerState>? StateChanged;
 
+    /// <summary>Asks Windows at that moment. While the game runs its files are not changed.</summary>
+    bool IsGameRunning => false;
+
     /// <summary>Loads data, recovers an interrupted run, finds the game, computes the first state.</summary>
     Task<ManagerState> StartAsync(CancellationToken ct);
     Task<ManagerState> RefreshAsync(CancellationToken ct);
+    /// <summary>
+    /// After a start: adds to the mods in the library what this version recognises and the one that imported them did not, out of the
+    /// archives in the library. Nothing is removed or replaced, and nothing goes into the game before the next apply.
+    /// </summary>
+    Task CatchUpAsync(CancellationToken ct) => Task.CompletedTask;
 
     Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct);
     /// <param name="replaceExisting">Update <see cref="IImportSession.ExistingMod"/> instead of adding a second mod.</param>
@@ -166,7 +208,17 @@ public interface IModManager
     Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, Guid? replaceModId, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         CommitImportAsync(session, choices, replaceModId is not null, progress, ct);
 
+    /// <summary>Refuses to enable a mod with <see cref="ModPackage.NeedsTrust"/>, and so does <see cref="SetGroupEnabledAsync"/>.</summary>
     Task SetEnabledAsync(IReadOnlyCollection<Guid> modIds, bool enabled);
+    /// <summary>The player said that they trust the source of these mods. Nobody is asked about them again.</summary>
+    Task TrustAsync(IReadOnlyCollection<Guid> modIds) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Notes the player's answer for mods with <see cref="ModPackage.AsksFirst"/>, or another one later. Without an answer
+    /// <see cref="SetEnabledAsync"/> and <see cref="SetGroupEnabledAsync"/> refuse them.
+    /// </summary>
+    /// <param name="placeDlls">For mods with <see cref="ModPackage.CanPlaceDlls"/>: put those dlls beside the game's exe, or leave them out. A mod that is nothing without them (<see cref="ModPackage.WaitsForPlace"/>) is switched off then, and asked about again. The answer counts in every profile.</param>
+    Task SettleAsync(IReadOnlyCollection<Guid> modIds, bool placeDlls) => throw new NotSupportedException();
     /// <param name="order">All mods, lowest priority first.</param>
     Task SetOrderAsync(IReadOnlyList<Guid> order);
 
@@ -181,14 +233,37 @@ public interface IModManager
     Task UndoSortAsync() => throw new NotSupportedException();
     Task RenameModAsync(Guid modId, string name);
     Task SetNotesAsync(Guid modId, string? notes);
+
     /// <summary>
-    /// Answers one of <see cref="ModPackage.Choices"/> again, for the active profile only. Like any switch, it takes effect on apply.
+    /// The documents of a mod that are in the library, the one to show first at the front, see <see cref="ModDocuments"/>. Empty when there are none
+    /// or they cannot be read; never an error, and never held up by another operation. At the end come those that are not shown, see <see cref="ModDocument.Limit"/>.
     /// </summary>
-    /// <param name="optionIds">All options that are picked from now on; exactly one for <see cref="SelectionMode.ExactlyOne"/>.</param>
+    Task<IReadOnlyList<ModDocument>> ReadDocumentsAsync(Guid modId, CancellationToken ct) => Task.FromResult<IReadOnlyList<ModDocument>>([]);
+    /// <summary>The file of one of these documents, for another program to open. Null when it is none of them, is gone, or a link leads out of the folder of the mod.</summary>
+    /// <param name="path"><see cref="ModDocument.Path"/>.</param>
+    Task<string?> FindDocumentAsync(Guid modId, string path) => Task.FromResult<string?>(null);
+    /// <summary>
+    /// Answers one of <see cref="ModPackage.Choices"/> or <see cref="ModPackage.Voices"/> again, for the active profile only. Like any switch, it takes effect on apply.
+    /// Refuses an answer that gives the mod a dll it did not have as long as it is not trusted, see <see cref="ModPackage.NeedsTrust"/>.
+    /// </summary>
+    /// <param name="optionIds">All options that are picked from now on; exactly one for <see cref="SelectionMode.ExactlyOne"/>. For voices the folder of the character, or nothing to leave them out.</param>
     /// <exception cref="ManagerException">Nothing of the mod would be left, two files would get one place, or files are missing in the library.</exception>
     Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) => throw new NotSupportedException();
-    /// <summary>Takes the mod out of the game first, then out of the library.</summary>
+    /// <summary>
+    /// Takes the mod out of the game first, then out of the library. With it goes what the player changed in it and what it wrote itself, in all
+    /// its versions, also what older programs kept without noting where it came from. What is known to have been in the game before the mod is
+    /// not among that, and a folder that another mod in the library has as well is left alone, with a notice.
+    /// </summary>
     Task RemoveModAsync(Guid modId, CancellationToken ct);
+    /// <param name="added">Those of <see cref="ListAddedFilesAsync"/> the player agreed to lose. When there are others, nothing is changed.</param>
+    Task RemoveModAsync(Guid modId, IReadOnlyCollection<string> added, CancellationToken ct) => RemoveModAsync(modId, ct);
+    /// <summary>What <see cref="RemoveModAsync(Guid, CancellationToken)"/> will delete for good beside the files of the mod itself.</summary>
+    Task<IReadOnlyList<ChangedFile>> ListChangedFilesAsync(Guid modId, CancellationToken ct) => Task.FromResult<IReadOnlyList<ChangedFile>>([]);
+    /// <summary>
+    /// What the player put into the folder of a mod in the library: it is in no archive, and goes when the mod is removed or updated. See
+    /// <see cref="IModStore.AddedFiles"/> and <see cref="ImportChoices.AddedFilesToDelete"/>.
+    /// </summary>
+    Task<IReadOnlyList<string>> ListAddedFilesAsync(Guid modId, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
     Task ApplyAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
     /// <summary>
@@ -199,6 +274,7 @@ public interface IModManager
     Task RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
     /// <summary>Applies pending changes, then starts the game.</summary>
     /// <exception cref="LaunchCancelledException"/>
+    /// <exception cref="ModsLeftOutException"/>
     Task ApplyAndLaunchAsync(IProgress<OperationProgress>? progress, CancellationToken ct);
 
     /// <summary>
@@ -209,7 +285,11 @@ public interface IModManager
     Task ApplyAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) => ApplyAsync(progress, ct);
     /// <exception cref="PlanChangedException"/>
     /// <exception cref="LaunchCancelledException"/>
+    /// <exception cref="ModsLeftOutException"/>
     Task ApplyAndLaunchAsync(ManagerState seen, IProgress<OperationProgress>? progress, CancellationToken ct) => ApplyAndLaunchAsync(progress, ct);
+
+    /// <summary>Starts the game as it is now. After <see cref="ModsLeftOutException"/>, when the player wants to play all the same.</summary>
+    Task LaunchAsync(CancellationToken ct) => throw new NotSupportedException();
 
     Task SwitchProfileAsync(Guid profileId);
     Task<Profile> CreateProfileAsync(string name, bool copyCurrent);
@@ -239,6 +319,16 @@ public interface IModManager
     /// </summary>
     Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     Task PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>The same for one of <see cref="ManagerState.Superseded"/>. A file whose place is taken stays, with a notice.</summary>
+    Task PutBackSupersededAsync(string id, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>See <see cref="IDeploymentEngine.AddedToSetAside"/>; asked right before the question, because anybody can put files there at any time.</summary>
+    Task<IReadOnlyList<string>> ListAddedToSetAsideAsync(string setAsideId, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Deletes one of <see cref="ManagerState.SetAside"/> for good; the UI asks first.</summary>
+    /// <param name="added">The files of <see cref="ListAddedToSetAsideAsync"/> that the player was shown. With any other one in the folder nothing is deleted.</param>
+    Task DeleteSetAsideAsync(string setAsideId, IReadOnlyCollection<string> added, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>The same for one of <see cref="ManagerState.Superseded"/>.</summary>
+    /// <param name="seen">All files of the entry, as the player was shown them. There is no list of what we moved there, so with any other one nothing is deleted.</param>
+    Task DeleteSupersededAsync(string id, IReadOnlyCollection<string> seen, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>"These changed game files are fine", e.g. after the user verified them in Steam.</summary>
     Task AcceptGameFilesAsync() => throw new NotSupportedException();
 
@@ -252,7 +342,8 @@ public interface IModManager
     Task RemoveFromGroupAsync(IReadOnlyCollection<Guid> modIds) => throw new NotSupportedException();
     /// <summary>Enables or disables every member in the active profile. Like any switch, it takes effect on apply.</summary>
     Task SetGroupEnabledAsync(Guid groupId, bool enabled) => throw new NotSupportedException();
-    Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <param name="withNotes">Puts what the player wrote about the mods into the file. Personal, so only when they say so.</param>
+    Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false) => throw new NotSupportedException();
 
     /// <summary>
     /// The enabled mods of a profile, in its order, as the same kind of file that <see cref="ExportGroupAsync"/> writes: whoever imports
@@ -260,7 +351,7 @@ public interface IModManager
     /// </summary>
     /// <returns>Names of those that were left out.</returns>
     /// <exception cref="ManagerException">Nothing is enabled, or none of it can be exported.</exception>
-    Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false) => throw new NotSupportedException();
 
     // ---- tags ----
     /// <summary>Adds the tag to these mods. A tag that exists in another case is used as it is written there.</summary>
@@ -278,30 +369,36 @@ public interface IModManager
     /// All or nothing: when it fails or is cancelled, mods already added by this import are removed again. Mods with <see cref="PackMod.HasCode"/> that are new to the library are
     /// enabled only when <paramref name="trustCode"/> is set too. The same goes for a mod with code that the library already
     /// has but that is switched off now (<see cref="PackModPreview.NeedsTrust"/>): being in the library is not being trusted.
+    /// A mod with a dll that was not trusted here is asked about again when it is enabled, <see cref="ModPackage.NeedsTrust"/>.
     /// </summary>
     Task<PackImportResult> ImportPackAsync(PackPreview pack, string groupName, bool enable, bool trustCode, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     // ---- UE4SS ----
+    /// <summary>The newest official UE4SS on GitHub. When it is not <see cref="ToolRelease.IsKnown"/>, the player is asked before it is downloaded.</summary>
+    /// <exception cref="ManagerException">GitHub did not say what the newest one is. No other version is offered instead.</exception>
+    /// <param name="online">As for <see cref="IUe4ssDownload.FindAsync"/>.</param>
+    Task<ToolRelease> FindUe4ssAsync(CancellationToken ct, bool online = false) => throw new NotSupportedException();
     /// <summary>
-    /// Downloads the official UE4SS and keeps it in the library, as if the player had dropped it in. It reaches the game
+    /// Downloads this UE4SS and keeps it in the library, as if the player had dropped it in. It reaches the game
     /// with the next apply, when a mod needs it. Only on the player's request.
     /// </summary>
-    Task<ModPackage> DownloadUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    /// <param name="release">From <see cref="FindUe4ssAsync"/>.</param>
+    Task<ModPackage> DownloadUe4ssAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>
     /// Sets a broken UE4SS that was put in by hand aside, Mods folder included (it can be put back), so that ours is
     /// installed by the next apply. Needs <see cref="Ue4ssStatus.CanTakeOver"/> and a copy in the library.
     /// </summary>
     Task TakeOverUe4ssAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
-    /// <summary>For a mod blocked by <see cref="BlockReason.FolderTaken"/>: sets those folders aside.</summary>
-    Task SetScriptFoldersAsideAsync(Guid modId, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Removes our copy from the library. It and the mods that need it leave the game with the next apply.</summary>
     Task RemoveUe4ssAsync();
     /// <param name="folder"><see cref="StoredPlayerFiles.Folder"/>. Deletes for good; the UI asks first.</param>
     Task DeletePlayerFilesAsync(string folder, CancellationToken ct);
 
     // ---- ronbank ----
+    /// <summary>As <see cref="FindUe4ssAsync"/>, for ronbank.</summary>
+    Task<ToolRelease> FindRonbankAsync(CancellationToken ct, bool online = false) => throw new NotSupportedException();
     /// <summary>As <see cref="DownloadUe4ssAsync"/>, for ronbank.</summary>
-    Task<ModPackage> DownloadRonbankAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    Task<ModPackage> DownloadRonbankAsync(ToolRelease release, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Removes our copy from the library. It leaves the game with the next apply; the sounds that need it stay installed but silent.</summary>
     Task RemoveRonbankAsync() => throw new NotSupportedException();
 
@@ -359,5 +456,19 @@ public sealed class PlanChangedException(string message) : Exception(message);
 
 /// <summary>Cancelled too late to undo anything: the changes are in the game, only the game was not started.</summary>
 public sealed class LaunchCancelledException : OperationCanceledException;
+
+/// <summary>
+/// The changes are in the game, but some mods could not be installed (a virus scanner took a file, say), or ronbank or ReShade, which
+/// mods need for their sounds or effects, is not there. The game was not started: ask, then <see cref="IModManager.LaunchAsync"/>.
+/// </summary>
+/// <param name="mods">Chinese: one message per file, with the mods that are out, why, and what to do. Also among the notices.</param>
+/// <param name="tools">The same for ronbank and ReShade: which one, what will be missing in the game, and why.</param>
+public sealed class ModsLeftOutException(IReadOnlyList<string> mods, IReadOnlyList<string> tools) : Exception
+{
+    public IReadOnlyList<string> Mods { get; } = mods;
+    public IReadOnlyList<string> Tools { get; } = tools;
+    /// <summary>The same for mods that could not be switched off or updated: they are in the game as before. See <see cref="ManagerState.KeptInGame"/>.</summary>
+    public IReadOnlyList<string> Kept { get; init; } = [];
+}
 
 public sealed class ManagerException(string message, Exception? inner = null) : Exception(message, inner);

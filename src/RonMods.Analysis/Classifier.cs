@@ -46,6 +46,25 @@ internal sealed class Item
     public string? ScriptFolder { get; set; }
     /// <summary>Number of path segments of <see cref="ScriptFolder"/>.</summary>
     public int ScriptFolderDepth { get; set; }
+    /// <summary>Of a <see cref="FileKind.GameDll"/> or <see cref="FileKind.GameConfig"/>: number of path segments down to the game's folder it is for (Win64, Config). What lies below that is never split.</summary>
+    public int GameRootDepth { get; set; }
+    /// <summary>See <see cref="ModFile.Refused"/>.</summary>
+    public FileRefusal? Refused { get; set; }
+    /// <summary>See <see cref="ModFile.AskedPlace"/>.</summary>
+    public InstallTarget? AskedPlace { get; set; }
+    /// <summary>See <see cref="ModFile.BesideRefused"/>.</summary>
+    public string? BesideRefused { get; set; }
+    /// <summary>
+    /// See <see cref="ModFile.LooksOriginal"/>. Such a file has no <see cref="Target"/> here, so that it has no say in what the mod is; where it
+    /// would go stands in the next two.
+    /// </summary>
+    public bool LooksOriginal { get; set; }
+    public InstallTarget? OriginalTarget { get; set; }
+    public string? OriginalVoiceFolder { get; set; }
+    /// <summary>See <see cref="PlannedFile.BundledScript"/>.</summary>
+    public string? BundledScript { get; set; }
+    /// <summary>Lay outside the only script folder of the archive and was put into it, see <see cref="FolderlessScript.BringSettingsIn"/>.</summary>
+    public bool BroughtIn { get; init; }
     /// <summary>The Scripts/main.lua or dlls/main.dll of its script folder.</summary>
     public bool StartsScript { get; set; }
     public bool IsScript => Kind == FileKind.Ue4ssMod;
@@ -55,7 +74,7 @@ internal static partial class Classifier
 {
     // DLL names Windows loads from the game folder in place of the system one; this is how ReShade, ronbank
     // and similar tools get into the game process.
-    private static readonly HashSet<string> ProxyDlls = new(StringComparer.OrdinalIgnoreCase)
+    public static readonly HashSet<string> ProxyDlls = new(StringComparer.OrdinalIgnoreCase)
     {
         "dxgi.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "dinput8.dll", "opengl32.dll", "version.dll",
         "winmm.dll", "winhttp.dll", "dsound.dll", "xinput1_4.dll", "xinput9_1_0.dll",
@@ -163,7 +182,9 @@ internal static partial class Classifier
         }
 
         var bankLoader = BankLoaderPaths(items, listing.RonbankDll);
-        namedFolder = FolderlessScript.AddFolder(items, listing.SourceName, bankLoader, ReShadeFiles.Find(items, listing, modName).Keys);
+        var reShade = ReShadeFiles.Find(items, listing, modName).Keys;
+        namedFolder = FolderlessScript.AddFolder(items, listing.SourceName, bankLoader, reShade);
+        FolderlessScript.BringSettingsIn(items, bankLoader, reShade);
         var context = new Context(items);
         scripts = context.Scripts;
         foreach (var item in items) ClassifyOne(item, context);
@@ -171,9 +192,14 @@ internal static partial class Classifier
         if (!items.Any(i => i.Path == listing.RonbankDll && i.Kind == FileKind.Ue4ssMod))
             foreach (var item in items.Where(i => bankLoader.Contains(i.Path))) Set(item, FileKind.BankLoader);
         PlaceReShade(items, listing, modName);
+        GameDlls.Place(items, scripts.GameFolders);
+        GameConfigs.Place(items, scripts.HasGameProgram);
+        foreach (var item in items.Where(i => i.Kind == FileKind.GameConfig && InStockCopyFolder(i))) MarkGameFile(item);
         DropStockCopiesBesideTheMod(items);
         DropSecondDownloads(items);
         RepairCopyNames(items);
+        // Last: it goes by what can be installed.
+        RefusedDlls.Settle(items);
         return items;
     }
 
@@ -200,17 +226,18 @@ internal static partial class Classifier
     }
 
     [GeneratedRegex(@"\s*\(\d+\)(?=\.pak$)", RegexOptions.CultureInvariant)]
-    private static partial Regex SecondDownloadMark();
+    internal static partial Regex SecondDownloadMark();
 
+    /// <summary>The same name and the same content. Where the content is not known, as in a folder, both are installed: one too many does no harm.</summary>
     private static void DropSecondDownloads(List<Item> items)
     {
         var paks = items.Where(i => i.Extension == ".pak" && i.Target is not null).ToList();
-        var known = paks.Select(p => (string.Join('/', p.Lower), p.Entry.Size)).ToHashSet();
+        var known = paks.Where(p => p.Entry.Crc is not null).Select(p => (string.Join('/', p.Lower), p.Entry.Size, p.Entry.Crc)).ToHashSet();
         foreach (var pak in paks)
         {
             var path = string.Join('/', pak.Lower);
             var first = SecondDownloadMark().Replace(path, "");
-            if (first == path || !known.Contains((first, pak.Entry.Size))) continue;
+            if (first == path || !known.Contains((first, pak.Entry.Size, pak.Entry.Crc))) continue;
             pak.Target = null;
             pak.Notes |= Note.SecondDownload;
         }
@@ -224,12 +251,12 @@ internal static partial class Classifier
     }
 
     /// <summary>
-    /// A bank or movie in a folder just called "Original" or "Vanilla" is the untouched game file when another
+    /// A bank, movie or game setting in a folder just called "Original" or "Vanilla" is the untouched game file when another
     /// folder offers a file for the same place; alone, it may be a variant of the mod and is left as it is.
     /// </summary>
     private static void DropStockCopiesBesideTheMod(List<Item> items)
     {
-        var replacements = items.Where(i => i.Target is not null && i.Kind is FileKind.FmodBank or FileKind.Movie).ToList();
+        var replacements = items.Where(i => i.Target is not null && i.Kind is FileKind.FmodBank or FileKind.Movie or FileKind.GameConfig).ToList();
         if (replacements.Count < 2) return;
         bool InStockFolder(Item item)
         {
@@ -246,6 +273,7 @@ internal static partial class Classifier
 
     private static void MarkGameFile(Item item)
     {
+        (item.LooksOriginal, item.OriginalTarget, item.OriginalVoiceFolder) = (item.Target is not null || item.LooseVoiceFolder is not null, item.Target, item.LooseVoiceFolder);
         item.Target = null;
         item.Character = null;
         item.LooseVoiceFolder = null;
@@ -305,13 +333,14 @@ internal static partial class Classifier
         // A .pak is never part of a UE4SS script mod, wherever the author put it.
         if (extension == ".pak")
         {
-            if (StockPakStem().IsMatch(item.Name[..^4]) || InStockCopyFolder(item)) Set(item, FileKind.Pak, Note.GameFile);
+            if (StockPakStem().IsMatch(item.Name[..^4])) Set(item, FileKind.Pak, Note.GameFile);
             else if (context.IoStoreStems.Contains(LowerStemPath(item))) Set(item, FileKind.Unknown, Note.IoStore);
             // BPModLoaderMod finds the content by the file name, so that never changes. It looks in LogicMods and one folder
             // below; a pak that lies deeper moves up. Two that meet there become a choice like any other pair.
             else if (LastIndexOf(lower, dirCount, "logicmods") is var logic && logic >= 0)
                 SetTarget(item, FileKind.LogicModPak, TargetRoot.Game, GameFolders.LogicMods + "/" + (dirCount - logic == 2 ? item.Segments[logic + 1] + "/" : "") + item.Name);
             else SetTarget(item, FileKind.Pak, TargetRoot.Game, GameFolders.ManagedPaks + "/" + item.Name);
+            if (item.Target is not null && InStockCopyFolder(item)) MarkGameFile(item);
             return;
         }
         if (extension is ".utoc" or ".ucas")
@@ -385,6 +414,14 @@ internal static partial class Classifier
     {
         for (var i = 0; i < item.Segments.Length - 1; i++) if (StockCopyFolder().IsMatch(item.Segments[i])) return true;
         return InBackupFolder(item);
+    }
+
+    /// <summary>Number of segments down to the folder whose name says that the files in it are the game's; 0 when it is the name of the file.</summary>
+    public static int OriginalFolderDepth(Item item)
+    {
+        for (var i = 0; i < item.Segments.Length - 1; i++)
+            if (StockCopyFolder().IsMatch(item.Segments[i]) || BackupFolder().IsMatch(item.Segments[i]) || MaybeStockFolder().IsMatch(item.Segments[i])) return i + 1;
+        return 0;
     }
 
     private static bool InBackupFolder(Item item)

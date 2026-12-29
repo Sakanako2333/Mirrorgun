@@ -336,9 +336,9 @@ public sealed class PatchScenarios
     }
 
     [Theory(DisplayName = "坏了的话：用 0.5.0 导入过补丁的人重新拖一次，还是只有中文，或者一直提示待更新"), InlineData(false), InlineData(true)]
-    public async Task Importing_the_patch_again_keeps_every_language(bool saveSpace)
+    public async Task Importing_the_patch_again_keeps_every_language(bool shared)
     {
-        await using var world = await World.CreateAsync(saveSpace: saveSpace, scenario: $"patch-again-{saveSpace}");
+        await using var world = await World.CreateAsync(scenario: $"patch-again-{shared}");
         var (_, _, _, _, update) = await AsReportedAsync(world);
         var patch = world.State.Mods.Single(r => r.Mod.Name.Contains("增量", StringComparison.Ordinal)).Mod;
         // As 0.5.0 stored it: Chinese only, and not a word about being a patch.
@@ -363,6 +363,7 @@ public sealed class PatchScenarios
         Assert.Equal((null, 3), (world.Row(patch).Mod.Source.IsPatch, world.Row(patch).Mod.InstallFiles.Count()));
         await world.ApplyAsync();
         AssertFaceDirectorStarts(world);
+        if (shared) await world.UpgradeWithSharedPaksAsync();
 
         var again = await DropAsync(world, update);
         Assert.Equal(patch.Id, again.Id);
@@ -395,36 +396,35 @@ public sealed class PatchScenarios
     }
 
     /// <summary>
-    /// "Save space": a pak in the game and the one in the library are one file with two names. Whatever comes and goes in
+    /// 1.2.0 with "save space": a pak in the game and the one in the library are one file with two names. Whatever comes and goes in
     /// the game, the library must keep every byte, or the old files could never come back.
     /// </summary>
-    [Theory(DisplayName = "坏了的话：开着“省空间”用补丁或换语音，mod 库里的原文件被改掉或删掉，或者空间没省下来"), InlineData("real"), InlineData("common"), InlineData("hotfix")]
+    [Theory(DisplayName = "坏了的话：以前开着“省空间”装的，升级后用补丁或换语音，mod 库里的原文件被改掉或删掉"), InlineData("real"), InlineData("common"), InlineData("hotfix")]
     public async Task Patch_with_shared_files(string layout)
     {
-        await using var world = await World.CreateAsync(saveSpace: true, scenario: $"patch-shared-{layout}");
+        await using var world = await World.CreateAsync(scenario: $"patch-shared-{layout}");
         ModArchive looks = Full("Char", "10", true, Char), cn = Full("VoiceCN", "10", true, VoiceCn), jp = Full("VoiceJP", "10", true, VoiceJp), update = Update(layout, true);
         var (mLooks, mCn) = (await DropAsync(world, looks), await DropAsync(world, cn));
         await world.EnableAsync(mLooks, mCn);
         await world.ApplyAsync();
-        AssertShared();
+        await ShareAsync();
         var patch = await DropAsync(world, update);
         await world.EnableAsync(patch);
         await ApplyAndLook("zh");
+        await ShareAsync();
 
         var mJp = await DropAsync(world, jp);
         await world.DisableAsync(mCn);
         await world.EnableAsync(mJp);
         await ApplyAndLook("ja");
 
-        // Off and on, and the setting itself, with files of the patch in the game.
+        // Off and on, with files of the patch in the game.
+        await ShareAsync();
         await world.DisableAsync(patch);
         await ApplyAndLook(null);
         await world.EnableAsync(patch);
         await ApplyAndLook("ja");
-        await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = true });
-        await ApplyAndLook("ja", shared: false);
-        await world.Manager.UpdateSettingsAsync(s => s with { KeepSeparateCopies = false });
-        await ApplyAndLook("ja");
+        await ShareAsync();
 
         // The next patch takes the place of the files that are in the game right now.
         var next = Update(layout, true, "10.2");
@@ -440,12 +440,12 @@ public sealed class PatchScenarios
         AssertLibrary(removed: true);
         world.AssertNothingElseWasTouched();
 
-        async Task ApplyAndLook(string? language, bool shared = true, bool removed = false)
+        async Task ApplyAndLook(string? language, bool removed = false)
         {
             await world.ApplyAsync();
             AssertFaceDirectorStarts(world);
             AssertLibrary(removed);
-            AssertShared(shared);
+            Assert.Empty(SharedPaks.In(world));
             if (language is not null) Assert.Equal([language], world.Row(patch).Languages);
         }
 
@@ -460,14 +460,10 @@ public sealed class PatchScenarios
             }
         }
 
-        // No pak in the game takes up space of its own.
-        void AssertShared(bool expected = true)
+        async Task ShareAsync()
         {
-            var type = Type.GetType("RonMods.Deployment.RealFileSystem, RonMods.Deployment", throwOnError: true)!;
-            var (files, sameFile) = (Activator.CreateInstance(type, nonPublic: true), type.GetMethod("SameFile")!);
-            var library = Directory.GetFiles(Path.Combine(world.Sandbox.LibraryRoot, "mods"), "*.pak", SearchOption.AllDirectories).ToLookup(p => Path.GetFileName(p));
-            foreach (var pak in Directory.GetFiles(Path.Combine(world.Sandbox.GameRoot, "ReadyOrNot", "Content", "Paks", "~mods"), "*.pak", SearchOption.AllDirectories))
-                Assert.True(library[Path.GetFileName(pak)].Count(p => (bool)sameFile.Invoke(files, [p, pak])!) == (expected ? 1 : 0), $"{pak} should {(expected ? "" : "not ")}be one file with the library.");
+            await world.UpgradeWithSharedPaksAsync();
+            Assert.NotEmpty(SharedPaks.In(world));
         }
     }
 

@@ -5,8 +5,8 @@ namespace RonMods.Manager;
 
 /// <summary>
 /// Compares a package with the mods in the library: is it a newer version, a patch, or another file of the same Nexus
-/// page? Players click through the import window, so what it starts with has to be right. In doubt the answer is the one
-/// that loses nothing: a mod of its own.
+/// page? For the same mod the window starts without an answer, for the others with one, and players click through it, so that
+/// has to be right. In doubt it is the answer that loses nothing: a mod of its own.
 /// </summary>
 internal sealed partial record ImportMatch
 {
@@ -21,6 +21,8 @@ internal sealed partial record ImportMatch
     public ModPackage? Existing { get; private init; }
     public ExistingRelation Relation { get; private init; }
     public IReadOnlyDictionary<string, PatchedMod> PatchFor { get; private init; } = new Dictionary<string, PatchedMod>();
+    /// <summary>See <see cref="IImportSession.PatchVariants"/>.</summary>
+    public IReadOnlyList<VariantGroup> PatchVariants { get; private init; } = [];
 
     [GeneratedRegex(@"\b(update\s*pack|patch|hotfix)\b|补丁|補丁|增量|更新包|修复包", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PatchWord();
@@ -33,16 +35,17 @@ internal sealed partial record ImportMatch
 
     /// <param name="hints">Names around the package, such as the folder a dropped folder lies in.</param>
     /// <param name="readName">Takes the Nexus additions off a file name.</param>
-    public static ImportMatch Find(PackageAnalysis analysis, IReadOnlyList<ModPackage> library, IReadOnlySet<Guid> enabled, IEnumerable<string> hints, Func<string, string> readName)
+    /// <param name="exact">A patch in the library that is this very archive. Its mod may have the same name, but it is the one to compare with.</param>
+    public static ImportMatch Find(PackageAnalysis analysis, IReadOnlyList<ModPackage> library, IReadOnlySet<Guid> enabled, IEnumerable<string> hints, Func<string, string> readName, Guid? exact = null)
     {
         if (analysis.IsLoaderOnly || analysis.IsBankLoaderOnly || analysis.IsReShadeOnly) return new ImportMatch { Analysis = analysis };
         var known = library.Select(m => KnownOf(m, enabled.Contains(m.Id), m.Source.OriginalFileName is { Length: > 0 } original ? [m.Name.Trim(), readName(original)] : [m.Name.Trim()])).ToList();
-        var own = FilesOf(analysis.Files.Where(f => f.Kind.CanDeploy() && Tells(f.Kind) && (f.Target is not null || f.Kind == FileKind.VoiceOver)).Select(f => (f.SourcePath, f.Kind, f.Target, f.Size)));
+        var own = FilesOf(analysis.Files.Where(f => f.Kind.CanDeploy() && Tells(f.Kind) && !f.LooksOriginal && (f.Target is not null || f.Kind == FileKind.VoiceOver)).Select(f => (f.SourcePath, f.Kind, f.Target, f.Size)));
         var name = analysis.SuggestedName.Trim();
         var saysPatch = hints.Append(name).Any(h => PatchWord().IsMatch(Spaced(h)));
 
         var patched = Patched(own, saysPatch, known);
-        var (existing, relation) = FindExisting(analysis, name, own, known, patched);
+        var (existing, relation) = known.FirstOrDefault(k => k.Mod.Id == exact) is { } same ? (same, ExistingRelation.SameMod) : FindExisting(analysis, name, own, known, patched);
 
         var issues = analysis.Issues.ToList();
         var variants = analysis.Variants;
@@ -50,7 +53,7 @@ internal sealed partial record ImportMatch
         {
             variants = variants.Select(v => TickKnown(v, analysis, known)).ToList();
             // The doubt was about paks that may exclude each other. These are in use together already.
-            if (variants.Where(v => v.Mode == SelectionMode.AnyNumber).SelectMany(v => v.Options).All(o => o.SelectedByDefault))
+            if (variants.Where(v => v is { Mode: SelectionMode.AnyNumber, LooksExclusive: false }).SelectMany(v => v.Options).All(o => o.SelectedByDefault))
                 issues.RemoveAll(i => i.Code == IssueCode.PossiblyExclusive);
             if (known.Any(k => string.Equals(k.Mod.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)) && !PatchWord().IsMatch(Spaced(name)))
                 analysis = analysis with { SuggestedName = Trf($"{name}（补丁）") };
@@ -64,7 +67,10 @@ internal sealed partial record ImportMatch
         if (existing is not null && relation == ExistingRelation.SameMod)
         {
             variants = variants.Select(v => ChoiceMatch.AsBefore(v, existing.Mod) ?? AsInstalled(v, existing.Mod)).ToList();
-            var stale = known.Where(k => k != existing && k.Enabled && Patched(k.Files, k.SaysPatch, known.Where(o => o != k).ToList()).Contains(existing)).ToList();
+            var spoken = ChoiceMatch.Continued(existing.Mod.Voices, analysis.VoiceQuestions.Select(q => (q.Id, q.SourceFolder, q.SourcePaths)));
+            if (spoken.Count > 0) analysis = analysis with { VoiceQuestions = [.. analysis.VoiceQuestions.Select(q => spoken.TryGetValue(q.Id, out var had) ? q with { Before = had.Folder ?? string.Empty } : q)] };
+            var stale = known.Where(k => k != existing && k.Enabled
+                && (Patched(k.Files, k.SaysPatch, known.Where(o => o != k).ToList()).Contains(existing) || (IsSaidPatchOf(k.Mod, existing.Mod) && k.Files.Keys.Any(existing.Files.ContainsKey)))).ToList();
             if (stale.Count > 0)
             {
                 issues.Add(new AnalysisIssue(IssueSeverity.Warning, IssueCode.OldPatchStaysOnTop,
@@ -72,15 +78,24 @@ internal sealed partial record ImportMatch
             }
         }
         var related = known.Where(k => patched.Contains(k) || IsRelated(k, analysis, name)).ToList();
-        if (patched.Count > 0)
+        IReadOnlyList<VariantGroup> asPatch = [];
+        // One that only the player called a patch goes on being one: the files alone do not show it.
+        if (patched.Count > 0 || (existing is { Mod.Source.IsPatch: true } && relation == ExistingRelation.SameMod))
         {
             // Whoever picked one language for the patch before gets that one again.
             var picked = existing is { Mod.Source.IsPatch: not null } && relation == ExistingRelation.SameMod && !HasLanguages(existing.Mod);
             variants = variants.Select(v => WithAutomatic(picked ? v : InUsersLanguage(v, analysis, known, related, true), analysis, [.. known.Where(k => relation != ExistingRelation.SameMod || k != existing)], !picked)).ToList();
         }
-        else variants = variants.Select(v => InUsersLanguage(v, analysis, known, related, false)).ToList();
+        else
+        {
+            // The player may still say that it is a patch. Whatever mod it is for, that one stays in the library.
+            if (variants.Any(HasLanguage)) asPatch = variants.Select(v => HasLanguage(v) ? WithAutomatic(InUsersLanguage(v, analysis, known, related, true), analysis, known, true) : v).ToList();
+            variants = variants.Select(v => InUsersLanguage(v, analysis, known, related, false)).ToList();
+        }
 
-        return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>() };
+        static bool HasLanguage(VariantGroup group) => group.Options.Any(o => o.Language is not null);
+
+        return new ImportMatch { Analysis = analysis with { Issues = issues, Variants = variants }, Existing = existing?.Mod, Relation = relation, PatchFor = patched.Count > 0 ? Covered(analysis, known) : new Dictionary<string, PatchedMod>(), PatchVariants = asPatch };
     }
 
     private static Known KnownOf(ModPackage mod, bool enabled, params string[] names) =>
@@ -99,10 +114,14 @@ internal sealed partial record ImportMatch
         return Patched(self.Files, self.SaysPatch, candidates).Count > 0;
     }
 
+    /// <summary>The player answered "a patch" when the import window asked about this other mod.</summary>
+    public static bool IsSaidPatchOf(ModPackage mod, ModPackage other) => mod.Source is { IsPatch: true, PatchOf: { } id } && id == other.Id;
+
     /// <summary>Whether <paramref name="mod"/> is a patch for just this other one, by what the player said, its name or its files.</summary>
     public static bool IsPatchOf(ModPackage mod, ModPackage other)
     {
         if (mod.Source.IsPatch == false || other.Source.IsPatch == true) return false;
+        if (IsSaidPatchOf(mod, other)) return true;
         static Known Of(ModPackage m) => KnownOf(m, true, m.Source.OriginalFileName is { Length: > 0 } original ? [m.Name.Trim(), original] : [m.Name.Trim()]);
         var (self, whole) = (Of(mod), Of(other));
         if (whole.SaysPatch) return false;
@@ -114,6 +133,13 @@ internal sealed partial record ImportMatch
         var name = WithoutVersion(other.Name);
         return says && (samePage || (name.Length >= 5 && WithoutVersion(mod.Name).Contains(name, StringComparison.Ordinal)));
     }
+
+    /// <summary>
+    /// The same, but not because of what the program noted by itself on import: there any mod with some of the files of another one may count. Here
+    /// a wrong guess would mix two mods that cannot work together, so the player, the name or the page has to say it.
+    /// </summary>
+    public static bool IsClearlyPatchOf(ModPackage mod, ModPackage other) =>
+        IsSaidPatchOf(mod, other) || (mod.Source is { PatchOf: null, IsPatch: not false } && IsPatchOf(mod with { Source = mod.Source with { IsPatch = null } }, other));
 
     private static string Names(IEnumerable<Known> mods) => string.Join(Tr("、"), mods.Select(m => Trf($"“{m.Mod.Name}”")));
 
@@ -228,9 +254,15 @@ internal sealed partial record ImportMatch
     /// <summary>An update starts with the version the player chose last time.</summary>
     private static VariantGroup AsInstalled(VariantGroup group, ModPackage mod)
     {
-        if (group.Mode != SelectionMode.ExactlyOne) return group;
+        if (group.Mode != SelectionMode.ExactlyOne && !group.LooksExclusive) return group;
         var installed = mod.InstallFiles.Select(f => f.LibraryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var unique = OnlyIn(group);
+        // More than one may have been ticked.
+        if (group.LooksExclusive)
+        {
+            var had = group.Options.Where(o => unique[o].Exists(installed.Contains)).ToHashSet<VariantOption>(ReferenceEqualityComparer.Instance);
+            return had.Count == 0 ? group : group with { Options = group.Options.Select(o => o with { SelectedByDefault = had.Contains(o) }).ToList() };
+        }
         return Best(group, o => unique[o].Count(installed.Contains)) is { } chosen ? WithDefault(group, chosen) : group;
     }
 
@@ -243,7 +275,7 @@ internal sealed partial record ImportMatch
 
     private static VariantGroup TickKnown(VariantGroup group, PackageAnalysis analysis, List<Known> known)
     {
-        if (group.Mode != SelectionMode.AnyNumber) return group;
+        if (group.Mode != SelectionMode.AnyNumber || group.LooksExclusive) return group;
         var keys = Keys(analysis);
         return group with { Options = group.Options.Select(o => o with { SelectedByDefault = o.SelectedByDefault || o.SourcePaths.Any(p => keys.TryGetValue(p, out var key) && known.Any(k => k.Files.ContainsKey(key))) }).ToList() };
     }

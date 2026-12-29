@@ -29,8 +29,8 @@ internal class LogProxy<T> : DispatchProxy where T : class
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        // Properties and events are asked for all the time and say nothing. The clipboard is the player's own business.
-        var quiet = method!.IsSpecialName || !typeof(Task).IsAssignableFrom(method.ReturnType) || method.Name == nameof(IShell.GetClipboardTextAsync);
+        // Properties and events are asked for all the time and say nothing, and documents with every click on a mod. The clipboard is the player's own business.
+        var quiet = method!.IsSpecialName || !typeof(Task).IsAssignableFrom(method.ReturnType) || method.Name is nameof(IShell.GetClipboardTextAsync) or nameof(IModManager.ReadDocumentsAsync);
         if (quiet) return Call(method, args);
 
         var id = Interlocked.Increment(ref _calls);
@@ -82,14 +82,18 @@ internal static class LogStates
     }
 }
 
-/// <summary>Short text for the things that matter when a problem is looked into.</summary>
+/// <summary>
+/// Short text for the things that matter when a problem is looked into. Never the notes of a mod: they are personal, and the log
+/// is passed on. A type that holds a <see cref="ModPackage"/> or a <see cref="PackMod"/> needs its own line in <see cref="Value"/>, because
+/// the text a record makes of itself has everything in it.
+/// </summary>
 internal static class LogText
 {
     private const int MaxItems = 400;
 
     public static string Arguments(MethodInfo method, object?[]? args, ManagerState? state) =>
         string.Join("，", method.GetParameters().Zip(args ?? [], (p, a) => (p.Name, Value: a))
-            .Where(p => p.Value is not (CancellationToken or Delegate or IProgress<OperationProgress> or ManagerState)).Select(p => $"{p.Name}: {p.Value switch
+            .Where(p => p.Value is not (CancellationToken or Delegate or IProgress<OperationProgress> or ManagerState)).Select(p => method.Name == nameof(IModManager.SetNotesAsync) && p.Name == "notes" ? "改了备注" : $"{p.Name}: {p.Value switch
             {
                 // Both were described in full when they were opened.
                 IImportSession session => List(session.SourcePaths),
@@ -112,6 +116,7 @@ internal static class LogText
         Guid id => state?.Mods.FirstOrDefault(m => m.Mod.Id == id) is { } row ? $"“{row.Mod.Name}”" : id.ToString("N")[..8],
         ManagerState => "新状态",
         ModPackage mod => Mod(mod),
+        NexusLookup lookup => $"{lookup with { InLibrary = null }}{(lookup.InLibrary is { } mine ? $"\n库里已有：“{mine.Name}”" : "")}",
         IImportSession session => $"{Analysis(session.Analysis)}{(session.Ronbank is { } bank ? $"\nronbank 版本 {bank.Version ?? "没有核对过"}" : "")}{(session.ReShade is { } reShade ? $"\nReShade 版本 {reShade.Version ?? "没有核对过"}" : "")}{(session.ExistingMod is { } old ? $"\n库里已有：“{old.Name}”（{session.Relation}）" : "")}{(session.PatchFor.Count > 0 ? $"\n像是补丁：{string.Join("、", session.PatchFor.Values.Select(p => $"“{p.Mod.Name}”{(p.Enabled ? "" : "（停用）")}").Distinct())}" : "")}",
         ImportChoices choices => $"“{choices.Name}”{string.Concat(choices.SelectedOptions.Select(o => $"\n选择 {o.Key}：{string.Join("、", o.Value)}"))}{string.Concat(choices.VoiceFolders.Select(v => $"\n语音 {v.Key} → {v.Value}"))}{(choices.UseBundledLoader ? "\n同时使用包里的 UE4SS" : "")}{(choices.TrustBankLoader ? "\n信任没有核对过的 ronbank" : "")}{(choices.TrustReShade ? "\n信任没有核对过的 ReShade" : "")}",
         ModExportPlan plan => $"{plan.FileName}，{plan.Size} 字节，语言 {List(plan.Languages)}（在用 {plan.CurrentLanguage ?? "无"}），补丁：{(plan.IsPatch ? "是" : "否")}",
@@ -129,7 +134,7 @@ internal static class LogText
     public static IEnumerable<(string Topic, string Text)> Describe(ManagerState state)
     {
         yield return ("游戏", state.Game is { } game ? $"{game.RootPath}，版本 {game.BuildId ?? "未知"}" : state.UnreachableGameFolder is { } away ? $"现在读不到 {away}" : "没有找到");
-        yield return ("设置", $"mod 库 {state.LibraryRoot}，{(state.Settings.KeepSeparateCopies ? "各留一份" : "省空间")}，导入后启用：{(state.Settings.EnableAfterImport ? "是" : "否")}，界面 {(IsEnglish ? EnglishCode : Chinese)}（设置 {state.Settings.Language ?? "跟随系统"}）");
+        yield return ("设置", $"mod 库 {state.LibraryRoot}，导入后启用：{(state.Settings.EnableAfterImport ? "是" : "否")}，界面 {(IsEnglish ? EnglishCode : Chinese)}（设置 {state.Settings.Language ?? "跟随系统"}）");
         yield return ("UE4SS", $"游戏里 {state.Ue4ss.Game.Owner} {state.Ue4ss.Game.Version} {state.Ue4ss.Game.Layout} 问题 {state.Ue4ss.Game.Problem} BPModLoader {state.Ue4ss.Game.BpModLoader}；库里 {state.Ue4ss.Loader?.Version ?? "没有"}；有 {state.Ue4ss.NeededBy} 个 mod 需要");
         yield return ("ronbank", $"游戏里 {state.Ronbank.Game}；库里 {(state.Ronbank.Loader is { } bank ? bank.Version ?? "版本不明" : "没有")}；有 {state.Ronbank.NeededBy} 个 mod 需要");
         yield return ("ReShade", $"游戏里 {state.ReShade.Game}；库里 {(state.ReShade.Core is { } core ? core.Version ?? "版本不明" : "没有")}；有 {state.ReShade.NeededBy} 个 mod 需要；默认预设 {state.ReShade.Preset ?? "无"}；库里的着色器包 {List([.. ReShadePackages.In(state.ReShade.Core)])}；能补的着色器包 {List([.. state.ReShade.Fetchable.Select(p => p.Id)])}");
@@ -149,7 +154,7 @@ internal static class LogText
             .Concat(preview.PlayerFiles.Select(p => $"玩家的文件 {p.Action} {p.Folder}/{p.Path}")));
 
     private static string Mod(ModPackage mod) =>
-        $"“{mod.Name}” [{mod.FolderName}] 版本 {mod.Version ?? "未知"}，来源 {mod.Source.OriginalFileName}{Lines(mod.Files.Select(f => $"{(f.Selected ? "装" : f.Kept ? "留着" : "不装")} {f.Kind} {f.LibraryPath} → {f.Target}"))}";
+        $"“{mod.Name}” [{mod.FolderName}] 版本 {mod.Version ?? "未知"}，来源 {mod.Source.OriginalFileName}{Lines(mod.Files.Select(f => $"{(f.Selected ? "装" : f.Kept ? "留着" : f.SettingsFor is not null ? "UE4SS 设置" : "不装")} {f.Kind} {f.LibraryPath} → {f.Target}"))}";
 
     private static string Analysis(PackageAnalysis analysis) =>
         $"识别为“{analysis.SuggestedName}”{Lines(analysis.Files.GroupBy(f => f.Kind).Select(g => $"{g.Key}：{g.Count()} 个"))}"

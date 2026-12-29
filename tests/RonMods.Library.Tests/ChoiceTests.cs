@@ -33,7 +33,7 @@ public sealed class ChoiceTests : Sandbox
     {
         var store = Open();
         var mod = AddTwo(store);
-        store.SaveProfile(store.ActiveProfile with { Choices = PickB(mod) });
+        store.SaveProfile(store.ActiveProfile with { Choices = PickB(mod), KeptInRun = "a run" });
         store.Dispose();
 
         foreach (var lose in new[] { false, true })
@@ -41,6 +41,7 @@ public sealed class ChoiceTests : Sandbox
             if (lose) foreach (var name in new[] { "library.json", "library.json.bak" }) File.Delete(Data(name));
             var again = Open();
             var read = Assert.Single(again.Mods);
+            Assert.Equal("a run", again.ActiveProfile.KeptInRun);
             Assert.Equal("A/x_P.pak", InUse(read));
             Assert.True(IsComplete(again, read));
             Assert.Equal((3, 7), (read.TotalSize, read.LibrarySize));
@@ -69,6 +70,22 @@ public sealed class ChoiceTests : Sandbox
         Assert.Empty(again.ActiveProfile.Choices);
         Assert.Equal("A/x_P.pak", InUse(again.Mods[0]));
         Assert.Single(again.Mods[0].Choices);
+    }
+
+    [Fact(DisplayName = "坏了的话：用 1.2.0 打开过 mod 库再回来，“作者可能要求只选一个”的提醒没了")]
+    public void The_remark_about_versions_survives_an_older_version()
+    {
+        var store = Open();
+        var (folder, files) = Stage(store, ("a_P.pak", "aaa"), ("b_P.pak", "bbbb"));
+        files[1] = files[1] with { Selected = false, Kept = true };
+        store.AddMod(folder, "Two", "1.0", NoSource, files, true, [new("i1.g1", "版本", SelectionMode.AnyNumber, [new("i1.g1.o1", "a", ["a_P.pak"], true), new("i1.g1.o2", "b", ["b_P.pak"], false)]) { LooksExclusive = true }]);
+        store.Dispose();
+        // 1.2.0 writes a choice again with what it knows of it, and keeps what else stands with the mod.
+        Change("library.json", json =>
+        {
+            foreach (var name in json["mods"]![0]!["choices"]![0]!.AsObject().Select(p => p.Key).Except(["id", "title", "many", "options"]).ToArray()) json["mods"]![0]!["choices"]![0]!.AsObject().Remove(name);
+        });
+        Assert.True(Assert.Single(Open().Mods[0].Choices) is { LooksExclusive: true, Mode: SelectionMode.AnyNumber });
     }
 
     [Fact]

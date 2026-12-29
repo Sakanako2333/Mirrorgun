@@ -16,16 +16,18 @@ public sealed partial class SettingsWindow : DialogWindow, ISettingsHost
 
     public SettingsWindow() => InitializeComponent();
 
-    public SettingsWindow(IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null) : this()
+    public SettingsWindow(IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) : this()
     {
         _openPage = openPage;
         _manager = manager;
-        _model = new SettingsViewModel(manager, this, links);
+        _model = new SettingsViewModel(manager, this, links, logs);
         DataContext = _model;
         _model.CloseRequested += Close;
         // The restore area is far down; its progress and result must not appear out of sight.
         _model.RestoreResult.PropertyChanged += (_, _) => ScrollTo(RestoreSection);
         _model.SetAsideMessage.PropertyChanged += (_, _) => ScrollTo(SetAsideResult);
+        _model.SupersededMessage.PropertyChanged += (_, _) => ScrollTo(SupersededResult);
+        _model.LogsMessage.PropertyChanged += (_, _) => ScrollTo(LogsSection);
         _model.PlayerFilesMessage.PropertyChanged += (_, _) => ScrollTo(PlayerFilesResult);
         _model.PropertyChanged += (_, e) =>
         {
@@ -89,6 +91,8 @@ public sealed partial class SettingsWindow : DialogWindow, ISettingsHost
 
     async Task<bool> ISettingsHost.ConfirmAsync(string title, string message, string confirmText)
     {
+        // A download does not hold the window, so it may be gone when its question comes.
+        if (!IsVisible) return false;
         var window = new ConfirmWindow(new ConfirmViewModel(title, message, confirmText, destructive: true));
         window.PrepareFor(this);
         return await window.ShowDialog<bool>(this);

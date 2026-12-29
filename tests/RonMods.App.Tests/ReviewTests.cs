@@ -245,6 +245,8 @@ public class ReviewTests
     private async Task<(MainViewModel Model, HookedManager Manager, TaskCompletionSource Gate)> TypeWhileSavingAsync()
     {
         var (model, manager) = await StartAsync();
+        // Changes that wait would hold up closing as well.
+        await model.ApplyCommand.ExecuteAsync(null);
         var gate = new TaskCompletionSource();
         manager.Before = (call, _) => call == "SetNotes" ? gate.Task : Task.CompletedTask;
         Select(model, "HK416D");

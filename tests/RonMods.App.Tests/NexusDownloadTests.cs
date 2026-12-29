@@ -43,6 +43,24 @@ public sealed class NexusDownloadTests : IDisposable, INexusLogins
     });
 
     [Fact]
+    public Task A_download_can_be_called_a_patch() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        await model.OpenLinkAsync(Ours);
+        var first = Assert.Single(model.SelectedRows).Id;
+        _shell.Import = s =>
+        {
+            var window = new RonMods.Dialogs.Import.ImportViewModel(s);
+            Assert.False(window.CanImport);
+            window.AddAsPatch = true;
+            return window.BuildDecision();
+        };
+        await model.OpenLinkAsync(Ours);
+        Assert.Equal((true, first, null), (manager.Committed[^1].AsPatch, manager.Committed[^1].PatchOf, manager.Replaced));
+        Assert.Equal("Mod 2（补丁）", Assert.Single(model.SelectedRows).Name);
+    });
+
+    [Fact]
     public Task A_download_that_is_not_imported_is_kept_and_its_place_told() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();

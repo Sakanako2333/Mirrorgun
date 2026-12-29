@@ -21,7 +21,16 @@ public sealed partial class MainWindow
         _model.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(MainViewModel.ShowDetail) or nameof(MainViewModel.ShowWorkspace)) ArrangeForWidth();
+            if (e.PropertyName is nameof(MainViewModel.IsDetailFull)) ArrangeDetail();
+            if (e.PropertyName is nameof(MainViewModel.Detail)) FollowDetail();
         };
+        // After everybody else: an open list, a menu or a drag takes the key first.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.Escape || !_model.IsDetailFull) return;
+            _model.IsDetailFull = false;
+            e.Handled = true;
+        });
         ArrangeForWidth();
     }
 
@@ -50,6 +59,53 @@ public sealed partial class MainWindow
         SidebarProfile.IsVisible = !rail;
         if (rail) return;
         foreach (var button in new[] { FilterRailButton, GroupsButton, TagsButton }) button.Flyout?.Hide();
+    }
+
+    /// <summary>
+    /// The panel fills the window or stands beside the list. It is one panel that moves, so what is typed or opened in it stays.
+    /// The rest of the window is hidden, not covered, so that the keyboard cannot get lost behind it.
+    /// </summary>
+    private void ArrangeDetail()
+    {
+        var full = _model.IsDetailFull;
+        if (full != DetailPage.IsVisible)
+        {
+            DetailSide.Child = null;
+            DetailPageHost.Child = null;
+            if (full) DetailPageHost.Child = DetailSingle;
+            else DetailSide.Child = DetailSingle;
+            Sidebar.IsVisible = MainArea.IsVisible = !full;
+            DetailPage.IsVisible = full;
+            DetailFullButton.IsVisible = DetailCloseButton.IsVisible = !full;
+            if (full) LeaveFullButton.Focus();
+            else if (_model.Rows.Count > 0) FocusRow(_model.Selection.SelectedIndex, NavigationMethod.Pointer);
+        }
+        var reading = full && _model.Detail is { HasDocuments: true };
+        DocumentReader.IsVisible = reading;
+        // Beside the text the facts are as wide as they are used to; without one they have the window to themselves.
+        // The columns are changed, not replaced: with new ones the grid gives the text all the width it asks for, past the edge of the window.
+        DetailSingle.ColumnDefinitions[0].Width = reading ? new GridLength(380) : GridLength.Star;
+        DetailSingle.ColumnDefinitions[1].Width = reading ? GridLength.Star : GridLength.Auto;
+        DetailFacts.Width = full && !reading ? 760 : double.NaN;
+        DetailFacts.HorizontalAlignment = full && !reading ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Stretch;
+        DocumentPanel.IsVisible = !full && _model.Detail is { HasDocuments: true };
+    }
+
+    private DetailViewModel? _followed;
+
+    /// <summary>The documents are read a moment after the mod was selected.</summary>
+    private void FollowDetail()
+    {
+        if (_followed is not null) _followed.PropertyChanged -= OnDetailChanged;
+        _followed = _model.Detail;
+        if (_followed is not null) _followed.PropertyChanged += OnDetailChanged;
+        ArrangeDetail();
+    }
+
+    private void OnDetailChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DetailViewModel.HasDocuments)) ArrangeDetail();
+        if (e.PropertyName == nameof(DetailViewModel.SelectedDocument)) DocumentScroll.Offset = default;
     }
 
     private void OnCloseDetail(object? sender, RoutedEventArgs e)

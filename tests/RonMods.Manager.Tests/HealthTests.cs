@@ -102,6 +102,32 @@ public class HealthTests : HealthTestBase
         None(report, "没有发现游戏原来的文件被改过");
     }
 
+    [Theory]
+    [InlineData(StockNotCompared.FirstTime, "第一次看这个游戏")]
+    [InlineData(StockNotCompared.GameUpdated, "游戏刚更新过")]
+    [InlineData(StockNotCompared.SteamRepairs, "它可能还在修复")]
+    [InlineData(StockNotCompared.Unreadable, "读不出来")]
+    public async Task Game_files_that_were_not_compared_are_not_called_unchanged(StockNotCompared why, string reason)
+    {
+        W.Watch.NotCompared = why;
+        var report = await Check();
+        None(report, "没有发现游戏原来的文件被改过");
+        var said = One(report, "这次没有比较游戏原来的文件有没有被改过");
+        Assert.Equal((HealthArea.Game, HealthLevel.Info), (said.Area, said.Level));
+        Assert.Contains(reason, said.Message);
+        Assert.Contains("这次没有比较", report.ForSharing);
+    }
+
+    [Fact]
+    public async Task Compared_game_files_are_called_unchanged_and_a_failed_look_is_not()
+    {
+        One(await Check(), "没有发现游戏原来的文件被改过");
+        W.Probe.FailAt = "watch.Check";
+        var report = await M.CheckHealthAsync(Ct);
+        None(report, "没有发现游戏原来的文件被改过");
+        One(report, "这次没有比较游戏原来的文件有没有被改过");
+    }
+
     [Fact]
     public async Task Paks_of_one_name_in_several_folders_are_listed()
     {
@@ -151,18 +177,26 @@ public class HealthTests : HealthTestBase
     }
 
     [Fact]
-    public async Task Files_that_are_wrong_in_the_library_are_reported_for_enabled_mods_only()
+    public async Task Files_that_are_gone_from_the_library_are_reported_for_enabled_mods_only()
     {
-        var gone = Mod("Gone", 2, ("a.pak", "X/a"), ("b.pak", "X/b"));
+        // The sound is not needed: another mod brings one of that name.
+        var gone = Mod("Gone", 2, ("a.bank", "a"), ("b.pak", "X/b"));
+        Mod("Winner", 3, ("a.bank", "winner"));
+        var needed = Mod("Needed", 4, ("d.pak", "X/d"));
         var off = W.Store.Seed("Off", false, ("c.pak", "X/c"));
         await Start();
         await Apply();
         File.Delete(W.Store.GetSourcePath(gone, gone.Files[0]));
         File.WriteAllText(W.Store.GetSourcePath(gone, gone.Files[1]), "X/longer than before");
         File.Delete(W.Store.GetSourcePath(off, off.Files[0]));
-        var facts = One(await M.CheckHealthAsync(Ct), "mod 库里“Gone”有 2 个文件");
-        Assert.Equal((HealthLevel.Problem, (Guid?)gone.Id), (facts.Level, facts.ModId));
-        Assert.Equal(["a.pak：不见了", "b.pak：大小不对，应该是 3 字节，现在是 20 字节"], facts.Details);
+        File.Delete(W.Store.GetSourcePath(needed, needed.Files[0]));
+        var report = await M.CheckHealthAsync(Ct);
+        var facts = One(report, "mod 库里“Gone”少了 1 个文件");
+        Assert.Equal((HealthLevel.Warning, (Guid?)gone.Id), (facts.Level, facts.ModId));
+        Assert.Equal(["a.bank"], facts.Details);
+        Assert.Contains("d.pak", One(report, "“Needed”没有装进游戏").Message);
+        None(report, "“Off”");
+        None(report, "b.pak");
     }
 
     // ---- the mods ----

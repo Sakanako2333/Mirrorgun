@@ -108,6 +108,23 @@ public sealed partial class DemoManager : IModManager
         Replace(Active with { Enabled = set });
     });
 
+    public Task TrustAsync(IReadOnlyCollection<Guid> modIds) => RunAsync(_options.QuickDelay, default, () =>
+    {
+        foreach (var id in modIds)
+            if (_mods.TryGetValue(id, out var mod)) _mods[id] = mod with { Source = mod.Source with { Untrusted = false } };
+    });
+
+    public Task SettleAsync(IReadOnlyCollection<Guid> modIds, bool placeDlls) => RunAsync(_options.QuickDelay, default, () =>
+    {
+        foreach (var id in modIds)
+        {
+            if (!_mods.TryGetValue(id, out var mod)) continue;
+            var answered = mod.WithDlls(placeDlls);
+            _mods[id] = answered with { IsSettled = !answered.WaitsForPlace };
+            if (answered.WaitsForPlace) Replace(Active with { Enabled = Active.Enabled.Where(e => e != id).ToHashSet() });
+        }
+    });
+
     public Task SetOrderAsync(IReadOnlyList<Guid> order) => RunAsync(_options.QuickDelay, default, () =>
     {
         if (order.Count != _mods.Count || order.Distinct().Count() != order.Count || !order.All(_mods.ContainsKey))
@@ -144,13 +161,16 @@ public sealed partial class DemoManager : IModManager
     public Task ChooseConfigAsync(Guid modId, string choiceId, IReadOnlyCollection<string> optionIds) => RunAsync(_options.QuickDelay, default, () =>
     {
         if (!_mods.TryGetValue(modId, out var mod)) return;
-        var picks = mod.Choices.ToDictionary(c => c.Id, c => c.Id == choiceId ? optionIds.ToHashSet() : c.Picked);
-        _mods[modId] = mod.With(picks);
+        _mods[modId] = mod.With(ModChoices.Picks(mod, choiceId, optionIds.ToHashSet()));
     });
+
+    public Task<IReadOnlyList<ChangedFile>> ListChangedFilesAsync(Guid modId, CancellationToken ct) => Task.FromResult<IReadOnlyList<ChangedFile>>(!_mods.TryGetValue(modId, out var mod) ? []
+        : [.. _stored.Where(s => mod.Ue4ss?.Folders.Contains(s.Folder, StringComparer.OrdinalIgnoreCase) == true).SelectMany(s => s.Files.Select(f => new ChangedFile(s.Folder, f, true, false)))]);
 
     public Task RemoveModAsync(Guid modId, CancellationToken ct) => RunAsync(_options.WorkDuration / 6, ct, () =>
     {
-        if (!_mods.Remove(modId)) return;
+        if (!_mods.Remove(modId, out var removed)) return;
+        _stored.RemoveAll(s => removed.Ue4ss?.Folders.Contains(s.Folder, StringComparer.OrdinalIgnoreCase) == true);
         _traits.Remove(modId);
         _updates.Remove(modId);
         LeaveGroups([modId]);
@@ -166,6 +186,8 @@ public sealed partial class DemoManager : IModManager
         _inGame.Clear();
         UseVanilla();
     });
+
+    public Task LaunchAsync(CancellationToken ct) => Task.Delay(_options.WorkDuration / 4, ct);
 
     public async Task ApplyAndLaunchAsync(IProgress<OperationProgress>? progress, CancellationToken ct)
     {

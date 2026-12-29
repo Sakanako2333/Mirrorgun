@@ -104,7 +104,7 @@ internal class HostSystem
         }
     }
 
-    /// <summary>Mount points, used off Windows to tell whether two folders can be hard linked. Empty when unknown.</summary>
+    /// <summary>Mount points, used off Windows to tell whether two folders are on the same volume. Empty when unknown.</summary>
     public virtual IReadOnlyList<string> MountPoints()
     {
         try

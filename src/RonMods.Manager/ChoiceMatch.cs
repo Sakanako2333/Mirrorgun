@@ -15,7 +15,7 @@ internal static partial class ChoiceMatch
     public static VariantGroup? AsBefore(VariantGroup group, ModPackage mod)
     {
         var options = group.Options.Where(o => !o.FollowsLanguage).ToList();
-        var choice = new ModChoice(group.Id, group.Title, group.Mode, [.. options.Select(o => new ModOption(o.Id, o.Title, o.SourcePaths, o.SelectedByDefault))]);
+        var choice = new ModChoice(group.Id, group.Title, group.Mode, [.. options.Select(o => new ModOption(o.Id, o.Title, o.SourcePaths, o.SelectedByDefault))]) { LooksExclusive = group.LooksExclusive };
         return Carry(mod.Choices, choice).Picked is { } picked ? group with { Options = [.. group.Options.Select(o => o with { SelectedByDefault = picked.Contains(o.Id) })] } : null;
     }
 
@@ -25,14 +25,29 @@ internal static partial class ChoiceMatch
     /// </returns>
     public static (IReadOnlySet<string>? Picked, bool Known) Carry(IReadOnlyList<ModChoice> before, ModChoice choice)
     {
-        var best = before.Where(b => b.Mode == choice.Mode).Select(b => (Choice: b, Pairs: Pairs(b.Options, choice.Options)))
-            .Where(b => b.Pairs.Any(p => p.Value.Files.Count > 0)).OrderByDescending(b => b.Pairs.Count).FirstOrDefault();
+        // What only looks like versions was a question with one answer up to 1.2.0.
+        var best = before.Where(b => b.Mode == choice.Mode || b.LooksExclusive || choice.LooksExclusive).Select(b => (Choice: b, Pairs: Pairs(b.Options, choice.Options)))
+            .Where(b => b.Pairs.Any(p => p.Value.Files.Count > 0)).OrderByDescending(b => b.Pairs.Count).ThenByDescending(b => b.Choice.Mode == choice.Mode).FirstOrDefault();
         if (best.Choice is null) return (null, false);
-        if (choice.Mode == SelectionMode.ExactlyOne)
-            return best.Pairs.FirstOrDefault(p => p.Value.Picked).Key is { } same ? (new HashSet<string> { same.Id }, true) : (null, true);
+        var same = best.Pairs.Where(p => p.Value.Picked).Select(p => p.Key.Id).ToHashSet();
+        if (choice.Mode == SelectionMode.ExactlyOne) return same.Count == 1 ? (same, true) : (null, true);
+        // One more version is none that the player asked for. Nothing left of what was picked is no answer; nothing picked at all was one.
+        if (choice.LooksExclusive) return same.Count > 0 || best.Choice.Picked.Count == 0 ? (same, true) : (null, true);
         // A part that is new starts as the import has it.
         return (choice.Options.Where(o => best.Pairs.TryGetValue(o, out var old) ? old.Picked : o.Picked).Select(o => o.Id).ToHashSet(), true);
     }
+
+    /// <summary>For voices of the new version those of the old one that they continue, by the same rules as the options of a question.</summary>
+    public static IReadOnlyDictionary<string, VoiceGroup> Continued(IReadOnlyList<VoiceGroup> before, IEnumerable<(string Id, string SourceFolder, IReadOnlyList<string> Files)> after)
+    {
+        if (before.Count == 0) return new Dictionary<string, VoiceGroup>();
+        var pairs = Pairs([.. before.Select(v => new ModOption(v.Id, v.SourceFolder, v.Files, false))], [.. after.Select(v => new ModOption(v.Id, v.SourceFolder, v.Files, false))]);
+        return pairs.ToDictionary(p => p.Key.Id, p => before.First(v => v.Id == p.Value.Id));
+    }
+
+    /// <summary>The options of a question that were there in the version before, with the ones they continue.</summary>
+    public static IReadOnlyDictionary<ModOption, ModOption> Continued(IReadOnlyList<ModChoice> before, ModChoice choice) =>
+        before.Select(b => Pairs(b.Options, choice.Options)).Where(p => p.Any(o => o.Value.Files.Count > 0)).MaxBy(p => p.Count) ?? [];
 
     /// <summary>For the options of the new version the one each continues. What fits two of them is no answer.</summary>
     private static Dictionary<ModOption, ModOption> Pairs(IReadOnlyList<ModOption> before, IReadOnlyList<ModOption> after)

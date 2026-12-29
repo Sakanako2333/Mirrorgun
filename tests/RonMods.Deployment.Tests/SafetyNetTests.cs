@@ -130,14 +130,15 @@ public class SafetyNetTests
         Assert.False(factory.HasInstalledFiles(box.Game));
     }
 
-    private static async Task<(DesiredFile[] Wanted, string Pristine, string Applied)> Install(Sandbox box, bool separate = false)
+    private static async Task<(DesiredFile[] Wanted, string Pristine, string Applied)> Install(Sandbox box, bool shared = false)
     {
         DesiredFile[] wanted =
         [
-            box.Pak(1, "MapMod") with { SeparateCopy = separate }, box.Bank("GunSounds"), box.Voice("V", "TOC", "t.ogg"), box.WorldGen("MapMod"),
+            box.Pak(1, "MapMod"), box.Bank("GunSounds"), box.Voice("V", "TOC", "t.ogg"), box.WorldGen("MapMod"),
         ];
         var pristine = box.Snapshot();
         await box.Engine().ApplyAsync(wanted, null, Ct);
+        if (shared) box.ShareAsBefore();
         return (wanted, pristine, box.Snapshot());
     }
 
@@ -246,7 +247,7 @@ public class SafetyNetTests
     public async Task Without_records_installed_files_are_counted_recorded_by_apply_and_removed_by_restore(bool gameWasCopied)
     {
         using var box = new Sandbox();
-        var (wanted, _, _) = await Install(box, separate: true);
+        var (wanted, _, _) = await Install(box);
         var stock = "";
         using (var untouched = new Sandbox()) stock = GameTree(untouched.Game);
         // Copied to another disk with new times: nothing is taken over, the files have to be recognised by content.
@@ -289,7 +290,7 @@ public class SafetyNetTests
     public async Task Recording_installed_files_writes_no_file_into_the_game()
     {
         using var box = new Sandbox();
-        var (wanted, _, applied) = await Install(box, separate: true);
+        var (wanted, _, applied) = await Install(box);
         File.Delete(box.ManifestFile);
 
         var engine = box.Engine();
@@ -305,131 +306,190 @@ public class SafetyNetTests
         Assert.False(Directory.Exists(box.G($"{GameFolders.VoiceMod}/TOC")));
     }
 
-    // ---------- link or copy ----------
+    // ---------- paks that 1.2.0 shared with the library ----------
+
+    /// <summary>
+    /// Another program has the shared pak open for itself alone, so nobody can tell whether it is still the library file. Going on would
+    /// drop the note, and the file would stay shared for good.
+    /// </summary>
+    [Fact]
+    public async Task A_shared_pak_that_is_held_stops_the_run_and_goes_on_being_noted_as_shared()
+    {
+        using var box = new Sandbox();
+        var pak = box.Pak(1, "P");
+        DesiredFile[] both = [pak, box.Voice("V", "Judge", "a.ogg")];
+        await box.Engine().ApplyAsync([pak], null, Ct);
+        box.ShareAsBefore();
+        var before = box.Snapshot();
+        var engine = box.Engine();
+        box.Fs.Held = box.Install.Resolve(pak.Target);
+        var error = await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync(both, null, Ct));
+        Assert.Contains("占用", error.Message);
+        Assert.Null(error.Taken);
+        Assert.Equal(before, box.Snapshot());
+        await box.Engine().ApplyAsync(both, null, Ct);
+        Assert.False(box.IsShared(pak));
+        Assert.Equal(File.ReadAllText(pak.SourcePath), File.ReadAllText(box.Install.Resolve(pak.Target)));
+    }
 
     [Fact]
-    public async Task Only_paks_are_ever_linked_and_only_when_no_separate_copy_is_asked_for()
+    public async Task A_shared_pak_becomes_a_file_of_its_own_with_the_next_apply()
     {
         using var box = new Sandbox();
-        var linked = box.Pak(1, "Linked");
-        var copied = box.Pak(2, "Copied") with { SeparateCopy = true };
-        var voice = box.Voice("V", "TOC", "t.ogg");
-        var save = box.WorldGen("Linked");
-        await box.Engine().ApplyAsync([linked, copied, voice, save], null, Ct);
+        DesiredFile[] all = [box.Pak(1, "MapMod"), box.Pak(2, "Other"), box.Want("Logic", "l.pak", FileKind.LogicModPak, $"{GameFolders.LogicMods}/l.pak"), box.Bank("GunSounds")];
+        var untouched = box.Snapshot();
+        await box.Engine().ApplyAsync(all, null, Ct);
+        box.ShareAsBefore();
+        Assert.Equal([true, true, true, false], all.Select(box.IsShared));
 
-        Assert.True(Real.SameFile(linked.SourcePath, box.Install.Resolve(linked.Target)));
-        foreach (var file in new[] { copied, voice, save }) Assert.False(Real.SameFile(file.SourcePath, box.Install.Resolve(file.Target)));
+        var preview = box.Engine().Preview(all);
+        Assert.Equal(3, preview.Steps.Count);
+        Assert.All(preview.Steps, s => Assert.Equal((DeployAction.Update, false), (s.Action, s.BacksUpOriginal)));
+        Assert.Empty(preview.Drifted);
+        var result = await box.Engine().ApplyAsync(all, null, Ct);
 
-        // What Unreal does to a save: open the existing file and write. The library copy must not notice.
-        using (var stream = new FileStream(box.Install.Resolve(save.Target), FileMode.Create, FileAccess.Write)) stream.Write("regenerated"u8);
-        File.WriteAllText(box.Install.Resolve(copied.Target), "overwritten in place");
-        Assert.Equal("MOD Linked/Map_WorldGen_155543.sav", File.ReadAllText(save.SourcePath));
-        Assert.Equal("MOD Copied/x.pak", File.ReadAllText(copied.SourcePath));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Switching_between_link_and_copy_converts_the_file_on_the_next_apply(bool toCopy)
-    {
-        using var box = new Sandbox();
-        var before = box.Pak(1, "MapMod") with { SeparateCopy = !toCopy };
-        var after = before with { SeparateCopy = toCopy };
-        await box.Engine().ApplyAsync([before], null, Ct);
-        var path = box.Install.Resolve(before.Target);
-        Assert.Equal(toCopy, Real.SameFile(before.SourcePath, path));
-
-        var step = Assert.Single(box.Engine().Preview([after]).Steps);
-        Assert.Equal((DeployAction.Update, false), (step.Action, step.BacksUpOriginal));
-        var result = await box.Engine().ApplyAsync([after], null, Ct);
-
-        Assert.Equal(1, result.Replaced);
-        Assert.Equal(!toCopy, Real.SameFile(after.SourcePath, path));
-        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(path));
-        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(after.SourcePath));
+        Assert.Equal(3, result.Replaced);
+        Assert.Empty(result.Warnings);
+        Assert.All(all, f => Assert.False(box.IsShared(f)));
+        Assert.All(all, f => Assert.Equal(File.ReadAllText(f.SourcePath), File.ReadAllText(box.Install.Resolve(f.Target))));
         Assert.Empty(Directory.GetFiles(box.Game, "*.ronmods-*", SearchOption.AllDirectories));
-        Assert.False(box.Engine().Preview([after]).NeedsApply);
+        Assert.False(box.Engine().Preview(all).NeedsApply);
         Assert.Empty(box.Engine().CheckDrift());
+        await box.Engine().RestoreAllAsync(null, Ct);
+        Assert.Equal(untouched, box.Snapshot());
     }
 
+    /// <summary>Nothing was applied since the update of the program.</summary>
     [Theory]
-    [InlineData(true)]
+    [InlineData("switched off")]
+    [InlineData("removed")]
+    [InlineData("restored")]
+    [InlineData("overwritten")]
+    [InlineData("updated")]
+    [InlineData("lost records")]
+    [InlineData("other mod with the same content")]
+    public async Task What_happens_to_a_shared_pak_before_that_does_not_harm_the_library(string what)
+    {
+        using var box = new Sandbox();
+        var untouched = box.Snapshot();
+        var pak = box.Pak(1, "MapMod");
+        await box.Engine().ApplyAsync([pak], null, Ct);
+        box.ShareAsBefore();
+        var path = box.Install.Resolve(pak.Target);
+        var next = pak;
+        switch (what)
+        {
+            case "switched off": await box.Engine().ApplyAsync([], null, Ct); break;
+            case "removed": await box.Engine().RemoveModAsync(pak.ModId, null, Ct); break;
+            case "restored": await box.Engine().RestoreAllAsync(null, Ct); break;
+            case "overwritten": Sandbox.Outside(path, "the player's"); break;
+            case "updated": next = box.Want("MapMod-v2", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD version 2") with { ModId = pak.ModId }; break;
+            case "lost records": File.Delete(box.ManifestFile); break;
+            default: next = box.Want("Twin", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD MapMod/x.pak"); break;
+        }
+        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
+        if (what is "switched off" or "removed" or "restored") Assert.False(File.Exists(path));
+        await box.Engine().ApplyAsync([next], null, Ct);
+        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
+        Assert.Equal(File.ReadAllText(next.SourcePath), File.ReadAllText(path));
+        Assert.False(box.IsShared(pak) || box.IsShared(next));
+        Assert.False(box.Engine().Preview([next]).NeedsApply);
+        if (what == "overwritten") Assert.Equal("the player's", File.ReadAllText(Assert.Single(box.SupersededFiles)));
+        await box.Engine().RestoreAllAsync(null, Ct);
+        Assert.False(File.Exists(path));
+        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
+        // Without the records nobody knows whose the folder is.
+        if (what is "overwritten" or "updated" or "lost records") return;
+        foreach (var mod in new[] { "MapMod", "Twin" }.Select(m => Path.Combine(box.Library, "mods", m)).Where(Directory.Exists)) Directory.Delete(mod, true);
+        Assert.Equal(untouched, box.Snapshot());
+    }
+
+    /// <summary>Both when it is made a file of its own and, in the journal of 1.2.0, when it was to be shared.</summary>
+    [Theory]
     [InlineData(false)]
-    public async Task A_crash_while_converting_never_leaves_the_game_without_the_file(bool toCopy)
+    [InlineData(true)]
+    public async Task A_crash_while_converting_never_leaves_the_game_without_the_file(bool oldJournal)
     {
         for (var crashAt = 0; ; crashAt++)
         {
             using var box = new Sandbox();
-            var before = box.Pak(1, "MapMod") with { SeparateCopy = !toCopy };
-            var after = before with { SeparateCopy = toCopy };
-            await box.Engine().ApplyAsync([before], null, Ct);
-            var path = box.Install.Resolve(before.Target);
+            var pak = box.Pak(1, "MapMod");
+            await box.Engine().ApplyAsync([pak], null, Ct);
+            box.ShareAsBefore();
+            var path = box.Install.Resolve(pak.Target);
             var engine = box.Engine();
             box.Fs.CrashAt = crashAt;
-            try { await engine.ApplyAsync([after], null, Ct); }
+            try { await engine.ApplyAsync([pak], null, Ct); }
             catch (Exception) when (box.Fs.Dead) { }
             var finished = !box.Fs.Dead;
+            if (oldJournal) box.ShareAsBefore();
 
             // Before any recovery: the player may start the game right now.
             Assert.True(File.Exists(path) && File.ReadAllText(path) == "MOD MapMod/x.pak", $"crash at {crashAt}: the pak is missing or broken before recovery");
 
             await box.Engine().RecoverAsync(Ct);
             Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(path));
-            Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(after.SourcePath));
+            Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
             Assert.Empty(Directory.GetFiles(box.Game, "*.ronmods-*", SearchOption.AllDirectories));
             Assert.False(box.HasJournal);
-            await box.Engine().ApplyAsync([after], null, Ct);
-            Assert.Equal(!toCopy, Real.SameFile(after.SourcePath, path));
+            await box.Engine().ApplyAsync([pak], null, Ct);
+            Assert.False(box.IsShared(pak));
             await box.Engine().RestoreAllAsync(null, Ct);
             Assert.False(Directory.Exists(box.G(GameFolders.ManagedPaks)));
-            Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(after.SourcePath));
+            Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
             if (finished) break;
         }
     }
 
     [Fact]
-    public async Task Reordering_separate_copies_is_still_a_rename_and_can_convert_in_the_same_run()
+    public async Task Reordering_is_a_rename_and_a_shared_pak_is_copied_in_the_same_run()
     {
         using var box = new Sandbox();
-        var a = box.Pak(1, "A") with { SeparateCopy = true };
-        var b = box.Pak(2, "B") with { SeparateCopy = true };
-        await box.Engine().ApplyAsync([a, b], null, Ct);
+        await box.Engine().ApplyAsync([box.Pak(1, "A"), box.Pak(2, "B")], null, Ct);
 
         var engine = box.Engine();
-        DesiredFile[] swapped = [box.Pak(1, "B") with { SeparateCopy = true }, box.Pak(2, "A") with { SeparateCopy = true }];
+        DesiredFile[] swapped = [box.Pak(1, "B"), box.Pak(2, "A")];
         await engine.ApplyAsync(swapped, null, Ct);
         Assert.DoesNotContain(box.Fs.Log, Writes);
-        foreach (var file in swapped) Assert.False(Real.SameFile(file.SourcePath, box.Install.Resolve(file.Target)));
 
-        // Back to the first order and to links, in one run.
-        DesiredFile[] linked = [box.Pak(1, "A"), box.Pak(2, "B")];
-        await box.Engine().ApplyAsync(linked, null, Ct);
-        foreach (var file in linked)
+        box.ShareAsBefore();
+        DesiredFile[] back = [box.Pak(1, "A"), box.Pak(2, "B")];
+        await box.Engine().ApplyAsync(back, null, Ct);
+        foreach (var file in back)
         {
-            Assert.True(Real.SameFile(file.SourcePath, box.Install.Resolve(file.Target)));
+            Assert.False(box.IsShared(file));
             Assert.Equal($"MOD {file.ModName}/x.pak", File.ReadAllText(box.Install.Resolve(file.Target)));
+            Assert.Equal($"MOD {file.ModName}/x.pak", File.ReadAllText(file.SourcePath));
         }
-        Assert.False(box.Engine().Preview(linked).NeedsApply);
+        Assert.False(box.Engine().Preview(back).NeedsApply);
         Assert.Equal(2, Directory.GetDirectories(box.G(GameFolders.ManagedPaks)).Length);
     }
 
     [Fact]
-    public async Task Where_linking_does_not_work_the_copy_is_kept_and_not_tried_again_on_every_apply()
+    public async Task Without_the_space_for_the_copies_nothing_is_changed()
     {
         using var box = new Sandbox();
         var pak = box.Pak(1, "MapMod");
+        await box.Engine().ApplyAsync([pak], null, Ct);
+        box.ShareAsBefore();
+        var before = box.Snapshot();
         var engine = box.Engine();
-        box.Fs.Fail = (operation, _) => operation == "link" ? new IOException("no hard links on exFAT") : null;
-        await engine.ApplyAsync([pak], null, Ct);
-
-        Assert.False(box.Engine().Preview([pak]).NeedsApply);
+        box.Fs.Free = 3;
+        Assert.Contains("还差", (await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync([pak], null, Ct))).Message);
+        Assert.Equal(before, box.Snapshot());
+        Assert.True(box.IsShared(pak));
+        // Taking it out needs none.
+        engine = box.Engine();
+        box.Fs.Free = 0;
+        await engine.ApplyAsync([], null, Ct);
+        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
     }
 
     [Fact]
-    public async Task A_full_disk_says_how_much_is_missing_and_that_saving_space_helps()
+    public async Task A_full_disk_says_how_much_is_missing()
     {
         using var box = new Sandbox();
-        var pak = box.Pak(1, "MapMod") with { SeparateCopy = true };
+        var pak = box.Pak(1, "MapMod");
         var before = box.Snapshot();
         var engine = box.Engine();
         box.Fs.Free = 3;
@@ -437,17 +497,14 @@ public class SafetyNetTests
         var error = await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync([pak, box.Bank("GunSounds")], null, Ct));
 
         Assert.Contains("还差", error.Message);
-        Assert.Contains("省空间", error.Message);
         Assert.Equal(before, box.Snapshot().Replace("library/mods/GunSounds/\nlibrary/mods/GunSounds/Weapons.bank = MOD GunSounds/Weapons.bank\n", ""));
-        var bankOnly = await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync([box.Bank("GunSounds")], null, Ct));
-        Assert.DoesNotContain("省空间", bankOnly.Message);
     }
 
     [Fact]
     public async Task Progress_moves_while_a_large_file_is_copied_and_ends_at_the_total()
     {
         using var box = new Sandbox();
-        var big = box.Want("BigMap", "big.pak", FileKind.Pak, $"{GameFolders.ManagedPaks}/0001-BigMap/big.pak", new string('x', 5 << 20)) with { SeparateCopy = true };
+        var big = box.Want("BigMap", "big.pak", FileKind.Pak, $"{GameFolders.ManagedPaks}/0001-BigMap/big.pak", new string('x', 5 << 20));
         var reports = new List<OperationProgress>();
         var progress = new Collect(reports);
 
@@ -694,5 +751,48 @@ public class SafetyNetTests
                 if (finished) break;
             }
         }
+    }
+
+    // ---------- links among the backups ----------
+
+    /// <summary>Not ours, and what is behind it is somewhere else on the disk: "remove all mods" would move those files into the game.</summary>
+    [Fact]
+    public async Task Files_behind_a_link_among_the_backups_are_not_taken_for_originals()
+    {
+        if (OperatingSystem.IsWindows()) return; // needs a right that players do not have either
+        using var box = new Sandbox();
+        await box.Engine().ApplyAsync([box.Bank("Guns")], null, Ct);
+        var mine = LinkedAway(box, box.Original("ReadyOrNot/Config"));
+        await box.Engine().RestoreAllAsync(null, Ct);
+        Assert.Equal("PERSONAL", File.ReadAllText(mine));
+        Assert.False(File.Exists(box.G("ReadyOrNot/Config/mine.ini")));
+        Assert.Equal("stock weapons bank", File.ReadAllText(box.G(Sandbox.WeaponsBank)));
+    }
+
+    /// <summary>Nor is anything put there: the original would lie among the player's own files, or one of those would be taken for it.</summary>
+    [Fact]
+    public async Task No_original_is_stored_behind_a_link_among_the_backups()
+    {
+        if (OperatingSystem.IsWindows()) return; // needs a right that players do not have either
+        using var box = new Sandbox();
+        await box.Engine().ApplyAsync([box.Bank("Guns", "UI.bank")], null, Ct);
+        await box.Engine().ApplyAsync([], null, Ct);
+        var mine = LinkedAway(box, Path.GetDirectoryName(box.Original(Sandbox.WeaponsBank))!, "Weapons.bank");
+        var before = box.Snapshot();
+        var error = await Assert.ThrowsAsync<DeploymentException>(() => box.Engine().ApplyAsync([box.Bank("Guns")], null, Ct));
+        Assert.Contains("链接", error.Message);
+        Assert.Equal("PERSONAL", File.ReadAllText(mine));
+        Assert.Equal("stock weapons bank", File.ReadAllText(box.G(Sandbox.WeaponsBank)));
+        Assert.False(box.HasJournal);
+        Assert.NotEmpty(before);
+    }
+
+    private static string LinkedAway(Sandbox box, string link, string name = "mine.ini")
+    {
+        var outside = Path.Combine(box.Root, "personal");
+        Sandbox.Outside(Path.Combine(outside, name), "PERSONAL");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Directory.CreateSymbolicLink(link, outside);
+        return Path.Combine(outside, name);
     }
 }

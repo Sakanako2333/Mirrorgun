@@ -124,6 +124,13 @@ public class GroupTests : TestBase
         Assert.Equal(("G", "100"), (W.Packs.Exported.Group, W.Packs.Exported.Build));
         Assert.Equal(["B", "A"], W.Packs.Exported.Mods);
         Assert.Equal(["X/b", "X/a"], W.Packs.Exported.Contents);
+        Assert.False(W.Packs.WithNotes);
+        await M.ExportGroupAsync(group.Id, "x.ronpack", null, Ct, withNotes: true);
+        Assert.True(W.Packs.WithNotes);
+        await M.ExportProfileAsync(W.State.ActiveProfile.Id, "x.ronpack", null, Ct);
+        Assert.False(W.Packs.WithNotes);
+        await M.ExportProfileAsync(W.State.ActiveProfile.Id, "x.ronpack", null, Ct, withNotes: true);
+        Assert.True(W.Packs.WithNotes);
     }
 
     [Fact]

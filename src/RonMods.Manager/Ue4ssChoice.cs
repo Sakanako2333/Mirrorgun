@@ -25,14 +25,16 @@ internal sealed record Ue4ssChoice(Ue4ssLayout? Layout, bool FromLibrary, bool H
 
         if (loader is null)
             return None(BlockReason.Ue4ssMissing, Trf($"这个 mod 需要 UE4SS，现在还没有，{NotInstalled}点“下载 UE4SS”就会自动装好；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
-        if (!loaderFilesThere)
-            return None(BlockReason.Ue4ssMissing, Trf($"这个 mod 需要 UE4SS，但 mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了，{NotInstalled}点“下载 UE4SS”重新下载；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
+        if (!loaderFilesThere) return new(null, false, false, Incomplete);
         if (ProblemOf(loader.InstallFiles.Select(f => (f.Target!, f.Size))) is { } problem)
             return None(BlockReason.Ue4ssMissing, Trf($"这个 mod 需要 UE4SS，但 mod 库里那份不能用：{problem}，{NotInstalled}点“下载 UE4SS”换掉它；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
         var layout = LayoutOf(loader.InstallFiles.Select(f => f.Target!))!.Value;
         var bpModLoader = InstallTarget.Create(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(layout)}/{Ue4ssPaths.BpModLoader}/Scripts/main.lua");
         return new(layout, true, loader.InstallFiles.Any(f => f.Target!.Equals(bpModLoader)), null);
     }
+
+    public static ModBlock Incomplete => new(BlockReason.Ue4ssMissing,
+        Trf($"这个 mod 需要 UE4SS，但 mod 库里那份 UE4SS 少了文件，可能被杀毒软件隔离了，{NotInstalled}点“下载 UE4SS”重新下载；也可以自己下载 {DownloadName}，不用解压，直接拖进来。"));
 
     /// <summary>What keeps a copy of UE4SS from working wherever it is installed; null when nothing does.</summary>
     public static string? ProblemOf(IEnumerable<(InstallTarget Target, long Size)> files)

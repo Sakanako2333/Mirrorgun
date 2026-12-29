@@ -90,7 +90,7 @@ public class ScriptImportTests : TestBase
         W.Probe.FailAt = "store.SetLoader";
         var mod = await Import([("Mods/A/Scripts/main.lua", "a"), .. ScriptModTests.NewLoader]);
         Assert.Equal(mod.Id, Assert.Single(W.State.Mods).Mod.Id);
-        Assert.Contains(W.State.Notices, n => n.Contains("已经导入") && n.Contains("UE4SS_v4.0.0.zip"));
+        Assert.Contains(W.State.Notices, n => n.Contains("已经导入") && n.Contains($"下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来"));
         NothingLeft();
     }
 }

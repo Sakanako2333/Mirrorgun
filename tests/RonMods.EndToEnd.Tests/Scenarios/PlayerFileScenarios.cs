@@ -23,7 +23,7 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
         return mod;
     }
 
-    [Theory(DisplayName = "坏了的话：压缩包里直接是 Scripts 的脚本 mod 装不上，或者升级后玩家改过的设置没了")]
+    [Theory(DisplayName = "坏了的话：压缩包里直接是 Scripts 的脚本 mod 装不上，或者升级后还在用改过的旧设置")]
     [InlineData("")]
     [InlineData("force_arrest")]
     public async Task Script_packed_without_its_folder(string firstPackedIn)
@@ -56,13 +56,13 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
         Assert.Equal([folder], world.Row(mod).Mod.Ue4ss!.Folders);
         Assert.Equal(["Scripts/config.lua", "Scripts/main.lua", "enabled.txt"], Directory.GetFiles(InGame(""), "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(InGame(""), f).Replace('\\', '/')).Order(StringComparer.Ordinal));
         world.Edits.Write(folder, "Scripts/config.lua");
-        var mine = File.ReadAllBytes(InGame("Scripts/config.lua"));
 
         var next = Version(7, "");
         Assert.Equal(mod.Id, (await Drop(next)).Id);
+        world.Edits.Updated([folder]);
         await world.ApplyAsync();
         Assert.Equal([folder], world.Row(mod).Mod.Ue4ss!.Folders);
-        Assert.Equal(mine, File.ReadAllBytes(InGame("Scripts/config.lua")));
+        Assert.Equal(next.Entries.Single(e => e.Path == "Scripts/config.lua").Data, File.ReadAllBytes(InGame("Scripts/config.lua")));
         Assert.Equal(next.Entries.Single(e => e.Path == "Scripts/main.lua").Data, File.ReadAllBytes(InGame("Scripts/main.lua")));
         await world.RestoreAsync();
     }
@@ -118,7 +118,7 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
             case "update":
                 await world.ImportAsync("mixed-v2", replaceExisting: true);
                 await world.ApplyAsync();
-                Assert.Contains(world.State.Notices, n => n.Contains("config.lua"));
+                Assert.Contains(world.State.Notices, n => n.Contains("已经删掉") && n.Contains("config.lua"));
                 Assert.Contains(world.State.Notices, n => n.Contains("main.lua"));
                 // Again: the outdated file of the same day is already there.
                 world.Edits.Write(Folder, "Scripts/main.lua");
@@ -273,8 +273,11 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
         {
             await world.OrderLastAsync(first, last);
             await world.ApplyAsync();
-            var conflict = Assert.Single(world.State.Conflicts.Conflicts, c => c.Kind == ConflictKind.SameTarget);
-            Assert.Equal(last.Id, conflict.Participants[^1].ModId);
+            var conflict = Assert.Single(world.State.Conflicts.Conflicts);
+            Assert.Equal((ConflictKind.NotTogether, last.Id), (conflict.Kind, conflict.Participants[^1].ModId));
+            Assert.True(world.Row(last).Applied);
+            var block = world.Row(first).Blocked!;
+            Assert.True(block.Reason == BlockReason.Conflict && block.Message.Contains(last.Name, StringComparison.Ordinal) && block.Message.Contains("脚本文件夹 WeaponsFree", StringComparison.Ordinal), block.Message);
             Assert.Contains(last.Name, world.Row(first).OverriddenBy);
             foreach (var path in new[] { "Scripts/config.lua", "Scripts/main.lua", "state.txt" }) world.Edits.Write("WeaponsFree", path);
         }
@@ -481,6 +484,80 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
         await world.RestoreAsync();
     }
 
+    public enum Before { Nothing, Another, Same, SameChanged }
+
+    [Theory(DisplayName = "坏了的话：移除 mod 后改过的设置还留着，或者删掉了玩家原来就放在游戏里的文件")]
+    [InlineData(Before.Nothing)]
+    [InlineData(Before.Another)]
+    [InlineData(Before.Same)]
+    [InlineData(Before.SameChanged)]
+    [InlineData(Before.SameChanged, true)]
+    public async Task Removing_takes_the_settings_along(Before before, bool switchedOffFirst = false)
+    {
+        await using var world = await World.CreateAsync(scenario: $"remove-{before}-{switchedOffFirst}");
+        static byte[] Text(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+        static ArchiveEntry Entry(string path, string text) => new(path, Text(text), FileKind.Ue4ssMod, Place.GameFile);
+        var archive = new ModArchive("regen", "Regen-9528-1-0-1797480690.zip", "", [Entry("Regen/Scripts/main.lua", "print(1)"), Entry("Regen/enabled.txt", ""), Entry("Regen/settings.txt", "speed=1")]);
+        var folder = world.Sandbox.GameFile($"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/Regen");
+        var settings = Path.Combine(folder, "settings.txt");
+        string[] Everywhere(string text) => [.. Directory.EnumerateFiles(world.Outer, "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".lock", StringComparison.Ordinal) && File.ReadAllBytes(f).AsSpan().SequenceEqual(Text(text)))];
+        if (before != Before.Nothing)
+        {
+            FileTools.Write(settings, Text(before == Before.Another ? "speed=77, by hand" : "speed=1"));
+            FileTools.Write(Path.Combine(folder, "mine.txt"), Text("my own notes"));
+        }
+
+        await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
+        var download = Path.Combine(world.Sandbox.Root, "MoreDownloads", archive.FileName);
+        FileTools.Write(download, archive.ToZip());
+        await using (var session = await World.Within(world.Manager.BeginImportAsync([download], World.Ct), "BeginImportAsync"))
+            await World.Within(world.Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), null, null, World.Ct), "CommitImportAsync");
+        var mod = world.State.Mods.Single(m => m.Mod.Ue4ss?.Folders.Contains("Regen") == true).Mod;
+        async Task Switch(bool on)
+        {
+            await world.Manager.SetEnabledAsync([mod.Id], on);
+            await World.Within(world.Manager.ApplyAsync(null, World.Ct), "ApplyAsync");
+        }
+        await Switch(true);
+        // Whatever the player has there makes room, with a backup.
+        Assert.True(world.Row(mod) is { Applied: true, Blocked: null });
+        var changed = before is Before.Nothing or Before.SameChanged;
+        if (changed) File.WriteAllBytes(settings, Text("speed=9, changed"));
+        FileTools.Write(Path.Combine(folder, "made.txt"), Text("made by the mod"));
+        if (switchedOffFirst)
+        {
+            // What was there before is still known after a round trip through the store.
+            await Switch(false);
+            await Switch(true);
+            Assert.Equal("speed=9, changed", File.ReadAllText(settings));
+            await Switch(false);
+        }
+
+        var listed = (await world.Manager.ListChangedFilesAsync(mod.Id, World.Ct)).Select(f => f.Path).Order(StringComparer.Ordinal);
+        Assert.Equal(before == Before.Nothing ? ["made.txt", "settings.txt"] : ["made.txt"], listed);
+        await World.Within(world.Manager.RemoveModAsync(mod.Id, World.Ct), "RemoveModAsync");
+        Assert.DoesNotContain(world.State.Mods, m => m.Mod.Id == mod.Id);
+        Assert.Empty(Everywhere("made by the mod"));
+        if (before == Before.Nothing)
+        {
+            Assert.False(Directory.Exists(folder));
+            Assert.Empty(Everywhere("speed=9, changed"));
+            Assert.DoesNotContain(world.State.StoredPlayerFiles, s => s.Folder == "Regen");
+            // Nothing stayed, so nothing is said about it.
+            Assert.DoesNotContain(world.State.Notices, n => n.Contains("Regen", StringComparison.Ordinal));
+            return;
+        }
+        Assert.Equal("my own notes", File.ReadAllText(Path.Combine(folder, "mine.txt")));
+        if (before == Before.Another) Assert.Equal("speed=77, by hand", File.ReadAllText(settings));
+        // Moved out of the game, where it can be put back from.
+        if (before == Before.Same) Assert.Contains(Everywhere("speed=1"), f => f.Contains("set-aside", StringComparison.Ordinal));
+        if (before != Before.SameChanged) return;
+        Assert.Contains("player-files", Assert.Single(Everywhere("speed=9, changed")), StringComparison.Ordinal);
+        var kept = Assert.Single(world.State.StoredPlayerFiles, s => s.Folder == "Regen");
+        Assert.Equal(["settings.txt"], kept.Files);
+        Assert.Contains(world.State.Notices, n => n.Contains("之前就已经在游戏里", StringComparison.Ordinal) && n.Contains(kept.Location, StringComparison.Ordinal));
+    }
+
     [Fact(DisplayName = "坏了的话：清除一个 mod 的保管文件时，把别的 mod 的也清掉了")]
     public async Task Clearing_kept_files_clears_only_those()
     {
@@ -499,5 +576,28 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
         foreach (var file in world.Edits.All.Where(f => f.Folder == Folder)) Assert.Empty(world.Edits.Everywhere().WithContent(file.Bytes));
         Assert.Empty(Others().DifferencesFrom(others));
         world.AssertPristine("clearing kept files");
+    }
+
+    [Theory(DisplayName = "坏了的话：手动放的设置还给玩家以后，移除 mod 时又被当成 mod 的一起删掉")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Settings_given_back_to_the_player_do_not_leave_with_the_mod(bool byUpdate)
+    {
+        const string mine = "speed=77, by hand", settings = "Foo/settings.ini";
+        await using var world = await World.CreateAsync(scenario: $"given-back-{byUpdate}");
+        PartScenarios.Write(world, PartScenarios.Mods + settings, mine);
+        await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
+        var mod = byUpdate
+            ? await PartScenarios.DropAsync(world, PartScenarios.Archive("Foo", 1, "1-0", ("Mods/Foo/Scripts/main.lua", "1"), ("Mods/" + settings, "speed=1")))
+            : await PartScenarios.DropAsync(world, PartScenarios.Archive("Foo", 1, "1-0", ("Foo/V1/Mods/Foo/Scripts/main.lua", "1"), ("Foo/V1/Mods/" + settings, "speed=1"), ("Foo/V2/Mods/Foo/Scripts/main.lua", "2")), ["V1"]);
+        await world.EnableAsync(mod);
+        await PartScenarios.ApplyAsync(world);
+        // The new version has no settings, so the player's come back while the script folder stays.
+        if (byUpdate) await PartScenarios.DropAsync(world, PartScenarios.Archive("Foo", 1, "2-0", ("Mods/Foo/Scripts/main.lua", "2")));
+        else await PartScenarios.PickAsync(world, mod, "V2");
+        await PartScenarios.ApplyAsync(world);
+        Assert.Equal(mine, PartScenarios.Read(world, PartScenarios.Mods + settings));
+        await World.Within(world.Manager.RemoveModAsync(mod.Id, World.Ct), "RemoveModAsync");
+        Assert.Equal(mine, PartScenarios.Read(world, PartScenarios.Mods + settings));
     }
 }

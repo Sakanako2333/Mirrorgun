@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace RonMods.Contracts;
 
 /// <summary>Where a copy of UE4SS keeps its files; its dwmapi.dll decides that. Mods must go to the same place.</summary>
@@ -54,13 +56,18 @@ public sealed record Ue4ssRelease(string Version, Ue4ssLayout Layout, long DllSi
 /// In the library and in ronmods-mod.json script files always have targets of <see cref="Ue4ssLayout.New"/>; only the
 /// load-order planner turns them into the layout in use.
 /// </summary>
-public static class Ue4ssPaths
+public static partial class Ue4ssPaths
 {
-    public const string DownloadPage = "https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0";
+    public const string Repository = "UE4SS-RE/RE-UE4SS";
+    /// <summary>Always shows the newest official release.</summary>
+    public const string DownloadPage = "https://github.com/" + Repository + "/releases/latest";
 
-    /// <summary>The file to get; players look for exactly this name.</summary>
-    public const string DownloadName = "UE4SS_v4.0.0.zip";
-    public const string DownloadUrl = "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/" + DownloadName;
+    /// <summary>For messages: the file to get by hand. Its real name has the number of the newest version, which nobody knows without asking GitHub.</summary>
+    public static string DownloadName => Tr("UE4SS_v版本号.zip");
+
+    /// <summary>The zip of the first of <see cref="KnownReleases"/>. Lying beside the program it is taken without going online.</summary>
+    public const string KnownFileName = "UE4SS_v4.0.0.zip";
+    public const string KnownFileUrl = "https://github.com/" + Repository + "/releases/download/v4.0.0/" + KnownFileName;
 
     /// <summary>
     /// Below the app's DataRoot: the player's versions of files in script folders, one folder per script folder name.
@@ -80,6 +87,12 @@ public static class Ue4ssPaths
 
     /// <summary>Compares the size only, so it is good enough to name a version, not to trust a file.</summary>
     public static string? VersionOfDll(long size) => KnownReleases.FirstOrDefault(r => r.DllSize == size)?.Version;
+
+    /// <summary>"4.1.0" for "UE4SS_v4.1.0.zip", the way the official file is called. Null for every other name: guessing would hide that nobody knows the version.</summary>
+    public static string? VersionOfFile(string fileName) => OfficialName().Match(fileName) is { Success: true } match ? match.Groups[1].Value : null;
+
+    [GeneratedRegex(@"^UE4SS_v(\d+(?:\.\d+)+)\.zip\z", RegexOptions.CultureInvariant)]
+    private static partial Regex OfficialName();
 
     /// <summary>Folders below Mods that come with UE4SS. No mod may bring or replace them.</summary>
     public static IReadOnlySet<string> BundledFolders { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -298,6 +311,8 @@ public enum PlayerFileAction
     PutBack,
     /// <summary>Changed code of an older version: the new version is installed, the changed file is kept apart.</summary>
     Outdated,
+    /// <summary>Settings of a mod that was updated: those of the new version take their place, see <see cref="SettingsReset"/>. Deleted for good.</summary>
+    Delete,
 }
 
 /// <param name="Folder">Script folder name, or "UE4SS" for UE4SS's own files.</param>
@@ -312,9 +327,15 @@ public sealed record StoredPlayerFiles(string Folder, string Location, IReadOnly
 /// <summary>Gets the official UE4SS, when the player asks for it.</summary>
 public interface IUe4ssDownload
 {
-    /// <returns>The zip in <paramref name="folder"/>, checked to be exactly the known release.</returns>
+    /// <summary>Asks GitHub for the newest official release. Not when the known one lies beside the program: that is for players who cannot reach GitHub.</summary>
+    /// <param name="online">Asks GitHub in any case: the player wants to know whether there is something newer.</param>
+    /// <exception cref="ManagerException">Not reachable, no such file, or no checksum; Chinese, says what else can be done. Never falls back to another version.</exception>
+    Task<ToolRelease> FindAsync(CancellationToken ct, bool online = false);
+
+    /// <param name="release">From <see cref="FindAsync"/>.</param>
+    /// <returns>The zip in <paramref name="folder"/>, checked to be exactly the file of the release.</returns>
     /// <exception cref="ManagerException">Not reachable or not the right file; Chinese, says what else can be done.</exception>
-    Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct);
+    Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct);
 }
 
 // ---------- what the manager says about it ----------
@@ -327,7 +348,7 @@ public enum BlockReason
     Ue4ssBroken,
     /// <summary>The mod needs BPModLoaderMod and the UE4SS in use does not have it.</summary>
     BpModLoaderMissing,
-    /// <summary>A script folder of this name that is not ours, with other content, is already in the game.</summary>
+    /// <summary>Where a script or dll of the mod goes is a folder of that name. A file there is backed up and replaced.</summary>
     FolderTaken,
     /// <summary>
     /// The mod as it is in the library cannot be installed: see <see cref="Ue4ssInfo.NeedsReimport"/>, a file is gone, or
@@ -336,13 +357,27 @@ public enum BlockReason
     ReimportNeeded,
     /// <summary>Its full path in this game folder is too long (<see cref="IDeploymentEngine.FindTooLong"/>). Importing again does not help.</summary>
     PathTooLong,
-    /// <summary>Every file of it was left out on purpose (<see cref="DeploymentPreview.Skipped"/>). Nothing has to be done.</summary>
+    /// <summary>A file of it cannot be read (<see cref="IDeploymentEngine.FindUnreadable"/>): no permission, or a virus scanner.</summary>
+    Unreadable,
+    /// <summary>It cannot work beside another mod with a higher priority: both have the same script folder, dll or settings file, with other content.</summary>
+    Conflict,
+    /// <summary><see cref="ModPackage.NeedsTrust"/>, but it is enabled: an older program or somebody's hand did that.</summary>
+    NotTrusted,
+    /// <summary><see cref="ModPackage.WaitsForPlace"/>, but it is enabled: an update brought the dll, or another profile had the mod on.</summary>
+    PlaceNotChosen,
+    /// <summary><see cref="ModPackage.IsMapProject"/>, enabled without the player's word: an update or another option brought its settings.</summary>
+    NotConfirmed,
+    /// <summary>Every file of it was left out on purpose (<see cref="DeploymentPreview.Skipped"/>), or it has none that can be installed. Nothing has to be done.</summary>
     NothingToInstall,
 }
 
 /// <summary>Why no file of an enabled mod is put into the game.</summary>
 /// <param name="Message">Chinese: what is missing, that nothing of the mod was installed, what to do.</param>
-public sealed record ModBlock(BlockReason Reason, string Message);
+public sealed record ModBlock(BlockReason Reason, string Message)
+{
+    /// <summary>A file it needs is gone from the library.</summary>
+    public bool FileGone { get; init; }
+}
 
 /// <param name="Game">What is in the game folder now.</param>
 /// <param name="Loader">Our copy in the library; null when there is none.</param>
@@ -350,6 +385,9 @@ public sealed record ModBlock(BlockReason Reason, string Message);
 public sealed record Ue4ssStatus(Ue4ssState Game, ModPackage? Loader, int NeededBy)
 {
     public static readonly Ue4ssStatus None = new(Ue4ssState.None, null, 0);
+
+    /// <summary>Files of <see cref="Loader"/> are gone from the library.</summary>
+    public bool LacksFiles { get; init; }
 
     /// <summary>A take-over can help: the UE4SS in the game is broken and does not belong to Vortex or another tool.</summary>
     public bool CanTakeOver => Game.Owner is Ue4ssOwner.ByHand or Ue4ssOwner.Managed && Game.Files.Count > 0 && Game.Problem is Ue4ssProblem.BothLayouts or Ue4ssProblem.Incomplete or Ue4ssProblem.ProxyDoesNotFit;

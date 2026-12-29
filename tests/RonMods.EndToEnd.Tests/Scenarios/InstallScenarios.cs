@@ -105,6 +105,7 @@ public sealed class InstallScenarios
             Assert.Contains(session.Analysis.Issues, i => i.Code == IssueCode.NeedsUe4ss);
             Assert.Equal(key != "logicmods", session.Analysis.Issues.Any(i => i.Code == IssueCode.ContainsCode));
             Assert.Equal(key == "ue4ss", session.Analysis.Issues.Any(i => i.Code == IssueCode.BundledUe4ss));
+            Assert.Equal(key == "ue4ss", session.Analysis.Issues.Any(i => i.Code == IssueCode.BundledUe4ssSettings));
             Assert.Equal(key == "ue4ss", session.CanUseBundledLoader);
             Assert.DoesNotContain(session.Analysis.Issues, i => i.Code == IssueCode.NothingInstallable);
         }
@@ -114,7 +115,7 @@ public sealed class InstallScenarios
         Assert.Null(world.State.Ue4ss.Loader);
         await world.ApplyAsync();
         Assert.Equal(BlockReason.Ue4ssMissing, world.Row(mod).Blocked?.Reason);
-        Assert.Matches("UE4SS_v4\\.0\\.0\\.zip", world.Row(mod).Blocked!.Message);
+        Assert.Contains($"下载 {Ue4ssPaths.DownloadName}，不用解压，直接拖进来", world.Row(mod).Blocked!.Message);
         // The other mod is not held up, and neither is the game.
         Assert.True(world.Row(other).Applied);
         await world.Manager.ApplyAndLaunchAsync(null, World.Ct);
@@ -178,7 +179,6 @@ public sealed class InstallScenarios
 
     [Theory(DisplayName = "坏了的话：坏压缩包让程序报看不懂的错，或在库里留下半个 mod")]
     [InlineData("damaged-truncated")]
-    [InlineData("damaged-data")]
     public async Task Damaged_archives_are_refused_cleanly(string key)
     {
         await using var world = await World.CreateAsync(scenario: key);

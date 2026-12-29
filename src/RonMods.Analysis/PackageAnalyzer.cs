@@ -13,11 +13,14 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
 
         var questions = VoiceQuestions(items, name);
         var variants = Variants.Build(items, out var collidingPaths, out var doubtfulPaths);
+        variants.AddRange(Variants.Originals(items, variants.Count));
 
         var installable = items.Any(i => i.Target is not null || i.LooseVoiceFolder is not null);
         var wrongPackage = installable ? null : ScriptScan.WrongPackage(items, listing.SourceName);
         var loader = wrongPackage is null ? scripts.Loader(items) : null;
         var loaderOnly = !installable && loader is { Complete: true };
+        // A build newer than this program is not in its list, but the official file has the number in its name.
+        if (loaderOnly && loader!.Version is null) loader = loader with { Version = Ue4ssPaths.VersionOfFile(listing.SourceName) };
         var bankLoader = BankLoader(items);
         var bankLoaderOnly = !installable && !loaderOnly && wrongPackage is null && bankLoader is not null;
         if (bankLoaderOnly) name = "ronbank";
@@ -27,10 +30,12 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
         var reShadeOnly = !installable && !loaderOnly && !bankLoaderOnly && wrongPackage is null && reShade is not null && !items.Any(Classifier.IsReShadeAddOn);
         if (reShadeOnly) name = "ReShade";
         var modsTxt = scripts.ModsTxt(items);
+        // Only with something to install: UE4SS on its own has settings as well, and those are its own.
+        var settings = installable ? Ue4ssSettings.Find(items.Where(i => i.Kind == FileKind.Ue4ssCore || i.Path == ModDocuments.OwnGuideName).Select(i => i.Path)) : new Dictionary<string, Ue4ssLayout>();
         var issues = Issues.Build(items, listing.Rejected ?? [], collidingPaths, doubtfulPaths,
-            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder), bankLoaderOnly, reShadeOnly);
+            new Issues.Ue4ssFacts(loader, loaderOnly, wrongPackage, modsTxt, scripts.HasGameProgram, namedFolder) { Settings = settings }, bankLoaderOnly, reShadeOnly);
 
-        var files = items.Select(i => new PlannedFile(i.Path, i.Entry.Size, i.Kind, i.Target) { Crc = i.Entry.Crc }).ToList();
+        var files = items.Select(i => new PlannedFile(i.Path, i.Entry.Size, i.Kind, i.Target ?? i.OriginalTarget) { LooksOriginal = i.LooksOriginal, Crc = i.Entry.Crc, BundledScript = i.BundledScript, Refused = i.Refused, AskedPlace = i.AskedPlace, BesideRefused = i.BesideRefused, SettingsFor = settings.TryGetValue(i.Path, out var layout) ? layout : null }).ToList();
         return new PackageAnalysis(name, version, source, files, variants, questions, issues)
         {
             Loader = loader,
@@ -41,6 +46,7 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
             IsReShadeOnly = reShadeOnly,
             ModsTxtPath = modsTxt,
             NamedScriptFolder = namedFolder,
+            NamedScriptFolderInFull = FolderlessScript.FullName(listing.SourceName, namedFolder),
         };
     }
 
@@ -82,22 +88,12 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
         var voiceTargets = new Dictionary<string, InstallTarget>(StringComparer.Ordinal);
         foreach (var question in analysis.VoiceQuestions)
         {
-            var anySelected = question.SourcePaths.Any(p => !excluded.Contains(p));
-            if (!voiceFolders.TryGetValue(question.Id, out var folder) || string.IsNullOrWhiteSpace(folder))
-            {
-                if (!anySelected) continue;
-                var where = question.SourceFolder.Length == 0 ? Tr("压缩包根目录") : $"“{question.SourceFolder}”";
-                throw new ImportChoiceException(Trf($"还没有选择{where}里的语音属于哪个角色。"));
-            }
-            folder = folder.Trim();
-            if (folder.Contains('/') || folder.Contains('\\') || !SafePath.TryNormalize(folder, out var safeFolder, out _) || safeFolder.Contains('/'))
-                throw new ImportChoiceException(Trf($"“{folder}”不能用作角色文件夹的名字。请只填文件夹名，不要带路径或特殊符号。"));
-            if (VoiceCharacters.TryGet(safeFolder, out var stock)) safeFolder = stock;
-            foreach (var path in question.SourcePaths)
-            {
-                var fileName = path[(path.LastIndexOf('/') + 1)..];
-                voiceTargets[path] = InstallTarget.Create(TargetRoot.Game, $"{GameFolders.VoiceMod}/{safeFolder}/{fileName}");
-            }
+            // Without an answer they only go into the library. It can be given any time later, see VoiceGroup.
+            if (!voiceFolders.TryGetValue(question.Id, out var folder) || string.IsNullOrWhiteSpace(folder)) continue;
+            if (VoiceGroups.CleanFolder(folder) is not { } safeFolder)
+                throw new ImportChoiceException(Trf($"“{folder.Trim()}”不能用作角色文件夹的名字。请只填文件夹名，不要带路径或特殊符号。"));
+            safeFolder = CharacterFolder(safeFolder);
+            foreach (var path in question.SourcePaths) voiceTargets[path] = VoiceGroups.PlaceOf(safeFolder, path);
         }
 
         // The same shader twice, in the parts that were picked: one is enough.
@@ -115,10 +111,12 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
             // Only one language is in the game at a time.
             if (selected && target is not null && !taken.TryAdd(target.Key + language?.Language, file.SourcePath))
                 throw new ImportChoiceException(Trf($"“{file.SourcePath}”和“{taken[target.Key + language?.Language]}”会装到游戏里的同一个位置（{target.RelativePath}）。请只保留其中一个。"));
-            result.Add(new ModFile(file.SourcePath, file.Kind, target, file.Size, selected) { Language = selected ? language : null });
+            result.Add(new ModFile(file.SourcePath, file.Kind, target, file.Size, selected && file.Refused is null) { LooksOriginal = file.LooksOriginal, Language = selected ? language : null, Refused = file.Refused, AskedPlace = file.AskedPlace, KindUnplaced = file.AskedPlace is null ? default : file.Kind, BesideRefused = file.BesideRefused, SettingsFor = excluded.Contains(file.SourcePath) ? null : file.SettingsFor });
         }
         return result;
     }
+
+    public string CharacterFolder(string name) => VoiceCharacters.TryGet(name, out var stock) ? stock : name;
 
     private static BundledBankLoader? BankLoader(List<Item> items)
     {
@@ -131,8 +129,8 @@ public sealed class PackageAnalyzer : IPackageAnalyzer
     private static List<VoiceFolderQuestion> VoiceQuestions(List<Item> items, string modName)
     {
         var questions = new List<VoiceFolderQuestion>();
-        foreach (var folder in items.Where(i => i.LooseVoiceFolder is not null).GroupBy(i => i.LooseVoiceFolder!, StringComparer.OrdinalIgnoreCase)
-                     .OrderBy(g => g.Key, NaturalComparer.Instance))
+        foreach (var folder in items.Where(i => (i.LooseVoiceFolder ?? i.OriginalVoiceFolder) is not null).GroupBy(i => (i.LooseVoiceFolder ?? i.OriginalVoiceFolder)!, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(g => g.All(i => i.LooksOriginal)).ThenBy(g => g.Key, NaturalComparer.Instance))
         {
             questions.Add(new VoiceFolderQuestion(
                 $"q{questions.Count + 1}",

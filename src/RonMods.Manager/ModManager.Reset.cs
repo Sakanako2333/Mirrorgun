@@ -13,7 +13,18 @@ public sealed partial class ModManager
     // ---- changed game files ----
 
     private IReadOnlyList<string> ModifiedGameFiles(GameInstall game, IReadOnlySet<InstallTarget> managed, List<string> notices) =>
-        _steamMayBeRepairing ? [] : Guard(notices, Tr("检查游戏原文件"), () => watch.Check(game, managed)) ?? [];
+        CompareGameFiles(game, managed, notices).Changed;
+
+    private StockCheck CompareGameFiles(GameInstall game, IReadOnlySet<InstallTarget> managed, List<string> notices)
+    {
+        var check = _steamMayBeRepairing ? new([], StockNotCompared.SteamRepairs)
+            : Guard(notices, Tr("检查游戏原文件"), () => watch.Compare(game, managed)) ?? new([], StockNotCompared.Unreadable);
+        _stockNotCompared = check.NotCompared;
+        return check;
+    }
+
+    /// <summary>Of the last look, for the health check.</summary>
+    private StockNotCompared _stockNotCompared = StockNotCompared.Unreadable;
 
     private static EnvironmentFinding ModifiedFinding(GameInstall game, IReadOnlyList<string> files)
     {
@@ -134,7 +145,7 @@ public sealed partial class ModManager
     private FullResetPlan BuildResetPlan(GameInstall game, IDeploymentEngine engine)
     {
         var managed = engine.ManagedTargets;
-        var environment = inspector.Inspect(game, store.LibraryRoot, store.Settings, managed);
+        var environment = inspector.Inspect(game, store.Settings, managed);
         var returning = engine.Preview([]).Steps.Where(s => s.Action == DeployAction.RestoreOriginal).Select(s => s.Target);
         var foreign = new ForeignFiles(game, environment, managed, returning, engine.StayingFiles);
         var modified = _steamMayBeRepairing ? [] : watch.Check(game, managed);
@@ -152,6 +163,7 @@ public sealed partial class ModManager
         ArgumentNullException.ThrowIfNull(setAside);
         var engine = await RequireEngine(op, ct).ConfigureAwait(false);
         RequireNotRunning(Tr("还原成原版"));
+        RequireNoVortex(op, engine, Tr("还原成原版"));
         var game = _game!;
         var selected = setAside.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var plan = BuildResetPlan(game, engine);
@@ -165,7 +177,7 @@ public sealed partial class ModManager
         var warnings = new List<string>();
         try
         {
-            warnings.AddRange((await engine.RestoreAllAsync(progress, ct).ConfigureAwait(false)).Warnings);
+            warnings.AddRange((await TakeAllOut(op, engine, progress, ct).ConfigureAwait(false)).Warnings);
             op.Notices.AddRange(warnings);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -173,12 +185,12 @@ public sealed partial class ModManager
             throw new ManagerException(Trf($"第一步没有完成，取出本管理器安装的 mod 时出错：{Translate(ex, Tr("取出 mod")).Message}其他 mod 文件没有移动，也没有让 Steam 验证游戏文件。"), ex);
         }
 
-        ForgetDeployedBuild(op);
+        if (op.Kept.Count == 0) ForgetDeployedBuild(op);
 
         SetAsideEntry? entry = null;
         if (targets.Length > 0)
         {
-            var done = plan.OurFiles > 0 ? Trf($"本管理器安装的 {plan.OurFiles} 个文件已经从游戏里取出来了，mod 库没有变") : Tr("本管理器没有装在游戏里的文件");
+            var done = op.Kept.Count > 0 ? Tr("本管理器安装的文件，能取出的已经从游戏里取出来了，mod 库没有变") : plan.OurFiles > 0 ? Trf($"本管理器安装的 {plan.OurFiles} 个文件已经从游戏里取出来了，mod 库没有变") : Tr("本管理器没有装在游戏里的文件");
             try
             {
                 entry = await engine.SetAsideAsync(targets, progress, ct).ConfigureAwait(false);
@@ -216,6 +228,7 @@ public sealed partial class ModManager
             if (WrittenForUser(ex)) warnings.Add(ex.Message);
         }
         SwitchToVanilla(op);
+        Tick(op, op.Kept);
         return new FullResetResult(entry, started, warnings);
     });
 
@@ -223,6 +236,7 @@ public sealed partial class ModManager
     {
         var engine = await RequireEngine(op, ct).ConfigureAwait(false);
         RequireNotRunning(Tr("把文件放回游戏"));
+        RequireNoVortex(op, engine, Tr("把文件放回游戏"));
         if (engine.SetAside.All(e => e.Id != setAsideId)) throw new ManagerException(Tr("找不到这批移出的文件，它们可能已经放回去了。什么都没有改动。"));
         ct.ThrowIfCancellationRequested();
         op.Mutated = true;

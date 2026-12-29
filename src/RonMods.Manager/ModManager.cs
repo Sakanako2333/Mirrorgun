@@ -38,6 +38,9 @@ public sealed partial class ModManager(
     /// <summary>An interrupted run has to be put right, but the game is running and its files must not be touched.</summary>
     private bool _recoveryWaits;
 
+    /// <summary>What Vortex left in the game folder while that is why recovery waits, else null.</summary>
+    private EnvironmentReport? _recoveryWaitsForVortex;
+
     public ManagerState? State => _state;
     public event EventHandler<ManagerState>? StateChanged;
 
@@ -49,6 +52,8 @@ public sealed partial class ModManager(
         /// <summary>Shown once, in the state this operation produces.</summary>
         public List<string> Notices { get; } = [];
         public ManagerState? Final;
+        /// <summary>See <see cref="ManagerState.KeptInGame"/>.</summary>
+        public List<Guid> Kept { get; } = [];
     }
 
     private Task<T> Enqueue<T>(string what, CancellationToken ct, Func<Op, Task<T>> body, bool publish = true, bool needsStart = true) =>
@@ -104,7 +109,7 @@ public sealed partial class ModManager(
             if (publish || op.Mutated)
             {
                 // Start and Refresh return the state, so they have built it already.
-                op.Final ??= BuildState(op.Notices, CancellationToken.None);
+                op.Final ??= StateAfter(op);
                 Publish(op.Final, context);
             }
             return result;
@@ -115,12 +120,14 @@ public sealed partial class ModManager(
             // memory may be stale, so read it again before showing anything.
             var reloaded = ex is IOException && _started && Reload(op.Notices);
             // The store or the game folder may have changed before the failure; show what is really there now.
-            if ((op.Mutated || reloaded) && op.Final is null && _started) Publish(BuildState(op.Notices, CancellationToken.None), context);
-            if (ex is OperationCanceledException or PlanChangedException) throw;
+            if ((op.Mutated || reloaded) && op.Final is null && _started) Publish(StateAfter(op), context);
+            if (ex is OperationCanceledException or PlanChangedException or ModsLeftOutException) throw;
             var translated = Translate(ex, what);
             throw reloaded ? new ManagerException(translated.Message.TrimEnd('。', '.') + Tr("。列表已经按磁盘上的内容重新读取，请看一下再操作一次。"), ex) : translated;
         }
     }
+
+    private ManagerState StateAfter(Op op) => BuildState(op.Notices, CancellationToken.None) with { KeptInGame = [.. op.Kept.Distinct()] };
 
     private void Publish(ManagerState state, SynchronizationContext? context)
     {
@@ -194,6 +201,7 @@ public sealed partial class ModManager(
             _needsRecovery = false;
             _recoveryError = null;
             _recoveryWaits = false;
+            _recoveryWaitsForVortex = null;
             return;
         }
         EnsureEngine(notices);
@@ -203,13 +211,14 @@ public sealed partial class ModManager(
     {
         if (_game is null) return;
         var library = store.LibraryRoot;
-        if (_engine is not null && SamePath(_engineLibrary, library) && SamePath(_engineRoot, _game.RootPath)) return;
+        if (_engine is not null && SamePath(_engineLibrary, library) && SamePath(_engineRoot, _game.RootPath) && _engineBuild == _game.BuildId) return;
         _engine = null;
         try
         {
             _engine = engines.Create(_game, library);
             _engineLibrary = library;
             _engineRoot = _game.RootPath;
+            _engineBuild = _game.BuildId;
             _needsRecovery = true;
             _recoveryError = null;
         }
@@ -220,18 +229,31 @@ public sealed partial class ModManager(
     }
 
     private string? _engineRoot;
+    /// <summary>Steam may update the game while the program is open, and from then on changed files may be the game's.</summary>
+    private string? _engineBuild;
 
     /// <summary>Must run before anything else looks at or writes to the game folder through the engine.</summary>
     private async Task Recover(Op op, CancellationToken ct)
     {
         if (_engine is null || !_needsRecovery) return;
         _recoveryWaits = false;
+        _recoveryWaitsForVortex = null;
         try
         {
-            if (_engine.HasInterruptedRun && locator.IsGameRunning())
+            if (_engine.HasInterruptedRun)
             {
-                _recoveryWaits = true;
-                return;
+                // The records of a run that did not end say little, and to find Vortex they are not needed.
+                var environment = inspector.Inspect(_game!, store.Settings, NothingManaged);
+                if (VortexRecords.Lock(VortexRecords.In(environment), store.Settings))
+                {
+                    _recoveryWaitsForVortex = new([.. environment.Findings.Where(f => f.Kind == EnvironmentFindingKind.VortexManaged)], []);
+                    return;
+                }
+                if (locator.IsGameRunning())
+                {
+                    _recoveryWaits = true;
+                    return;
+                }
             }
             var result = await _engine.RecoverAsync(ct).ConfigureAwait(false);
             _needsRecovery = false;
@@ -248,7 +270,9 @@ public sealed partial class ModManager(
         }
     }
 
-    private string RecoveryMessage => _recoveryWaits
+    private string RecoveryMessage => _recoveryWaitsForVortex is not null
+        ? Tr("上一次改动游戏目录时程序被意外中断，还没有处理完，而 Vortex 装的 mod 还在游戏里。管理器先不动游戏目录里的任何文件。请先在 Vortex 里清除部署（Purge），再点“刷新”，会接着处理。")
+        : _recoveryWaits
         ? Tr("上一次改动游戏目录时程序被意外中断，还没有处理完，而游戏现在正在运行。为了不影响正在运行的游戏，管理器先不动游戏目录里的任何文件。请先退出游戏，再点“刷新”。")
         : Trf($"现在还不能改动游戏目录，因为启动时的检查没有完成：{_recoveryError?.TrimEnd('。', '.')}。处理好之后点“刷新”。");
 
@@ -263,7 +287,21 @@ public sealed partial class ModManager(
         EnsureEngine(null);
         await Recover(op, ct).ConfigureAwait(false);
         if (_needsRecovery) throw new ManagerException(RecoveryMessage);
-        return _engine!;
+        _engine!.Settings = SettingsNow();
+        _engine.LeaveAlone = LeaveAlone.Nothing;
+        return _engine;
+    }
+
+    public bool IsGameRunning => locator.IsGameRunning();
+
+    /// <summary>Looks at the disk: Vortex may have deployed since the window was drawn. See <see cref="VortexRecords"/>.</summary>
+    private void RequireNoVortex(Op op, IDeploymentEngine engine, string action)
+    {
+        var environment = inspector.Inspect(_game!, store.Settings, engine.ManagedTargets);
+        if (!VortexRecords.Lock(VortexRecords.In(environment), store.Settings)) return;
+        // Nothing was changed, but the window has to learn of it.
+        op.Mutated = true;
+        throw new ManagerException(Trf($"Vortex 装的 mod 还在游戏里，现在不能{action}。游戏目录没有被改动。请先在 Vortex 里清除部署（Purge）再试。"));
     }
 
     private void RequireNotRunning(string action)

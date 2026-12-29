@@ -176,16 +176,16 @@ public class FollowUpTests
     public async Task A_leftover_under_our_temporary_name_is_neither_lost_nor_in_the_way(string change)
     {
         using var box = new Sandbox();
-        var pak = box.Pak(1, "A") with { SeparateCopy = true };
+        var pak = box.Pak(1, "A");
         await box.Engine().ApplyAsync([pak], null, Ct);
         var path = box.Install.Resolve(pak.Target);
         var name = path + (change == "reorder" ? ".ronmods-mv" : ".ronmods-old");
         Sandbox.Outside(name, "kept by an earlier version");
         DesiredFile[] next = change switch
         {
-            "update" => [box.Want("A", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD A version 2") with { SeparateCopy = true }],
+            "update" => [box.Want("A", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD A version 2")],
             "remove" => [],
-            _ => [box.Pak(2, "A") with { SeparateCopy = true }],
+            _ => [box.Pak(2, "A")],
         };
         var before = box.Snapshot();
 
@@ -214,7 +214,7 @@ public class FollowUpTests
     public async Task A_kept_file_stays_where_it_is_when_the_library_cannot_take_it()
     {
         using var box = new Sandbox();
-        var pak = box.Pak(1, "A") with { SeparateCopy = true };
+        var pak = box.Pak(1, "A");
         await box.Engine().ApplyAsync([pak], null, Ct);
         var parked = box.Install.Resolve(pak.Target) + ".ronmods-old";
         var engine = box.Engine();
@@ -418,12 +418,11 @@ public class FollowUpTests
     /// <summary>Second run: replaces an original, puts one back, updates, removes, moves in the load order and adds.</summary>
     private static async Task<(DesiredFile[] First, DesiredFile[] Next)> Mixed(Sandbox box)
     {
-        DesiredFile Copy(DesiredFile f) => f with { SeparateCopy = true };
-        DesiredFile[] first = [Copy(box.Pak(1, "Stays")), Copy(box.Pak(2, "Moves")), Copy(box.Pak(3, "Goes")), box.Bank("GunSounds")];
+        DesiredFile[] first = [box.Pak(1, "Stays"), box.Pak(2, "Moves"), box.Pak(3, "Goes"), box.Bank("GunSounds")];
         await box.Engine().ApplyAsync(first, null, Ct);
         DesiredFile[] next =
         [
-            Copy(box.Want("Stays-v2", "x.pak", FileKind.Pak, first[0].Target.RelativePath)), Copy(box.Pak(4, "Moves")), Copy(box.Pak(5, "New")),
+            box.Want("Stays-v2", "x.pak", FileKind.Pak, first[0].Target.RelativePath), box.Pak(4, "Moves"), box.Pak(5, "New"),
             box.Bank("OtherSounds", "UI.bank"),
         ];
         return (first, next);

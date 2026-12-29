@@ -308,7 +308,6 @@ public class ReShadeTests
     [InlineData("gone")]
     [InlineData("denied")]
     [InlineData("infected")]
-    [InlineData("held")]
     public async Task A_dll_that_cannot_stay_does_not_keep_the_rest_out(string how)
     {
         using var box = new ReShadeBox();
@@ -323,12 +322,11 @@ public class ReShadeTests
             {
                 ("denied", "copy") => new UnauthorizedAccessException(),
                 ("infected", "copy") => new IOException("virus", unchecked((int)0x800700E1)),
-                ("held", "rename") => Errors.SharingViolation(),
                 _ => null,
             };
         };
         var said = Assert.Single((await engine.ApplyAsync(all, null, Ct)).Warnings);
-        Assert.Contains(how == "held" ? "正被别的程序占用" : "隔离", said);
+        Assert.Contains(how == "denied" ? "没有写入权限" : "隔离", said);
         Assert.Contains("ReShade", said);
         Assert.False(File.Exists(box.Dll) || File.Exists(box.Ini) || box.Box.HasJournal);
         Assert.True(File.Exists(box.Preset()) && File.Exists(box.Shader) && File.Exists(box.Bank.Dll));
@@ -341,6 +339,32 @@ public class ReShadeTests
         Assert.Equal(untouched, box.Box.Snapshot());
     }
 
+    /// <summary>Whatever it is: the player closes the other program and applies again.</summary>
+    [Theory]
+    [InlineData("dll", "copy")]
+    [InlineData("dll", "rename")]
+    [InlineData("settings", "rename")]
+    [InlineData("preset", "copy")]
+    [InlineData("shader", "copy")]
+    [InlineData("ronbank.ini", "copy")]
+    public async Task A_new_file_that_another_program_holds_undoes_everything(string what, string at)
+    {
+        using var box = new ReShadeBox();
+        DesiredFile[] all = [.. box.Core(), .. box.Look(), .. box.Bank.Loader(), box.Sound()];
+        var untouched = box.Box.Snapshot();
+        var held = what switch { "dll" => box.Dll, "settings" => box.Ini, "preset" => box.Preset(), "shader" => box.Shader, _ => box.Bank.Ini };
+        var engine = box.Box.Engine();
+        box.Box.Fs.Fail = (operation, path) => operation == at && path.StartsWith(held, StringComparison.Ordinal) ? Errors.SharingViolation() : null;
+        var error = await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync(all, null, Ct));
+        Assert.Contains(held, error.Message);
+        Assert.Contains("占用", error.Message);
+        Assert.Contains("请关闭", error.Message);
+        Assert.Null(error.Taken);
+        Assert.Equal(untouched, box.Box.Snapshot());
+        Assert.False(box.Box.HasJournal);
+        Assert.Empty((await box.Box.Engine().ApplyAsync(all, null, Ct)).Warnings);
+    }
+
     [Fact]
     public async Task Both_programs_can_be_taken_away_in_one_run()
     {
@@ -350,6 +374,7 @@ public class ReShadeTests
         box.Box.Fs.Fail = (operation, path) => operation == "copy" && (path.StartsWith(box.Dll, StringComparison.Ordinal) || path.StartsWith(box.Bank.Dll, StringComparison.Ordinal)) ? new UnauthorizedAccessException() : null;
         var result = await engine.ApplyAsync(all, null, Ct);
         Assert.Equal(2, result.Warnings.Count);
+        Assert.Equal(result.Warnings, result.ToolsLeftOut);
         Assert.Contains(result.Warnings, w => w.StartsWith("ReShade 的 dxgi.dll", StringComparison.Ordinal));
         Assert.Contains(result.Warnings, w => w.StartsWith("ronbank 的 dsound.dll", StringComparison.Ordinal));
         Assert.Equal(all.Length - 4, box.Box.Engine().ManagedTargets.Count);

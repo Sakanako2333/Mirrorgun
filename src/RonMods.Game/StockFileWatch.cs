@@ -44,11 +44,20 @@ public sealed class StockFileWatch : IStockFileWatch
 
     private string RecordPath => Path.Combine(_paths.DataRoot, "stock-files.json");
 
-    public IReadOnlyList<string> Check(GameInstall game, IReadOnlySet<InstallTarget> managed)
+    /// <summary>
+    /// Games whose record was made in this run of the program, and why. Later checks of the same run compare with it, but that
+    /// says nothing about the time before.
+    /// </summary>
+    private readonly Dictionary<string, (string BuildId, StockNotCompared Why)> _recordedNow = new(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<string> Check(GameInstall game, IReadOnlySet<InstallTarget> managed) => Compare(game, managed).Changed;
+
+    public StockCheck Compare(GameInstall game, IReadOnlySet<InstallTarget> managed)
     {
         lock (_gate)
         {
-            if (Look(game) is not { } now || ReadModel() is not { } model) return [];
+            if (string.IsNullOrWhiteSpace(game.BuildId)) return new([], StockNotCompared.NoVersion);
+            if (Look(game) is not { } now || ReadModel() is not { } model) return new([], StockNotCompared.Unreadable);
             var known = Find(model, game);
             var steamAsked = known?.SteamAsked is { } asked && _clock.GetUtcNow() - asked is var age && age >= TimeSpan.Zero && age < SteamPeriod ? known.SteamAsked : null;
             // The first check after the period records as well: the last look may have been in the middle of the download.
@@ -56,7 +65,9 @@ public sealed class StockFileWatch : IStockFileWatch
             {
                 var fresh = Record(game, now, managed, null) with { SteamAsked = steamAsked };
                 if (known is null || known.BuildId != fresh.BuildId || !SameRecord(known, fresh)) TrySave(model, fresh);
-                return [];
+                var why = known is null ? StockNotCompared.FirstTime : known.SteamAsked is not null ? StockNotCompared.SteamRepairs : StockNotCompared.GameUpdated;
+                _recordedNow[GameKey(game)] = (fresh.BuildId, why);
+                return new([], why);
             }
 
             var ours = OwnPaths(managed);
@@ -103,7 +114,9 @@ public sealed class StockFileWatch : IStockFileWatch
             var next = known with { Files = files, Unknown = unknown, Covered = covered, SteamAsked = null };
             if (!SameRecord(known, next)) TrySave(model, next);
             changed.Sort(StringComparer.OrdinalIgnoreCase);
-            return changed;
+            var notCompared = _recordedNow.TryGetValue(GameKey(game), out var made) && made.BuildId == known.BuildId ? made.Why
+                : now.Unread.Count > 0 ? StockNotCompared.Unreadable : StockNotCompared.No;
+            return new(changed, notCompared);
         }
     }
 
@@ -112,7 +125,10 @@ public sealed class StockFileWatch : IStockFileWatch
     {
         lock (_gate)
         {
-            if (Look(game) is { } now && ReadModel() is { } model) SaveOrThrow(model, Record(game, now, managed, Find(model, game)));
+            if (Look(game) is not { } now || ReadModel() is not { } model) return;
+            SaveOrThrow(model, Record(game, now, managed, Find(model, game)));
+            // The player vouches for these files.
+            _recordedNow.Remove(GameKey(game));
         }
     }
 
@@ -157,7 +173,27 @@ public sealed class StockFileWatch : IStockFileWatch
         List(GameFolders.Paks, name => GameFiles.HasStockName(name) && (GameFiles.IsPak(name) || GameFiles.IsIoStoreContainer(name)));
         List(GameFolders.Fmod, name => name.EndsWith(".bank", StringComparison.OrdinalIgnoreCase));
         List(GameFolders.Movies, name => name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
+        ListConfigs(GameConfigPaths.Root, 0);
         return listing;
+
+        // The levels of difficulty lie one folder down.
+        void ListConfigs(string folder, int depth)
+        {
+            List(folder, name => name.EndsWith(GameConfigPaths.Extension, StringComparison.OrdinalIgnoreCase));
+            if (depth >= 4) return;
+            try
+            {
+                foreach (var below in new DirectoryInfo(Path.Combine(game.RootPath, folder.Replace('/', Path.DirectorySeparatorChar))).EnumerateDirectories())
+                    if ((below.Attributes & FileAttributes.ReparsePoint) == 0) ListConfigs(folder + "/" + below.Name, depth + 1);
+            }
+            catch (DirectoryNotFoundException)
+            {
+            }
+            catch (Exception e) when (PathText.IsExpectedError(e))
+            {
+                listing.Unread.Add(folder);
+            }
+        }
 
         void List(string folder, Func<string, bool> isStock)
         {
@@ -218,6 +254,8 @@ public sealed class StockFileWatch : IStockFileWatch
     // ---- the record ----
 
     private static GameRecord? Find(FileModel model, GameInstall game) => model.Games.FirstOrDefault(g => SameFolder(g.Root, game.RootPath));
+
+    private static string GameKey(GameInstall game) => Path.TrimEndingDirectorySeparator(game.RootPath);
 
     private static bool SameFolder(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);

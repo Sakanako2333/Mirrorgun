@@ -43,6 +43,7 @@ public sealed partial class ModManager
         try
         {
             if (before is not null) _game = locator.FromFolder(before.RootPath) ?? before;
+            _stockNotCompared = StockNotCompared.Unreadable;
             state = BuildState([], ct);
         }
         finally
@@ -55,7 +56,7 @@ public sealed partial class ModManager
         {
             LibraryProblem = store.LibraryProblem,
             GameRuns = locator.IsGameRunning(),
-            StockCompared = !_steamMayBeRepairing && state.Game?.BuildId is not null,
+            StockNotCompared = _stockNotCompared,
         };
         if (state.Game is null) return facts with { NotLookedAt = _unreachableGame is null ? null : UnreachableMessage(_unreachableGame) };
         if (_engine is not { } engine) return facts with { NotLookedAt = Tr("没能准备好对游戏文件夹的读取，所以没有检查装进去的文件。") };

@@ -62,8 +62,6 @@ public class PakTests
     [InlineData("pakchunk10-WindowsNoEditor_0_P.pak")]
     [InlineData("ReadyOrNot/Content/Paks/pakchunk3optional-Windows.pak")]
     [InlineData("Paks/pakchunk12_s4-Windows_1_P.pak")]
-    [InlineData("Original files/pakchunk99-Whatever_P.pak")]
-    [InlineData("Backup/pakchunk99-Whatever_P.pak")]
     public void Copies_of_the_games_own_paks_are_never_installed(string path)
     {
         var analysis = Analyze(path, "Mod/pakchunk99-Mods_Real_P.pak");
@@ -71,6 +69,20 @@ public class PakTests
         Assert.Equal([path], analysis.Issue(IssueCode.ContainsGameFiles).Paths);
         Assert.Empty(analysis.Variants);
         Assert.Equal(["Mod/pakchunk99-Mods_Real_P.pak"], analysis.ResolveDefaults().InstalledSources());
+    }
+
+    [Theory]
+    [InlineData("Original files/pakchunk99-Whatever_P.pak")]
+    [InlineData("Backup/pakchunk99-Whatever_P.pak")]
+    public void Another_pak_in_such_a_folder_can_be_ticked(string path)
+    {
+        var analysis = Analyze(path, "Mod/pakchunk99-Mods_Real_P.pak");
+        analysis.AssertOfferedAsOriginal(path);
+        Assert.Equal(["Mod/pakchunk99-Mods_Real_P.pak"], analysis.ResolveDefaults().InstalledSources());
+        // Nothing else in it: it is kept all the same, says why nothing is on, and can be ticked.
+        var alone = Analyze(path);
+        alone.AssertOfferedAsOriginal(path);
+        Assert.Contains("副本或备份", alone.Issue(IssueCode.NothingInstallable).Message);
     }
 
     [Fact]
@@ -151,19 +163,17 @@ public class FmodTests
     public void Backup_of_a_ModBanks_bank_does_not_ask_for_the_loader()
     {
         var analysis = Analyze("Backup/FMOD/Desktop/ModBanks/A.bank", "FMOD/Desktop/Weapons.bank");
-        Assert.Null(analysis.File("Backup/FMOD/Desktop/ModBanks/A.bank").Target);
+        analysis.AssertOfferedAsOriginal("Backup/FMOD/Desktop/ModBanks/A.bank");
         Assert.False(analysis.Has(IssueCode.NeedsBankLoader));
     }
 
     [Fact]
-    public void Bank_in_a_backup_folder_is_not_installed()
+    public void Bank_in_a_backup_folder_starts_off()
     {
         var analysis = Analyze("RONREMIX/Dealer Level.bank", "RONREMIX/backup/Dealer Level.bank");
         Assert.NotNull(analysis.File("RONREMIX/Dealer Level.bank").Target);
-        Assert.Null(analysis.File("RONREMIX/backup/Dealer Level.bank").Target);
         Assert.Equal(FileKind.FmodBank, analysis.File("RONREMIX/backup/Dealer Level.bank").Kind);
-        Assert.Empty(analysis.Variants);
-        Assert.Equal(["RONREMIX/backup/Dealer Level.bank"], analysis.Issue(IssueCode.ContainsGameFiles).Paths);
+        analysis.AssertOfferedAsOriginal("RONREMIX/backup/Dealer Level.bank");
         var files = analysis.ResolveDefaults();
         Assert.False(files.Single(f => f.LibraryPath == "RONREMIX/backup/Dealer Level.bank").Selected);
         Assert.Equal(["RONREMIX/Dealer Level.bank"], files.InstalledSources());
@@ -200,13 +210,13 @@ public class MovieTests
     [InlineData("Alarm Sound/Club.bank", "Original .bank File/Club.bank", FileKind.FmodBank)]
     [InlineData("Loud/UI.bank", "Vanilla/UI.bank", FileKind.FmodBank)]
     [InlineData("Mod/FMOD(Modded.)/Club.bank", "Mod/Fmod(Original Files)/Club.bank", FileKind.FmodBank)]
-    public void Original_kept_beside_the_mod_is_not_installed_and_not_asked_about(string mod, string original, FileKind kind)
+    public void Original_kept_beside_the_mod_starts_off(string mod, string original, FileKind kind)
     {
         var analysis = Analyze(mod, original);
         Assert.Equal(kind, analysis.File(original).Kind);
-        Assert.Null(analysis.File(original).Target);
-        Assert.Empty(analysis.Variants);
-        Assert.Equal([original], analysis.Issue(IssueCode.ContainsGameFiles).Paths);
+        analysis.AssertOfferedAsOriginal(original);
+        // For one place it is one or the other; a copy under another name wants none of the mod's.
+        Assert.Equal(analysis.TargetOf(mod) == analysis.TargetOf(original) ? SelectionMode.ExactlyOne : SelectionMode.AnyNumber, Assert.Single(analysis.Variants).Mode);
         var files = analysis.ResolveDefaults();
         Assert.Equal([mod], files.InstalledSources());
         Assert.False(files.Single(f => f.LibraryPath == original).Selected);
@@ -241,11 +251,26 @@ public class MovieTests
     }
 
     [Fact]
-    public void Original_movie_kept_in_a_backup_folder_is_not_a_variant()
+    public void Original_movie_kept_in_a_backup_folder_starts_off()
     {
         var analysis = Analyze("INTRO MOVIE/ReadyOrNot_StartupMovie.mp4", "INTRO MOVIE/ORIGINAL_BACKUP/ReadyOrNot_StartupMovie.mp4");
-        Assert.Empty(analysis.Variants);
+        analysis.AssertOfferedAsOriginal("INTRO MOVIE/ORIGINAL_BACKUP/ReadyOrNot_StartupMovie.mp4");
         Assert.Equal(["INTRO MOVIE/ReadyOrNot_StartupMovie.mp4"], analysis.ResolveDefaults().InstalledSources());
+    }
+
+    /// <summary>Folders of the author's copies, some for a place the mod has a file for, some not.</summary>
+    [Fact]
+    public void Originals_that_want_a_place_of_the_mod_are_one_or_the_other()
+    {
+        var analysis = Analyze("Red/Club.bank", "Blue/Club.bank", "Backup/Club.bank", "Backup/UI.bank", "Original files/v1/Club.bank", "Original files/v2/Club.bank", "Vanilla files/Weapons.bank");
+        // The choice between the versions of the mod is what it is without the copies.
+        Assert.Equal(["Blue", "Red"], analysis.Variants[0].Options.Select(o => o.Title));
+        var either = analysis.Variants[1];
+        Assert.Equal((SelectionMode.ExactlyOne, 4), (either.Mode, either.Options.Count));
+        Assert.Equal(["Blue/Club.bank", "Red/Club.bank"], either.Options.Single(o => o.SelectedByDefault).SourcePaths);
+        Assert.Equal((SelectionMode.AnyNumber, "Vanilla files"), (analysis.Variants[2].Mode, Assert.Single(analysis.Variants[2].Options).Title));
+        Assert.Equal(["Blue/Club.bank"], analysis.ResolveDefaults().InstalledSources());
+        analysis.AssertOfferedAsOriginal("Backup/Club.bank", "Backup/UI.bank", "Original files/v1/Club.bank", "Original files/v2/Club.bank", "Vanilla files/Weapons.bank");
     }
 }
 
@@ -266,12 +291,10 @@ public class SaveTests
     [Theory]
     [InlineData("Backup/Harbor_WorldGen_133804.sav")]
     [InlineData("Harbor/old_backup/OldHarbor_WorldGen_133804.sav")]
-    public void WorldGen_cache_in_a_backup_folder_is_not_installed(string path)
+    public void WorldGen_cache_in_a_backup_folder_starts_off(string path)
     {
         var analysis = Analyze(path, "Harbor/Harbor_WorldGen_155543.sav");
-        Assert.Null(analysis.File(path).Target);
-        Assert.Equal([path], analysis.Issue(IssueCode.ContainsGameFiles).Paths);
-        Assert.Empty(analysis.Variants);
+        analysis.AssertOfferedAsOriginal(path);
         Assert.Equal(["Harbor/Harbor_WorldGen_155543.sav"], analysis.ResolveDefaults().InstalledSources());
     }
 
@@ -369,7 +392,7 @@ public class NotInstalledKindsTests
         Assert.Equal(FileKind.NestedArchive, analysis.File("Extra/more.7z").Kind);
         Assert.Equal(FileKind.Document, analysis.File("notes.txt").Kind);
         Assert.Equal(["Engine.ini"], analysis.Issue(IssueCode.ContainsConfig).Paths);
-        Assert.Equal(3, analysis.Issue(IssueCode.ContainsInjector).Paths.Count);
+        Assert.Equal(["ReShade/ReShade.ini", "ReShade/dxgi.dll", "dsound.dll"], analysis.Issues.Where(i => i.Code == IssueCode.ContainsInjector).SelectMany(i => i.Paths).Order(StringComparer.Ordinal));
         Assert.Equal(2, analysis.Issue(IssueCode.ContainsExecutable).Paths.Count);
         Assert.Equal(["Extra/more.7z"], analysis.Issue(IssueCode.ContainsNestedArchive).Paths);
         Assert.False(analysis.Has(IssueCode.UnknownFiles));
@@ -417,17 +440,25 @@ public class NotInstalledKindsTests
         Assert.False(analysis.Has(IssueCode.NothingInstallable));
     }
 
+    [Fact]
+    public void Only_an_empty_archive_or_a_tool_is_refused()
+    {
+        foreach (var paths in new string[][] { [], ["ue4ss/UE4SS.dll", "ue4ss/UE4SS-settings.ini"], ["ReShade_Setup_6.9.1_Addon.exe"], ["zDEV-UE4SS/ue4ss/UE4SS.pdb", "zDEV-UE4SS/ue4ss/UE4SS.dll"] })
+            Assert.Contains(Analyze(paths).Issues, i => i.Severity == IssueSeverity.Blocking);
+        foreach (var path in new[] { "Setup.exe", "Engine.ini", "ronbank.exe", "dxgi.dll", "worldgen_X.sav", "MetaGameProfile.sav", "a.utoc", "b.wav" })
+            Assert.True(Analyze(path).IsHeldBack(), path);
+    }
+
     [Theory]
-    [InlineData]
     [InlineData("readme.txt", "preview.png")]
     [InlineData("Ready or Not VA-Profile.vap")]
     [InlineData("ReadyOrNot/Content/ReadyOrNot/Level/Glass/BP_Glass.uasset", "ReadyOrNot/Content/ReadyOrNot/Level/Glass/BP_Glass.uexp")]
     [InlineData("inner.zip")]
-    public void Nothing_installable_blocks_and_says_why(params string[] paths)
+    public void With_nothing_to_install_it_is_imported_and_the_reason_is_said(params string[] paths)
     {
         var analysis = Analyze(paths);
         var issue = analysis.Issue(IssueCode.NothingInstallable);
-        Assert.Equal(IssueSeverity.Blocking, issue.Severity);
+        Assert.Equal(IssueSeverity.Warning, issue.Severity);
         Assert.Contains("没有", issue.Message);
         Assert.Empty(analysis.ResolveDefaults().InstalledSources());
     }

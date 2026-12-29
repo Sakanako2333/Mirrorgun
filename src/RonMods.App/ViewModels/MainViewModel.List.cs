@@ -141,8 +141,11 @@ public sealed partial class MainViewModel
             // Left out on purpose: importing it again, the usual way out of a block, would change nothing.
             var leftOut = status == RowStatus.Blocked && row.Blocked?.Reason == BlockReason.NothingToInstall;
             if (leftOut || (status == RowStatus.Applied && skipped.Count > 0 && row.Mod.InstallFiles.All(f => skipped.Any(s => s.Target == f.Target)))) status = RowStatus.Skipped;
+            var reasons = skipped.Select(s => s.Reason);
+            if (leftOut && skipped.Count == 0) reasons = [row.Blocked!.Message];
+            else reasons = reasons.Concat(Refusals.Remarks(row.Mod));
             vm.Update(row, enabled, status, text, tip, conflict,
-                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', skipped.Select(s => s.Reason).Distinct()), ToolHint(row, state, enabled));
+                GroupOf(vm)?.Name ?? string.Empty, NexusInfo.MarkOf(row.Mod, state.Updates.GetValueOrDefault(id)), string.Join('\n', reasons.Distinct()), ToolHint(row, state, enabled));
             vm.CanEdit = canEdit;
             all.Add(vm);
         }
@@ -343,6 +346,14 @@ public sealed partial class MainViewModel
         }
     }
 
+    private readonly Dictionary<Guid, string> _openDocuments = [];
+
+    /// <summary>The panel of the selected mod fills the window, for reading. Ends by itself when that mod is no longer the only one selected.</summary>
+    [ObservableProperty] private bool _isDetailFull;
+
+    [RelayCommand]
+    private void ToggleDetailFull() => IsDetailFull = !IsDetailFull && ShowDetailSingle;
+
     /// <summary>Closes the detail panel.</summary>
     [RelayCommand]
     private void ClearSelection() => Selection.Clear();
@@ -375,7 +386,7 @@ public sealed partial class MainViewModel
         if (rows.Count == 1 && State is { } state)
         {
             var row = rows[0];
-            var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBehindAsync, ChooseConfigAsync);
+            var detail = previous?.ModId == row.Id ? previous : _unsavedNotes.GetValueOrDefault(row.Id) ?? new DetailViewModel(row.Id, SaveNotesAsync, MoveBehindAsync, ChooseConfigAsync, id => _manager.ReadDocumentsAsync(id, CancellationToken.None), _openDocuments, PlaceDllsAsync);
             detail.Update(state, row.Row, row.IsEnabled, row.Status, GroupOf(row)?.Name, HighestPriorityFirst);
             Detail = detail;
         }
@@ -389,6 +400,7 @@ public sealed partial class MainViewModel
         ShowDetailSingle = Detail is not null;
         ShowDetailMulti = rows.Count > 1;
         ShowDetail = ShowDetailSingle || ShowDetailMulti;
+        if (!ShowDetailSingle) IsDetailFull = false;
         if (rows.Count > 1)
         {
             MultiTitle = Trf($"选中了 {Texts.Count(rows.Count)} 个 mod");
@@ -445,6 +457,12 @@ public sealed partial class MainViewModel
 
     /// <param name="call">What to ask the manager for; the default switches exactly the mods that change.</param>
     private Task SetEnabledAsync(IReadOnlyCollection<Guid> ids, bool enabled, Func<IReadOnlyCollection<Guid>, Task>? call = null)
+    {
+        var unsure = !enabled ? [] : ids.Select(id => _rowsById.GetValueOrDefault(id)).OfType<ModRowViewModel>().Where(r => !r.IsEnabled && (r.Row.Mod.NeedsTrust || r.Row.Mod.AsksFirst)).ToList();
+        return unsure.Count == 0 ? SwitchAsync(ids, enabled, call) : AskAndEnableAsync(ids, unsure, call);
+    }
+
+    private Task SwitchAsync(IReadOnlyCollection<Guid> ids, bool enabled, Func<IReadOnlyCollection<Guid>, Task>? call)
     {
         var changing = ids.Where(id => _rowsById.TryGetValue(id, out var row) && row.IsEnabled != enabled).ToList();
         if (changing.Count == 0) return Task.CompletedTask;
@@ -539,13 +557,55 @@ public sealed partial class MainViewModel
         return SetOrderAsync(MovedOnScreen(order => OrderMoves.To(order, SelectedIds(), insertIndex)));
     }
 
+    private async Task ChooseConfigAsync(Guid mod, string choice, IReadOnlyCollection<string> options, Action settled)
+    {
+        // A dll that was not picked on import was not asked about then, see ModSource.Untrusted.
+        var asks = State?.Mods.FirstOrDefault(r => r.Mod.Id == mod)?.Mod is { NeedsTrust: false } now
+            && now.With(new Dictionary<string, IReadOnlySet<string>> { [choice] = options.ToHashSet() }) is { NeedsTrust: true } ? now : null;
+        if (asks is not null)
+        {
+            var picked = string.Join(Tr("、"), asks.Choices.First(c => c.Id == choice).Options.Where(o => !o.Picked && options.Contains(o.Id)).Select(o => $"“{o.Title}”"));
+            bool? trusted = null;
+            await ExclusiveAsync(async () => trusted = await _shell.ConfirmWithOptionAsync(Tr("信任这个来源吗？"),
+                Trf($"“{asks.Name}”的{picked}会把 dll 放在游戏程序旁边，游戏每次启动都会运行里面的代码。你还没有确认过信任它的来源。"), Tr("使用"), destructive: false,
+                Tr("我信任它的来源"), Tr("管理器没有核对过里面的代码。不勾选就保持原来的选择。")));
+            if (trusted != true)
+            {
+                settled();
+                // Back to what is really in use.
+                UpdateSelectionState();
+                if (trusted == false) ResultText = Trf($"没有勾选信任，所以“{asks.Name}”保持原来的选择。");
+                return;
+            }
+        }
+        // Settings of a map project that were not picked before. An answer to another question does not count for them.
+        var before = State?.Mods.FirstOrDefault(r => r.Mod.Id == mod)?.Mod;
+        var brings = before is { IsMapProject: false } && before.With(new Dictionary<string, IReadOnlySet<string>> { [choice] = options.ToHashSet() }).IsMapProject
+            && (!before.IsSettled || before.CanPlaceDlls || Refusals.LeftOut(before.Files) is not null);
+        if (brings)
+        {
+            var agreed = false;
+            await ExclusiveAsync(async () => agreed = await _shell.ConfirmAsync(Tr("启用前先看一下"),
+                Trf($"“{before!.Name}”是做地图用的工程文件，这个选项里的游戏配置文件（ini）装进去可能影响游戏。要用吗？"), Tr("使用"), destructive: true));
+            if (!agreed)
+            {
+                settled();
+                UpdateSelectionState();
+                return;
+            }
+        }
+        await RunLightAsync(async () =>
+        {
+            if (asks is not null) await _manager.TrustAsync([mod]);
+            await _manager.ChooseConfigAsync(mod, choice, options);
+            if (brings) await _manager.SettleAsync([mod], before!.HasPlacedDlls);
+        }, Tr("没有切换成功"), settled);
+    }
+
     /// <summary>
     /// "Make this one win": loads a mod directly after the one that beats it, whichever way round the list is shown.
     /// Allowed while the list is filtered, because the target is named and nothing depends on rows the player cannot see.
     /// </summary>
-    private Task ChooseConfigAsync(Guid mod, string choice, IReadOnlyCollection<string> options, Action settled) =>
-        RunLightAsync(() => _manager.ChooseConfigAsync(mod, choice, options), Tr("没有切换成功"), settled);
-
     private Task MoveBehindAsync(Guid mod, Guid winner) => SetOrderAsync(OrderMoves.Below(CurrentOrder(), mod, winner));
 
     /// <summary>

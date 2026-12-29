@@ -20,7 +20,7 @@ public sealed partial class MainViewModel
     /// </summary>
     private IEnumerable<(string Key, string Text, NoticeAction Action, IReadOnlyList<HelperTool> Downloads)> ToolNotices(ManagerState state)
     {
-        var missing = MissingTools(state).Where(t => !_dismissedNotices.Contains(t.Key)).ToList();
+        var missing = MissingTools(state).Where(t => !IsDismissed(t.Key)).ToList();
         // What keeps whole mods out comes first.
         var first = missing.Any(t => t.Tool == HelperTool.Ue4ss);
         if (first) yield return Shared();
@@ -69,13 +69,13 @@ public sealed partial class MainViewModel
     private static List<ModRow> PlainMods(ManagerState state) => state.Mods.Where(m => m.Enabled && m.Mod.NeedsReShade).ToList();
 
     private NoticeLink DownloadLink(HelperTool tool) =>
-        tool == HelperTool.Ue4ss ? new(Tr("下载 UE4SS"), Tr("从 GitHub 下载官方文件（约 9 MB），核对后存进 mod 库"), DownloadUe4ssCommand)
+        tool == HelperTool.Ue4ss ? new(Tr("下载 UE4SS"), Tr("从 GitHub 下载最新的官方 UE4SS（约 9 MB），核对无误后存进 mod 库"), DownloadUe4ssCommand)
         : tool == HelperTool.Ronbank ? new(Tr("下载 ronbank"), RonbankInfo.DownloadTip, DownloadRonbankCommand)
         : tool == HelperTool.ReShade ? new(Tr("下载 ReShade"), ReShadeInfo.DownloadTip, DownloadReShadeCommand)
         : new(Tr("补齐着色器"), State is { } state ? ReShadeInfo.FetchTip(state.ReShade) : string.Empty, DownloadShadersCommand);
 
     [RelayCommand(CanExecute = nameof(CanImport))]
-    private Task DownloadRonbankAsync() => DownloadToolAsync(HelperTool.Ronbank, _manager.DownloadRonbankAsync);
+    private Task DownloadRonbankAsync() => DownloadLatestAsync(HelperTool.Ronbank, ct => _manager.FindRonbankAsync(ct), _manager.DownloadRonbankAsync);
 
     [RelayCommand(CanExecute = nameof(CanImport))]
     private Task DownloadReShadeAsync() => DownloadToolAsync(HelperTool.ReShade, _manager.DownloadReShadeAsync);
@@ -94,22 +94,36 @@ public sealed partial class MainViewModel
             ResultText = Append(Tr("着色器已经补齐。"), state.Preview.HasChanges ? Tr("点“应用”后，缺的画面效果就会出现。") : string.Empty);
     });
 
-    /// <summary>The player's click is the consent. When it does not work, the page in the browser is offered instead.</summary>
+    /// <summary>The player's click is the consent.</summary>
     private Task DownloadToolAsync(HelperTool tool, Func<IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download) => ExclusiveAsync(async () =>
     {
-        ModPackage? loader = null;
+        if (await FetchToolAsync(tool, Trf($"正在下载 {tool.Name}…"), download) is { } loader) ResultText = DescribeTool(loader);
+    });
+
+    /// <summary>The same for a tool whose newest version comes from GitHub. For one that nobody tried yet the click is not enough.</summary>
+    private Task DownloadLatestAsync(HelperTool tool, Func<CancellationToken, Task<ToolRelease>> find,
+        Func<ToolRelease, IProgress<OperationProgress>?, CancellationToken, Task<ModPackage>> download) => ExclusiveAsync(async () =>
+    {
+        if (await FetchToolAsync(tool, Trf($"正在查 {tool.Name} 的最新版…"), (_, ct) => find(ct)) is not { } release) return;
+        if (!release.IsKnown && !await _shell.ConfirmAsync(Tr("下载还没试过的版本"), release.Question(), Tr("下载"), destructive: true)) return;
+        if (await FetchToolAsync(tool, Trf($"正在下载 {tool.Name}…"), (progress, ct) => download(release, progress, ct)) is { } loader) ResultText = DescribeTool(loader);
+    });
+
+    /// <summary>When it does not work, the page in the browser is offered instead.</summary>
+    /// <returns>Null when it failed or was cancelled; the player knows by then.</returns>
+    private async Task<T?> FetchToolAsync<T>(HelperTool tool, string text, Func<IProgress<OperationProgress>?, CancellationToken, Task<T>> fetch) where T : class
+    {
+        T? result = null;
         string? error = null;
-        var done = await RunBusyAsync(Trf($"正在下载 {tool.Name}…"), Tr("没有下载成功"), cancellable: true, async (progress, ct) =>
+        var done = await RunBusyAsync(text, Tr("没有下载成功"), cancellable: true, async (progress, ct) =>
         {
-            try { loader = await download(progress, ct); }
+            try { result = await fetch(progress, ct); }
             catch (ManagerException ex) { error = ex.Message; }
         });
-        if (error is not null)
-        {
-            if (await _shell.ConfirmAsync(Tr("没有下载成功"), error, Tr("打开下载页"), destructive: false)) await OpenToolPageAsync(tool);
-        }
-        else if (done && loader is not null) ResultText = DescribeTool(loader);
-    });
+        if (error is null) return done ? result : null;
+        if (await _shell.ConfirmAsync(Tr("没有下载成功"), error, Tr("打开下载页"), destructive: false)) await OpenToolPageAsync(tool);
+        return null;
+    }
 
     private async Task OpenToolPageAsync(HelperTool tool)
     {

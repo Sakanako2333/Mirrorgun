@@ -18,6 +18,12 @@ internal sealed class ForeignFiles
          "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll"];
     private static readonly string[] ReShadeParts = [ReShadePaths.SettingsName, "ReShade.log", "reshade-shaders", ReShadePaths.PresetsName];
     private const long MaxProxySize = 64 << 20;
+    /// <summary>A part of Windows. Beside a game's exe it is always a tool that wants to be loaded, never the game's own.</summary>
+    private const string HidDll = "hid.dll";
+    /// <summary>How players switch a pak off by hand.</summary>
+    private const string Disabled = ".disabled";
+
+    private const int MaxDepth = 16;
 
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
 
@@ -49,8 +55,15 @@ internal sealed class ForeignFiles
             if (Relative(path) is { Length: > 0 } folder) _modIoFolders.Add(folder + "/");
 
         AddPaks(environment.ForeignPaks);
-        AddVoice(returning);
+        AddDisabledPaks(GameFolders.Paks, 0);
+        // The game has neither of these folders by itself.
+        AddModFolder(GameFolders.VoiceMod, returning);
+        AddModFolder(RonbankPaths.ModBanks, returning);
         AddLoaders(environment.Ue4ss.Problem == Ue4ssProblem.ProxyOfOtherTool, environment.Ronbank == RonbankFound.ByHand);
+        AddAsi(GameFolders.Binaries, 0);
+        // Scripts and dlls put in by hand that a mod of ours has taken the place of. The game brings nothing that we replace there.
+        AddReturning(GameFolders.Binaries, returning);
+        TellWhatStays();
 
         if (environment.Findings.Any(f => f.Kind == EnvironmentFindingKind.ModIoFolder))
             LeftAlone.Add(Tr("游戏内置的 mod 功能（mod.io）下载的 mod 不会移动。请在游戏的 mod 菜单里取消订阅，否则它们会继续生效。"));
@@ -59,7 +72,7 @@ internal sealed class ForeignFiles
         else if (environment.Findings.Any(f => f.Kind == EnvironmentFindingKind.VortexManaged))
             LeftAlone.Add(Trf($"由 Vortex 安装的文件{(_vortexSkipped > 0 ? Trf($"（{_vortexSkipped} 个）") : string.Empty)}不会移动。请在 Vortex 里把已部署的 mod 清除（Purge），否则它们会继续生效。"));
         if (_unreadable.Count > 0)
-            LeftAlone.Add(Trf($"这些文件夹打不开，里面的内容没有检查到：{string.Join(Tr("、"), _unreadable)}。"));
+            LeftAlone.Add(Trf($"这些文件夹打不开，里面的内容没有检查到：{string.Join(Tr("、"), _unreadable.Distinct())}。"));
     }
 
     // ---- what other managers own ----
@@ -141,8 +154,7 @@ internal sealed class ForeignFiles
         foreach (var raw in foreign)
         {
             if (!SafePath.TryNormalize(raw, out var pak, out _) || !pak.StartsWith(Paks, StringComparison.OrdinalIgnoreCase)) continue;
-            var top = pak[Paks.Length..].Split('/')[0];
-            if (top.Equals("mod.io", StringComparison.OrdinalIgnoreCase) || top.Equals("modio", StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsModIo(pak[Paks.Length..].Split('/')[0])) continue;
             AddFile(pak);
             var stem = pak[..^Path.GetExtension(pak).Length];
             foreach (var extension in PakCompanions)
@@ -150,25 +162,81 @@ internal sealed class ForeignFiles
         }
     }
 
-    private void AddVoice(IEnumerable<InstallTarget> returning)
+    private void AddModFolder(string root, IEnumerable<InstallTarget> returning)
     {
-        var (folders, files) = List(GameFolders.VoiceMod);
+        var (folders, files) = List(root);
         foreach (var folder in folders) AddFolder(folder);
         foreach (var file in files) AddFile(file);
-        // Covered by one of our files now, so it is ours in the list above, but back in place after the mods are out.
+        AddReturning(root, returning);
+    }
+
+    /// <summary>Covered by one of our files now, so it is ours in the other lists, but back in place after the mods are out.</summary>
+    private void AddReturning(string root, IEnumerable<InstallTarget> returning)
+    {
         foreach (var target in returning)
-            if (target.Root == TargetRoot.Game && target.RelativePath.StartsWith(GameFolders.VoiceMod + "/", StringComparison.OrdinalIgnoreCase)
+            if (target.Root == TargetRoot.Game && target.RelativePath.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase)
+                && !Files.Exists(f => f.EndsWith('/') && target.RelativePath.StartsWith(f, StringComparison.OrdinalIgnoreCase))
                 && !IsVortex(target.RelativePath) && _seen.Add(target.RelativePath)) Files.Add(target.RelativePath);
     }
+
+    private static bool IsModIo(string folder) => folder.Equals("mod.io", StringComparison.OrdinalIgnoreCase) || folder.Equals("modio", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>One of the game's own paks that somebody renamed is only named: it is still the game's.</summary>
+    private void AddDisabledPaks(string folder, int depth)
+    {
+        var (folders, files) = List(folder);
+        foreach (var file in files.Where(f => f.EndsWith(".pak" + Disabled, StringComparison.OrdinalIgnoreCase)))
+        {
+            var name = NameOf(file);
+            if (depth == 0 && StockNames.IsStockPak(name[..^Disabled.Length]))
+                LeftAlone.Add(Trf($"{name} 是游戏自带的文件，被改了名字，所以没有列出来。Steam 验证时会重新下载原来的那份，之后可以自己删掉它。"));
+            else AddFile(file);
+        }
+        foreach (var sub in folders.Where(f => depth < MaxDepth && !(depth == 0 && IsModIo(NameOf(f))) && !IsLink(f))) AddDisabledPaks(sub, depth + 1);
+    }
+
+    /// <summary>Plugins for loaders like the one that is often called version.dll or winmm.dll. The game has no use for them, wherever they lie.</summary>
+    private void AddAsi(string folder, int depth)
+    {
+        if (_seen.Contains(folder + "/")) return;
+        var (folders, files) = List(folder);
+        foreach (var file in files.Where(f => f.EndsWith(".asi", StringComparison.OrdinalIgnoreCase))) AddFile(file);
+        foreach (var sub in folders.Where(f => depth < MaxDepth && !IsLink(f))) AddAsi(sub, depth + 1);
+    }
+
+    /// <summary>What a mod may have changed or added without anybody being able to tell it from the game's own files.</summary>
+    private void TellWhatStays()
+    {
+        // The list of banks grows with the game, so a name that is not known says nothing.
+        if (HasOthers(GameFolders.Fmod, ".bank") || HasOthers(GameFolders.Movies, ".mp4"))
+            LeftAlone.Add(Tr("声音文件夹 FMOD\\Desktop 和视频文件夹 Movies 里的文件，分不清哪些是游戏自带的，所以没有列出来。被改过的原文件 Steam 会换回来；你自己多放进去的，请自己删掉。"));
+        if (HasOthers(GameConfigPaths.Root, GameConfigPaths.Extension) || List(GameConfigPaths.Root).Folders.Any(f => HasOthers(f, GameConfigPaths.Extension)))
+            LeftAlone.Add(Tr("游戏配置文件夹 ReadyOrNot\\Config 里的 ini，分不清哪些是游戏自带的，所以没有列出来。被改过的原文件 Steam 会换回来；你自己多放进去的，请自己删掉。"));
+        if (HasAny(_game.LocalAppDataPath, GameFolders.Config, ".ini") || HasAny(_game.LocalAppDataPath, GameFolders.SaveGames, ".sav"))
+            LeftAlone.Add(Tr("存档和设置文件（ini）不会动。你或者 mod 改过的 ini 会保持现在的样子。"));
+    }
+
+    private bool HasOthers(string folder, string extension) =>
+        List(folder).Files.Any(f => f.EndsWith(extension, StringComparison.OrdinalIgnoreCase) && !IsOurs(f) && !IsVortex(f));
+
+    private static bool HasAny(string root, string folder, string extension)
+    {
+        try { return new DirectoryInfo(Path.Combine(root, folder.Replace('/', Path.DirectorySeparatorChar))) is { Exists: true } there && there.EnumerateFiles("*" + extension).Any(); }
+        // Not looked at for its own sake: without the note nothing is moved either.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    private bool IsLink(string folder) => (new DirectoryInfo(Full(folder)).Attributes & FileAttributes.ReparsePoint) != 0;
 
     /// <param name="otherProxy">The dwmapi.dll is not that of UE4SS.</param>
     /// <param name="ronbankByHand">The dsound.dll is ronbank and not ours.</param>
     private void AddLoaders(bool otherProxy, bool ronbankByHand)
     {
         var (folders, files) = List(GameFolders.Binaries);
-        static string Name(string path) => path[(path.LastIndexOf('/') + 1)..];
-        static bool Is(string path, params string[] names) => names.Contains(Name(path), StringComparer.OrdinalIgnoreCase);
-        static bool IsUe4ss(string path) => Name(path).StartsWith("UE4SS", StringComparison.OrdinalIgnoreCase);
+        static bool Is(string path, params string[] names) => names.Contains(NameOf(path), StringComparer.OrdinalIgnoreCase);
+        static bool IsUe4ss(string path) => NameOf(path).StartsWith("UE4SS", StringComparison.OrdinalIgnoreCase);
         static bool IsAt(string path, string place) => path.Equals(place, StringComparison.OrdinalIgnoreCase);
         bool IsProxyOfUe4ss(string path) => Is(path, "dwmapi.dll") && !otherProxy;
 
@@ -179,9 +247,21 @@ internal sealed class ForeignFiles
             // Files of ours or of Vortex are sorted out by AddFile.
             var owner = IsOurs(file) || IsVortex(file) || (ronbankByHand && IsAt(file, RonbankPaths.Dll)) ? ProxyOwner.Known : OwnerOf(Full(file));
             reShadeFound |= owner == ProxyOwner.ReShade;
-            if (owner == ProxyOwner.Unknown) unsure.Add(Name(file));
+            if (owner == ProxyOwner.Unknown) unsure.Add(NameOf(file));
             else AddFile(file);
         }
+        // Under any other name a dll may be the game's own, unless it says itself what it is.
+        var unknown = new List<string>();
+        foreach (var file in files.Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !Is(f, [.. ProxyNames, "dwmapi.dll"]) && !IsUe4ss(f)
+            && !GameDllPaths.IsOfTheGame(NameOf(f)) && !IsOurs(f) && !IsVortex(f)))
+        {
+            var product = Is(file, HidDll) ? null : ProductOf(Full(file));
+            reShadeFound |= product == ReShadeProduct;
+            if (Is(file, HidDll) || product == ReShadeProduct || Ue4ssProducts.Contains(product)) AddFile(file);
+            else unknown.Add(NameOf(file));
+        }
+        if (unknown.Count > 0)
+            LeftAlone.Add(Trf($"Win64 文件夹里的 {string.Join(Tr("、"), unknown)} 可能是游戏自带的，也可能是 mod 放的，分不清，所以没有列出来。如果知道是自己放的，请自己删掉；误删了游戏的文件，可以在 Steam 里验证找回来。"));
 
         // Settings that were there before ours stay when our ronbank leaves, so they are listed as well.
         var ronbankMoves = ronbankByHand && !IsVortex(RonbankPaths.Dll);
@@ -196,7 +276,7 @@ internal sealed class ForeignFiles
         foreach (var folder in folders)
             if (IsUe4ss(folder) || MovesReShade(folder) || (loader && Is(folder, "Mods"))) AddFolder(folder);
         if (unsure.Count > 0)
-            LeftAlone.Add(Trf($"Win64 文件夹里的 {string.Join(Tr("、"), unsure)} 不确定是什么程序放的，没有动，和它们配套的文件也留在原处。如果是你装过的工具，请按那个工具的说明卸载。"));
+            LeftAlone.Add(Trf($"Win64 文件夹里的 {string.Join(Tr("、"), unsure)} 不确定是什么程序放的，没有动，和它们配套的、没有列出来的文件也留在原处。如果是你装过的工具，请按那个工具的说明卸载。"));
     }
 
     private enum ProxyOwner { Unknown, Known, ReShade }
@@ -211,16 +291,29 @@ internal sealed class ForeignFiles
             if (Ue4ssPaths.KnownReleases.Any(r => r.ProxySize == file.Length)) return ProxyOwner.Known;
             var content = File.ReadAllBytes(file.FullName);
             if (content.AsSpan().IndexOf(Encoding.ASCII.GetBytes(ReShadePaths.ContentMark)) >= 0) return ProxyOwner.ReShade;
-            return ProductName(content) switch
-            {
-                "ReShade" => ProxyOwner.ReShade,
-                "UE4SS" or "RE-UE4SS" => ProxyOwner.Known,
-                _ => ProxyOwner.Unknown,
-            };
+            var product = ProductName(content);
+            return product == ReShadeProduct ? ProxyOwner.ReShade : Ue4ssProducts.Contains(product) ? ProxyOwner.Known : ProxyOwner.Unknown;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return ProxyOwner.Unknown;
+        }
+    }
+
+    private const string ReShadeProduct = "ReShade";
+    private static readonly string?[] Ue4ssProducts = ["UE4SS", "RE-UE4SS"];
+
+    /// <summary>Only the name the file gives itself: a size or a text inside it is not enough to call a dll with an unknown name a mod.</summary>
+    private static string? ProductOf(string fullPath)
+    {
+        try
+        {
+            var file = new FileInfo(fullPath);
+            return (file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Length > MaxProxySize ? null : ProductName(File.ReadAllBytes(fullPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -279,7 +372,7 @@ internal sealed class ForeignFiles
     private bool Collect(string folder, List<string> into, int depth)
     {
         // A link leads out of the game folder; what is behind it is not ours to move.
-        if (depth > 16 || (new DirectoryInfo(Full(folder)).Attributes & FileAttributes.ReparsePoint) != 0)
+        if (depth > MaxDepth || IsLink(folder))
         {
             _unreadable.Add(folder);
             return false;

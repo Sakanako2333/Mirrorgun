@@ -59,7 +59,7 @@ public sealed class DemoDialogs : IDialogs
         };
     }
 
-    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null) =>
+    public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
         AskAsync(owner, Tr("设置"), Trf($"游戏目录：{manager.State?.Game?.RootPath ?? Tr("没有找到")}\nmod 库：{manager.State?.LibraryRoot}\n演示模式里不能修改设置。"), Tr("关闭"), false, cancel: false);
 
     public async Task ShowFullResetAsync(Window owner, IModManager manager)
@@ -77,8 +77,18 @@ public sealed class DemoDialogs : IDialogs
     public Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive) =>
         AskAsync(owner, title, message, confirmText, destructive);
 
-    public async Task<bool?> ChooseAsync(Window owner, string title, string message, string first, string second) =>
-        await AskAsync(owner, title, message, first, false) ? true : null;
+    public async Task<bool?> ConfirmWithOptionAsync(Window owner, string title, string message, string confirmText, bool destructive, string option, string note)
+    {
+        var box = new CheckBox { Content = option };
+        var body = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, box, new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap } } };
+        return await ShowAsync(owner, title, body, confirmText, destructive, true) ? box.IsChecked == true : null;
+    }
+
+    public Task<Answer?> AskAsync(Window owner, Question question) => new RonMods.Dialogs.Dialogs().AskAsync(owner, question);
+
+    /// <summary>The real window: the plain one has no second button, and the demo could not be closed without applying.</summary>
+    public Task<bool?> ChooseAsync(Window owner, string title, string message, string first, string second) =>
+        new RonMods.Dialogs.Dialogs().ChooseAsync(owner, title, message, first, second);
 
     public Task ShowErrorAsync(Window owner, string title, string message) => AskAsync(owner, title, message, Tr("关闭"), false, cancel: false);
 

@@ -22,13 +22,29 @@
           <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
         </Grid>
         <TextBlock Classes="caption" Text="{Binding Note}" TextWrapping="Wrap" />
-        <StackPanel Orientation="Horizontal" Spacing="8">
+        <WrapPanel ItemSpacing="8" LineSpacing="8">
           <Button Content="{Binding DownloadText}" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" />
+          <Button Content="{l:Tr '检查最新版'}" Command="{Binding CheckCommand}" IsVisible="{Binding CanCheck}" AutomationProperties.Name="{Binding CheckLabel}" />
           <Button Content="{Binding PageText}" Command="{Binding OpenPageCommand}" IsVisible="{Binding ShowPage}" AutomationProperties.Name="{Binding PageLabel}" />
           <Button Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveCommand}" IsVisible="{Binding HasOwn}" AutomationProperties.Name="{Binding RemoveLabel}" />
-        </StackPanel>
+        </WrapPanel>
         <ContentControl Content="{Binding Message}" IsVisible="{Binding Message.HasText}" />
       </StackPanel>
+    </DataTemplate>
+    <!-- Files set aside and files superseded -->
+    <DataTemplate DataType="vm:SetAsideRow">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,3" Background="Transparent" ToolTip.Tip="{Binding FilesTip}">
+        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+          <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="caption" Text="{Binding Detail}" />
+        </StackPanel>
+        <Button Grid.Column="1" Content="{l:Tr '放回游戏'}" CommandParameter="{Binding}"
+                Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).PutBackCommand}" />
+        <Button Grid.Column="2" Content="{l:Tr '打开文件夹'}" Margin="8,0,0,0" CommandParameter="{Binding}"
+                Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).OpenSetAsideCommand}" />
+        <Button Grid.Column="3" Classes="danger" Content="{l:Tr '删除…'}" Margin="8,0,0,0" CommandParameter="{Binding}"
+                Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).DeleteSetAsideCommand}" />
+      </Grid>
     </DataTemplate>
   </Window.DataTemplates>
   <Grid RowDefinitions="*,Auto">
@@ -56,15 +72,6 @@
             <Button Name="OpenLibraryButton" Content="{l:Tr '打开文件夹'}" Command="{Binding OpenLibraryCommand}" AutomationProperties.Name="{l:Tr '打开 mod 库文件夹'}" />
           </StackPanel>
           <ContentControl Content="{Binding LibraryMessage}" IsVisible="{Binding LibraryMessage.HasText}" />
-          <StackPanel Spacing="4" Margin="0,8,0,0" IsEnabled="{Binding IsIdle}">
-            <TextBlock Classes="label" Text="{l:Tr '装进游戏的 mod 文件怎么放'}" />
-            <RadioButton Name="SeparateRadio" GroupName="copies" IsChecked="{Binding KeepSeparateCopies}" Content="{l:Tr '单独保留一份（推荐）'}" />
-            <TextBlock Classes="caption" Margin="28,-4,0,4" TextWrapping="Wrap" Text="{l:Tr '游戏里的文件被覆盖或弄坏时，可以从 mod 库换回来。要占双份空间。'}" />
-            <RadioButton Name="ShareRadio" GroupName="copies" IsChecked="{Binding ShareFiles}" Content="{l:Tr '省空间'}" />
-            <TextBlock Classes="caption" Margin="28,-4,0,0" TextWrapping="Wrap" Text="{l:Tr 'pak 和游戏共用同一份文件。直接改了游戏里的，mod 库里的也会跟着变，换不回来。'}" />
-            <TextBlock Classes="caption" Margin="0,4,0,0" TextWrapping="Wrap" Text="{l:Tr '改了以后，下次点“应用”才生效。'}" />
-          </StackPanel>
-          <ContentControl Content="{Binding CopiesMessage}" IsVisible="{Binding CopiesMessage.HasText}" />
         </StackPanel>
 
         <StackPanel Spacing="4">
@@ -79,9 +86,11 @@
         </StackPanel>
 
         <StackPanel Name="UpdateSection" Spacing="4">
-          <TextBlock Classes="section" Text="{l:Tr '程序更新'}" />
-          <CheckBox Name="AutoUpdateBox" Content="{l:Tr '有新版时提醒我'}" IsChecked="{Binding AutoUpdate}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
+          <TextBlock Classes="section" Text="{l:Tr '程序和 mod 的更新'}" />
+          <CheckBox Name="AutoUpdateBox" Content="{l:Tr 'Mirrorgun 有新版时提醒我'}" IsChecked="{Binding AutoUpdate}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" />
           <TextBlock Classes="caption" Text="{l:Tr '每天从 GitHub 检查一次，有新版时主窗口上方会出现更新按钮，点了才会下载和安装。只换程序，不动 mod 和设置。'}" TextWrapping="Wrap" />
+          <CheckBox Name="AutoCheckModsBox" Content="{l:Tr '打开程序时自动查 mod 有没有新版'}" IsChecked="{Binding AutoCheckMods}" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+          <TextBlock Classes="caption" Text="{l:Tr '去 Nexus 查关联了页面的 mod，每天最多一次，只查不下载。关掉后，只在你点“更多 → 检查 mod 更新”时才查。'}" TextWrapping="Wrap" />
           <ContentControl Content="{Binding UpdateMessage}" IsVisible="{Binding UpdateMessage.HasText}" />
         </StackPanel>
 
@@ -113,11 +122,12 @@
             <TextBlock Name="Ue4ssLine" Grid.Column="1" Text="{Binding Ue4ssText}" TextWrapping="Wrap" />
           </Grid>
           <TextBlock Classes="caption" Text="{Binding Ue4ssNote}" TextWrapping="Wrap" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
+          <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button Name="DownloadUe4ssButton" Content="{Binding DownloadUe4ssText}" Command="{Binding DownloadUe4ssCommand}" IsVisible="{Binding CanDownloadUe4ss}" />
+            <Button Name="CheckUe4ssButton" Content="{l:Tr '检查最新版'}" Command="{Binding CheckUe4ssCommand}" IsVisible="{Binding CanCheckUe4ss}" AutomationProperties.Name="{l:Tr '检查 UE4SS 最新版'}" />
             <Button Name="Ue4ssPageButton" Content="{l:Tr '打开下载页'}" Command="{Binding OpenUe4ssPageCommand}" IsVisible="{Binding ShowUe4ssPage}" AutomationProperties.Name="{l:Tr '打开 UE4SS 下载页'}" />
             <Button Name="RemoveUe4ssButton" Classes="danger" Content="{l:Tr '移除…'}" Command="{Binding RemoveUe4ssCommand}" IsVisible="{Binding HasOwnUe4ss}" AutomationProperties.Name="{l:Tr '移除 UE4SS'}" />
-          </StackPanel>
+          </WrapPanel>
           <ContentControl Content="{Binding Ue4ssMessage}" IsVisible="{Binding Ue4ssMessage.HasText}" />
         </StackPanel>
 
@@ -173,24 +183,24 @@
         <StackPanel Name="SetAsideSection" Spacing="8" IsVisible="{Binding HasSetAside}">
           <TextBlock Classes="section" Text="{l:Tr '从游戏里移出来的文件'}" />
           <TextBlock Classes="caption" Text="{l:Tr '还原成原版、接管 UE4SS，或把同名脚本移到一边时移出来的，不是本工具放进去的文件。没有删除，也不会再影响游戏。'}" TextWrapping="Wrap" />
-          <ItemsControl ItemsSource="{Binding SetAside}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:SetAsideRow">
-                <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3" Background="Transparent" ToolTip.Tip="{Binding FilesTip}">
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Date}" />
-                    <TextBlock Classes="caption" Text="{Binding Detail}" />
-                  </StackPanel>
-                  <Button Grid.Column="1" Content="{l:Tr '放回游戏'}" CommandParameter="{Binding}"
-                          Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).PutBackCommand}" />
-                  <Button Grid.Column="2" Content="{l:Tr '打开文件夹'}" Margin="8,0,0,0" CommandParameter="{Binding}"
-                          Command="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).OpenSetAsideCommand}" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ItemsControl ItemsSource="{Binding SetAside}" />
         </StackPanel>
         <ContentControl Name="SetAsideResult" Content="{Binding SetAsideMessage}" IsVisible="{Binding SetAsideMessage.HasText}" Margin="0,-12,0,0" />
+
+        <StackPanel Name="SupersededSection" Spacing="8" IsVisible="{Binding HasSuperseded}">
+          <TextBlock Classes="section" Text="{l:Tr '被换下来的旧文件'}" />
+          <TextBlock Classes="caption" Text="{l:Tr '别的文件覆盖过 mod 的文件，或者游戏更新换掉了原文件时，换下来的那一份。没有删除，也不会再影响游戏。'}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Superseded}" />
+        </StackPanel>
+        <ContentControl Name="SupersededResult" Content="{Binding SupersededMessage}" IsVisible="{Binding SupersededMessage.HasText}" Margin="0,-12,0,0" />
+
+        <StackPanel Name="LogsSection" Spacing="8" IsVisible="{Binding HasLogs}">
+          <TextBlock Classes="section" Text="{l:Tr '管理器日志'}" />
+          <TextBlock Classes="caption" Text="{l:Tr '记着这个程序做过什么，出问题时用来查原因。最近一次意外错误的记录（crash.txt）也算在内。正在用的那一份会留下；游戏自己的日志不在这里，不会清除。'}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding LogsText}" TextWrapping="Wrap" />
+          <Button Name="ClearLogsButton" Content="{l:Tr '清除管理器日志'}" Command="{Binding ClearLogsCommand}" />
+          <ContentControl Content="{Binding LogsMessage}" IsVisible="{Binding LogsMessage.HasText}" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
 

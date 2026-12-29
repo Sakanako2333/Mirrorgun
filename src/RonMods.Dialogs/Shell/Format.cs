@@ -6,7 +6,7 @@ namespace RonMods.Dialogs.Shell;
 /// <summary>Wording shared by all dialogs, so that the same thing is always called the same.</summary>
 internal static class Format
 {
-    private static readonly string[] NounOrder = ["pak", "LogicMods pak", Tr("脚本文件"), Tr("音频文件"), Tr("语音文件"), Tr("字幕"), Tr("视频"), Tr("地图缓存"), Tr("画面预设"), Tr("着色器文件")];
+    private static readonly string[] NounOrder = ["pak", "LogicMods pak", Tr("脚本文件"), Tr("音频文件"), Tr("语音文件"), Tr("字幕"), Tr("视频"), Tr("地图缓存"), Tr("画面预设"), Tr("着色器文件"), Tr("dll 和配套文件"), Tr("游戏配置文件")];
 
     public static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
@@ -40,6 +40,8 @@ internal static class Format
         FileKind.WorldGenSave => Tr("地图缓存"),
         FileKind.ReShadePreset => Tr("画面预设"),
         FileKind.ReShadeShader => Tr("着色器文件"),
+        FileKind.GameDll => Tr("dll 和配套文件"),
+        FileKind.GameConfig => Tr("游戏配置文件"),
         _ => Tr("文件"),
     };
 

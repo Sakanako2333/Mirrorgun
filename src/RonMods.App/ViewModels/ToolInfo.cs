@@ -3,12 +3,12 @@ using RonMods.Contracts;
 namespace RonMods.App.ViewModels;
 
 /// <summary>A tool that some mods need and that the player can get with one click.</summary>
-/// <param name="FileName">The file to download; players look for exactly this name.</param>
+/// <param name="FileName">The file to download by hand, as it is called in messages.</param>
 internal sealed record HelperTool(string Name, string FileName, string Page)
 {
-    public static readonly HelperTool Ue4ss = new("UE4SS", Ue4ssPaths.DownloadName, Ue4ssPaths.DownloadPage);
-    public static readonly HelperTool Ronbank = new("ronbank", RonbankPaths.DownloadName, RonbankPaths.DownloadPage);
-    public static readonly HelperTool ReShade = new("ReShade", ReShadePaths.DownloadName, ReShadePaths.DownloadPage);
+    public static HelperTool Ue4ss => new("UE4SS", Ue4ssPaths.DownloadName, Ue4ssPaths.DownloadPage);
+    public static HelperTool Ronbank => new("ronbank", RonbankPaths.DownloadName, RonbankPaths.DownloadPage);
+    public static HelperTool ReShade => new("ReShade", ReShadePaths.DownloadName, ReShadePaths.DownloadPage);
     /// <summary>What presets need besides ReShade. No single file to get by hand.</summary>
     public static HelperTool Shaders => new(Tr("着色器"), string.Empty, string.Empty);
 }
@@ -21,7 +21,7 @@ public sealed record ToolInfo(string Message, bool Silent, string Hint, bool Can
 /// <summary>Sounds that need ronbank.</summary>
 public static class RonbankInfo
 {
-    public static string DownloadTip => Trf($"从 GitHub 下载 {RonbankPaths.DownloadName}（约 150 KB），核对无误后存进 mod 库");
+    public static string DownloadTip => Tr("从 GitHub 下载最新的 ronbank（约 150 KB），核对无误后存进 mod 库");
 
     /// <summary>Null when the mod does not need it, or when the game folder cannot be looked at.</summary>
     public static ToolInfo? Of(ModPackage mod, ManagerState state, bool enabled)

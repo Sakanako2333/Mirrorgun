@@ -68,6 +68,8 @@ public sealed partial class ModManager
             var members = new List<ModPackage>();
             var reused = new HashSet<Guid>();
             var reusedCount = 0;
+            // By place in the pack: what each of its mods is here, new or not.
+            var here = new List<Guid>();
             ModGroup? created = null;
             try
             {
@@ -86,16 +88,21 @@ public sealed partial class ModManager
                         {
                             reusedCount++;
                             if (reused.Add(same.Id)) members.Add(same);
+                            here.Add(same.Id);
                         }
                         else
                         {
                             CheckExtracted(staging, mod.Files);
                             ct.ThrowIfCancellationRequested();
                             op.Mutated = true;
-                            var package = store.AddMod(staging, mod.Name, mod.Version, mod.Source, mod.Files, enable: false);
+                            ModFile[] all = [.. mod.Files.Any(f => f.AskedPlace is not null) ? new ModPackage(Guid.Empty, mod.Name, string.Empty, null, mod.Source, default, mod.Files, null).WithDlls(false).Files : mod.Files, .. mod.Refused, .. mod.Settings.Select(s => Ue4ssSettings.AsModFile(s.Path, s.Content.Length, s.Layout))];
+                            // The character comes with the pack; here it can be another one all the same.
+                            var voices = FindVoices(new ModPackage(Guid.Empty, mod.Name, string.Empty, mod.Version, mod.Source, default, all, null), f => f.InLibrary);
+                            var package = store.AddMod(staging, mod.Name, mod.Version, mod.Source with { Untrusted = !trustCode && mod.Files.Any(f => f.Kind == FileKind.GameDll) }, all, enable: false, voices: voices);
                             handedOver = true;
                             added.Add(package);
                             members.Add(package);
+                            here.Add(package.Id);
                             if (!string.IsNullOrWhiteSpace(mod.Notes))
                             {
                                 store.UpdateMod(package with { Notes = mod.Notes });
@@ -111,6 +118,14 @@ public sealed partial class ModManager
                     done += mod.Files.Sum(f => f.Size);
                 }
                 ct.ThrowIfCancellationRequested();
+                // Only now, because the mod can come after its patch. What was here before keeps what it was.
+                for (var i = 0; i < here.Count; i++)
+                    if (contents.Mods[i].PatchOf is { } original && here[original] != here[i] && added.FindIndex(m => m.Id == here[i]) is >= 0 and var at)
+                    {
+                        var now = store.Mods.First(m => m.Id == here[i]);
+                        store.UpdateMod(now with { Source = now.Source with { PatchOf = here[original] } });
+                        added[at] = store.Mods.First(m => m.Id == here[i]);
+                    }
 
                 var warnings = new List<string>();
                 var taken = groups.Groups.SelectMany(g => g.ModIds.Select(id => (id, Group: g))).ToDictionary(x => x.id, x => x.Group);
@@ -130,6 +145,9 @@ public sealed partial class ModManager
                     if (result.Name != wanted) warnings.Add(Trf($"已经有一个叫“{wanted}”的分组，新的分组命名为“{result.Name}”。"));
                 }
 
+                if (members.Where(m => m.AsksFirst).Select(m => $"“{m.Name}”").ToArray() is { Length: > 0 } asking)
+                    warnings.Add(Trf($"{string.Join(Tr("、"), asking)}还没有启用：里面有要先问你的文件，启用时会问。"));
+
                 var profile = Normalize(store.ActiveProfile, store.Mods);
                 var ids = members.Select(m => m.Id).ToArray();
                 if (!profile.Order.Where(ids.Contains).SequenceEqual(ids))
@@ -137,10 +155,11 @@ public sealed partial class ModManager
                 // The last write, so that a failure never leaves mods switched on that were off before.
                 // Code from somebody else runs only when the user said so. Being in the library does not say so: it may be
                 // there from an import without trust. What is on already stays on.
-                var on = members.Where(m => trustCode || !m.HasCode).Select(m => m.Id).ToArray();
+                var on = members.Where(m => (trustCode || !m.HasCode) && !m.AsksFirst).Select(m => m.Id).ToArray();
                 if (enable && !profile.Enabled.IsSupersetOf(on))
                 {
                     op.Mutated = true;
+                    if (trustCode) Trust(reused);
                     store.SaveProfile(profile with { Enabled = profile.Enabled.Union(on).ToHashSet() });
                 }
                 return new PackImportResult(result, added.Count, reusedCount, warnings);
@@ -213,11 +232,14 @@ public sealed partial class ModManager
         return map.Count == 0 ? null : map;
     }
 
+    /// <summary>A pack has a dll without a place at the place the player will be asked about.</summary>
+    private static IReadOnlyList<ModFile> AsInPack(ModPackage mod) => mod.WaitsForPlace ? mod.WithDlls(true).Files : mod.Files;
+
     private static List<ModPackage> SameSizes(PackMod mod, IReadOnlyList<ModPackage> library)
     {
         if (ByTarget(mod.Files) is not { } wanted) return [];
         // Without its scripts it only looks like a pack mod that never had any.
-        return library.Where(m => m.Ue4ss is not { NeedsReimport: true } && ByTarget(m.Files) is { } have && have.Count == wanted.Count
+        return library.Where(m => m.Ue4ss is not { NeedsReimport: true } && ByTarget(AsInPack(m)) is { } have && have.Count == wanted.Count
             && wanted.All(w => have.TryGetValue(w.Key, out var file) && file.Size == w.Value.Size)).ToList();
     }
 
@@ -228,7 +250,7 @@ public sealed partial class ModManager
         var hashes = new Dictionary<InstallTarget, string?>();
         foreach (var candidate in candidates)
         {
-            var have = ByTarget(candidate.Files)!;
+            var have = ByTarget(AsInPack(candidate))!;
             var same = true;
             foreach (var (target, file) in wanted)
             {
@@ -237,10 +259,14 @@ public sealed partial class ModManager
                 same = hash is not null && hash == await HashFile(store.GetSourcePath(candidate, have[target]), ct).ConfigureAwait(false);
                 if (!same) break;
             }
-            if (same) return candidate;
+            if (same && HasSettings(candidate, mod.Settings)) return candidate;
         }
         return null;
     }
+
+    /// <summary>A copy without the settings would run in another way than the friend's. A pack that says nothing about settings may be from an older program.</summary>
+    private bool HasSettings(ModPackage mod, IReadOnlyList<PackSettings> wanted) => wanted.All(s => mod.Files.Any(f =>
+        f.SettingsFor == s.Layout && f.Size == s.Content.Length && store.GetSourcePath(mod, f) is var path && File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(s.Content)));
 
     private static ModPackage? OtherVersion(PackMod mod, IReadOnlyList<ModPackage> library)
     {
@@ -250,7 +276,7 @@ public sealed partial class ModManager
     }
 
     private static bool SameList(PackContents a, PackContents b) =>
-        a.Mods.Count == b.Mods.Count && a.Mods.Zip(b.Mods).All(p => p.First.Name == p.Second.Name && p.First.Files.SequenceEqual(p.Second.Files));
+        a.Mods.Count == b.Mods.Count && a.Mods.Zip(b.Mods).All(p => p.First.Name == p.Second.Name && p.First.Files.SequenceEqual(p.Second.Files) && p.First.Hashes.SequenceEqual(p.Second.Hashes, StringComparer.OrdinalIgnoreCase) && p.First.Refused.SequenceEqual(p.Second.Refused) && p.First.Settings.SequenceEqual(p.Second.Settings));
 
     /// <summary>Each mod is unpacked with its own counter; the user sees one for the whole pack.</summary>
     private sealed class Shifted(IProgress<OperationProgress> inner, long before, long total) : IProgress<OperationProgress>

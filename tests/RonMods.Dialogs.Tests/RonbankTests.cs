@@ -56,9 +56,9 @@ public class RonbankTests
     public void Nobody_is_told_to_install_the_converter_by_hand()
     {
         var model = new ImportViewModel(SamplesRonbank.Converter());
-        Assert.True(model.IsNothingInstallable);
-        Assert.Contains("转换工具", model.NothingInstallableText);
-        Assert.DoesNotContain("手动安装", model.NothingInstallableAdvice);
+        // Kept like every other archive, and what it is stands beside it.
+        Assert.True(model.CanImport);
+        Assert.Contains("转换工具", Assert.Single(model.Issues).Message);
     }
 
     // ---- apply preview ----

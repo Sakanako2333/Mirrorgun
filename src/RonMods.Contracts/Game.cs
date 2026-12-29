@@ -41,7 +41,6 @@ public enum EnvironmentFindingKind
     IoStoreGame,
     LooseVoiceFolder,
     MissingFolder,
-    LibraryOnOtherDrive,
     GameUpdated,
     /// <summary>Files that ship with the game changed although the game version did not.</summary>
     GameFilesModified,
@@ -67,8 +66,28 @@ public sealed record EnvironmentReport(IReadOnlyList<EnvironmentFinding> Finding
 /// <summary>Read-only look at the game folder. Must never write.</summary>
 public interface IEnvironmentInspector
 {
-    EnvironmentReport Inspect(GameInstall game, string libraryRoot, AppSettings settings, IReadOnlySet<InstallTarget> managed);
+    EnvironmentReport Inspect(GameInstall game, AppSettings settings, IReadOnlySet<InstallTarget> managed);
 }
+
+/// <summary>Why nothing can be said about changes to the game's own files.</summary>
+public enum StockNotCompared
+{
+    /// <summary>They were compared.</summary>
+    No,
+    /// <summary>There was no record of this game yet; it was made in this run of the program.</summary>
+    FirstTime,
+    /// <summary>The record was of another version of the game; the one of this version was made in this run of the program.</summary>
+    GameUpdated,
+    /// <summary>Steam was asked to repair the files and may still be at it, see <see cref="IStockFileWatch.RecordAgainLater"/>.</summary>
+    SteamRepairs,
+    /// <summary>The game's version is not known.</summary>
+    NoVersion,
+    /// <summary>The record or a folder of the game cannot be read.</summary>
+    Unreadable,
+}
+
+/// <param name="Changed">As <see cref="IStockFileWatch.Check"/> returns them.</param>
+public sealed record StockCheck(IReadOnlyList<string> Changed, StockNotCompared NotCompared);
 
 /// <summary>
 /// Remembers size and time of the stock paks, banks and movies per build id (DataRoot/stock-files.json), to notice
@@ -81,6 +100,9 @@ public interface IStockFileWatch
     /// first run records the current files and returns nothing. Files we replaced ourselves are left out.
     /// </summary>
     IReadOnlyList<string> Check(GameInstall game, IReadOnlySet<InstallTarget> managed);
+
+    /// <summary><see cref="Check"/>, and whether the files were really compared with an earlier record.</summary>
+    StockCheck Compare(GameInstall game, IReadOnlySet<InstallTarget> managed) => new(Check(game, managed), StockNotCompared.No);
 
     /// <summary>Records the current files as good, e.g. after Steam verified them.</summary>
     void Accept(GameInstall game, IReadOnlySet<InstallTarget> managed);

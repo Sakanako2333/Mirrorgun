@@ -48,6 +48,18 @@ public sealed class StockFileWatchTests : IDisposable
     private void Delete(string relative) => File.Delete(Path.Combine(_game.RootPath, relative));
 
     [Fact]
+    public void Settings_of_the_game_are_watched_too_unless_a_mod_covers_them()
+    {
+        const string levels = GameConfigPaths.Root + "/AILevelData.ini", hard = GameConfigPaths.Root + "/Difficulties/HardDifficulty.ini";
+        Write(levels, "levels");
+        Write(hard, "hard");
+        Assert.Empty(Check());
+        Write(levels, "changed by a mod of ours");
+        Write(hard, "changed by hand");
+        Assert.Equal([hard], Check(levels));
+    }
+
+    [Fact]
     public void Overwritten_and_missing_files_are_reported_until_they_are_accepted()
     {
         Assert.Empty(Check());
@@ -90,6 +102,42 @@ public sealed class StockFileWatchTests : IDisposable
         Assert.Empty(Watch().Check(other, None));
         // The record of the first folder is still there.
         Assert.Equal([Pak], Watch().Check(updated, None));
+    }
+
+    [Fact]
+    public void It_says_when_nothing_was_compared_and_why()
+    {
+        // The record made in this run says nothing about the time before, however often it is looked at in the same run.
+        var first = Watch();
+        Assert.Equal(StockNotCompared.FirstTime, first.Compare(_game, None).NotCompared);
+        Assert.Equal(StockNotCompared.FirstTime, first.Compare(_game, None).NotCompared);
+        Assert.Equal(StockNotCompared.No, Watch().Compare(_game, None).NotCompared);
+
+        // Updated while the program is open.
+        var updated = _game with { BuildId = "101" };
+        var open = Watch();
+        Assert.Equal(StockNotCompared.No, open.Compare(_game, None).NotCompared);
+        Assert.Equal(StockNotCompared.GameUpdated, open.Compare(updated, None).NotCompared);
+        Assert.Equal(StockNotCompared.GameUpdated, open.Compare(updated, None).NotCompared);
+        // What changes after the record is still found.
+        Write(Pak, "overwritten");
+        Assert.Equal([Pak], open.Compare(updated, None).Changed);
+        open.Accept(updated, None);
+        Assert.Equal(StockNotCompared.No, open.Compare(updated, None).NotCompared);
+        Assert.Equal(StockNotCompared.No, Watch().Compare(updated, None).NotCompared);
+
+        Watch().RecordAgainLater(updated);
+        Assert.Equal(StockNotCompared.SteamRepairs, Watch().Compare(updated, None).NotCompared);
+        _clock.Now += TimeSpan.FromHours(11);
+        Assert.Equal(StockNotCompared.SteamRepairs, Watch().Compare(updated, None).NotCompared);
+        // The first look after the period records as well.
+        _clock.Now += TimeSpan.FromHours(2);
+        Assert.Equal(StockNotCompared.SteamRepairs, Watch().Compare(updated, None).NotCompared);
+        Assert.Equal(StockNotCompared.No, Watch().Compare(updated, None).NotCompared);
+
+        Assert.Equal(StockNotCompared.NoVersion, Watch().Compare(updated with { BuildId = null }, None).NotCompared);
+        File.WriteAllText(Record, """{"format":99,"games":[]}""");
+        Assert.Equal(StockNotCompared.Unreadable, Watch().Compare(updated, None).NotCompared);
     }
 
     [Fact]

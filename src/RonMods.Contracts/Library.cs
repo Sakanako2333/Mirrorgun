@@ -59,13 +59,30 @@ public interface IModStore
     /// Moves the staged files into the library and adds the mod to the end of every profile's order; enabled only in
     /// the active profile and only when <paramref name="enable"/> is set.
     /// </summary>
-    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null);
+    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null);
 
     /// <summary>Same id, order and enabled state; new files. The old files are removed only after the new ones are in place.</summary>
-    ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null);
+    /// <param name="reset">Saved in the same step, see <see cref="ModPackage.SettingsReset"/>.</param>
+    ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null, SettingsReset? reset = null, IReadOnlyList<VoiceGroup>? voices = null);
 
     void UpdateMod(ModPackage mod);
+
+    /// <summary>
+    /// Takes files of the mod into use that were left out so far. They are in its folder already, as everything that was in the archive.
+    /// The rest of the mod, its id and its place stay as they are.
+    /// </summary>
+    ModPackage AddFiles(Guid id, IReadOnlyList<ModFile> files) => throw new NotSupportedException();
+    /// <summary>Notes voices that a mod from an older version has in its folder, so that the player can say whose they are. What is in use stays as it is.</summary>
+    ModPackage SetVoices(Guid id, IReadOnlyList<VoiceGroup> voices) => throw new NotSupportedException();
+    /// <summary>Notes that questions of an older version can have other answers than it knew. Their options and ids have to be the same, so that every profile keeps its own.</summary>
+    ModPackage SetChoices(Guid id, IReadOnlyList<ModChoice> choices) => throw new NotSupportedException();
     void RemoveMod(Guid id);
+
+    /// <summary>
+    /// Files in the folder of the mod that neither came with its archive nor were put there by this program, relative to it: the player's
+    /// own. <see cref="ReplaceMod"/> and <see cref="RemoveMod"/> delete them with the rest, so the player has to be asked before.
+    /// </summary>
+    IReadOnlyList<string> AddedFiles(Guid id) => [];
 
     /// <summary>
     /// Removes it only when it is still exactly the mod that <see cref="AddMod"/> returned; false when it was updated or

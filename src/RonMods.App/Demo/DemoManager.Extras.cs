@@ -61,10 +61,10 @@ public sealed partial class DemoManager
         Replace(Active with { Enabled = set });
     });
 
-    public Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+    public Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes) =>
         WorkAsync(Tr("正在写入分组文件"), progress, ct, () => IndexOfGroup(groupId));
 
-    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes)
     {
         await WorkAsync(Tr("正在写入分组文件"), progress, ct, () => { });
         return [];
@@ -226,4 +226,5 @@ public sealed partial class DemoManager
 public sealed class DemoPageOpener : ViewModels.IPageOpener
 {
     public Task<bool> OpenAsync(Uri page) => Task.FromResult(true);
+    public Task<bool> OpenTextAsync(string file) => Task.FromResult(true);
 }

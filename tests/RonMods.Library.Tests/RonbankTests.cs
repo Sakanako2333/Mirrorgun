@@ -350,9 +350,11 @@ public sealed class RonbankTests : Sandbox
         Assert.Throws<InvalidOperationException>(store.RemoveBankLoader);
         store.Dispose();
         var again = Open();
-        Assert.Null(again.BankLoader);
+        // The good copy is of use whatever lies beside it.
+        if (name == "ronbank") Assert.Contains(again.LoadWarnings, w => w.Contains("链接"));
+        else Assert.True(IsComplete(again, again.BankLoader!));
+        Assert.Equal(name == "ronbank", again.BankLoader is null);
         Assert.NotNull(again.Loader);
-        Assert.Contains(again.LoadWarnings, w => w.Contains("链接"));
         Assert.Equal(before, Directory.GetFiles(outside));
     }
 

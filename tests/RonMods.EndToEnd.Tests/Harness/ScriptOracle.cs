@@ -2,7 +2,7 @@ namespace RonMods.EndToEnd.Tests;
 
 /// <summary>What must be installed of UE4SS and of script mods, worked out from docs/UE4SS设计.md without asking the modules.</summary>
 /// <param name="Layout">Null when script mods cannot run at all.</param>
-/// <param name="Folders">Script folder name to its files (path inside it, content): all of it from the last mod that has the folder.</param>
+/// <param name="Folders">Script folder name to its files (path inside it, content). Of two mods with other content under one name only the later one is installed.</param>
 /// <param name="Loader">Our copy of UE4SS, paths relative to the folder of UE4SS.dll; dwmapi.dll under its bare name. Null when it must not be in the game.</param>
 internal sealed record ScriptPlan(
     Ue4ssLayout? Layout,
@@ -55,7 +55,10 @@ internal sealed record ScriptPlan(
         var owners = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         var free = false;
         var needsBp = false;
-        foreach (var mod in enabled)
+        var logicPaks = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var shared = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        // From the last one down: a mod that has to make room for a later one takes no place itself.
+        foreach (var mod in enabled.AsEnumerable().Reverse())
         {
             var own = mod.InstallFiles.Where(f => f.Kind == FileKind.Ue4ssMod && Ue4ssPaths.ModFolder(f.Target!) is not null)
                 .GroupBy(f => Ue4ssPaths.ModFolder(f.Target!)!, f => (Path: Ue4ssPaths.PathInModFolder(f.Target!)!, Bytes: File.ReadAllBytes(Oracle.LibraryFile(state, mod, f))))
@@ -63,15 +66,39 @@ internal sealed record ScriptPlan(
             var logic = mod.InstallFiles.Any(f => f.Kind == FileKind.LogicModPak);
             if (all is { } reason) blocked[mod.Id] = reason;
             else if (logic && !hasBp) blocked[mod.Id] = BlockReason.BpModLoaderMissing;
-            else if (own.Any(f => f.Value.Any(file => baseline.Find(Key(layout!.Value, f.Key, file.Key)) is { } theirs && !theirs.SameBytes(file.Value)))) blocked[mod.Id] = BlockReason.FolderTaken;
+            else if (own.Any(f => folders.TryGetValue(f.Key, out var other) && !SameFolder(f.Value, other)) || Files(FileKind.LogicModPak).Any(f => IsOther(logicPaks, f)) || Files(FileKind.Ue4ssMod).Any(f => IsOther(shared, f))) blocked[mod.Id] = BlockReason.Conflict;
             else
             {
+                foreach (var (path, bytes) in Files(FileKind.LogicModPak)) logicPaks[path] = bytes;
+                foreach (var (path, bytes) in Files(FileKind.Ue4ssMod)) shared[path] = bytes;
                 free = true;
                 needsBp |= logic;
-                foreach (var (name, files) in own) (folders[name], owners[name]) = (files, mod.Id);
+                foreach (var (name, files) in own)
+                    if (folders.TryAdd(name, files)) owners[name] = mod.Id;
             }
+
+            IEnumerable<(string, byte[])> Files(FileKind kind) => mod.InstallFiles.Where(f => f.Kind == kind && (kind == FileKind.LogicModPak || Ue4ssPaths.ModFolder(f.Target!) is null))
+                .Select(f => (f.Target!.RelativePath, File.ReadAllBytes(Oracle.LibraryFile(state, mod, f))));
+            static bool IsOther(Dictionary<string, byte[]> taken, (string Path, byte[] Bytes) file) => taken.TryGetValue(file.Path, out var there) && !there.AsSpan().SequenceEqual(file.Bytes);
         }
+        // UE4SS runs with the settings of the last mod that brought some beside a UE4SS of its own.
+        if (loader is not null)
+            foreach (var mod in Oracle.EnabledInOrder(state).Where(m => !blocked.ContainsKey(m.Id)))
+                if (SettingsIn(state, mod, layout!.Value) is { } settings) loader = new Dictionary<string, byte[]>(loader) { ["UE4SS-settings.ini"] = settings };
         return new ScriptPlan(all is null ? layout : null, blocked, folders, free ? loader : null, free && loader is null && needsBp && switchOn) { Owners = owners };
+    }
+
+    /// <summary>Whatever stands in enabled.txt; nobody reads it.</summary>
+    private static bool SameFolder(IReadOnlyDictionary<string, byte[]> a, IReadOnlyDictionary<string, byte[]> b) =>
+        a.Count == b.Count && a.All(f => b.TryGetValue(f.Key, out var other) && (f.Key == "enabled.txt" || f.Value.AsSpan().SequenceEqual(other)));
+
+    /// <summary>Looks at the folder of the mod, not at what the manager has noted about it.</summary>
+    private static byte[]? SettingsIn(ManagerState state, ModPackage mod, Ue4ssLayout layout)
+    {
+        var folder = Path.Combine(state.LibraryRoot, "mods", mod.FolderName);
+        if (!Directory.Exists(folder)) return null;
+        return Directory.GetFiles(folder, "UE4SS-settings.ini", SearchOption.AllDirectories).Where(f => File.Exists(Path.Combine(Path.GetDirectoryName(f)!, "UE4SS.dll")) || !mod.Files.Any(l => l.LibraryPath.EndsWith("UE4SS.dll", StringComparison.Ordinal)))
+            .OrderByDescending(f => (Path.GetFileName(Path.GetDirectoryName(f)) == "ue4ss") == (layout == Ue4ssLayout.New)).Select(File.ReadAllBytes).FirstOrDefault();
     }
 
     public static bool NeedsUe4ss(ModFile file) => file.Kind is FileKind.Ue4ssMod or FileKind.LogicModPak;
@@ -150,6 +177,28 @@ internal sealed class PlayerFiles(GameSandbox sandbox)
     {
         File.Delete(sandbox.GameFile(ScriptPlan.Key(Installed.Layout!.Value, folder, path)[(Oracle.GameRoot.Length + 1)..]));
         _files.RemoveAll(f => f.Where == Whereabouts.InGame && f.Folder == folder && f.Path == path);
+    }
+
+    private readonly HashSet<string> _updated = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The mod with these folders was updated in the library. The next apply brings the author's settings.</summary>
+    public void Updated(IEnumerable<string> folders) => _updated.UnionWith(folders);
+
+    /// <summary>The mod with these folders was removed, and with it everything that was kept for it.</summary>
+    public void Forget(IEnumerable<string> folders)
+    {
+        var gone = folders.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _files.RemoveAll(f => gone.Contains(f.Folder));
+        _updated.ExceptWith(gone);
+    }
+
+    /// <summary>As <see cref="Settle"/>, for an apply: settings of updated mods go, and what a mod made makes room for a file the new version brings.</summary>
+    public void SettleApplied(ScriptPlan now)
+    {
+        _files.RemoveAll(f => f.Where != Whereabouts.Outdated && f.Original is not null && _updated.Contains(f.Folder) && MaySurviveAnUpdate(f.Folder, f.Path));
+        foreach (var file in _files.Where(f => f.Where != Whereabouts.Outdated && _updated.Contains(f.Folder) && now.FilesOf(f.Folder)?.ContainsKey(f.Path) == true && MaySurviveAnUpdate(f.Folder, f.Path))) file.Where = Whereabouts.Outdated;
+        _updated.Clear();
+        Settle(now);
     }
 
     /// <summary>Tells what is in the game after an operation.</summary>

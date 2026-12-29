@@ -6,7 +6,6 @@ namespace RonMods.App.ViewModels;
 // Mods that wait for UE4SS or for something else, and what the player can do about it.
 public sealed partial class MainViewModel
 {
-    private string _launchWarningShown = string.Empty;
 
     /// <summary>Without the mods that were left out on purpose: nothing has to be done for them.</summary>
     private static IReadOnlyList<ModRow> BlockedMods(ManagerState state) =>
@@ -41,18 +40,15 @@ public sealed partial class MainViewModel
 
     private static string Subject(List<ModRow> mods) => mods.Count == 1 ? $"“{mods[0].Mod.Name}”" : Trf($"有 {Texts.Count(mods.Count)} 个 mod ");
 
-    /// <summary>Once per situation, and it never stands in the way: the other mods work without these.</summary>
+    /// <summary>Asked at every start and about all of them: the player may have come back only to play. The other mods work without these.</summary>
     private async Task<bool> ConfirmBlockedAsync(ManagerState state)
     {
         var blocked = BlockedMods(state);
-        var key = BlockKey(blocked);
-        if (blocked.Count == 0 || key == _launchWarningShown) return true;
-        _launchWarningShown = key;
-        const int max = 5;
-        var lines = blocked.Take(max).Select(m => Trf($"· {m.Mod.Name}：{BlockInfo.Short(m.Blocked!.Reason)}")).ToList();
-        if (blocked.Count > max) lines.Add(Trf($"……共 {Texts.Count(blocked.Count)} 个"));
+        if (blocked.Count == 0) return true;
+        var lost = blocked.Any(m => m.Blocked!.FileGone);
+        var lines = blocked.OrderByDescending(m => m.Blocked!.FileGone).Select(m => Trf($"· {m.Mod.Name}：{(m.Blocked!.FileGone ? m.Blocked.Message : BlockInfo.Short(m.Blocked.Reason))}"));
         var message = Trf($"下面的 mod 启用了，但没有装进游戏，这次玩不会生效：\n{string.Join('\n', lines)}\n\n其他 mod 不受影响。想先处理，就点“取消”，在列表里选中它们看怎么做。");
-        return await _shell.ConfirmAsync(Tr("有 mod 没有装进游戏"), message, Tr("照常启动"), destructive: false);
+        return await _shell.ConfirmAsync(Tr("有 mod 没有装进游戏"), message, lost ? Tr("继续启动") : Tr("照常启动"), destructive: lost);
     }
 
     [RelayCommand]
@@ -68,7 +64,7 @@ public sealed partial class MainViewModel
     private Task OpenUe4ssPageAsync() => OpenToolPageAsync(HelperTool.Ue4ss);
 
     [RelayCommand(CanExecute = nameof(CanImport))]
-    private Task DownloadUe4ssAsync() => DownloadToolAsync(HelperTool.Ue4ss, _manager.DownloadUe4ssAsync);
+    private Task DownloadUe4ssAsync() => DownloadLatestAsync(HelperTool.Ue4ss, ct => _manager.FindUe4ssAsync(ct), _manager.DownloadUe4ssAsync);
 
     private bool CanResolveBlock() => _selectedRows.Count == 1 && Detail?.Block is { } block && (block.Action == BlockAction.DownloadPage || (CanEdit && block.HasAction));
 
@@ -79,7 +75,6 @@ public sealed partial class MainViewModel
         BlockAction.Download => DownloadUe4ssAsync(),
         BlockAction.DownloadPage => OpenUe4ssPageAsync(),
         BlockAction.TakeOver => TakeOverUe4ssAsync(),
-        BlockAction.SetAside => SetFoldersAsideAsync(_selectedRows[0]),
         BlockAction.Reimport => ImportAsync(),
         _ => Task.CompletedTask,
     };
@@ -94,15 +89,6 @@ public sealed partial class MainViewModel
         if (!await _shell.ConfirmAsync(Tr("接管 UE4SS"), message, Tr("接管"), destructive: false)) return;
         if (await RunBusyAsync(Tr("正在移走游戏里的 UE4SS…"), Tr("没有接管成功"), cancellable: true, (progress, ct) => _manager.TakeOverUe4ssAsync(progress, ct)))
             ResultText = Tr("已经把原来的 UE4SS 移到一边。点“应用”后装上新的。");
-    });
-
-    private Task SetFoldersAsideAsync(ModRowViewModel row) => ExclusiveAsync(async () =>
-    {
-        var folders = string.Join(Tr("、"), row.Row.Mod.Ue4ss?.Folders ?? []);
-        var message = Trf($"把游戏里的同名脚本文件夹移到一边？\n游戏里已经有 {folders}，不是本工具放进去的，内容也和“{row.Name}”的不同。它会移到单独的文件夹，不会删除，以后可以在设置里放回去。\n之后点“应用”，会装上“{row.Name}”。");
-        if (!await _shell.ConfirmAsync(Tr("移走同名脚本"), message, Tr("移到一边"), destructive: false)) return;
-        if (await RunBusyAsync(Tr("正在移走同名脚本…"), Tr("没有移走"), cancellable: true, (progress, ct) => _manager.SetScriptFoldersAsideAsync(row.Id, progress, ct)))
-            ResultText = Trf($"已经移到一边。点“应用”后，“{row.Name}”会装进游戏。");
     });
 
     private bool CanClearPlayerFiles() => CanEdit && Detail?.Script is { HasStored: true };

@@ -5,7 +5,8 @@ namespace RonMods.Library;
 // Our one copy each of UE4SS, ronbank and ReShade, see LoaderKind.
 //   <LibraryRoot>/<role>/            its files and its own ronmods-mod.json with "role": "<role>"
 //   <LibraryRoot>/<role>-replaced/   the old copy while a new one is put in. Not in replaced/, where a mod whose
-//                                    folder is called ue4ss, ronbank or reshade would use the same name.
+//                                    folder is called ue4ss, ronbank or reshade would use the same name. When a
+//                                    folder of the player has this name, ours gets a longer one. Its record tells.
 //   <LibraryRoot>/ue4ss-empty/       an empty enabled.txt, see EmptyFile
 // library.json repeats the entry, so that the copy stays known while the library's drive is away. An older program
 // drops it from there when it saves; the folder then brings it back.
@@ -15,6 +16,18 @@ public sealed partial class ModStore
 
     private string LoaderFolder(LoaderKind kind) => Path.Combine(_libraryRoot, kind.Role);
     private string LoaderParked(LoaderKind kind) => Path.Combine(_libraryRoot, kind.Role + "-replaced");
+
+    /// <summary>Old copies that a change put aside, by the record in them. A folder without it only has the name, and is not ours to touch.</summary>
+    private List<string> ParkedLoaders(LoaderKind kind) => !Directory.Exists(_libraryRoot) ? [] :
+        [.. Directory.GetDirectories(_libraryRoot, kind.Role + "-replaced*").Where(f => IsParkedName(Path.GetFileName(f), kind.Role + "-replaced") && !SafeFolders.IsLink(f) && ReadMetaFile(f)?.Role == kind.Role)];
+
+    /// <summary>The two names a folder gets when it is put aside. "Foo - Copy" is what the player made of it, whatever the record in it says.</summary>
+    private static bool IsParkedName(string name, string usual) => name.Equals(usual, StringComparison.OrdinalIgnoreCase)
+        || (name.StartsWith(usual + "-", StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(name[(usual.Length + 1)..], "N", out _));
+
+    /// <summary>With its files, though its record may be damaged. Where the folder itself is gone this can be all that is left.</summary>
+    private static bool HasFilesOf(string folder, StoredMod stored) => stored.Package.Files.Where(f => f.InLibrary).Any(f => File.Exists(Path.Combine(folder, f.LibraryPath.Replace('/', Path.DirectorySeparatorChar))));
+
     private string EmptyFolder => Path.Combine(_libraryRoot, "ue4ss-empty");
 
     public ModPackage? Loader => _loaders.GetValueOrDefault(LoaderKind.Ue4ss)?.Package;
@@ -48,13 +61,16 @@ public sealed partial class ModStore
         var checkedFiles = CheckStagedFiles(staging, files);
 
         var hasFolder = CheckLoaderFolder(kind, Tr("更换"));
-        if (hasFolder) SafeFolders.DeleteChild(LoaderParked(kind), _libraryRoot); // left by an earlier run whose cleanup failed
-        else if (Directory.Exists(LoaderParked(kind))) throw new IOException(Trf($"上一次更换 {kind.Name} 没有收尾，这次没有更换，文件没有动。请重新启动管理器后再试。")).ForPlayer();
+        var left = ParkedLoaders(kind);
+        if (hasFolder) foreach (var folder in left) SafeFolders.DeleteChild(folder, _libraryRoot); // by an earlier run whose cleanup failed
+        else if (left.Count > 0) throw new IOException(Trf($"上一次更换 {kind.Name} 没有收尾，这次没有更换，文件没有动。请重新启动管理器后再试。")).ForPlayer();
 
         var package = new ModPackage(kind.Id, kind.Name, kind.Role, version, source, DateTimeOffset.Now, checkedFiles, null);
         var stored = new StoredMod(package, Guid.NewGuid()) { Extra = _loaders.GetValueOrDefault(kind)?.Extra };
         var loaders = new Dictionary<LoaderKind, StoredMod>(_loaders) { [kind] = stored };
-        SwapIn(stored, staging, LoaderFolder(kind), LoaderParked(kind), kind.Step, () => WriteLibrary(_mods, loaders), () => _loaders = loaders);
+        var parked = LoaderParked(kind);
+        if (Directory.Exists(parked)) parked += $"-{Guid.NewGuid():N}";
+        SwapIn(stored, staging, LoaderFolder(kind), parked, kind.Step, () => WriteLibrary(_mods, loaders), () => _loaders = loaders);
         return package;
     }
 
@@ -67,7 +83,7 @@ public sealed partial class ModStore
         if (CheckLoaderFolder(kind, Tr("移除")))
         {
             // An old copy that is still parked would come back at the next start.
-            SafeFolders.DeleteChild(LoaderParked(kind), _libraryRoot);
+            foreach (var folder in ParkedLoaders(kind)) SafeFolders.DeleteChild(folder, _libraryRoot);
             Directory.CreateDirectory(TrashRoot);
             trashed = Path.Combine(TrashRoot, $"{kind.Role}-{Guid.NewGuid():N}");
             try { MoveFolder(LoaderFolder(kind), trashed); }
@@ -142,13 +158,14 @@ public sealed partial class ModStore
     private StoredMod? ReconcileLoader(LoaderKind kind, StoredMod? recorded, List<string> warnings, ref bool dirty)
     {
         var live = LoaderFolder(kind);
-        var parked = LoaderParked(kind);
-        if (SafeFolders.IsLink(live) || SafeFolders.IsLink(parked))
+        if (SafeFolders.IsLink(live))
         {
             warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 是一个链接，不是普通文件夹。没有动它，也不会使用它。"));
             return null;
         }
-        if (Directory.Exists(parked) && !Directory.Exists(live))
+        var old = ParkedLoaders(kind);
+        if (old.Count == 0 && recorded is not null && !Directory.Exists(live) && LoaderParked(kind) is var named && Directory.Exists(named) && !SafeFolders.IsLink(named) && HasFilesOf(named, recorded)) old.Add(named);
+        if (old is [var parked, ..] && !Directory.Exists(live))
         {
             MoveFolder(parked, live);
             warnings.Add(Trf($"上次更换 {kind.Name} 时被中断，已恢复为更换前的版本，文件完整。需要的话请重新更换一次。"));
@@ -171,7 +188,7 @@ public sealed partial class ModStore
         else if (recorded is not null) RestoreMeta(live, recorded);
         else warnings.Add(Trf($"mod 库里的 {kind.Name} 文件夹 {live} 缺少可用的记录，不会使用它，文件没有动。请重新拖入 {kind.Download}。"));
 
-        if (Directory.Exists(parked)) TryDeleteChild(parked, _libraryRoot);
+        foreach (var folder in old) TryDeleteChild(folder, _libraryRoot);
         return recorded;
     }
 }

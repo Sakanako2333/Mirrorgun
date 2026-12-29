@@ -333,24 +333,6 @@ public class SettingsViewModelTests
     }
 
     [Fact]
-    public void How_files_are_kept_is_one_setting_with_two_buttons()
-    {
-        var manager = new FakeManager();
-        var model = new SettingsViewModel(manager, new Host());
-        Assert.True(model.KeepSeparateCopies);
-        Assert.False(model.ShareFiles);
-
-        model.ShareFiles = true;
-        Assert.False(manager.State!.Settings.KeepSeparateCopies);
-        Assert.Contains("下次点“应用”", model.CopiesMessage.Text);
-
-        manager.Failure = new ManagerException("没能保存设置。");
-        model.KeepSeparateCopies = true;
-        Assert.True(model.ShareFiles);
-        Assert.Equal("没能保存设置。", model.CopiesMessage.Text);
-    }
-
-    [Fact]
     public async Task The_library_folder_that_is_really_used_is_shown()
     {
         var manager = new FakeManager { UsedLibrary = folder => folder + @"\Library" };

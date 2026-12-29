@@ -14,6 +14,27 @@ public sealed record PackDecision(string GroupName, bool Enable)
     public bool TrustCode { get; init; }
 }
 
+/// <summary>A question in one window: with ways to choose from, things to tick one by one, a box to tick, or all of them.</summary>
+public sealed record Question(string Title, string Message, string ConfirmText)
+{
+    /// <summary>One has to be picked; none is at first. Empty = nothing to choose.</summary>
+    public IReadOnlyList<QuestionChoice> Choices { get; init; } = [];
+    /// <summary>Each is ticked or not, none at first. Empty = there are none.</summary>
+    public IReadOnlyList<QuestionChoice> Items { get; init; } = [];
+    /// <summary>Empty = there is no box.</summary>
+    public string Option { get; init; } = string.Empty;
+    public string OptionNote { get; init; } = string.Empty;
+}
+
+public sealed record QuestionChoice(string Text, string Note);
+
+/// <param name="Choice">Index of the picked one; -1 when there was nothing to choose.</param>
+public sealed record Answer(bool Ticked, int Choice)
+{
+    /// <summary>Indexes of the ticked <see cref="Question.Items"/>.</summary>
+    public IReadOnlyList<int> Items { get; init; } = [];
+}
+
 public enum NexusAction
 {
     /// <summary>Open the download page in the browser. The dialog itself never opens anything.</summary>
@@ -46,7 +67,8 @@ public interface IDialogs
     /// <summary>Game folder, library folder, options, restore-everything. Saves through the manager itself.</summary>
     /// <param name="openPage">Opens the UE4SS download page in the browser, false when that failed. Null = the button is left out.</param>
     /// <param name="links">Null = this build does not download from Nexus, and there is no switch for it.</param>
-    Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null);
+    /// <param name="logs">Null = nothing is logged, so there is nothing to clear.</param>
+    Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null);
 
     /// <summary>
     /// Back to the original game, also when files were overwritten or put in by hand. Shows the plan, does it through
@@ -58,6 +80,13 @@ public interface IDialogs
     Task ShowEnvironmentAsync(Window owner, EnvironmentReport report);
 
     Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, bool destructive);
+    /// <summary>A question with a box that can be ticked; it starts empty.</summary>
+    /// <param name="note">What ticking it means, below it.</param>
+    /// <returns>Null = cancelled, otherwise whether the box was ticked.</returns>
+    async Task<bool?> ConfirmWithOptionAsync(Window owner, string title, string message, string confirmText, bool destructive, string option, string note) =>
+        await ConfirmAsync(owner, title, message, confirmText, destructive) ? false : null;
+    /// <summary>The same with ways to choose from as well. Null = cancelled.</summary>
+    Task<Answer?> AskAsync(Window owner, Question question) => throw new NotSupportedException();
     /// <summary>Two ways to go on. True = <paramref name="first"/>, the usual one; null = cancelled.</summary>
     Task<bool?> ChooseAsync(Window owner, string title, string message, string first, string second) => throw new NotSupportedException();
     /// <summary>Single-line text input, e.g. a profile name. <paramref name="validate"/> returns an error or null.</summary>

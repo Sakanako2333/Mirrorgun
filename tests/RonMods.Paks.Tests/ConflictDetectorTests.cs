@@ -11,6 +11,17 @@ public sealed class ConflictDetectorTests
     private static DesiredFile Desired(int mod, FileKind kind, string target) =>
         new(Make.Id(mod), "Mod " + mod, $"/lib/{mod}/{Path.GetFileName(target)}", InstallTarget.Create(TargetRoot.Game, target), kind, 1);
 
+    [Theory]
+    [InlineData("README.md", false)]
+    [InlineData("config.ini", true)]
+    [InlineData("version.dll", true)]
+    public void Texts_of_one_name_beside_two_dlls_are_no_conflict(string name, bool conflicts)
+    {
+        var target = GameFolders.Binaries + "/" + name;
+        var report = _detector.Detect([Desired(1, FileKind.GameDll, target), Desired(2, FileKind.GameDll, target)], []);
+        Assert.Equal(conflicts ? 1 : 0, report.Conflicts.Count);
+    }
+
     [Fact]
     public void Paks_without_common_assets_do_not_conflict()
     {

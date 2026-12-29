@@ -32,8 +32,10 @@ public sealed class RonbankDownloadTests : IDisposable
         public void Report(OperationProgress value) => All.Add(value.Message);
     }
 
+    private static readonly ToolRelease Release = new("ronbank", "0.1.0", RonbankPaths.KnownFileName, RonbankPaths.KnownFileUrl, Sha, Zip.Length, IsKnown: true);
+
     private Task<string> Fetch(IProgress<OperationProgress>? progress = null) =>
-        new RonbankDownload(_server, Path.Combine(_root, "program"), Sha, TimeSpan.FromSeconds(5)).FetchAsync(Path.Combine(_root, "temp"), progress, TestContext.Current.CancellationToken);
+        new RonbankDownload(_server, Path.Combine(_root, "program"), Sha, TimeSpan.FromSeconds(5)).FetchAsync(Release, Path.Combine(_root, "temp"), progress, TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task The_known_release_is_fetched_from_GitHub()
@@ -63,8 +65,8 @@ public sealed class RonbankDownloadTests : IDisposable
     [Fact]
     public async Task A_good_copy_beside_the_program_needs_no_connection()
     {
-        File.WriteAllText(Path.Combine(_root, "program", Ue4ssPaths.DownloadName), "another tool");
-        File.WriteAllBytes(Path.Combine(_root, "program", RonbankPaths.DownloadName), Zip);
+        File.WriteAllText(Path.Combine(_root, "program", Ue4ssPaths.KnownFileName), "another tool");
+        File.WriteAllBytes(Path.Combine(_root, "program", RonbankPaths.KnownFileName), Zip);
         Assert.Equal(Zip, File.ReadAllBytes(await Fetch()));
         Assert.Empty(_server.Asked);
     }
@@ -73,9 +75,8 @@ public sealed class RonbankDownloadTests : IDisposable
     public void The_address_the_name_and_the_checksum_are_of_one_release()
     {
         var release = RonbankPaths.KnownReleases[0];
-        Assert.Equal(RonbankPaths.DownloadName, $"ronbank-loader-{release.Version}.zip");
-        Assert.EndsWith($"/v{release.Version}/{RonbankPaths.DownloadName}", RonbankPaths.DownloadUrl);
-        Assert.EndsWith($"/v{release.Version}", RonbankPaths.DownloadPage);
+        Assert.Equal(RonbankPaths.KnownFileName, $"ronbank-loader-{release.Version}.zip");
+        Assert.EndsWith($"/v{release.Version}/{RonbankPaths.KnownFileName}", RonbankPaths.KnownFileUrl);
         Assert.Equal(64, release.ZipSha256.Length);
         _ = new RonbankDownload();
     }

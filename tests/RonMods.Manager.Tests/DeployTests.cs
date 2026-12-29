@@ -131,9 +131,9 @@ public class DeployTests : TestBase
     {
         W.Store.Seed("A", true, ("a.pak", "X/a"));
         await Start();
-        W.Engine.Warnings.Add("有一个文件是复制的，不是硬链接");
+        W.Engine.Warnings.Add("有一个文件要留意");
         await Apply();
-        Assert.Contains("有一个文件是复制的，不是硬链接", W.State.Notices);
+        Assert.Contains("有一个文件要留意", W.State.Notices);
         Assert.Empty((await M.RefreshAsync(Ct)).Notices);
     }
 

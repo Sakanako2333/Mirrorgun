@@ -214,6 +214,89 @@ public class ModOperationTests : Sandbox
         Assert.Empty(Open().LoadWarnings);
     }
 
+    /// <summary>A folder with the name of the mod's, where the update puts the old version aside.</summary>
+    private static string PutSomethingInReplaced(string replaced, ModPackage mod)
+    {
+        var mine = Path.Combine(replaced, mod.FolderName, "mine.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+        File.WriteAllText(mine, "mine");
+        return mine;
+    }
+
+    [Theory(DisplayName = "坏了的话：自己放在 mod 库 replaced 里的文件夹，更新 mod 或重开程序后就没了")]
+    [InlineData(null, true)]
+    [InlineData("replace:old-parked", false)]
+    [InlineData("replace:new-in-place", true)]
+    [InlineData("replace:library-saved", true)]
+    public void A_folder_of_the_player_in_replaced_is_never_taken_for_an_old_version(string? crash, bool expectNew)
+    {
+        var (store, old, staging, newFiles) = PrepareReplace();
+        var mine = PutSomethingInReplaced(Path.Combine(LibraryDir, "replaced"), old);
+        var holiday = Path.Combine(LibraryDir, "replaced", "holiday", "photo.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(holiday)!);
+        File.WriteAllText(holiday, "mine");
+        if (crash is null) store.ReplaceMod(old.Id, staging, "2.0", NoSource, newFiles);
+        else
+        {
+            CrashAt(store, crash);
+            Assert.Throws<SimulatedCrash>(() => store.ReplaceMod(old.Id, staging, "2.0", NoSource, newFiles));
+        }
+        store.Dispose();
+
+        var again = Open();
+        Assert.Equal(3, again.Mods.Count);
+        Assert.Equal(expectNew ? "2.0" : "1.0", again.Mods[1].Version);
+        Assert.True(IsComplete(again, again.Mods[1]));
+        Assert.Equal(("mine", "mine"), (File.ReadAllText(mine), File.ReadAllText(holiday)));
+        // Of the two versions nothing is left there.
+        Assert.Equal(2, Directory.GetDirectories(Path.Combine(LibraryDir, "replaced")).Length);
+        Assert.Empty(Open().LoadWarnings);
+    }
+
+    [Fact(DisplayName = "坏了的话：自己复制到 replaced 里的 mod 文件夹，重开程序后就没了")]
+    public void A_copy_of_a_mod_that_the_player_made_stays()
+    {
+        var store = Open();
+        var mod = Add(store, "Foo");
+        var copy = Path.Combine(LibraryDir, "replaced", mod.FolderName + " - Copy");
+        Directory.CreateDirectory(copy);
+        foreach (var name in new[] { "a.pak", "ronmods-mod.json" }) File.Copy(Path.Combine(ModsDir, mod.FolderName, name), Path.Combine(copy, name));
+        store.Dispose();
+        Assert.Single(Open().Mods);
+        Assert.True(File.Exists(Path.Combine(copy, "a.pak")));
+    }
+
+    [Fact(DisplayName = "坏了的话：mod 的文件夹不见了，管理器把你放在 replaced 里的同名文件夹当成旧版搬走")]
+    public void A_folder_of_the_player_does_not_stand_in_for_a_mod_that_is_gone()
+    {
+        var store = Open();
+        var mod = Add(store, "Foo");
+        var mine = PutSomethingInReplaced(Path.Combine(LibraryDir, "replaced"), mod);
+        store.Dispose();
+        Directory.Delete(Path.Combine(ModsDir, mod.FolderName), recursive: true);
+        Open();
+        Assert.Equal("mine", File.ReadAllText(mine));
+        Assert.False(Directory.Exists(Path.Combine(ModsDir, mod.FolderName)));
+    }
+
+    [Fact(DisplayName = "坏了的话：mod 库里的 replaced 指向别的文件夹时，更新 mod 会删掉那里的文件")]
+    public void Nothing_outside_the_library_is_deleted_through_a_link()
+    {
+        var (store, old, staging, newFiles) = PrepareReplace();
+        var outside = Path.Combine(Root, "outside");
+        var mine = PutSomethingInReplaced(outside, old);
+        var link = Path.Combine(LibraryDir, "replaced");
+        if (Directory.Exists(link)) Directory.Delete(link);
+        Directory.CreateSymbolicLink(link, outside);
+
+        Assert.Contains("链接", Assert.Throws<InvalidOperationException>(() => store.ReplaceMod(old.Id, staging, "2.0", NoSource, newFiles)).Message);
+        Assert.Equal("mine", File.ReadAllText(mine));
+        Assert.Equal("1.0", store.Mods[1].Version);
+        Assert.True(IsComplete(store, store.Mods[1]));
+        Directory.Delete(link);
+        Assert.Equal("2.0", store.ReplaceMod(old.Id, staging, "2.0", NoSource, newFiles).Version);
+    }
+
     [Fact]
     public void A_second_crash_while_recovering_an_interrupted_replace_still_ends_with_the_new_version_recorded()
     {

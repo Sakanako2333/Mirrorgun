@@ -21,8 +21,11 @@ public sealed class Ue4ssDownloadTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) { Asked.Add(request.RequestUri!.AbsoluteUri); return Answer(ct); }
     }
 
+    // What LatestReleaseTests has GitHub say.
+    private static readonly ToolRelease Release = new("UE4SS", "4.0.0", Ue4ssPaths.KnownFileName, Ue4ssPaths.KnownFileUrl, Sha, Zip.Length, IsKnown: true);
+
     private Task<string> Fetch(CancellationToken? ct = null, IProgress<OperationProgress>? progress = null, double silence = 5) =>
-        new Ue4ssDownload(_server, Path.Combine(_root, "program"), Sha, TimeSpan.FromSeconds(silence)).FetchAsync(Path.Combine(_root, "temp"), progress, ct ?? TestContext.Current.CancellationToken);
+        new Ue4ssDownload(_server, Path.Combine(_root, "program"), Sha, TimeSpan.FromSeconds(silence)).FetchAsync(Release, Path.Combine(_root, "temp"), progress, ct ?? TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task The_official_file_is_fetched_and_checked()
@@ -56,7 +59,7 @@ public sealed class Ue4ssDownloadTests : IDisposable
     [Fact]
     public async Task A_good_copy_beside_the_program_needs_no_connection_and_a_wrong_one_is_ignored()
     {
-        var beside = Path.Combine(_root, "program", Ue4ssPaths.DownloadName);
+        var beside = Path.Combine(_root, "program", Ue4ssPaths.KnownFileName);
         File.WriteAllBytes(beside, Zip);
         Assert.Equal(Zip, File.ReadAllBytes(await Fetch()));
         Assert.Empty(_server.Asked);
@@ -69,9 +72,8 @@ public sealed class Ue4ssDownloadTests : IDisposable
     public void The_address_the_name_and_the_checksum_are_of_one_release()
     {
         var release = Ue4ssPaths.KnownReleases[0];
-        Assert.Equal(Ue4ssPaths.DownloadName, $"UE4SS_v{release.Version}.zip");
-        Assert.EndsWith($"/v{release.Version}/{Ue4ssPaths.DownloadName}", Ue4ssPaths.DownloadUrl);
-        Assert.EndsWith($"/v{release.Version}", Ue4ssPaths.DownloadPage);
+        Assert.Equal(Ue4ssPaths.KnownFileName, $"UE4SS_v{release.Version}.zip");
+        Assert.EndsWith($"/v{release.Version}/{Ue4ssPaths.KnownFileName}", Ue4ssPaths.KnownFileUrl);
         Assert.Equal(64, release.ZipSha256!.Length);
     }
 }

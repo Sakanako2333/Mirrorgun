@@ -19,15 +19,16 @@ public sealed partial class SettingsViewModel
 
     private ToolSection CreateRonbank() => new(this,
         new("ronbank", Tr("ronbank（让游戏加载 mod 新增声音的工具）"), Tr("打开下载页"), RonbankPaths.DownloadName, RonbankPaths.DownloadPage,
-            Tr("正在从 GitHub 下载 ronbank（约 150 KB）…"), RonbankPaths.KnownReleases[0].Version),
-        _manager.DownloadRonbankAsync, _manager.RemoveRonbankAsync,
+            Tr("正在从 GitHub 下载 ronbank（约 150 KB）…"), RonbankPaths.KnownReleases[0].Version, IsLatest: true),
+        (progress, ct) => DownloadLatestAsync(Ronbank!.Latest, stop => _manager.FindRonbankAsync(stop), _manager.DownloadRonbankAsync, progress, ct), _manager.RemoveRonbankAsync,
         () => _manager.State?.Ronbank is { Game: RonbankFound.None or RonbankFound.Managed, NeededBy: > 0 and var count }
-            ? Trf($"有 {Format.Count(count)} 个启用的 mod 需要它。下次应用后，这些 mod 新增的声音不会播放，别的部分不受影响。\n") : string.Empty);
+            ? Trf($"有 {Format.Count(count)} 个启用的 mod 需要它。下次应用后，这些 mod 新增的声音不会播放，别的部分不受影响。\n") : string.Empty,
+        ct => _manager.FindRonbankAsync(ct, online: true));
 
     private ToolSection CreateReShade() => new(this,
         new("ReShade", Tr("ReShade（改变游戏画面的工具）"), Tr("打开官网"), ReShadePaths.DownloadName, ReShadePaths.DownloadPage,
             Tr("正在从 reshade.me 下载 ReShade（约 4 MB）…"), ReShadePaths.KnownReleases[0].Version, AlwaysShowPage: true),
-        _manager.DownloadReShadeAsync, _manager.RemoveReShadeAsync,
+        async (progress, ct) => await _manager.DownloadReShadeAsync(progress, ct), _manager.RemoveReShadeAsync,
         () => _manager.State?.ReShade is { Game: ReShadeFound.None or ReShadeFound.Managed, NeededBy: > 0 and var count }
             ? Trf($"有 {Format.Count(count)} 个启用的 mod 需要它。下次应用后，这些 mod 的画面效果不会出现，别的部分不受影响。\n") : string.Empty);
 

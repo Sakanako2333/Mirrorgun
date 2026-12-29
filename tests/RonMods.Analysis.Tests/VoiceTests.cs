@@ -38,13 +38,12 @@ public class VoiceTests
     [InlineData("VO_MOD/TOC_backup/")]
     [InlineData("VO_MOD/TOC/bak/")]
     [InlineData("原版备份/")]
-    public void Voices_in_a_backup_folder_are_not_installed(string folder)
+    public void Voices_in_a_backup_folder_start_off(string folder)
     {
         var analysis = Analyze("VO_MOD/SWATJudge/NewLine.ogg", folder + "OldLine.ogg", folder + "sub_en.csv");
-        Assert.Null(analysis.File(folder + "OldLine.ogg").Target);
-        Assert.Null(analysis.File(folder + "sub_en.csv").Target);
-        Assert.Empty(analysis.VoiceQuestions);
-        Assert.Equal(2, analysis.Issue(IssueCode.ContainsGameFiles).Paths.Count);
+        analysis.AssertOfferedAsOriginal(folder + "OldLine.ogg", folder + "sub_en.csv");
+        // Without a character there is a question, but only for whoever ticks them.
+        Assert.Equal(folder == "原版备份/" ? 1 : 0, analysis.VoiceQuestions.Count);
         var warning = analysis.Issue(IssueCode.VoiceReplacesCharacter);
         Assert.Equal(["VO_MOD/SWATJudge/NewLine.ogg"], warning.Paths);
         Assert.DoesNotContain("TOC", warning.Message);
@@ -135,8 +134,10 @@ public class VoiceTests
         Assert.Equal(2, analysis.VoiceQuestions.Count);
         Assert.All(analysis.VoiceQuestions, q => Assert.Empty(q.Suggestions));
 
+        // Without an answer they stay out of the game, and nothing refuses the import.
         var defaults = ImportChoices.Defaults(analysis);
-        Assert.Throws<ImportChoiceException>(() => Analyzer.Resolve(analysis, defaults));
+        Assert.Empty(defaults.VoiceFolders);
+        Assert.All(Analyzer.Resolve(analysis, defaults), f => Assert.Equal((FileKind.VoiceOver, null, false), (f.Kind, f.Target, f.Selected)));
 
         var answers = analysis.VoiceQuestions.ToDictionary(q => q.Id, q => q.SourceFolder.StartsWith("Male") ? "BrandNewGuy" : "swatjudge");
         var files = Analyzer.Resolve(analysis, defaults with { VoiceFolders = answers });
@@ -145,7 +146,6 @@ public class VoiceTests
     }
 
     [Theory]
-    [InlineData("")]
     [InlineData("..")]
     [InlineData("TOC/../../x")]
     [InlineData("a\\b")]
@@ -164,6 +164,72 @@ public class VoiceTests
         var analysis = AnalyzeNamed("voices.zip", "A/a.ogg", "B/a.ogg");
         var answers = analysis.VoiceQuestions.ToDictionary(q => q.Id, _ => "TOC");
         Assert.Throws<ImportChoiceException>(() => Analyzer.Resolve(analysis, ImportChoices.Defaults(analysis) with { VoiceFolders = answers }));
+    }
+
+    /// <summary>As the manager puts the parts together.</summary>
+    private static ModPackage AsMod(PackageAnalysis analysis, ImportChoices choices)
+    {
+        var files = Analyzer.Resolve(analysis, choices);
+        var plan = ModChoices.Plan(analysis, choices);
+        var voices = VoiceGroups.Of(analysis, choices, plan, files, "i");
+        files = VoiceGroups.Kept([.. files.Select(f => !f.Selected && f.Target is not null && plan.InLibrary.Contains(f.LibraryPath) ? f with { Kept = true } : f)], voices);
+        return new ModPackage(Guid.NewGuid(), "x", "x", null, analysis.Source, default, files, null) { Choices = ModChoices.Of(plan, choices, "i"), Voices = VoiceGroups.Usable(voices, files) };
+    }
+
+    private static Dictionary<string, IReadOnlySet<string>> Pick(params (string Id, string[] Picked)[] picks) => picks.ToDictionary(p => p.Id, p => (IReadOnlySet<string>)p.Picked.ToHashSet());
+
+    private static string[] InGame(ModPackage mod) => [.. mod.InstallFiles.Select(f => f.Target!.RelativePath[(GameFolders.VoiceMod.Length + 1)..]).Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public void The_character_can_be_chosen_changed_and_taken_back_after_the_import()
+    {
+        var analysis = AnalyzeNamed("voices.zip", "VO_MOD/TOC/own.ogg", "Male voice/a.ogg", "Male voice/sub_en.csv", "Female voice/a.ogg");
+        var mod = AsMod(analysis, ImportChoices.Defaults(analysis));
+        Assert.Equal(["TOC/own.ogg"], InGame(mod));
+        Assert.All(mod.Files, f => Assert.True(f.InLibrary));
+        Assert.Equal(["Female voice", "Male voice"], mod.Voices.Select(v => v.SourceFolder).Order());
+        Assert.Equal(mod.Voices, VoiceGroups.Waiting(mod));
+        var male = mod.Voices.Single(v => v.SourceFolder == "Male voice").Id;
+
+        var eli = mod.With(Pick((male, ["SWATEli"])));
+        Assert.Equal(["SWATEli/a.ogg", "SWATEli/sub_en.csv", "TOC/own.ogg"], InGame(eli));
+        Assert.Single(VoiceGroups.Waiting(eli));
+        Assert.Equal(["BrandNewGuy/a.ogg", "BrandNewGuy/sub_en.csv", "TOC/own.ogg"], InGame(eli.With(Pick((male, ["BrandNewGuy"])))));
+        Assert.Equal(["TOC/own.ogg"], InGame(eli.With(Pick((male, [])))));
+        // What cannot be a folder changes nothing.
+        foreach (var bad in new[] { "", "..", "a/b", "CON" }) Assert.Same(eli, eli.With(Pick((male, [bad]))));
+        Assert.Same(mod, mod.With(Pick(("other", ["TOC"]))));
+        Assert.All(eli.Files, f => Assert.NotEqual(f.Selected, f.Kept));
+    }
+
+    [Fact]
+    public void Voices_among_original_files_wait_for_the_tick_and_for_a_character()
+    {
+        var analysis = AnalyzeNamed("voices.zip", "VO_MOD/SWATJudge/NewLine.ogg", "原版备份/OldLine.ogg");
+        var mod = AsMod(analysis, ImportChoices.Defaults(analysis));
+        var (choice, voices) = (Assert.Single(mod.Choices), Assert.Single(mod.Voices));
+        var option = Assert.Single(choice.Options);
+        Assert.False(option.Picked);
+        Assert.False(VoiceGroups.IsAsked(mod, voices));
+
+        var ticked = mod.With(Pick((choice.Id, [option.Id])));
+        Assert.Equal(["SWATJudge/NewLine.ogg"], InGame(ticked));
+        Assert.Same(ticked.Voices[0], Assert.Single(VoiceGroups.Waiting(ticked)));
+        Assert.Equal(["SWATJudge/NewLine.ogg", "TOC/OldLine.ogg"], InGame(mod.With(Pick((choice.Id, [option.Id]), (voices.Id, ["TOC"])))));
+        // The character alone does not tick them.
+        Assert.Equal(["SWATJudge/NewLine.ogg"], InGame(mod.With(Pick((voices.Id, ["TOC"])))));
+    }
+
+    [Fact]
+    public void Voices_beside_a_dll_that_cannot_be_installed_can_get_a_character()
+    {
+        var analysis = AnalyzeNamed("voices.zip", "Main/VO_MOD/SWATJudge/a.ogg", "Optional/dxgi.dll", "Optional/line.ogg");
+        var mod = AsMod(analysis, ImportChoices.Defaults(analysis));
+        var voices = Assert.Single(mod.Voices);
+        Assert.Equal(["Optional/line.ogg"], voices.Files);
+        var picks = Pick((voices.Id, ["TOC"]));
+        foreach (var choice in mod.Choices) picks[choice.Id] = choice.Options.Where(o => o.Files.Contains("Optional/line.ogg")).Select(o => o.Id).ToHashSet();
+        Assert.Contains("TOC/line.ogg", InGame(mod.With(picks)));
     }
 
     [Fact]

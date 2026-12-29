@@ -143,7 +143,7 @@ public sealed partial class ModManager
     /// <summary>Source of a mod after an update by import. An archive without Nexus data in its name must not lose the link.</summary>
     private static ModSource KeepLink(ModSource old, ModSource next)
     {
-        next = next with { IsPatch = old.IsPatch };
+        next = next with { IsPatch = old.IsPatch, PatchOf = old.PatchOf };
         var sameArchive = next.Sha256 is not null && string.Equals(next.Sha256, old.Sha256, StringComparison.OrdinalIgnoreCase);
         if (next.NexusModId is not null && next.NexusModId != old.NexusModId) return next;
         next = next with { NexusModId = old.NexusModId };

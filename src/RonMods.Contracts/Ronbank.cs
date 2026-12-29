@@ -7,10 +7,16 @@ namespace RonMods.Contracts;
 /// </summary>
 public static class RonbankPaths
 {
-    /// <summary>The file to get; players look for exactly this name.</summary>
-    public const string DownloadName = "ronbank-loader-0.1.0.zip";
-    public const string DownloadUrl = "https://github.com/nhorowitz570/RONBANK/releases/download/v0.1.0/" + DownloadName;
-    public const string DownloadPage = "https://github.com/nhorowitz570/RONBANK/releases/tag/v0.1.0";
+    public const string Repository = "nhorowitz570/RONBANK";
+    /// <summary>Always shows the newest official release.</summary>
+    public const string DownloadPage = "https://github.com/" + Repository + "/releases/latest";
+
+    /// <summary>As <see cref="Ue4ssPaths.DownloadName"/>.</summary>
+    public static string DownloadName => Tr("ronbank-loader-版本号.zip");
+
+    /// <summary>The zip of the first of <see cref="KnownReleases"/>. Lying beside the program it is taken without going online.</summary>
+    public const string KnownFileName = "ronbank-loader-0.1.0.zip";
+    public const string KnownFileUrl = "https://github.com/" + Repository + "/releases/download/v0.1.0/" + KnownFileName;
 
     public const string DllName = "dsound.dll";
     public const string SettingsName = "ronbank.ini";
@@ -30,7 +36,7 @@ public static class RonbankPaths
     public const long MaxDllSize = 8L << 20;
 
     /// <summary>
-    /// The builds that were looked at; the first is the one that is downloaded. A dll that is not in the list needs the player's
+    /// The builds that were looked at; the first is the one on GitHub. A dll that is not in the list needs the player's
     /// explicit yes. 1.0.0 is on Nexus only: the source on GitHub is older, so the dll itself was compared with that of 0.1.0.
     /// </summary>
     public static IReadOnlyList<RonbankRelease> KnownReleases { get; } =
@@ -89,10 +95,12 @@ public sealed record RonbankCheck(string? Version)
     public bool IsKnown => Version is not null;
 }
 
-/// <summary>Gets the known release of ronbank, when the player asks for it.</summary>
+/// <summary>Gets the newest official ronbank, when the player asks for it.</summary>
 public interface IRonbankDownload
 {
-    /// <returns>The zip in <paramref name="folder"/>, checked to be exactly the known release.</returns>
-    /// <exception cref="ManagerException">Not reachable or not the right file; Chinese, says what else can be done.</exception>
-    Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct);
+    /// <summary>As <see cref="IUe4ssDownload.FindAsync"/>.</summary>
+    Task<ToolRelease> FindAsync(CancellationToken ct, bool online = false);
+
+    /// <summary>As <see cref="IUe4ssDownload.FetchAsync"/>.</summary>
+    Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct);
 }

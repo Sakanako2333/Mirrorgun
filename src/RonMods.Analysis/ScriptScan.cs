@@ -27,7 +27,7 @@ internal sealed partial class ScriptScan
     private static partial Regex NotNeededByLoader();
 
     [GeneratedRegex(@"^ReadyOrNot.*-Shipping\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex GameProgram();
+    public static partial Regex GameProgram();
 
     private sealed record Candidate(string Folder, Ue4ssLayout Layout, Item? DllFile, Item? ProxyFile, Item? SettingsFile)
     {
@@ -47,6 +47,8 @@ internal sealed partial class ScriptScan
     private readonly List<Candidate> _loaders = [];
 
     public bool HasGameProgram => _gameFolders.Count > 0;
+    /// <summary>Where the game's exe lies, in lower case.</summary>
+    public IReadOnlySet<string> GameFolders => _gameFolders;
 
     public ScriptScan(List<Item> items)
     {
@@ -209,7 +211,11 @@ internal sealed partial class ScriptScan
             item.ScriptFolderDepth = modsDepth + 1;
             item.StartsScript = item.Lower.Length == modsDepth + 3 && IsStart(item.Lower, modsDepth + 1);
         }
-        else item.Kind = target is null ? FileKind.Unknown : FileKind.Ue4ssCore;
+        else
+        {
+            item.Kind = target is null ? FileKind.Unknown : FileKind.Ue4ssCore;
+            if (target is not null) item.BundledScript = BundledScripts.PlaceOf(target);
+        }
         return true;
     }
 
@@ -231,6 +237,8 @@ internal sealed partial class ScriptScan
             && !(slash > 0 && NotForPlayers.Contains(rest[..slash].ToLowerInvariant()))
             && !rest.Equals("Mods/mods.txt", StringComparison.OrdinalIgnoreCase);
     }
+
+    public static bool IsAnyStart(string[] lower) => IsStart(lower, lower.Length - 2);
 
     /// <summary>A Scripts/main.lua or dlls/main.dll that is not in a folder of its own.</summary>
     public static bool IsNamelessStart(string[] lower) =>

@@ -1,6 +1,7 @@
 using RonMods.App.Demo;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
+using RonMods.Ui;
 
 namespace RonMods.App.Tests;
 
@@ -255,6 +256,7 @@ public class MainViewModelTests
     public Task Typed_notes_survive_a_new_state_and_are_saved_when_another_mod_is_selected() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();
+        await model.ApplyCommand.ExecuteAsync(null);
         Select(model, "HK416D");
         model.Detail!.Notes = "写到一半";
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
@@ -291,6 +293,12 @@ public class MainViewModelTests
         await model.ImportPathsAsync(["/d/跳过.zip", "/d/要.zip"]);
         Assert.Equal(["要"], Names(model.SelectedRows));
         Assert.Empty(_shell.Errors);
+        // Whoever deletes both archives now would lose the one that was skipped.
+        Assert.DoesNotContain("可以删掉", model.ResultText);
+        await model.ImportPathsAsync(["/d/跳过.zip"]);
+        Assert.DoesNotContain("可以删掉", model.ResultText);
+        await model.ImportPathsAsync(["/d/一.zip", "/d/二.zip"]);
+        Assert.Contains("外面的可以删掉", model.ResultText);
     });
 
     [Fact]
@@ -335,6 +343,37 @@ public class MainViewModelTests
         await model.ImportPathsAsync(["/w/pakchunk999-F_P.pak", "/w/F_WorldGen_1.sav"]);
         await model.ImportPathsAsync(["/w/pakchunk999-G_P.pak"]);
         Assert.Equal(asked, _shell.Choices.Count);
+    });
+
+    /// <summary>The hash of a big file is only known after everything else. Without it the file would be added a second time.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public Task A_mod_that_is_recognised_late_is_asked_about_all_the_same(bool oneByOne) => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        var known = Row(model, "HK416D").Row.Mod;
+        manager.Recognised = file => file.Contains("-A_", StringComparison.Ordinal) ? known : null;
+        var seen = new List<ModPackage?>();
+        _shell.Import = s => { seen.Add(s.ExistingMod); return new ImportDecision(ImportChoices.Defaults(s.Analysis), s.ExistingMod?.Id); };
+        _shell.Choice = true;
+        await model.ImportPathsAsync(oneByOne ? ["/w/pakchunk999-A_P.pak", "/w/pakchunk999-B_P.pak"] : ["/w/pakchunk999-A_P.pak"]);
+        Assert.Equal(oneByOne ? [known] : [null, known], seen);
+        Assert.Equal(oneByOne ? 2 : 1, manager.Calls.Count(c => c == "CommitImport"));
+        Assert.Equal(oneByOne ? 29 : 28, model.Rows.Count);
+    });
+
+    [Fact]
+    public Task Files_of_the_player_are_listed_by_mod_and_handed_over() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        var (rifle, pistol) = (Row(model, "HK416D").Name, Row(model, "Glock").Name);
+        manager.Added[rifle] = ["mine.txt", "a/b.ini"];
+        manager.Added[pistol] = ["c.txt"];
+        Select(model, "HK416D", "Glock");
+        await model.RemoveSelectedCommand.ExecuteAsync(null);
+        Assert.Contains($"{rifle}：\nmine.txt\na\\b.ini", _shell.Confirms[^1]);
+        Assert.Contains($"{pistol}：\nc.txt", _shell.Confirms[^1]);
+        Assert.Equal([["a/b.ini", "mine.txt"], ["c.txt"]], manager.Agreed.Select(a => a.Order().ToArray()).OrderBy(a => a[0]).ToArray());
+        Assert.Equal(26, model.Rows.Count);
     });
 
     [Fact]
@@ -445,6 +484,7 @@ public class MainViewModelTests
     public Task Closing_waits_for_what_shows_no_progress() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();
+        await model.ApplyCommand.ExecuteAsync(null);
         var gate = new TaskCompletionSource();
         manager.Before = (call, _) => call == "DeleteTag" ? gate.Task : Task.CompletedTask;
         _shell.Confirm = true;
@@ -465,6 +505,7 @@ public class MainViewModelTests
     public Task Closing_also_waits_for_what_was_started_while_it_waited() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync();
+        await model.ApplyCommand.ExecuteAsync(null);
         var (saving, deleting) = (new TaskCompletionSource(), new TaskCompletionSource());
         manager.Before = (call, _) => call switch { "UpdateSettings" => saving.Task, "DeleteTag" => deleting.Task, _ => Task.CompletedTask };
         _shell.Confirm = true;

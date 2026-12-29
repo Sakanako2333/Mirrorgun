@@ -148,6 +148,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            NoteIfHeld(ex, path);
             // Applying cannot copy it either and says so.
             return [];
         }
@@ -188,6 +189,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            NoteIfHeld(ex, path);
             // Only a hint gets lost. That a file of the library is gone is told elsewhere.
             return null;
         }
@@ -249,6 +251,7 @@ public sealed partial class ModManager
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            NoteIfHeld(ex, path);
             // Applying cannot copy it either and says so.
             return [];
         }

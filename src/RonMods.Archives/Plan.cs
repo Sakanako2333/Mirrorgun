@@ -18,11 +18,14 @@ internal sealed class Plan
 
     private readonly List<PlanItem> _items = [];
     private readonly List<RejectedEntry> _rejected = [];
+    private readonly List<PlanItem> _ignored = [];
     private readonly HashSet<string> _files = new(StringComparer.Ordinal);
     private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
 
     public IReadOnlyList<PlanItem> Items => _items;
     public IReadOnlyList<RejectedEntry> Rejected => _rejected;
+    /// <summary>Left by an operating system. Not part of the listing, but they can be extracted: nothing the player drops is thrown away.</summary>
+    public IReadOnlyList<PlanItem> Ignored => _ignored;
 
     public void Reject(string rawPath, string reason)
     {
@@ -31,7 +34,12 @@ internal sealed class Plan
 
     public void Add(string rawPath, long size, int index, uint? crc = null)
     {
-        if (IsJunk(rawPath)) return;
+        if (IsJunk(rawPath))
+        {
+            if (size >= 0 && !HasBrokenSurrogate(rawPath) && SafePath.TryNormalize(rawPath, out var junk, out _) && junk.Split('/').All(s => s.Length <= MaxSegmentLength)
+                && _files.Add(junk.ToUpperInvariant())) _ignored.Add(new PlanItem(junk, size, index, crc));
+            return;
+        }
         if (HasBrokenSurrogate(rawPath)) { _rejected.Add(new RejectedEntry(rawPath, Tr("文件名里有无法识别的字符"))); return; }
         if (!SafePath.TryNormalize(rawPath, out var path, out var reason)) { _rejected.Add(new RejectedEntry(rawPath, reason)); return; }
         if (size < 0) { _rejected.Add(new RejectedEntry(rawPath, Tr("声明的文件大小不合法"))); return; }
@@ -53,7 +61,7 @@ internal sealed class Plan
     }
 
     public PackageListing ToListing(string sourceName) =>
-        new(sourceName, _items.Select(i => new PackageEntry(i.Path, i.Size) { Crc = i.Crc }).ToList(), _rejected.ToList());
+        new(sourceName, _items.Select(i => new PackageEntry(i.Path, i.Size) { Crc = i.Crc }).ToList(), _rejected.ToList()) { Ignored = _ignored.Select(i => i.Path).ToList() };
 
     /// <summary>Files that operating systems scatter around and that no mod needs.</summary>
     private static bool IsJunk(string rawPath)

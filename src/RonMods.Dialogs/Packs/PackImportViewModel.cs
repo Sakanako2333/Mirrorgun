@@ -22,17 +22,18 @@ public sealed class PackModRow(PackModPreview preview)
     };
 
     public bool HasCode { get; } = preview.Mod.HasCode;
+    public string CodeText { get; } = preview.Mod.Files.Any(f => f.Selected && f.Kind == FileKind.GameDll) ? Tr("含 dll") : Tr("含脚本");
 
-    public string StatusTip { get; } = (preview.Status, preview.Existing) switch
+    public string StatusTip { get; } = Append((preview.Status, preview.Existing) switch
     {
         (PackModStatus.AlreadyInLibrary, { } name) => Trf($"mod 库里的“{name}”和它的文件完全一样，不会再存一份。"),
         (PackModStatus.OtherVersionInLibrary, { } name) => Trf($"mod 库里已经有“{name}”。它保持不变，这个版本会作为另一个 mod 添加。"),
         (PackModStatus.New, _) => Tr("会放进 mod 库。"),
         _ => string.Empty,
-    };
+    }, preview.Mod.Settings.Count > 0 ? Tr("它带了自己的 UE4SS 设置，启用后会用它的。") : string.Empty);
 
     // Read out by screen readers as the name of the list row.
-    public override string ToString() => Trf($"{Name}，{(HasCode ? Tr("含脚本，") : string.Empty)}{Size}，{Status}");
+    public override string ToString() => Trf($"{Name}，{(HasCode ? CodeText + Tr("，") : string.Empty)}{Size}，{Status}");
 }
 
 /// <summary>State of the dialog that imports a group file.</summary>
@@ -56,7 +57,8 @@ public sealed partial class PackImportViewModel : ObservableObject
             : null;
         var code = pack.Mods.Count(m => m.NeedsTrust);
         AsksForTrust = code > 0;
-        TrustNote = Trf($"这次要启用的 mod 里有 {Format.Count(code)} 个含脚本，会在你的电脑上运行代码。不勾选时，它们只留在 mod 库里，先不启用。");
+        TrustNote = Trf($"这次要启用的 mod 里有 {Format.Count(code)} 个含脚本或 dll，会在你的电脑上运行代码。不勾选时，它们只留在 mod 库里，先不启用。")
+            + (pack.Mods.Any(m => m.NeedsTrust && m.Mod.Files.Any(f => f.Kind == FileKind.GameDll)) ? Tr("带 dll 的，以后第一次启用时会再问。") : string.Empty);
     }
 
     public string SourceLine { get; }

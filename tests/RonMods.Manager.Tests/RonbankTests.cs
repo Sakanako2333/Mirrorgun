@@ -5,7 +5,7 @@ namespace RonMods.Manager.Tests;
 public class RonbankTests : TestBase
 {
     private const string Unknown = "MZ ronbank loader 9.9.9";
-    private static readonly (string, string)[] Loader = [("Core/dsound.dll", World.KnownRonbank), ("Core/ronbank.ini", "log=1"), ("fomod/info.xml", "x")];
+    internal static readonly (string, string)[] Loader = [("Core/dsound.dll", World.KnownRonbank), ("Core/ronbank.ini", "log=1"), ("fomod/info.xml", "x")];
 
     private ModPackage Sound(string name = "Sound", bool enabled = true) => W.Store.Seed(name, enabled, ("a.pak", "X/" + name), ($"ModBanks/{name}.bank", "bank " + name));
 
@@ -177,20 +177,33 @@ public class RonbankTests : TestBase
         Assert.Empty(W.State.Notices);
 
         W.DownloadFailure = new ManagerException("现在连不上 GitHub。");
-        await Assert.ThrowsAsync<ManagerException>(() => M.DownloadRonbankAsync(null, Ct));
+        await Assert.ThrowsAsync<ManagerException>(async () => await M.DownloadRonbankAsync(await M.FindRonbankAsync(Ct), null, Ct));
         Assert.False(Directory.Exists(W.DownloadFolder));
 
         W.DownloadFailure = null;
         W.Archives.Quarantined = "dsound.dll";
-        Assert.Contains("杀毒软件", (await Assert.ThrowsAsync<ManagerException>(() => M.DownloadRonbankAsync(null, Ct))).Message);
+        Assert.Contains("杀毒软件", (await Assert.ThrowsAsync<ManagerException>(async () => await M.DownloadRonbankAsync(await M.FindRonbankAsync(Ct), null, Ct))).Message);
         Assert.Null(W.Store.BankLoader);
 
         W.Archives.Quarantined = null;
-        Assert.Equal(IModStore.BankLoaderId, (await M.DownloadRonbankAsync(null, Ct)).Id);
+        Assert.Equal(IModStore.BankLoaderId, (await M.DownloadRonbankAsync(await M.FindRonbankAsync(Ct), null, Ct)).Id);
         Assert.False(Directory.Exists(W.DownloadFolder));
         Assert.False(W.State.Ronbank.IsMissing);
         await Apply();
         Assert.Equal([RonbankPaths.Dll, RonbankPaths.Settings], Ours());
+    }
+
+    [Fact]
+    public async Task A_new_release_the_player_agreed_to_needs_no_second_yes_and_has_the_version_of_its_tag()
+    {
+        await Start();
+        W.Latest = known => known with { Version = "0.2.0", FileName = "ronbank-loader-0.2.0.zip", IsKnown = false };
+        W.DownloadedRonbank = "MZ ronbank loader 0.2.0";
+        var kept = await M.DownloadRonbankAsync(await M.FindRonbankAsync(Ct), null, Ct);
+        Assert.Equal(("0.2.0", "0.2.0"), (kept.Version, W.State.Ronbank.Loader!.Version));
+        // The same dll dropped in by hand is still asked about.
+        await using var session = await Open(("Core/dsound.dll", "MZ ronbank loader 0.2.0"));
+        await Assert.ThrowsAsync<ManagerException>(() => M.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), false, null, Ct));
     }
 
     [Fact]
@@ -224,7 +237,6 @@ public class RonbankTests : TestBase
         Assert.Contains(W.State.Preview.Steps, s => s.ModId == IModStore.BankLoaderId && s.ModName == "ronbank");
         await Apply();
         Assert.Equal([RonbankPaths.Dll, RonbankPaths.Settings], Ours());
-        Assert.All(W.Engine.Installed.Where(i => i.Value.Id == IModStore.BankLoaderId), i => Assert.True(i.Value.Separate));
         Assert.Equal((0, RonbankFound.Managed), (W.State.PendingChanges, W.State.Ronbank.Game));
 
         await M.SetEnabledAsync([one.Id], false);
@@ -269,7 +281,7 @@ public class RonbankTests : TestBase
         Assert.Empty(Ours());
         Assert.True(W.Row(mod).Applied);
 
-        await M.DownloadRonbankAsync(null, Ct);
+        await M.DownloadRonbankAsync(await M.FindRonbankAsync(Ct), null, Ct);
         Assert.Empty(W.State.Notices);
         Assert.NotNull(W.State.Ronbank.Loader);
     }

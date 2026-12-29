@@ -49,40 +49,19 @@ public class BehaviourTests
     }
 
     [Fact]
-    public async Task Paks_are_hard_links_and_files_steam_may_patch_are_copies()
+    public async Task Everything_in_the_game_is_a_file_of_its_own()
     {
         using var box = new Sandbox();
-        var pak = box.Pak(1, "MapMod");
-        var bank = box.Bank("GunSounds");
-        var real = new RealFileSystem();
-        await box.Engine().ApplyAsync([pak, bank], null, Ct);
-
-        Assert.True(real.SameFile(pak.SourcePath, box.Install.Resolve(pak.Target)));
-        Assert.False(real.SameFile(bank.SourcePath, box.Install.Resolve(bank.Target)));
-
-        // Steam patching the bank in place must not reach the library copy.
-        File.AppendAllText(box.Install.Resolve(bank.Target), " patched");
-        Assert.Equal("MOD GunSounds/Weapons.bank", File.ReadAllText(bank.SourcePath));
-
-        await box.Engine().ApplyAsync([bank], null, Ct);
-        Assert.False(File.Exists(box.Install.Resolve(pak.Target)));
-        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(pak.SourcePath));
-    }
-
-    [Fact]
-    public async Task Linking_that_fails_falls_back_to_a_copy()
-    {
-        using var box = new Sandbox();
-        var pak = box.Pak(1, "MapMod");
+        DesiredFile[] all = [box.Pak(1, "MapMod"), box.Bank("GunSounds"), box.Voice("V", "TOC", "t.ogg"), box.WorldGen("MapMod"),
+            box.Want("Logic", "l.pak", FileKind.LogicModPak, $"{GameFolders.LogicMods}/l.pak")];
         var engine = box.Engine();
-        box.Fs.Fail = (operation, _) => operation == "link" ? new IOException("no hard links on exFAT") : null;
+        await engine.ApplyAsync(all, null, Ct);
+        Assert.DoesNotContain(box.Fs.Log, l => l.StartsWith("link", StringComparison.Ordinal));
+        Assert.All(all, f => Assert.False(box.IsShared(f)));
 
-        await engine.ApplyAsync([pak], null, Ct);
-
-        Assert.Equal("MOD MapMod/x.pak", File.ReadAllText(box.Install.Resolve(pak.Target)));
-        Assert.False(new RealFileSystem().SameFile(pak.SourcePath, box.Install.Resolve(pak.Target)));
-        Assert.Empty(Directory.GetFiles(box.Game, "*.ronmods-*", SearchOption.AllDirectories));
-        Assert.False(box.Engine().Preview([pak]).HasChanges);
+        // Steam patching a bank, or the game writing a save, in place must not reach the library.
+        foreach (var file in all) File.AppendAllText(box.Install.Resolve(file.Target), " patched");
+        Assert.All(all, f => Assert.Equal($"MOD {f.ModName}/{Path.GetFileName(f.SourcePath)}".Replace("MOD V/", "MOD V/TOC/"), File.ReadAllText(f.SourcePath)));
     }
 
     [Theory]
@@ -313,42 +292,43 @@ public class BehaviourTests
     }
 
     [Fact]
-    public async Task A_linked_pak_overwritten_in_place_is_reported_and_its_damaged_library_copy_is_never_installed()
+    public async Task A_shared_pak_of_1_2_0_overwritten_in_place_with_another_size_is_what_the_library_has_now()
     {
         using var box = new Sandbox();
         var pak = box.Pak(1, "NightVision");
         var other = box.Pak(2, "MapMod");
         await box.Engine().ApplyAsync([pak, other], null, Ct);
+        box.ShareAsBefore();
         var path = box.Install.Resolve(pak.Target);
-        // Written through the hard link: the library copy now has the same bytes.
+        // One file under two names: the library copy now has the same bytes.
         File.WriteAllText(path, "the player's newer download");
         Assert.Equal("the player's newer download", File.ReadAllText(pak.SourcePath));
 
         var preview = box.Engine().Preview([pak, other]);
         Assert.Equal((DriftKind.Changed, pak.Target), (Assert.Single(preview.Drifted).Kind, preview.Drifted[0].Target));
-        var engine = box.Engine();
-        var result = await engine.ApplyAsync([pak, other], null, Ct);
+        Assert.True(preview.NeedsApply);
+        var result = await box.Engine().ApplyAsync([pak, other], null, Ct);
 
-        Assert.Contains(result.Warnings, w => w.Contains("重新导入 NightVision"));
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("重新导入"));
         Assert.Equal("the player's newer download", File.ReadAllText(path));
-        Assert.DoesNotContain(box.Fs.Log, l => l.StartsWith("link", StringComparison.Ordinal) || l.StartsWith("copy", StringComparison.Ordinal) || l.StartsWith("rename", StringComparison.Ordinal));
-        Assert.Contains(box.Engine().CheckDrift(), d => d.Kind == DriftKind.Changed);
+        Assert.False(box.IsShared(pak) || box.IsShared(other));
+        Assert.Empty(box.Engine().CheckDrift());
+        Assert.False(box.Engine().Preview([pak, other]).NeedsApply);
 
-        // Moving it in the load order must not pass it off as the mod either.
+        // It moves in the load order like any other.
         var moved = box.Pak(3, "NightVision") with { Size = pak.Size };
-        await Assert.ThrowsAsync<DeploymentException>(() => box.Engine().ApplyAsync([moved, other], null, Ct));
-        Assert.False(File.Exists(box.Install.Resolve(moved.Target)));
+        await box.Engine().ApplyAsync([moved, other], null, Ct);
+        Assert.Equal("the player's newer download", File.ReadAllText(box.Install.Resolve(moved.Target)));
 
-        // Imported again (a new file in the library): the player's file is kept as a backup, the mod is installed.
+        // Imported again (a new file in the library): the mod is what it was.
         var again = box.Want("NightVision", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD NightVision imported again");
         await box.Engine().ApplyAsync([again, other], null, Ct);
         Assert.Equal("MOD NightVision imported again", File.ReadAllText(path));
-        Assert.Equal("the player's newer download", File.ReadAllText(Assert.Single(box.SupersededFiles)));
         Assert.Empty(box.Engine().CheckDrift());
     }
 
     [Fact]
-    public async Task A_linked_file_that_only_got_a_new_time_is_still_ours()
+    public async Task A_file_that_only_got_a_new_time_is_still_ours()
     {
         using var box = new Sandbox();
         var voice = box.Voice("V", "TOC", "t.ogg");
@@ -480,20 +460,15 @@ public class BehaviourTests
     }
 
     [Fact]
-    public async Task A_missing_or_resized_library_file_stops_the_run_before_it_starts()
+    public async Task A_missing_library_file_stops_the_run_before_it_starts()
     {
         using var box = new Sandbox();
         var pak = box.Pak(1, "MapMod");
         var bank = box.Bank("GunSounds");
-        var before = box.Snapshot();
-
-        var error = await Assert.ThrowsAsync<DeploymentException>(() => box.Engine().ApplyAsync([pak, bank with { Size = bank.Size + 1 }], null, Ct));
-        Assert.Contains("大小", error.Message);
-        Assert.Equal(before, box.Snapshot());
 
         File.Delete(pak.SourcePath);
-        before = box.Snapshot();
-        error = await Assert.ThrowsAsync<DeploymentException>(() => box.Engine().ApplyAsync([pak, bank], null, Ct));
+        var before = box.Snapshot();
+        var error = await Assert.ThrowsAsync<DeploymentException>(() => box.Engine().ApplyAsync([pak, bank], null, Ct));
         Assert.Contains("找不到", error.Message);
         Assert.Equal(before, box.Snapshot());
     }
@@ -569,7 +544,7 @@ public class BehaviourTests
         var failing = false;
         box.Fs.Fail = (operation, _) =>
         {
-            if (operation == "link") failing = true;
+            if (operation == "copy") failing = true;
             return failing && operation != "append" ? Errors.SharingViolation() : null;
         };
 
@@ -870,8 +845,6 @@ public class BehaviourTests
 
         await engine.ApplyAsync(wanted, null, Ct);
 
-        Assert.False(new RealFileSystem().SameFile(wanted[0].SourcePath, box.Install.Resolve(wanted[0].Target)));
-        Assert.DoesNotContain(box.Fs.Log, l => l.StartsWith("link", StringComparison.Ordinal));
         Assert.Equal("stock weapons bank", File.ReadAllText(box.Original(Sandbox.WeaponsBank)));
         Assert.Empty(Directory.GetFiles(box.Root, "*.ronmods-*", SearchOption.AllDirectories));
 

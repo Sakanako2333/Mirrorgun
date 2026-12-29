@@ -155,7 +155,7 @@ public sealed partial class MainViewModel
             if (!ModTags.Comparer.Equals(name, old) && _tagsByName.TryGetValue(name, out var other))
             {
                 var message = Trf($"已经有标签“{other.Name}”了。把“{old}”合并进去吗？\n带“{old}”的 mod 都会改成带“{other.Name}”，合并后分不开。");
-                if (!await _shell.ConfirmAsync(Tr("合并标签"), message, Tr("合并"), destructive: false)) return;
+                if (!await _shell.ConfirmAsync(Tr("合并标签"), message, Tr("合并"), destructive: true)) return;
             }
             _renamingTag = (old, name);
             try { await GuardAsync(Tr("没有重命名成功"), () => _manager.RenameTagAsync(old, name)); }

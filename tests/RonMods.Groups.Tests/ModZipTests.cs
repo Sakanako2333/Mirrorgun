@@ -190,7 +190,7 @@ public sealed class ModZipTests : IDisposable
         foreach (var text in new[] { "UE4SS", "ronbank", "ReShade", "SaveGames", "补丁", "patch", "注意", "note", "null" }) Assert.DoesNotContain(text, plain);
 
         var all = await GuideOf(Mod([.. EveryKind().Select(f => f.File)]));
-        foreach (var text in new[] { "UE4SS 4.0.0", Ue4ssPaths.DownloadPage, RonbankPaths.DownloadPage, "%LocalAppData%\\ReadyOrNot\\Saved\\SaveGames", "备份", "back up" }) Assert.Contains(text, all);
+        foreach (var text in new[] { "UE4SS（GitHub 最新版）", "the latest version on GitHub", Ue4ssPaths.DownloadPage, RonbankPaths.DownloadPage, "%LocalAppData%\\ReadyOrNot\\Saved\\SaveGames", "备份", "back up" }) Assert.Contains(text, all);
 
         foreach (var heading in new[] { "\r\n注意\r\n", "\r\nPlease note\r\n" }) Assert.Contains(heading, all);
 

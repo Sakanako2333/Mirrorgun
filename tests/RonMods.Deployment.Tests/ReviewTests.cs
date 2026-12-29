@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using RonMods.Contracts;
 
 namespace RonMods.Deployment.Tests;
@@ -8,7 +9,7 @@ public class ReviewTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static InstallTarget T(string relative) => InstallTarget.Create(TargetRoot.Game, relative);
 
-    /// <summary>Writes into the existing file, as an editor or a patcher does; a hard link sees the change too.</summary>
+    /// <summary>Writes into the existing file, as an editor or a patcher does; its other name sees the change too.</summary>
     private static void EditInPlace(string path, string content, DateTime? time = null)
     {
         using (var file = new FileStream(path, FileMode.Open, FileAccess.Write)) file.Write(System.Text.Encoding.UTF8.GetBytes(content));
@@ -205,18 +206,19 @@ public class ReviewTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_file_replaced_while_its_new_version_is_being_copied_is_not_lost(bool separate)
+    public async Task A_file_replaced_while_its_new_version_is_being_copied_is_not_lost(bool shared)
     {
         using var box = new Sandbox();
-        var pak = box.Pak(1, "A") with { SeparateCopy = separate };
+        var pak = box.Pak(1, "A");
         await box.Engine().ApplyAsync([pak], null, Ct);
+        if (shared) box.ShareAsBefore();
         var target = box.Install.Resolve(pak.Target);
-        var update = box.Want("A", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD A version 2") with { SeparateCopy = separate };
+        var update = box.Want("A", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD A version 2");
 
         var engine = box.Engine();
         box.Fs.Fail = (operation, path) =>
         {
-            if (operation is "copy" or "link" && path.EndsWith(".ronmods-new", StringComparison.Ordinal)) Sandbox.Outside(target, "put there during the copy");
+            if (operation == "copy" && path.EndsWith(".ronmods-new", StringComparison.Ordinal)) Sandbox.Outside(target, "put there during the copy");
             return null;
         };
         await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync([update], null, Ct));
@@ -226,31 +228,26 @@ public class ReviewTests
         Assert.Empty(Directory.GetFiles(box.Root, "*.ronmods-*", SearchOption.AllDirectories));
     }
 
-    /// <summary>The library then has a new file with the old content, and the link in the game leads to one that is gone.</summary>
-    [Theory, InlineData(false, true), InlineData(true, true), InlineData(false, false)]
-    public async Task The_same_archive_imported_again_is_settled_with_one_apply(bool separate, bool canLink)
+    /// <summary>The library then has a new file with the old content; a shared one in the game is the last name of the old file.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task The_same_archive_imported_again_is_settled_with_one_apply(bool shared)
     {
         using var box = new Sandbox();
-        IDeploymentEngine Engine()
-        {
-            var engine = box.Engine();
-            if (!canLink) box.Fs.Fail = (operation, _) => operation == "link" ? new IOException("no links here") : null;
-            return engine;
-        }
-        var pak = box.Pak(1, "A") with { SeparateCopy = separate };
-        await Engine().ApplyAsync([pak], null, Ct);
+        var pak = box.Pak(1, "A");
+        await box.Engine().ApplyAsync([pak], null, Ct);
+        if (shared) box.ShareAsBefore();
         var bytes = File.ReadAllBytes(pak.SourcePath);
         for (var round = 1; round <= 2; round++)
         {
             File.Delete(pak.SourcePath);
             File.WriteAllBytes(pak.SourcePath, bytes);
             File.SetLastWriteTimeUtc(pak.SourcePath, new DateTime(2026, 5, round, 0, 0, 0, DateTimeKind.Utc));
-            await Engine().ApplyAsync([pak], null, Ct);
-            Assert.False(Engine().Preview([pak]).NeedsApply);
-            Assert.Equal(!separate && canLink, new RealFileSystem().SameFile(pak.SourcePath, box.Install.Resolve(pak.Target)));
+            await box.Engine().ApplyAsync([pak], null, Ct);
+            Assert.False(box.Engine().Preview([pak]).NeedsApply);
+            Assert.False(box.IsShared(pak));
             Assert.Equal(bytes, File.ReadAllBytes(box.Install.Resolve(pak.Target)));
         }
-        await Engine().ApplyAsync([], null, Ct);
+        await box.Engine().ApplyAsync([], null, Ct);
         Assert.Equal(bytes, File.ReadAllBytes(pak.SourcePath));
         Assert.Empty(Directory.GetFiles(box.Root, "*.ronmods-*", SearchOption.AllDirectories));
     }
@@ -259,7 +256,7 @@ public class ReviewTests
     public async Task A_parked_file_that_changed_after_the_commit_is_kept()
     {
         using var box = new Sandbox();
-        var pak = box.Pak(1, "A") with { SeparateCopy = true };
+        var pak = box.Pak(1, "A");
         await box.Engine().ApplyAsync([pak], null, Ct);
         var parked = box.Install.Resolve(pak.Target) + ".ronmods-old";
 
@@ -278,7 +275,7 @@ public class ReviewTests
         Assert.False(Directory.Exists(box.G(GameFolders.ManagedPaks)));
         Assert.False(box.HasJournal);
         await box.Engine().ApplyAsync([pak], null, Ct);
-        await box.Engine().ApplyAsync([box.Want("A", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD A version 2") with { SeparateCopy = true }], null, Ct);
+        await box.Engine().ApplyAsync([box.Want("A", "x.pak", FileKind.Pak, pak.Target.RelativePath, "MOD A version 2")], null, Ct);
         Assert.Equal("MOD A version 2", File.ReadAllText(box.Install.Resolve(pak.Target)));
     }
 
@@ -327,12 +324,13 @@ public class ReviewTests
     // ---------- 1-9 ----------
 
     [Fact]
-    public async Task A_library_pak_damaged_through_its_link_is_not_installed_anywhere_until_it_is_imported_again()
+    public async Task A_library_pak_damaged_while_1_2_0_shared_it_is_not_installed_anywhere_until_it_is_imported_again()
     {
         using var box = new Sandbox();
         var pak = box.Pak(1, "NightVision");
         var other = box.Pak(2, "MapMod");
         await box.Engine().ApplyAsync([pak, other], null, Ct);
+        box.ShareAsBefore("NightVision");
         var path = box.Install.Resolve(pak.Target);
         EditInPlace(path, "XXX");
         Assert.Equal(pak.Size, new FileInfo(pak.SourcePath).Length);
@@ -557,5 +555,166 @@ public class ReviewTests
         var started = DateTime.UtcNow;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => box.Engine().RecoverAsync(cancel.Token));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3));
+    }
+
+    // ---------- after an interrupted run: what somebody else wrote meanwhile ----------
+
+    /// <summary>
+    /// The step had no start marker, which may also mean that a power failure took it. A file of the same size and nearly the same time
+    /// is not proof that the step ran: only the content is.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_file_put_in_after_a_crash_where_nothing_was_installed_yet_is_not_deleted(int secondsApart)
+    {
+        using var box = new Sandbox();
+        var pak = box.Pak(1, "P");
+        var target = box.Install.Resolve(pak.Target);
+        var stopped = false;
+        for (var at = 0; !stopped; at++)
+        {
+            Assert.True(at < 40, "never stopped between the journal and the copy");
+            var engine = box.Engine();
+            box.Fs.CrashAt = at;
+            try { await engine.ApplyAsync([pak], null, Ct); }
+            catch (Exception) when (box.Fs.Dead) { }
+            stopped = box.HasJournal && !File.Exists(target);
+            if (stopped) continue;
+            await box.Engine().RecoverAsync(Ct);
+            await box.Engine().RestoreAllAsync(null, Ct);
+        }
+        var players = new string('B', (int)pak.Size);
+        Sandbox.Outside(target, players);
+        File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(pak.SourcePath).AddSeconds(secondsApart));
+        await box.Engine().RecoverAsync(Ct);
+        Assert.NotEmpty(box.Everywhere(players));
+    }
+
+    /// <summary>Our old file waits under its temporary name while the new one takes its place. Then the program stops, and others write to both.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_parked_file_that_was_written_to_after_a_crash_is_kept_when_it_cannot_go_back(bool swap, bool stopsAgain)
+    {
+        const string written = "written by another program", other = "OTHER";
+        using var box = new Sandbox();
+        await box.Engine().ApplyAsync([box.Pak(1, "P")], null, Ct);
+        DesiredFile[] next = swap ? [box.Want("P", "x.pak", FileKind.Pak, box.Pak(1, "P").Target.RelativePath, "a newer and longer version")] : [];
+        var target = box.Install.Resolve(box.Pak(1, "P").Target);
+        var parked = target + ".ronmods-old";
+        for (var at = 0; ; at++)
+        {
+            Assert.True(at < 60, "never parked");
+            var engine = box.Engine();
+            box.Fs.CrashAt = at;
+            try { await engine.ApplyAsync(next, null, Ct); }
+            catch (Exception) when (box.Fs.Dead) { }
+            if (File.Exists(parked) && box.HasJournal) break;
+            await box.Engine().RecoverAsync(Ct);
+        }
+        // Deleted first: they may be two names of one file, and the test means only this one.
+        File.Delete(parked);
+        File.WriteAllText(parked, written);
+        File.Delete(target);
+        File.WriteAllText(target, other);
+        // The recovery itself is stopped at every one of its steps, too.
+        for (var at = 0; stopsAgain; at++)
+        {
+            var engine = box.Engine();
+            box.Fs.CrashAt = at;
+            try { await engine.RecoverAsync(Ct); }
+            catch (Exception) when (box.Fs.Dead) { }
+            Assert.Equal((1, other), (box.Everywhere(written).Length, File.ReadAllText(target)));
+            stopsAgain = box.Fs.Dead;
+        }
+        var result = await box.Engine().RecoverAsync(Ct);
+        var kept = Assert.Single(box.Everywhere(written));
+        if (result is not null) Assert.Contains(result.Warnings, w => w.Contains(kept, StringComparison.Ordinal));
+        Assert.Equal(other, File.ReadAllText(target));
+        // It has left the game folder, where nobody would find it and where the next run needs the name.
+        Assert.StartsWith(box.Superseded, kept);
+        await box.Engine().RestoreAllAsync(null, Ct);
+        Assert.NotEmpty(box.Everywhere(written));
+    }
+
+    /// <summary>
+    /// The run was committed and the mod's file already deleted, then the program stopped, and the records were lost. Taken for "never
+    /// committed", undoing it would move the original out of the game again.
+    /// </summary>
+    [Fact]
+    public async Task A_finished_restore_is_not_undone_when_the_records_are_gone()
+    {
+        using var box = new Sandbox();
+        var bank = box.G(Sandbox.WeaponsBank);
+        var stock = File.ReadAllText(bank);
+        await StopAfterRestore(box, bank, stock);
+        File.Delete(box.ManifestFile);
+        var result = await box.Engine().RecoverAsync(Ct);
+        Assert.Equal(stock, File.Exists(bank) ? File.ReadAllText(bank) : "missing, it is in " + string.Join(", ", box.Everywhere(stock)));
+        Assert.Contains(result!.Warnings, w => w.Contains("无法判断", StringComparison.Ordinal));
+        Assert.False(box.HasJournal);
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(box.JournalFile)!, "journal.damaged-*"));
+        // And the program goes on working.
+        await box.Engine().ApplyAsync([box.Bank("Guns")], null, Ct);
+        await box.Engine().RestoreAllAsync(null, Ct);
+        Assert.Equal(stock, File.ReadAllText(bank));
+    }
+
+    /// <summary>1.2.0 did not note whether there were records before the run. Without that note everything goes as it did there.</summary>
+    [Fact]
+    public async Task The_same_with_a_journal_of_1_2_0_is_undone_as_before_and_can_still_be_restored()
+    {
+        using var box = new Sandbox();
+        var bank = box.G(Sandbox.WeaponsBank);
+        var stock = File.ReadAllText(bank);
+        await StopAfterRestore(box, bank, stock);
+        var journal = JsonNode.Parse(File.ReadAllText(box.JournalFile))!.AsObject();
+        Assert.True(journal.Remove("HadRecords"));
+        File.WriteAllText(box.JournalFile, journal.ToJsonString());
+        File.Delete(box.ManifestFile);
+        await box.Engine().RecoverAsync(Ct);
+        await box.Engine().RestoreAllAsync(null, Ct);
+        Assert.Equal(stock, File.ReadAllText(bank));
+    }
+
+    private static async Task StopAfterRestore(Sandbox box, string bank, string stock)
+    {
+        for (var at = 0; ; at++)
+        {
+            Assert.True(at < 80, "the clean-up was never interrupted");
+            await box.Engine().ApplyAsync([box.Bank("Guns")], null, Ct);
+            var engine = box.Engine();
+            box.Fs.CrashAt = at;
+            try { await engine.RestoreAllAsync(null, Ct); }
+            catch (Exception) when (box.Fs.Dead) { }
+            if (box.HasJournal && File.Exists(bank) && File.ReadAllText(bank) == stock && Directory.GetFiles(box.Game, "*.ronmods-old", SearchOption.AllDirectories).Length == 0
+                && File.ReadAllText(box.ManifestFile).Contains("\"Entries\": []", StringComparison.Ordinal)) return;
+            await box.Engine().RecoverAsync(Ct);
+            await box.Engine().RestoreAllAsync(null, Ct);
+        }
+    }
+
+    /// <summary>To another disk a file is copied, checked, and only then deleted. What is written to it meanwhile is not in the copy.</summary>
+    [Fact]
+    public async Task A_file_that_is_written_to_while_it_moves_to_another_disk_is_not_deleted()
+    {
+        using var box = new Sandbox();
+        box.SplitVolumes();
+        var bank = box.G(Sandbox.WeaponsBank);
+        // The same size: only the time tells.
+        var changed = new string('B', File.ReadAllText(bank).Length);
+        var engine = box.Engine();
+        box.Fs.OnStat = path =>
+        {
+            if (path.EndsWith("Weapons.bank.ronmods-tmp", StringComparison.Ordinal) && path.StartsWith(box.Library, StringComparison.Ordinal) && File.Exists(path) && File.ReadAllText(bank) != changed) File.WriteAllText(bank, changed);
+        };
+        var error = await Assert.ThrowsAsync<DeploymentException>(() => engine.ApplyAsync([box.Bank("Guns")], null, Ct));
+        Assert.Contains("被改动了", error.Message);
+        Assert.Equal(changed, File.ReadAllText(bank));
+        Assert.False(box.HasJournal);
+        Assert.Empty(Directory.GetFiles(box.Library, "*.ronmods-tmp", SearchOption.AllDirectories));
     }
 }

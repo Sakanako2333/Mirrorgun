@@ -34,7 +34,7 @@ public sealed partial class MainWindow : Window
         // Posted, never run in place: the manager may raise its events on any thread, and controls must not be
         // told about a value again while they are still setting it.
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
-        IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log?.Folder, nexus?.Links);
+        IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log, nexus?.Links);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
         _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true, TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn };
         _nexus = nexus;
@@ -61,6 +61,7 @@ public sealed partial class MainWindow : Window
         InitializeGroups();
         InitializeTags();
         InitializeLayout();
+        InitializeLock();
     }
 
     internal MainViewModel Model => _model;
@@ -87,7 +88,7 @@ public sealed partial class MainWindow : Window
         await _model.StartAsync();
         _nexus?.Inbox.Open(link => Dispatcher.UIThread.Post(() => OpenLink(link)));
         // Ready for the keyboard, without a focus frame nobody asked for.
-        if (_model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
+        if (!_model.IsVortexLocked && _model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -139,8 +140,11 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        // These act on the page that is covered.
+        if (_model.IsVortexLocked) return;
         if (e is { Key: Key.F, KeyModifiers: KeyModifiers.Control })
         {
+            _model.IsDetailFull = false;
             SearchBox.Focus(NavigationMethod.Tab);
             SearchBox.SelectAll();
             e.Handled = true;
@@ -211,6 +215,25 @@ public sealed partial class MainWindow : Window
         if (index >= 0) FocusRow(index);
     }
 
+    // The box can be typed in, so an answer is taken over when the player is done with it and not with every letter.
+    private void OnVoiceClosed(object? sender, EventArgs e) => CommitVoice(sender);
+
+    private void OnVoiceLeft(object? sender, RoutedEventArgs e)
+    {
+        // Also raised when the focus only goes from the text to the list.
+        if (sender is ComboBox { IsDropDownOpen: false, IsKeyboardFocusWithin: false }) CommitVoice(sender);
+    }
+
+    private void OnVoiceKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is ComboBox { IsDropDownOpen: false }) CommitVoice(sender);
+    }
+
+    private static void CommitVoice(object? sender)
+    {
+        if (sender is Control { DataContext: VoiceConfigViewModel voice }) _ = voice.CommitAsync();
+    }
+
     private void OnNotesLostFocus(object? sender, RoutedEventArgs e)
     {
         if ((sender as Control)?.DataContext is DetailViewModel detail) _ = detail.SaveNotesAsync();
@@ -221,7 +244,7 @@ public sealed partial class MainWindow : Window
     private void OnFilesDragged(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (!e.DataTransfer.Contains(DataFormat.File))
+        if (_model.IsVortexLocked || !e.DataTransfer.Contains(DataFormat.File))
         {
             e.DragEffects = DragDropEffects.None;
             return;
@@ -240,7 +263,7 @@ public sealed partial class MainWindow : Window
     {
         DropOverlay.IsVisible = false;
         e.Handled = true;
-        if (!_model.CanEdit) return;
+        if (!_model.CanEdit || _model.IsVortexLocked) return;
         var paths = (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         // Explorer waits until this handler returns, so the import starts afterwards.
         if (paths.Count > 0) Dispatcher.UIThread.Post(() => _ = _model.ImportPathsAsync(paths));

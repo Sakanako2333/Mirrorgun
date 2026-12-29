@@ -195,6 +195,7 @@ public sealed class ZipTests : IDisposable
         var error = await Run.Fails(() => _service.List(zip));
 
         Assert.Contains("密码", error.Message);
+        Assert.False(error.IsDamaged);
         Assert.Contains("secret.zip", error.Message);
     }
 

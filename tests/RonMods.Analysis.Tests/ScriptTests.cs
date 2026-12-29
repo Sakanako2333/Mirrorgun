@@ -203,22 +203,29 @@ public class ScriptFolderTests
     [InlineData("Optional/dxgi.dll", false)]
     [InlineData("ReShade/dxgi.dll", false)]
     [InlineData("Win64/ue4ss/Mods/Foo/dlls/version.dll", false)]
-    [InlineData("Win64/other.dll", false)]
-    public void A_dll_beside_the_game_program_stops_a_script_mod(string path, bool blocked)
+    [InlineData("Win64/other.dll", true)]
+    public void A_dll_beside_the_game_program_stops_the_whole_mod(string path, bool blocked)
     {
         var analysis = Analyze("Win64/ue4ss/Mods/Foo/Scripts/main.lua", path);
-        Assert.Equal(blocked, analysis.Issues.Any(i => i.Severity == IssueSeverity.Blocking));
+        Assert.Equal(blocked, analysis.IsHeldBack());
         if (blocked) Assert.Contains(path[(path.LastIndexOf('/') + 1)..], analysis.Issue(IssueCode.ContainsInjector).Message);
-        // Without a script there is nothing that would be left half done.
-        Assert.Equal(IssueSeverity.Warning, Analyze("pakchunk99-X_P.pak", "Win64/version.dll").Issue(IssueCode.ContainsInjector).Severity);
+        // A pak, a sound or a movie is just as little without the dll it came with.
+        foreach (var other in new[] { "pakchunk99-X_P.pak", "FMOD/Desktop/SFX_Gun.bank", "VO_MOD/SWATJudge/a.ogg" })
+        {
+            var rest = Analyze(other, path);
+            Assert.Equal(blocked, rest.IsHeldBack());
+            if (!blocked && !path.Contains("/dlls/", StringComparison.Ordinal)) Assert.Equal([other], Installed(rest));
+        }
     }
 
     [Fact]
-    public void Files_of_the_game_itself_are_ignored_and_do_not_stop_the_import()
+    public void Files_that_came_with_the_games_program_wait_for_the_player_and_do_not_stop_the_import()
     {
         var analysis = Analyze("Win64/ReadyOrNotSteam-Win64-Shipping.exe", "Win64/D3D12/D3D12Core.dll", "Win64/dbghelp.dll", "Win64/dxgi.dll", "Win64/ue4ss/Mods/Foo/Scripts/main.lua");
-        Assert.Equal(3, analysis.Issue(IssueCode.ContainsGameFiles).Paths.Count);
+        Assert.Equal(["Win64/ReadyOrNotSteam-Win64-Shipping.exe"], analysis.Issue(IssueCode.ContainsGameFiles).Paths);
         Assert.Equal(FileKind.Injector, analysis.File("Win64/dxgi.dll").Kind);
+        // Where the exe lies is the game's Win64. Whether the mod needs the dlls beside it is for the player to say.
+        Assert.Equal(["ReadyOrNot/Binaries/Win64/D3D12/D3D12Core.dll", "ReadyOrNot/Binaries/Win64/dbghelp.dll"], analysis.AsMod().WithDlls(true).InstallFiles.Where(f => f.Kind == FileKind.GameDll).Select(f => f.Target!.RelativePath));
         Assert.DoesNotContain(analysis.Issues, i => i.Severity == IssueSeverity.Blocking);
         Assert.False(analysis.Has(IssueCode.ContainsExecutable));
         Assert.Equal(["Win64/ue4ss/Mods/Foo/Scripts/main.lua"], Installed(analysis));
@@ -262,6 +269,87 @@ public class LoaderTests
         Assert.Equal(root + "Mods/mods.txt", analysis.ModsTxtPath);
         Assert.All(loader.Files, f => Assert.Null(analysis.File(f.SourcePath).Target));
         Assert.All(analysis.ResolveDefaults().Where(f => f.Kind == FileKind.Ue4ssCore), f => Assert.False(f.Selected));
+    }
+
+    /// <summary>For a build this program does not know. The official name only; anything else stays without a version.</summary>
+    [Theory]
+    [InlineData("UE4SS_v4.1.0.zip", "4.1.0")]
+    [InlineData("UE4SS_v5.0.zip", "5.0")]
+    [InlineData("UE4SS_v4.1.0 (1).zip", null)]
+    [InlineData("UE4SS_v4.1.0-12-gabcdef0.zip", null)]
+    [InlineData("my UE4SS_v4.1.0.zip", null)]
+    [InlineData("UE4SS_v4.1.0", null)]
+    [InlineData("UE4SS 4.1.0.zip", null)]
+    [InlineData("UE4SS.zip", null)]
+    public void A_new_build_has_the_version_of_the_official_file_name(string source, string? version)
+    {
+        var analysis = Sized(source, ("dwmapi.dll", 300_000), ("ue4ss/UE4SS.dll", 21_000_000), ("ue4ss/UE4SS-settings.ini", 9));
+        Assert.True(analysis.IsLoaderOnly);
+        Assert.Equal(version, analysis.Loader!.Version);
+    }
+
+    [Fact]
+    public void A_build_that_is_known_is_what_it_is_whatever_the_file_is_called()
+    {
+        Assert.Equal("4.0.0", Sized("UE4SS_v9.9.9.zip", ("dwmapi.dll", Proxy400), ("ue4ss/UE4SS.dll", Dll400), ("ue4ss/UE4SS-settings.ini", 9)).Loader!.Version);
+        // The name of an archive with a mod says nothing about the UE4SS in it.
+        var mod = Sized("UE4SS_v4.1.0.zip", ("dwmapi.dll", 300_000), ("ue4ss/UE4SS.dll", 21_000_000), ("ue4ss/UE4SS-settings.ini", 9), ("ue4ss/Mods/Foo/Scripts/main.lua", 1));
+        Assert.Equal((false, null), (mod.IsLoaderOnly, mod.Loader!.Version));
+    }
+
+    private static (string, Ue4ssLayout)[] SettingsOf(PackageAnalysis analysis) => [.. analysis.ResolveDefaults().Where(f => f.SettingsFor is not null).Select(f => (f.LibraryPath, f.SettingsFor!.Value))];
+
+    [Theory]
+    [InlineData("ReadyOrNot/Binaries/Win64/", "ue4ss/", Ue4ssLayout.New)]
+    [InlineData("", "ue4ss/", Ue4ssLayout.New)]
+    [InlineData("ReadyOrNot/Binaries/Win64/", "", Ue4ssLayout.Old)]
+    [InlineData("UE4SS/", "", Ue4ssLayout.Old)]
+    public void Settings_beside_a_bundled_UE4SS_go_with_the_mod(string top, string folder, Ue4ssLayout layout)
+    {
+        var root = top + folder;
+        var analysis = Sized("m.zip", (top + "dwmapi.dll", 1), (root + "UE4SS.dll", 2), (root + "UE4SS-settings.ini", 3), (root + "Mods/Foo/Scripts/main.lua", 4));
+        Assert.Equal([(root + "UE4SS-settings.ini", layout)], SettingsOf(analysis));
+        // To everybody who does not know about it, it is a file of UE4SS that was left out.
+        var file = analysis.ResolveDefaults().Single(f => f.SettingsFor is not null);
+        Assert.Equal((FileKind.Ue4ssCore, null, false), (file.Kind, file.Target, file.Selected));
+        Assert.Equal([root + "UE4SS-settings.ini"], analysis.Issue(IssueCode.BundledUe4ssSettings).Paths);
+        Assert.Equal(IssueSeverity.Info, analysis.Issue(IssueCode.BundledUe4ssSettings).Severity);
+    }
+
+    [Fact]
+    public void An_archive_for_both_layouts_has_settings_for_each()
+    {
+        // As in 9289.
+        var analysis = Sized("RecoilOrNot.zip", ("payload/UE4SS-3/dwmapi.dll", 1), ("payload/UE4SS-3/UE4SS.dll", 2), ("payload/UE4SS-3/UE4SS-settings.ini", 3),
+            ("payload/UE4SS-4/dwmapi.dll", 1), ("payload/UE4SS-4/ue4ss/UE4SS.dll", 2), ("payload/UE4SS-4/ue4ss/UE4SS-settings.ini", 4), ("payload/Mods/Foo/Scripts/main.lua", 4));
+        Assert.Equal([("payload/UE4SS-3/UE4SS-settings.ini", Ue4ssLayout.Old), ("payload/UE4SS-4/ue4ss/UE4SS-settings.ini", Ue4ssLayout.New)], SettingsOf(analysis).Order());
+        var mod = new ModPackage(Guid.NewGuid(), "m", "m", null, analysis.Source, default, analysis.ResolveDefaults(), null);
+        Assert.Equal(4, Ue4ssSettings.Of(mod, Ue4ssLayout.New)!.Size);
+        Assert.Equal(3, Ue4ssSettings.Of(mod, Ue4ssLayout.Old)!.Size);
+    }
+
+    [Fact]
+    public void A_zip_this_program_made_has_the_settings_without_a_UE4SS()
+    {
+        const string root = "ReadyOrNot/Binaries/Win64/ue4ss/";
+        var analysis = Sized("m.zip", ("安装说明.txt", 1), (root + "UE4SS-settings.ini", 3), (root + "Mods/Foo/Scripts/main.lua", 4));
+        Assert.Equal([(root + "UE4SS-settings.ini", Ue4ssLayout.New)], SettingsOf(analysis));
+        Assert.True(analysis.Has(IssueCode.BundledUe4ssSettings));
+        // There is no UE4SS in it to talk about.
+        Assert.False(analysis.Has(IssueCode.BundledUe4ss));
+        Assert.Empty(SettingsOf(Sized("m.zip", ("安装说明.txt", 1), ("ue4ss/UE4SS-settings.ini", 3), (root + "Mods/Foo/Scripts/main.lua", 4))));
+    }
+
+    [Fact]
+    public void Settings_without_a_UE4SS_or_of_UE4SS_alone_are_not_those_of_a_mod()
+    {
+        var without = Sized("m.zip", ("ue4ss/UE4SS-settings.ini", 3), ("ue4ss/Mods/Foo/Scripts/main.lua", 4));
+        Assert.Empty(SettingsOf(without));
+        Assert.False(without.Has(IssueCode.BundledUe4ssSettings));
+        var alone = Sized("UE4SS.zip", ("dwmapi.dll", Proxy400), ("ue4ss/UE4SS.dll", Dll400), ("ue4ss/UE4SS-settings.ini", 3));
+        Assert.True(alone.IsLoaderOnly);
+        Assert.Empty(SettingsOf(alone));
+        Assert.Empty(alone.Issues);
     }
 
     [Fact]
@@ -317,7 +405,7 @@ public class LoaderTests
         var analysis = AnalyzeNamed(source, paths);
         var issue = analysis.Issue(IssueCode.WrongUe4ssPackage);
         Assert.Equal(IssueSeverity.Blocking, issue.Severity);
-        Assert.Contains("UE4SS_v4.0.0.zip", issue.Message);
+        Assert.Contains(Ue4ssPaths.DownloadName, issue.Message);
         Assert.Null(analysis.Loader);
         Assert.False(analysis.IsLoaderOnly);
         Assert.False(analysis.Has(IssueCode.NothingInstallable));

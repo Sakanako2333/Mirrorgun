@@ -40,24 +40,13 @@ public class ImportViewModelTests
     }
 
     [Fact]
-    public void What_is_not_picked_is_kept_unless_the_player_does_not_want_it()
+    public void What_is_not_picked_can_be_switched_to_later()
     {
         var model = new ImportViewModel(Samples.Collection());
         var group = (MultiChoiceGroupViewModel)model.Groups[0];
-        // Nothing is left out, so there is nothing to ask; it can still be taken out later.
-        Assert.False(model.CanKeepOthers);
-        Assert.True(model.BuildDecision().Choices.KeepOthers);
-
+        Assert.DoesNotContain(model.CreateFileList().Rows, r => r.Outcome.Contains("以后可以换"));
         group.Toggle(group.Options[0]);
-        Assert.True(model.CanKeepOthers);
-        Assert.Contains("不会放进游戏", model.KeepOthersText);
-        Assert.Contains(model.CreateFileList().Rows, r => r.Outcome.Contains("只存进 mod 库"));
-
-        model.KeepOthers = false;
-        Assert.False(model.BuildDecision().Choices.KeepOthers);
-        Assert.DoesNotContain(model.CreateFileList().Rows, r => r.Outcome.Contains("只存进 mod 库"));
-
-        Assert.False(new ImportViewModel(Samples.Simple()).BuildDecision().Choices.KeepOthers);
+        Assert.Contains(model.CreateFileList().Rows, r => !r.Installed && r.Outcome.Contains("以后可以换"));
     }
 
     [Fact]
@@ -93,8 +82,6 @@ public class ImportViewModelTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
     [InlineData("SWAT/Judge")]
     [InlineData(@"SWAT\Judge")]
     [InlineData("..")]
@@ -126,12 +113,34 @@ public class ImportViewModelTests
     }
 
     [Fact]
-    public void Without_suggestions_the_empty_field_blocks_but_does_not_complain_yet()
+    public void Without_a_character_the_import_goes_on_and_the_window_says_what_that_means()
     {
         var model = new ImportViewModel(Samples.LooseVoices(withSuggestions: false));
+        Check();
 
-        Assert.False(model.CanImport);
-        Assert.Null(model.VoiceQuestions[0].VisibleError);
+        // Also when there was a suggestion and the player empties the field.
+        model = new ImportViewModel(Samples.LooseVoices());
+        Assert.False(model.VoiceQuestions[0].IsOpen);
+        model.VoiceQuestions[0].Folder = "  ";
+        Check();
+
+        void Check()
+        {
+            Assert.True(model.CanImport);
+            Assert.True(model.VoiceQuestions[0] is { IsOpen: true, VisibleError: null, HasTargetText: false });
+            Assert.Contains("还没选角色", model.Summary);
+            Assert.Empty(model.BuildDecision().Choices.VoiceFolders);
+            Assert.Contains(model.CreateFileList().Rows, r => r.Outcome == "还没选角色，暂时不会装进游戏，以后可以在详情里选");
+        }
+    }
+
+    [Fact]
+    public void An_update_starts_with_the_character_the_mod_has()
+    {
+        var analysis = Samples.LooseVoices();
+        ImportViewModel With(string before) => new(analysis with { VoiceQuestions = [analysis.VoiceQuestions[0] with { Before = before }] });
+        Assert.Equal("SWATEli", With("SWATEli").BuildDecision().Choices.VoiceFolders["voice"]);
+        Assert.Empty(With("").BuildDecision().Choices.VoiceFolders);
     }
 
     [Fact]
@@ -142,20 +151,27 @@ public class ImportViewModelTests
         var model = new ImportViewModel(Samples.Analysis("x", null, null, [voice, pak],
             [new VariantGroup("g", "内容", SelectionMode.AnyNumber, [new VariantOption("v", "语音", [voice.SourcePath], true)])],
             [new VoiceFolderQuestion("q", "Voices", [voice.SourcePath], [])]));
-        Assert.False(model.CanImport);
+        Assert.True(model.VoiceQuestions[0].IsOpen);
 
         ((MultiChoiceGroupViewModel)model.Groups[0]).SelectNoneCommand.Execute(null);
 
         Assert.True(model.CanImport);
+        Assert.False(model.VoiceQuestions[0].IsOpen);
         Assert.Empty(model.BuildDecision().Choices.VoiceFolders);
     }
 
     [Fact]
-    public void Updating_is_the_default_when_the_mod_exists_and_keeps_its_name()
+    public void The_same_mod_has_no_answer_to_start_with_and_an_update_keeps_its_name()
     {
         var existing = Samples.Mod("My Sounds", "2.0");
         var model = new ImportViewModel(Samples.Simple(), existing);
+        Assert.False(model.ReplaceExisting || model.AddAsNew || model.AddAsPatch);
+        Assert.False(model.ImportCommand.CanExecute(null));
+        Assert.True(model.HasBlockReason);
+        Assert.StartsWith("请选择更新“My Sounds”，还是", model.BlockReason);
 
+        model.ReplaceExisting = true;
+        Assert.True(model.CanImport);
         Assert.Equal("更新", model.ImportText);
         Assert.Equal(existing.Id, model.BuildDecision().ReplaceModId);
         Assert.Equal("My Sounds", model.BuildDecision().Choices.Name);
@@ -165,6 +181,146 @@ public class ImportViewModelTests
         Assert.Equal("导入", model.ImportText);
         Assert.Null(model.BuildDecision().ReplaceModId);
         Assert.Equal("Gunfighter Sounds", model.BuildDecision().Choices.Name);
+    }
+
+    /// <summary>9442: three paks that look like versions and are most likely one set.</summary>
+    internal static PackageAnalysis Guessed()
+    {
+        PlannedFile[] files = [Samples.Pak("pakchunk99-Red_P.pak", 1), Samples.Pak("pakchunk99-Red_1_P.pak", 2), Samples.Pak("pakchunk99-Red_2_P.pak", 3)];
+        return Samples.Analysis("GFL2 Char", "4", "GFL2 Char-9442-4-1796340468.zip", files, [new VariantGroup("g1", "选择版本", SelectionMode.AnyNumber,
+            [new VariantOption("a", "标准版", [files[0].SourcePath], true), new VariantOption("b", "1", [files[1].SourcePath], false), new VariantOption("c", "2", [files[2].SourcePath], false)]) { LooksExclusive = true }]);
+    }
+
+    [Fact]
+    public void What_only_looks_like_versions_can_be_ticked_together_and_says_so()
+    {
+        var model = new ImportViewModel(Guessed());
+        var group = Assert.IsType<MultiChoiceGroupViewModel>(Assert.Single(model.Groups));
+        Assert.Equal("看起来是同一个东西的几个版本，作者可能要求只选一个，请看 mod 的说明。", Assert.Single(group.Notices).Message);
+        Assert.Equal((1, true), (model.InstallCount, model.CanImport));
+        group.Toggle(group.Options[1]);
+        group.Toggle(group.Options[2]);
+        Assert.Equal(3, model.InstallCount);
+        Assert.Equal(["a", "b", "c"], model.BuildDecision().Choices.SelectedOptions["g1"].Order());
+        // An ordinary collection needs no such remark.
+        Assert.All(new ImportViewModel(Samples.Collection()).Groups, g => Assert.Empty(g.Notices));
+    }
+
+    /// <summary>The language is asked as for any mod, and for a patch with "automatic" on top. The other question is the same in both.</summary>
+    internal static (PackageAnalysis Analysis, IReadOnlyList<VariantGroup> AsPatch) Languages()
+    {
+        PlannedFile[] files = [Samples.Pak("CN/v_P.pak", 1), Samples.Pak("JP/v_P.pak", 2), Samples.Pak("KR/v_P.pak", 3), Samples.Pak("a_P.pak", 1), Samples.Pak("b_P.pak", 1)];
+        var parts = new VariantGroup("parts", "部件", SelectionMode.AnyNumber, [new VariantOption("a", "A", ["a_P.pak"], true), new VariantOption("b", "B", ["b_P.pak"], false)]);
+        VariantOption Language(string id, string title, string folder, bool selected) => new(id, title, [folder + "/v_P.pak"], selected) { Language = id };
+        var plain = new VariantGroup("lang", "语言", SelectionMode.ExactlyOne, [Language("zh", "中文", "CN", true), Language("ja", "日文", "JP", false), Language("ko", "韩文", "KR", false)]);
+        var asPatch = plain with { Options = [new VariantOption("lang.auto", "自动", ["CN/v_P.pak", "JP/v_P.pak", "KR/v_P.pak"], true) { FollowsLanguage = true }, .. plain.Options.Select(o => o with { SelectedByDefault = false })] };
+        return (Samples.Analysis("Voices", "1.0", null, files, [plain, parts]), [asPatch, parts]);
+    }
+
+    [Theory, InlineData(ExistingRelation.SameMod), InlineData(ExistingRelation.OtherFileOfPage)]
+    public void For_a_patch_the_language_starts_as_automatic_and_a_pick_is_never_lost(ExistingRelation relation)
+    {
+        var (analysis, asPatch) = Languages();
+        var changed = new List<string?>();
+        ImportViewModel Open()
+        {
+            var opened = new ImportViewModel(analysis, Samples.Mod("Voices", "0.9"), relation: relation, patchVariants: asPatch);
+            opened.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            return opened;
+        }
+        static string Picked(ImportViewModel m) => string.Join('+', m.Groups.SelectMany(g => g.SelectedIds));
+        static void Pick(ImportViewModel m, string id) { var g = (SingleChoiceGroupViewModel)m.Groups[0]; g.SelectedOption = g.Options.Single(o => o.Id == id); }
+        static void Answer(ImportViewModel m, string answer) { if (answer == "patch") m.AddAsPatch = true; else if (answer == "new") m.AddAsNew = true; else m.ReplaceExisting = true; }
+
+        // Nothing picked by hand: each answer has its own start, however often it changes.
+        var model = Open();
+        Assert.Equal((3, "zh+a"), (model.Groups[0].Options.Count, Picked(model)));
+        foreach (var other in new[] { "update", "new" })
+        {
+            Answer(model, "patch");
+            Assert.Contains(nameof(model.Groups), changed);
+            Assert.Equal((4, "lang.auto+a"), (model.Groups[0].Options.Count, Picked(model)));
+            Assert.Equal(["lang.auto"], model.BuildDecision().Choices.SelectedOptions["lang"]);
+            Assert.Equal(4, model.InstallCount);
+            Answer(model, other);
+            Assert.Equal((3, "zh+a"), (model.Groups[0].Options.Count, Picked(model)));
+            Assert.Equal(["zh"], model.BuildDecision().Choices.SelectedOptions["lang"]);
+            Assert.Equal(2, model.InstallCount);
+        }
+
+        // Picked before the answer, and in the patch: it stays in both directions. So does what is ticked elsewhere.
+        model = Open();
+        Pick(model, "ja");
+        ((MultiChoiceGroupViewModel)model.Groups[1]).Toggle(model.Groups[1].Options[1]);
+        Answer(model, "patch");
+        Assert.Equal("ja+a+b", Picked(model));
+        Pick(model, "ko");
+        Answer(model, "update");
+        Assert.Equal("ko+a+b", Picked(model));
+        // Back to automatic: only a patch has that, so the others keep the last language.
+        Answer(model, "patch");
+        Pick(model, "lang.auto");
+        Answer(model, "new");
+        Assert.Equal("ko+a+b", Picked(model));
+        Answer(model, "patch");
+        Assert.Equal("lang.auto+a+b", Picked(model));
+        Assert.True(model.CanImport);
+    }
+
+    /// <summary>The archive turns out to be a patch in the library: an update of it goes on following the voices.</summary>
+    [Fact]
+    public void A_patch_recognised_late_is_updated_with_the_questions_of_a_patch()
+    {
+        var (analysis, asPatch) = Languages();
+        var mod = Samples.Mod("Voices", "0.9");
+        var target = InstallTarget.Create(TargetRoot.Game, GameFolders.ManagedPaks + "/v_P.pak");
+        var patch = Samples.Mod("Voices（补丁）") with { Source = new ModSource(null, null, null, null, null) { IsPatch = true }, Files = [new ModFile("CN/v_P.pak", FileKind.Pak, target, 1, true) { Language = new FileLanguage("lang", "zh") }] };
+        var found = mod;
+        var model = new ImportViewModel(analysis, mod, findExisting: () => found, patchVariants: asPatch) { ReplaceExisting = true };
+        Assert.Equal(["zh"], model.Groups[0].SelectedIds);
+        found = patch;
+        model.ImportCommand.Execute(null);
+        Assert.False(model.CanImport);
+        model.ReplaceExisting = true;
+        Assert.Equal(["lang.auto"], model.BuildDecision().Choices.SelectedOptions["lang"]);
+        Assert.Equal(patch.Id, model.BuildDecision().ReplaceModId);
+        model.AddAsNew = true;
+        Assert.Equal(["zh"], model.Groups[0].SelectedIds);
+    }
+
+    /// <summary>Nothing about these files looks like a patch. The answer counts all the same.</summary>
+    [Fact]
+    public void Who_says_patch_gets_a_patch_for_the_mod_in_question()
+    {
+        var existing = Samples.Mod("Gunfighter Sounds", "2.0");
+        foreach (var relation in new[] { ExistingRelation.SameMod, ExistingRelation.OtherFileOfPage, ExistingRelation.PatchedByThis })
+        {
+            var model = new ImportViewModel(Samples.Simple(), existing, relation: relation) { AddAsPatch = true };
+            var (choices, replaces) = model.BuildDecision();
+            Assert.Equal((true, existing.Id, null), (choices.AsPatch, choices.PatchOf, replaces));
+            // Where the program saw it by itself, the manager has already suggested such a name.
+            if (relation != ExistingRelation.PatchedByThis) Assert.Equal("Gunfighter Sounds（补丁）", choices.Name);
+
+            model.AddAsNew = true;
+            choices = model.BuildDecision().Choices;
+            // Where the program saw a patch, the answer "no" is noted, as before.
+            Assert.Equal((relation == ExistingRelation.PatchedByThis ? false : null, (Guid?)null), (choices.AsPatch, choices.PatchOf));
+            model.ReplaceExisting = true;
+            choices = model.BuildDecision().Choices;
+            Assert.Equal(((bool?)null, (Guid?)null), (choices.AsPatch, choices.PatchOf));
+        }
+    }
+
+    /// <summary>Its files cover some of other mods too, which alone would have picked "a patch".</summary>
+    [Fact]
+    public void The_same_mod_has_no_answer_either_when_it_is_a_patch()
+    {
+        var model = new ImportViewModel(Samples.UpdatePack(), Samples.Mod("Update Pack", "10.0"), patchFor: Samples.UpdatePackIsFor());
+        Assert.False(model.ReplaceExisting || model.AddAsNew || model.AddAsPatch || model.CanImport);
+        model.AddAsPatch = true;
+        Assert.True(model.CanImport);
+        Assert.True(model.BuildDecision().Choices.AsPatch);
+        Assert.Null(model.BuildDecision().ReplaceModId);
     }
 
     [Fact]
@@ -312,14 +468,100 @@ public class ImportViewModelTests
     }
 
     [Fact]
-    public void Nothing_installable_offers_only_closing()
+    public void What_is_no_mod_offers_only_closing()
     {
-        var model = new ImportViewModel(Samples.OnlyUe4ss());
+        var model = new ImportViewModel(Samples.OnlyUe4ss() with { Issues = [Samples.Issue(IssueSeverity.Blocking, IssueCode.NothingInstallable, "里面的 UE4SS 不完整。")] });
 
         Assert.True(model.IsNothingInstallable);
         Assert.Equal("关闭", model.CancelText);
         Assert.False(model.ImportCommand.CanExecute(null));
         Assert.Contains("UE4SS", model.NothingInstallableText);
+    }
+
+    [Fact]
+    public void With_nothing_to_install_it_can_be_imported_and_the_window_says_what_that_means()
+    {
+        foreach (var analysis in new[] { Samples.OnlyUe4ss(), Samples.OnlyUe4ss() with { Issues = [] } })
+        {
+            var model = new ImportViewModel(analysis);
+            Assert.True(model.IsNormal && model.CanImport && !model.HasBlockReason);
+            Assert.True(model.Summary.Contains("存进 mod 库", StringComparison.Ordinal) && model.Summary.Contains("不会有效果", StringComparison.Ordinal), model.Summary);
+            Assert.Equal(Tone.Warning, Assert.Single(model.Issues).Tone);
+            Assert.All(model.CreateFileList().Rows, r => Assert.False(r.Installed));
+            ImportDecision? decision = null;
+            model.CloseRequested += d => decision = d;
+            model.ImportCommand.Execute(null);
+            Assert.NotNull(decision);
+        }
+    }
+
+    [Fact]
+    public void Somebody_who_unticked_everything_still_has_to_tick_something()
+    {
+        var model = new ImportViewModel(Samples.Collection());
+        foreach (var group in model.Groups.OfType<MultiChoiceGroupViewModel>()) group.SelectNoneCommand.Execute(null);
+        Assert.Equal((0, false), (model.InstallCount, model.CanImport));
+    }
+
+    [Fact]
+    public void An_option_says_that_its_dll_is_missing()
+    {
+        var analysis = Samples.BesideRefused();
+        var first = analysis.Variants.First(v => v.Mode == SelectionMode.AnyNumber).Options[0];
+        var model = new ImportViewModel(analysis);
+        var options = model.Groups.SelectMany(g => g.Options).ToList();
+        Assert.Contains("version.dll", options.Single(o => o.Id == first.Id).Remark);
+        Assert.All(options.Where(o => o.Id != first.Id), o => Assert.False(o.HasRemark));
+    }
+
+    [Fact]
+    public void A_dll_without_a_place_is_said_and_asked_about_later()
+    {
+        const string win64 = GameFolders.Binaries + "/";
+        var version = new PlannedFile("Loader/version.dll", 5, FileKind.Injector, null) { Refused = new(RefusalReason.PlaceUnknown, false), AskedPlace = InstallTarget.Create(TargetRoot.Game, win64 + "version.dll") };
+        var model = new ImportViewModel(Samples.Analysis("Needs Dll", null, "x.zip", [Samples.Pak("a_P.pak", 1), version]));
+        // No tick for trust: that comes with the question.
+        Assert.True(model.CanImport && !model.AsksForTrust);
+        var rows = model.CreateFileList().Rows;
+        Assert.True(rows.Single(r => r.Source.EndsWith("a_P.pak", StringComparison.Ordinal)).Installed);
+        Assert.Contains("问你放哪里", rows.Single(r => r.Source.EndsWith("version.dll", StringComparison.Ordinal)).Outcome);
+        // Also with nothing else in it.
+        var alone = new ImportViewModel(Samples.Analysis("Only Dll", null, "x.zip", [version]));
+        Assert.True(alone.CanImport && alone.IsNormal);
+        Assert.Contains("启用时会问", alone.Summary);
+    }
+
+    /// <summary>Nothing is on, and it can be imported all the same; ticking one says what will be installed.</summary>
+    [Fact]
+    public void An_archive_with_nothing_but_copies_of_the_original()
+    {
+        var analysis = Samples.Analysis("Old", null, "Old.zip", [Samples.Pak("Backup/old_P.pak", 1) with { LooksOriginal = true }]);
+        analysis = analysis with
+        {
+            Variants = [new VariantGroup("g1", "看起来是原版备份的文件", SelectionMode.AnyNumber, [new VariantOption("g1.o1", "Backup/old_P.pak", ["Backup/old_P.pak"], false)])],
+            Issues = [new AnalysisIssue(IssueSeverity.Warning, IssueCode.NothingInstallable, "里面只有游戏原版文件的副本或备份", [])],
+        };
+        var model = new ImportViewModel(analysis);
+        Assert.True(model is { IsNormal: true, CanImport: true, InstallCount: 0 });
+        var group = Assert.IsType<MultiChoiceGroupViewModel>(Assert.Single(model.Groups));
+        Assert.Contains("一般不用装", group.Options[0].Remark);
+        group.Toggle(group.Options[0]);
+        Assert.Equal((1, true), (model.InstallCount, model.CanImport));
+        Assert.Contains("1 个 pak", model.Summary);
+    }
+
+    [Fact]
+    public void One_way_has_to_be_picked_before_the_question_can_be_confirmed()
+    {
+        var model = new RonMods.Dialogs.Common.ConfirmViewModel("t", "m", "启用", false) { Option = "信任" }.With([("place", ""), ("leave", "")]);
+        var closed = new List<bool>();
+        model.CloseRequested += closed.Add;
+        model.PressEnter();
+        Assert.False(model.ConfirmCommand.CanExecute(null));
+        Assert.Empty(closed);
+        model.Choices[1].IsPicked = true;
+        model.PressEnter();
+        Assert.Equal([true], closed);
     }
 
     [Fact]
@@ -431,5 +673,32 @@ public class ImportViewModelTests
         Assert.Equal(3004, model.InstallCount);
         Assert.Equal(40 + 12 + 3000 + 180, list.Rows.Count);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public void A_mod_with_a_dll_asks_for_the_tick_and_can_be_imported_without()
+    {
+        var model = new ImportViewModel(Samples.WithDll());
+        Assert.True(model is { IsNormal: true, AsksForTrust: true, Trust: false, CanImport: true });
+        Assert.Null(model.BlockReason);
+        Assert.Contains("不勾也能导入，先不启用，启用时再问", model.TrustText);
+        Assert.Contains("dll 和配套文件", model.Summary);
+        Assert.False(model.BuildDecision().Choices.TrustGameDll);
+        model.Trust = true;
+        Assert.True(model.CanImport);
+        Assert.True(model.BuildDecision().Choices is { TrustGameDll: true, TrustReShade: false, TrustBankLoader: false });
+        Assert.False(new ImportViewModel(Samples.Simple()).AsksForTrust);
+    }
+
+    [Fact]
+    public void A_dll_that_is_not_picked_needs_no_tick()
+    {
+        var model = new ImportViewModel(Samples.WithDll(optional: true));
+        Assert.True(model is { AsksForTrust: false, CanImport: true });
+        var group = (MultiChoiceGroupViewModel)model.Groups[0];
+        group.Toggle(group.Options[0]);
+        Assert.True(model is { AsksForTrust: true, CanImport: true });
+        group.Toggle(group.Options[0]);
+        Assert.True(model.CanImport);
     }
 }

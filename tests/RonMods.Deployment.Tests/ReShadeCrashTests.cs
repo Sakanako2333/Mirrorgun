@@ -90,6 +90,7 @@ internal static class ReShadeCrash
             "update" => [.. box.Core("2"), .. box.Look("2"), box.Sound()],
             _ => null,
         };
+        if (files is not null && action is "update" or "back" && !without) return Sandbox.ApplyAround(engine, files!);
         if (files is not null) return engine.ApplyAsync(without ? [.. files.Where(f => f.Kind != FileKind.ReShadeCore)] : files, null, Ct);
         return action == "remove mod" ? engine.RemoveModAsync(ReShadeBox.LookId, null, Ct) : engine.RestoreAllAsync(null, Ct);
     }
@@ -108,6 +109,15 @@ internal static class ReShadeCrash
         }
         // A refused file of ReShade leaves only ReShade out.
         string? without = null;
+        // One that is there and cannot be replaced stays, with all the rest of it.
+        var stayed = new List<string>();
+        foreach (var mod in action is "update" or "back" ? new[] { IModStore.ReShadeId, ReShadeBox.LookId } : [])
+        {
+            var (box, _, _) = await Prepare(action, split);
+            using var _box = box;
+            await Sandbox.ApplyAround(box.Box.Engine(), action == "back" ? [.. box.Core(), .. box.Look(), box.Sound()] : [.. box.Core("2"), .. box.Look("2"), box.Sound()], mod);
+            stayed.Add(box.Scripts.Snapshot());
+        }
         if (action is "on" or "update" or "back")
         {
             var (box, _, _) = await Prepare(action, split);
@@ -135,10 +145,10 @@ internal static class ReShadeCrash
                 await box.Box.Engine().RecoverAsync(Ct);
 
                 var now = box.Scripts.Snapshot();
-                Assert.True(now == before || now == after || (!crash && now == without), $"{label}: neither before nor after.\n--- now\n{now}\n--- before\n{before}\n--- after\n{after}");
+                Assert.True(now == before || now == after || (!crash && (now == without || stayed.Contains(now))), $"{label}: neither before nor after.\n--- now\n{now}\n--- before\n{before}\n--- after\n{after}");
                 sawBefore |= now == before;
                 sawAfter |= now == after;
-                sawWithout |= now == without;
+                sawWithout |= stayed.Count > 0 ? stayed.Contains(now) : now == without;
                 if (replaced) Assert.Equal(OtherTool, File.ReadAllText(box.Dll));
                 box.Scripts.AssertOnce(label, Player);
                 Assert.False(box.Box.HasJournal, label);

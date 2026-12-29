@@ -8,15 +8,19 @@ public sealed partial class ConfigOptionViewModel : ObservableObject
 {
     [ObservableProperty] private bool _isPicked;
 
-    internal ConfigOptionViewModel(ModOption option, Action<ConfigOptionViewModel> toggle)
+    internal ConfigOptionViewModel(ModOption option, string remark, Action<ConfigOptionViewModel> toggle)
     {
         Id = option.Id;
         Title = option.Title;
+        Remark = remark;
         ToggleCommand = new RelayCommand(() => toggle(this));
     }
 
     public string Id { get; }
     public string Title { get; }
+    /// <summary>What to know before picking it; empty for most.</summary>
+    public string Remark { get; }
+    public bool HasRemark => Remark.Length > 0;
     public IRelayCommand ToggleCommand { get; }
 
     // Read out by screen readers.
@@ -31,13 +35,15 @@ public sealed partial class ConfigViewModel : ObservableObject
     private int _running;
 
     /// <param name="choose">Id of the choice, ids of all options that are picked from now on, and what to call when that is done or failed, before the window shows the state again.</param>
-    internal ConfigViewModel(ModChoice choice, Func<string, IReadOnlyCollection<string>, Action, Task> choose)
+    /// <param name="remark">For an option.</param>
+    internal ConfigViewModel(ModChoice choice, Func<string, IReadOnlyCollection<string>, Action, Task> choose, Func<ModOption, string>? remark = null)
     {
         _choose = choose;
         Id = choice.Id;
         Title = choice.Title;
         IsSingle = choice.Mode == SelectionMode.ExactlyOne;
-        Options = choice.Options.Select(o => new ConfigOptionViewModel(o, Toggle)).ToList();
+        Note = choice.LooksExclusive ? ModChoices.LooksExclusiveNote : string.Empty;
+        Options = choice.Options.Select(o => new ConfigOptionViewModel(o, remark?.Invoke(o) ?? string.Empty, Toggle)).ToList();
         Show(choice);
     }
 
@@ -45,6 +51,9 @@ public sealed partial class ConfigViewModel : ObservableObject
     public string Title { get; }
     public bool IsSingle { get; }
     public bool IsMany => !IsSingle;
+    /// <summary>What to know before picking more than one; empty for most.</summary>
+    public string Note { get; }
+    public bool HasNote => Note.Length > 0;
     public IReadOnlyList<ConfigOptionViewModel> Options { get; }
     public string CountText => Trf($"用了 {Texts.Count(Options.Count(o => o.IsPicked))} / {Texts.Count(Options.Count)}");
 

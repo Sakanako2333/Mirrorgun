@@ -2,7 +2,14 @@ using SharpCompress.Common;
 
 namespace RonMods.Archives;
 
-internal enum FailureKind { Other, Damaged }
+internal enum FailureKind
+{
+    Other,
+    Damaged,
+    /// <summary>One file in the archive; the others may be fine.</summary>
+    DamagedEntry,
+    NoSpace,
+}
 
 /// <summary>
 /// A failure the user can understand. The sentence about what happened to the files is added at the very
@@ -29,7 +36,7 @@ internal sealed class Failure(string what, string advice, Exception? inner = nul
         new(Trf($"“{name}”已损坏，或者用了本程序不支持的压缩方式。"), Tr("可以重新下载。如果别的解压工具能正常打开它，可以先用 7-Zip 之类的工具解压，再把解压出的文件夹拖进来。"), inner) { Kind = FailureKind.Damaged };
 
     public static Failure DamagedEntry(string name, string entry, string detail) =>
-        new(Trf($"“{name}”里的“{entry}”{detail}，压缩包已损坏或者是被故意做坏的。"), Tr("请重新下载，不要使用这个文件。"));
+        new(Trf($"“{name}”里的“{entry}”{detail}，压缩包已损坏或者是被故意做坏的。"), Tr("请重新下载，不要使用这个文件。")) { Kind = FailureKind.DamagedEntry };
 
     public static Failure NotAnArchive(string name, Exception? inner = null) =>
         new(Trf($"“{name}”不是 zip、7z 或 rar 压缩包，可能是下载不完整，或者保存下来的其实是网页。"), Tr("请重新下载。"), inner);
@@ -48,7 +55,7 @@ internal sealed class Failure(string what, string advice, Exception? inner = nul
         new(free is null
                 ? Trf($"磁盘空间不足，无法写入“{folder}”。")
                 : Trf($"磁盘空间不足：需要 {Size(needed)}，“{folder}”所在的磁盘只剩 {Size(free.Value)}。"),
-            Tr("请清理出足够的空间后重试。"), inner);
+            Tr("请清理出足够的空间后重试。"), inner) { Kind = FailureKind.NoSpace };
 
     public static Failure InUse(string path, Exception? inner = null) =>
         new(Trf($"“{path}”正被其他程序占用，可能还没有下载完，或者正被别的程序打开。"), Tr("请等下载完成、关闭占用它的程序后重试。"), inner);

@@ -26,7 +26,6 @@ public class RonbankTests
         Assert.Empty(result.Warnings);
         Assert.Equal(RonbankBox.DllText(), Read(box.Dll));
         Assert.Equal("[ronbank] 1", Read(box.Ini));
-        // Without SeparateCopy a pak would be a link.
         Assert.False(new RealFileSystem().SameFile(box.Dll, all[0].SourcePath));
         var engine = box.Box.Engine();
         Assert.Contains(all[0].Target, engine.ManagedTargets);
@@ -580,6 +579,7 @@ public class RonbankTests
         };
         var result = await engine.ApplyAsync(all, null, Ct);
         Assert.Contains("杀毒软件", Assert.Single(result.Warnings));
+        Assert.Contains(how == "denied" ? "没有写入权限" : "没能留在游戏里", result.Warnings[0]);
         Assert.Contains("dsound.dll", result.Warnings[0]);
         Assert.True(File.Exists(box.Box.G(all[0].Target.RelativePath)) && File.Exists(box.Box.G(all[3].Target.RelativePath)));
         Assert.False(File.Exists(box.Dll) || File.Exists(box.Ini) || box.Box.HasJournal);
@@ -702,7 +702,7 @@ public class RonbankTests
         await box.Apply(box.Sound());
         Assert.Equal(1, VersionOf(Read(box.Box.ManifestFile)));
         await box.Apply([.. box.Loader(), box.Sound()]);
-        File.WriteAllText(box.Box.ManifestFile, Read(box.Box.ManifestFile).Replace("\"Version\": 2", "\"Version\": 4"));
+        File.WriteAllText(box.Box.ManifestFile, Read(box.Box.ManifestFile).Replace("\"Version\": 2", "\"Version\": 9"));
         Assert.Contains("更新版本", Assert.Throws<DeploymentException>(() => box.Box.Engine().ManagedTargets).Message);
         Assert.Contains("更新版本", (await Assert.ThrowsAsync<DeploymentException>(() => box.Apply())).Message);
     }

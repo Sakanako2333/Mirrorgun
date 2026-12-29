@@ -27,6 +27,36 @@ public class Ue4ssTests
         return model.Detail!;
     }
 
+    /// <summary>The kill feed brings settings for UE4SS.</summary>
+    internal static ManagerState WithSettings(ManagerState state, Ue4ssSettingsState? settings) => state with
+    {
+        Mods = [.. state.Mods.Select(m => Gallery.IsCalled(m.Mod.Name, "击杀提示") ? m with { Mod = m.Mod with { Files = [.. m.Mod.Files, Ue4ssSettings.AsModFile("ue4ss/UE4SS-settings.ini", 9_555, Ue4ssLayout.New)] }, Ue4ssSettings = settings } : m)],
+    };
+
+    [Theory]
+    [InlineData(Ue4ssSettingsUse.InUse, false, "用的就是这个 mod 带的")]
+    [InlineData(Ue4ssSettingsUse.InUse, true, "应用后")]
+    [InlineData(Ue4ssSettingsUse.Covered, false, "用的是“弹道”的")]
+    [InlineData(Ue4ssSettingsUse.ChangedByPlayer, false, "你改过")]
+    [InlineData(Ue4ssSettingsUse.NotOurUe4ss, false, "不是管理器装的")]
+    [InlineData(Ue4ssSettingsUse.NoUe4ss, false, "用不上")]
+    [InlineData(null, false, "没有装进游戏")]
+    public Task The_details_say_whose_settings_ue4ss_uses(Ue4ssSettingsUse? use, bool pending, string text) => Headless.Run(async () =>
+    {
+        var manager = new HookedManager(DemoOptions.Instant with { Ue4ss = DemoUe4ss.Ready }) { Adjust = s => WithSettings(s, use is { } u ? new(u, u == Ue4ssSettingsUse.Covered ? "弹道" : null, pending) : null) };
+        var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
+        await model.StartAsync();
+        var detail = Select(model, "击杀提示");
+        Assert.True(detail.HasUe4ssSettings);
+        Assert.Contains(text, detail.Ue4ssSettingsText);
+        // The list of files must not say that they are of no use.
+        Assert.DoesNotContain(detail.Files, f => f.Title == "自带的 UE4SS");
+        Assert.False(Select(model, "RPG-7").HasUe4ssSettings);
+        Row(model, "击杀提示").IsEnabled = false;
+        await manager.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("启用后会用它的", Select(model, "击杀提示").Ue4ssSettingsText);
+    });
+
     /// <summary>Two mods with a script folder of one name, as the real conflict check reports it.</summary>
     internal static ManagerState WithSameFolder(ManagerState state)
     {
@@ -74,7 +104,6 @@ public class Ue4ssTests
     [InlineData(DemoUe4ss.ByHand, "RPG-7", BlockReason.BpModLoaderMissing, BlockAction.DownloadPage)]
     [InlineData(DemoUe4ss.Broken, "击杀提示", BlockReason.Ue4ssBroken, BlockAction.TakeOver)]
     [InlineData(DemoUe4ss.BrokenAlone, "击杀提示", BlockReason.Ue4ssBroken, BlockAction.Download)]
-    [InlineData(DemoUe4ss.Ready, "队友 CQB", BlockReason.FolderTaken, BlockAction.SetAside)]
     [InlineData(DemoUe4ss.Ready, "自由视角", BlockReason.ReimportNeeded, BlockAction.Reimport)]
     public Task Every_reason_has_its_own_way_out(DemoUe4ss kind, string name, BlockReason reason, BlockAction action) => Headless.Run(async () =>
     {
@@ -84,7 +113,7 @@ public class Ue4ssTests
         Assert.Equal((reason, action), (block.Reason, block.Action));
         Assert.NotEmpty(block.ActionText);
         Assert.True(model.ResolveBlockCommand.CanExecute(null));
-        if (kind == DemoUe4ss.BrokenAlone) Assert.Contains("UE4SS_v4.0.0.zip", block.Message);
+        if (kind == DemoUe4ss.BrokenAlone) Assert.Contains(Ue4ssPaths.DownloadName, block.Message);
     });
 
     [Fact]
@@ -105,7 +134,7 @@ public class Ue4ssTests
         Select(model, "RPG-7");
         await model.ResolveBlockCommand.ExecuteAsync(null);
         Assert.Equal(Ue4ssPaths.DownloadPage, Assert.Single(_shell.Opened).AbsoluteUri);
-        Assert.Contains("UE4SS_v4.0.0.zip", model.ResultText);
+        Assert.Contains(Ue4ssPaths.DownloadName, model.ResultText);
         _shell.BrowserWorks = false;
         await model.OpenUe4ssPageCommand.ExecuteAsync(null);
         Assert.Contains(Ue4ssPaths.DownloadPage, Assert.Single(_shell.Errors).Message);
@@ -137,6 +166,30 @@ public class Ue4ssTests
     });
 
     [Fact]
+    public Task An_untested_version_is_only_downloaded_after_a_yes() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync(DemoUe4ss.Missing);
+        manager.Latest = new("UE4SS", "4.1.0", "UE4SS_v4.1.0.zip", "https://github.com/x", "", 1, IsKnown: false);
+        _shell.Confirm = false;
+        await model.DownloadUe4ssCommand.ExecuteAsync(null);
+        Assert.Contains("4.1.0", Assert.Single(_shell.Confirms));
+        Assert.DoesNotContain("DownloadUe4ss", manager.Calls);
+        Assert.Empty(_shell.Opened);
+
+        _shell.Confirm = true;
+        await model.DownloadUe4ssCommand.ExecuteAsync(null);
+        Assert.Contains("DownloadUe4ss", manager.Calls);
+
+        // Not knowing what the newest one is ends it: nothing else is downloaded instead.
+        manager.Calls.Clear();
+        _shell.Confirm = false;
+        manager.Before = (call, _) => call == "FindUe4ss" ? throw new ManagerException("GitHub 没有公布校验值。") : Task.CompletedTask;
+        await model.DownloadUe4ssCommand.ExecuteAsync(null);
+        Assert.Equal("GitHub 没有公布校验值。", _shell.Confirms[^1]);
+        Assert.DoesNotContain("DownloadUe4ss", manager.Calls);
+    });
+
+    [Fact]
     public Task Dropping_ue4ss_makes_the_waiting_mods_installable() => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync(DemoUe4ss.Missing);
@@ -152,7 +205,7 @@ public class Ue4ssTests
     });
 
     [Fact]
-    public Task Taking_over_and_setting_aside_ask_first() => Headless.Run(async () =>
+    public Task Taking_over_asks_first() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync(DemoUe4ss.Broken);
         _shell.Confirm = false;
@@ -164,11 +217,11 @@ public class Ue4ssTests
         _shell.Confirm = true;
         await model.ResolveBlockCommand.ExecuteAsync(null);
         Assert.False(Row(model, "击杀提示").IsBlocked);
-        Select(model, "队友 CQB");
-        await model.ResolveBlockCommand.ExecuteAsync(null);
-        Assert.Contains("RonCQB", _shell.Confirms[^1]);
-        Assert.False(Row(model, "队友 CQB").IsBlocked);
-        Assert.Equal(2, model.State!.SetAside.Count);
+        Assert.Single(model.State!.SetAside);
+        // Another mod is in the way: which one, and what to do, but no button, because it is for the player to say which one they want.
+        var block = Select(model, "队友 CQB").Block!;
+        Assert.Equal((BlockReason.Conflict, false), (block.Reason, block.HasAction));
+        Assert.True(block.Message.Contains("RonCQB", StringComparison.Ordinal) && block.Message.Contains("安静开门", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -183,22 +236,39 @@ public class Ue4ssTests
         Assert.Contains("BeginImport", manager.Calls);
     });
 
+    /// <summary>Cancelling is not agreeing, and who agreed yesterday may not remember it.</summary>
     [Fact]
-    public Task Launching_mentions_blocked_mods_once_per_situation() => Headless.Run(async () =>
+    public Task Launching_asks_about_blocked_mods_every_time() => Headless.Run(async () =>
     {
         var (model, manager) = await StartAsync(DemoUe4ss.Missing);
         _shell.Confirm = false;
-        await model.LaunchCommand.ExecuteAsync(null);
-        Assert.Contains("击杀提示 Kill Feed：还差 UE4SS", Assert.Single(_shell.Confirms));
-        Assert.DoesNotContain("ApplyAndLaunch", manager.Calls);
+        for (var i = 1; i <= 2; i++)
+        {
+            await model.LaunchCommand.ExecuteAsync(null);
+            Assert.Equal(i, _shell.Confirms.Count);
+            Assert.Contains("击杀提示 Kill Feed：还差 UE4SS", _shell.Confirms[^1]);
+            Assert.DoesNotContain("ApplyAndLaunch", manager.Calls);
+        }
+        _shell.Confirm = true;
+        for (var i = 1; i <= 2; i++)
+        {
+            await model.LaunchCommand.ExecuteAsync(null);
+            Assert.Equal(i, manager.Calls.Count(c => c == "ApplyAndLaunch"));
+            Assert.Equal(2 + i, _shell.Confirms.Count(c => c.Contains("还差 UE4SS", StringComparison.Ordinal)));
+        }
+    });
 
+    [Fact]
+    public Task Every_mod_that_is_not_installed_is_named_before_the_game_starts() => Headless.Run(async () =>
+    {
+        var manager = new HookedManager(DemoOptions.Instant);
+        manager.Adjust = s => s with { Mods = [.. s.Mods.Select((m, i) => i < 9 ? m with { Enabled = true, Applied = false, Blocked = new(BlockReason.ReimportNeeded, "少了文件。") { FileGone = i % 2 == 0 } } : m with { Enabled = false })] };
+        _shell.Confirm = false;
+        var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
+        await model.StartAsync();
         await model.LaunchCommand.ExecuteAsync(null);
-        Assert.Single(_shell.Confirms);
-        Assert.Contains("ApplyAndLaunch", manager.Calls);
-
-        Row(model, "击杀提示").IsEnabled = false;
-        await model.LaunchCommand.ExecuteAsync(null);
-        Assert.Equal(2, _shell.Confirms.Count);
+        var text = Assert.Single(_shell.Confirms);
+        Assert.All(model.State!.Mods.Take(9), m => Assert.Contains(m.Mod.Name, text));
     });
 
     [Fact]
@@ -234,13 +304,30 @@ public class Ue4ssTests
     });
 
     [Fact]
-    public Task Removing_a_mod_says_that_its_settings_are_kept() => Headless.Run(async () =>
+    public Task Removing_a_mod_names_the_settings_that_go_with_it() => Headless.Run(async () =>
     {
-        var (model, _) = await StartAsync(DemoUe4ss.Ready);
+        var (model, manager) = await StartAsync(DemoUe4ss.Ready);
         Select(model, "安静开门");
+        _shell.Confirm = false;
         await model.RemoveSelectedCommand.ExecuteAsync(null);
-        Assert.Contains("还留着", model.ResultText);
-        Assert.Contains("QuietDoors", model.ResultText);
+        Assert.DoesNotContain(manager.Calls, c => c.StartsWith("RemoveMod"));
+        Assert.Empty(_shell.Options);
+        Assert.Contains(@"QuietDoors\Scripts\config.lua", Assert.Single(_shell.Confirms));
+
+        _shell.Confirm = true;
+        await model.RemoveSelectedCommand.ExecuteAsync(null);
+        Assert.Contains("RemoveMod", manager.Calls);
+        Assert.DoesNotContain(model.State!.StoredPlayerFiles, s => s.Folder == "QuietDoors");
+    });
+
+    [Fact]
+    public Task A_mod_without_changed_settings_is_removed_without_a_word_about_them() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync(DemoUe4ss.Ready);
+        Select(model, "HK416D");
+        await model.RemoveSelectedCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("一起删掉", Assert.Single(_shell.Confirms));
+        Assert.Contains("RemoveMod", manager.Calls);
     });
 
     [Theory, InlineData(false), InlineData(true)]
@@ -279,10 +366,15 @@ public class Ue4ssTests
         manager.Adjust = WithSameFolder;
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
         var loser = Select(model, "击杀提示").Conflicts[0];
-        Assert.Equal("和 弹道与后坐力 都带有脚本文件夹“KillFeed”，只能用一个，现在用的是 弹道与后坐力 的。", loser.Sentence);
+        Assert.Equal("和 弹道与后坐力 都带有脚本文件夹“KillFeed”，内容一样，两个都能用。", loser.Sentence);
         Assert.False(loser.CanShowItems);
-        Assert.True(loser.CanMoveBelowWinner);
-        Assert.Equal("和 击杀提示 Kill Feed 都带有脚本文件夹“KillFeed”，只能用一个，现在用的是这个 mod 的。", Select(model, "弹道与").Conflicts[0].Sentence);
+        // With other content only one of them is in the game, and the other says why it is not.
+        manager.Adjust = s => WithSameFolder(s) is var both ? both with { Conflicts = both.Conflicts with { Conflicts = [.. both.Conflicts.Conflicts.Select(c => c.Kind == ConflictKind.SameTarget ? c with { Kind = ConflictKind.NotTogether } : c)] } } : s;
+        await manager.RefreshAsync(TestContext.Current.CancellationToken);
+        loser = Select(model, "击杀提示").Conflicts[0];
+        Assert.Contains("弹道与后坐力 的优先级更高，所以这个 mod 整个没有装进游戏", loser.Sentence);
+        Assert.True(loser.CanMoveBelowWinner && loser.CanShowItems);
+        Assert.Contains("击杀提示 Kill Feed 整个没有装进游戏", Select(model, "弹道与").Conflicts[0].Sentence);
     });
 
     [Fact]

@@ -110,15 +110,6 @@ public class FoundFileTests
     }
 
     [Fact]
-    public async Task Saving_space_does_not_replace_them_by_a_link()
-    {
-        var (box, _) = ByHand();
-        using var __ = box;
-        await box.Apply([.. Mixed(box).Select(f => f with { SeparateCopy = true })]);
-        Assert.False(box.Box.Engine().Preview(Mixed(box)).NeedsApply);
-    }
-
-    [Fact]
     public async Task Without_the_library_they_stay_in_the_game()
     {
         var (box, hand) = ByHand();
@@ -338,5 +329,135 @@ public class FoundFileTests
         {
             box.Dispose();
         }
+    }
+
+    /// <summary>The file was in the game before the mod, went into player-files with the player's change, and must survive "delete changed settings too".</summary>
+    [Theory]
+    [InlineData("kept")]
+    [InlineData("back in the game with a version that does not bring it")]
+    public async Task Settings_that_were_there_before_the_mod_are_never_deleted_with_it(string way)
+    {
+        using var box = new ScriptBox();
+        DesiredFile[] mod = [.. box.Foo("v1"), box.Script("Foo", "v1", "Foo/settings.txt", "speed=1")];
+        ScriptBox.Write(box.InMods("Foo/settings.txt"), "speed=1");
+        await box.Apply(mod);
+        ScriptBox.Write(box.InMods("Foo/settings.txt"), "PLAYER");
+        await box.Apply();
+        Assert.Equal([Path.GetFullPath(box.Stored("Foo/settings.txt"))], box.Places("PLAYER").Select(Path.GetFullPath));
+        if (way.StartsWith("back", StringComparison.Ordinal))
+        {
+            await box.Apply(box.Foo("v1"));
+            Assert.Equal([Path.GetFullPath(box.InMods("Foo/settings.txt"))], box.Places("PLAYER").Select(Path.GetFullPath));
+            await box.Apply();
+        }
+        await box.Box.Engine().DeletePlayerFilesOfModAsync("Foo", TestContext.Current.CancellationToken);
+        Assert.Single(box.Places("PLAYER"));
+    }
+
+    /// <summary>1.2.0 kept changed settings without noting whether they were there before the mod. The player wants those deleted too.</summary>
+    [Theory]
+    [InlineData("still kept")]
+    [InlineData("back in the game and out again")]
+    [InlineData("back in the game and replaced by a new version")]
+    [InlineData("the index is lost")]
+    public async Task Settings_of_unclear_origin_are_deleted_only_when_asked(string way)
+    {
+        using var box = new ScriptBox();
+        DesiredFile[] mod = [.. box.Foo("v1"), box.Script("Foo", "v1", "Foo/settings.txt", "speed=1")];
+        ScriptBox.Write(box.InMods("Foo/settings.txt"), "speed=1");
+        ScriptBox.Write(box.InMods("Own/settings.txt"), "OTHER");
+        await box.Apply(mod);
+        ScriptBox.Write(box.InMods("Foo/settings.txt"), "PLAYER");
+        await box.Apply();
+        var index = box.Stored("Foo/index.json");
+        if (way.StartsWith("the index", StringComparison.Ordinal)) File.Delete(index);
+        else
+        {
+            var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(index))!;
+            foreach (var file in old["Files"]!.AsArray()) Assert.True(file!.AsObject().Remove("Found"));
+            File.WriteAllText(index, old.ToJsonString());
+        }
+        if (way.StartsWith("back", StringComparison.Ordinal))
+        {
+            await box.Apply(mod);
+            Assert.Equal([Path.GetFullPath(box.InMods("Foo/settings.txt"))], box.Places("PLAYER").Select(Path.GetFullPath));
+            // Another run in between must not turn "unclear" into "was there before".
+            await box.Apply([.. mod, box.Script("Bar", "v1", "Bar/Scripts/main.lua", "bar")]);
+            if (way.EndsWith("version", StringComparison.Ordinal)) await box.Apply([.. box.Foo("v2"), box.Script("Foo", "v2", "Foo/settings.txt", "speed=2")]);
+            await box.Apply();
+        }
+        // Not asked for: it is still there.
+        Assert.Equal([Path.GetFullPath(box.Stored("Foo/settings.txt"))], box.Places("PLAYER").Select(Path.GetFullPath));
+
+        Assert.Empty(await box.Box.Engine().DeletePlayerFilesOfModAsync("Foo", Ct));
+
+        Assert.Empty(box.Places("PLAYER"));
+        Assert.False(Directory.Exists(box.Stored("Foo")));
+        Assert.Equal("OTHER", File.ReadAllText(box.InMods("Own/settings.txt")));
+    }
+
+    [Fact]
+    public async Task Settings_that_came_with_the_mod_are_deleted_when_asked()
+    {
+        using var box = new ScriptBox();
+        await box.Apply(box.Foo("v1"));
+        ScriptBox.Write(box.InMods("Foo/Scripts/config.lua"), "PLAYER");
+        ScriptBox.Write(box.InMods("Foo/made.log"), "PLAYER made");
+        await box.Apply();
+        Assert.Empty(await box.Box.Engine().DeletePlayerFilesOfModAsync("Foo", TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(box.Stored("Foo")));
+    }
+
+    /// <summary>A version of the mod without settings gives the player's back while the script folder stays. From then on nobody but this note knows whose they are.</summary>
+    [Fact]
+    public async Task Settings_put_in_by_hand_and_given_back_while_the_folder_stays_do_not_leave_with_the_mod()
+    {
+        using var box = new ScriptBox();
+        var settings = box.InMods("Foo/settings.ini");
+        ScriptBox.Write(settings, "speed=77");
+        DesiredFile main1 = box.Script("Foo", "v1", "Foo/Scripts/main.lua", "one"), main2 = box.Script("Foo", "v2", "Foo/Scripts/main.lua", "two");
+        await box.Apply([.. box.Loader(), main1, box.Script("Foo", "v1", "Foo/settings.ini", "speed=1")]);
+        await box.Apply([.. box.Loader(), main2]);
+        Assert.Equal("speed=77", File.ReadAllText(settings));
+        // Another run in between does not forget it.
+        await box.Apply([.. box.Loader(), main2, box.Box.Pak(1, "P")]);
+        await box.Apply(box.Loader());
+        Assert.True(File.Exists(settings), "it is now in " + string.Join(", ", box.Box.Everywhere("speed=77")));
+    }
+
+    /// <summary>
+    /// The notes say which kept files were in the game before the mod. Damaged, they say it of none. A missing list is another case: there
+    /// the player decided that everything goes.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_damaged_notes_nothing_is_deleted_together_with_the_mod(bool runBetween)
+    {
+        using var box = new ScriptBox();
+        ScriptBox.Write(box.InMods("Foo/settings.txt"), "speed=1");
+        DesiredFile[] mod = [box.Script("Foo", "v1", "Foo/Scripts/main.lua", "one"), box.Script("Foo", "v1", "Foo/settings.txt", "speed=1"), box.Script("Foo", "v1", "Foo/other.txt", "o=1")];
+        await box.Apply([.. box.Loader(), .. mod]);
+        ScriptBox.Write(box.InMods("Foo/settings.txt"), "speed=9");
+        await box.Apply(box.Loader());
+        File.WriteAllText(box.Stored("Foo/index.json"), "{");
+        if (runBetween)
+        {
+            // The mod takes the file back, and what is stored next gets new notes, which would know nothing of the damage.
+            await box.Apply([.. box.Loader(), box.Script("Foo", "v1", "Foo/other.txt", "o=1")]);
+            ScriptBox.Write(box.InMods("Foo/other.txt"), "o=9");
+            await box.Apply(box.Loader());
+            await box.Box.Engine().DeletePlayerFilesOfModAsync("Foo", TestContext.Current.CancellationToken);
+            Assert.Empty(box.Box.Everywhere("o=9"));
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<DeploymentException>(() => box.Box.Engine().DeletePlayerFilesOfModAsync("Foo", TestContext.Current.CancellationToken));
+            Assert.Contains("index.json", error.Message);
+        }
+        Assert.NotEmpty(box.Box.Everywhere("speed=9"));
+        // The player can still clear them in the settings.
+        await box.Box.Engine().DeletePlayerFilesAsync("Foo", TestContext.Current.CancellationToken);
+        Assert.False(Directory.Exists(box.Stored("Foo")));
     }
 }

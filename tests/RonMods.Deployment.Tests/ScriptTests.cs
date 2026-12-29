@@ -158,6 +158,44 @@ public class ScriptTests
         Assert.False(Directory.Exists(box.Box.G(GameFolders.Binaries)));
     }
 
+    /// <summary>The settings of UE4SS can come from the folder of a mod. For the engine that is the same file with another source.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Settings_from_another_source_replace_ours_but_never_the_players_wherever_it_stops(bool changed)
+    {
+        for (var step = 0; ; step++)
+        {
+            using var box = new ScriptBox();
+            DesiredFile[] own = [.. box.Loader(), .. box.Foo()];
+            var source = Path.Combine(box.Box.Library, "mods", "Tuned", "ue4ss", "UE4SS-settings.ini");
+            ScriptBox.Write(source, "MOD settings of a mod");
+            DesiredFile[] tuned = [.. own.Select(f => f.Target.RelativePath.EndsWith("UE4SS-settings.ini", StringComparison.Ordinal) ? f with { SourcePath = source, Size = new FileInfo(source).Length } : f)];
+            await box.Apply(own);
+            if (changed) ScriptBox.Write(box.InRoot("UE4SS-settings.ini"), "PLAYER settings");
+            string Now() => File.ReadAllText(box.InRoot("UE4SS-settings.ini"));
+
+            var engine = box.Box.Engine();
+            box.Box.Fs.CrashAt = box.Box.Fs.Calls + step;
+            var crashed = false;
+            try { await engine.ApplyAsync(tuned, null, Ct); }
+            catch (Exception) when (box.Box.Fs.Dead) { crashed = true; }
+            await box.Box.Engine().RecoverAsync(Ct);
+            if (changed) box.AssertOnce("stopped", "PLAYER settings");
+            Assert.Contains(Now(), changed ? ["PLAYER settings"] : new[] { "MOD settings 4", "MOD settings of a mod" });
+            var result = await box.Apply(tuned);
+            Assert.Equal(changed ? "PLAYER settings" : "MOD settings of a mod", Now());
+            Assert.Empty(box.Box.Engine().Preview(tuned).Steps);
+
+            // The mod is deleted from the library before the next run.
+            File.Delete(source);
+            result = await box.Apply(own);
+            Assert.Equal(changed ? "PLAYER settings" : "MOD settings 4", Now());
+            if (changed) Assert.Contains(result.Warnings, w => w.Contains("UE4SS 用的是你这份"));
+            if (!crashed) return;
+        }
+    }
+
     [Fact]
     public async Task A_new_version_of_ue4ss_gets_its_own_settings_and_the_same_version_keeps_the_players()
     {
@@ -350,14 +388,15 @@ public class ScriptTests
     }
 
     [Theory]
-    [InlineData(Ue4ssLayout.New)]
-    [InlineData(Ue4ssLayout.Old)]
-    public async Task Without_records_script_and_logic_mod_files_stay_until_they_are_taken_over(Ue4ssLayout layout)
+    [InlineData(Ue4ssLayout.New, false)]
+    [InlineData(Ue4ssLayout.Old, false)]
+    [InlineData(Ue4ssLayout.New, true)]
+    public async Task Without_records_script_and_logic_mod_files_stay_until_they_are_taken_over(Ue4ssLayout layout, bool changed)
     {
         using var box = new ScriptBox { Layout = layout };
         var logic = box.Box.Want("L", "Logic.pak", FileKind.LogicModPak, GameFolders.LogicMods + "/Logic.pak");
         await box.Apply([.. box.Loader(), .. box.Foo(), logic]);
-        ScriptBox.Write(box.InMods("Foo/Scripts/config.lua"), "PLAYER config");
+        if (changed) ScriptBox.Write(box.InMods("Foo/Scripts/config.lua"), "PLAYER config");
         ScriptBox.Write(box.InMods("Own/enabled.txt"), "");
         ScriptBox.Write(box.InMods("Own/Scripts/main.lua"), "own");
         ScriptBox.Write(box.Box.G(GameFolders.LogicMods + "/Own.pak"), "own pak");
@@ -370,13 +409,13 @@ public class ScriptTests
         // Applying takes them over again, and then they can be removed.
         await box.Apply([.. box.Loader(), .. box.Foo(), logic]);
         await box.Restore();
-        Assert.False(File.Exists(box.InMods("Foo/Scripts/main.lua")));
-        Assert.False(File.Exists(box.InMods("Foo/enabled.txt")));
+        // With a file that is not the mod's, nobody can tell it from a mod put in by hand, and that comes back as it was.
+        Assert.Equal((changed, changed), (File.Exists(box.InMods("Foo/Scripts/main.lua")), File.Exists(box.InMods("Foo/enabled.txt"))));
         Assert.False(File.Exists(box.Box.G(GameFolders.LogicMods + "/Logic.pak")));
         Assert.True(File.Exists(box.InMods("Own/enabled.txt")));
         Assert.True(File.Exists(box.Box.G(GameFolders.LogicMods + "/Own.pak")));
         Assert.False(File.Exists(box.InMods("BPModLoaderMod/Scripts/main.lua")));
-        box.AssertOnce("restored", "PLAYER config");
+        if (changed) box.AssertOnce("restored", "PLAYER config");
     }
 
     [Fact]

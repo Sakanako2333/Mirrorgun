@@ -14,7 +14,7 @@ public class ImportTests : TestBase
     }
 
     [Fact]
-    public async Task Begin_only_lists_and_commit_extracts_only_what_can_be_installed()
+    public async Task Begin_only_lists_and_commit_extracts_everything()
     {
         await Start();
         var archive = W.Archive("Cool Map.zip", ("Cool/map.pak", "X/map"), ("Cool/readme.txt", "hi"), ("Cool/version.dll", "MZ"), ("ronmods-mod.json", "{}"));
@@ -30,12 +30,15 @@ public class ImportTests : TestBase
 
         var mod = await M.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis) with { Name = "  Cool Map  " }, false, null, Ct);
 
-        Assert.Equal(["Cool/map.pak"], W.Archives.Extracted);
+        Assert.Equal(["Cool/map.pak", "Cool/readme.txt", "Cool/version.dll", "ronmods-mod.json"], W.Archives.Extracted);
         Assert.Equal("Cool Map", mod.Name);
         Assert.NotNull(mod.Source.Sha256);
-        Assert.Equal(["Cool/map.pak"], mod.Files.Where(f => f.Selected).Select(f => f.LibraryPath));
-        // The files that were left out stay listed; the store's reserved file name is dropped.
-        Assert.Equal(3, mod.Files.Count);
+        Assert.Equal(["Cool/map.pak"], mod.InstallFiles.Select(f => f.LibraryPath));
+        Assert.Equal(["Cool/map.pak", "Cool/readme.txt"], mod.Files.Where(f => f.Selected).Select(f => f.LibraryPath));
+        // The files that were left out stay listed; the one with the name of the store's own file has another.
+        Assert.Equal(["Cool/map.pak", "Cool/readme.txt", "Cool/version.dll", "ronmods-mod (author).json"], mod.Files.Select(f => f.LibraryPath));
+        Assert.Equal("{}", File.ReadAllText(W.Store.GetSourcePath(mod, mod.Files[3])));
+        Assert.True(session.KeptEverything);
         Assert.True(File.Exists(W.Store.GetSourcePath(mod, mod.Files[0])));
         Assert.Empty(StagingLeftovers());
         Assert.Equal(1, events);

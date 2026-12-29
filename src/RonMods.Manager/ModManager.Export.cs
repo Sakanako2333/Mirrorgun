@@ -16,7 +16,7 @@ public sealed partial class ModManager
                 throw new ManagerException(Trf($"“{mod.Name}”正在导出，现在不能{action}。什么都没有改动，请等导出完成或取消导出后再试。"));
     }
 
-    private static bool IsHollow(ModPackage mod) => !mod.InstallFiles.Any() || mod.Ue4ss is { NeedsReimport: true };
+    private static bool IsHollow(ModPackage mod) => (!mod.InstallFiles.Any() && !mod.WaitsForPlace) || mod.Ue4ss is { NeedsReimport: true };
 
     private static void RequireDestination(string destination)
     {
@@ -58,7 +58,7 @@ public sealed partial class ModManager
         }
     }
 
-    public async Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    public async Task ExportGroupAsync(Guid groupId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false)
     {
         var (name, buildId, job) = await Enqueue(Tr("导出分组"), ct, _ =>
         {
@@ -70,18 +70,21 @@ public sealed partial class ModManager
             var mods = Normalize(store.ActiveProfile, store.Mods).Order.Where(members.Contains).Select(id => byId[id]).ToArray();
             if (mods.Length == 0) throw new ManagerException(Trf($"分组“{group.Name}”里没有 mod，没有生成文件。请先把 mod 加入分组。"));
             var hollow = mods.Where(IsHollow).Select(m => $"“{m.Name}”").ToArray();
+            var empty = mods.Where(HasNothingToInstall).Select(m => $"“{m.Name}”").ToArray();
+            if (empty.Length > 0)
+                throw new ManagerException(Trf($"这些 mod 里没有能装进游戏的文件，不能导出：{string.Join(Tr("、"), empty)}。没有生成文件。请先把它们移出分组。"));
             if (hollow.Length > 0)
                 throw new ManagerException(Trf($"这些 mod 的文件不在 mod 库里，或者不完整，不能导出：{string.Join(Tr("、"), hollow)}。没有生成文件。请先把它们移出分组，或者重新导入后再试。"));
             return Task.FromResult((group.Name, _game?.BuildId, TakeForExport(mods)));
         }, publish: false).ConfigureAwait(false);
-        await RunExport(Tr("导出分组"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct)).ConfigureAwait(false);
+        await RunExport(Tr("导出分组"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct, withNotes)).ConfigureAwait(false);
     }
 
     /// <summary>
     /// One damaged mod must not keep a friend from getting the other thirty, so it is left out here and named. A group is
     /// refused instead: there the player picked every mod for the file.
     /// </summary>
-    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false)
     {
         var (name, buildId, leftOut, job) = await Enqueue(Tr("导出方案"), ct, _ =>
         {
@@ -92,10 +95,10 @@ public sealed partial class ModManager
             var enabled = profile.Order.Where(profile.Enabled.Contains).Select(id => byId[id]).ToArray();
             if (enabled.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里没有启用的 mod，没有生成文件。"));
             var mods = enabled.Where(m => !IsHollow(m)).ToArray();
-            if (mods.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 mod 文件都不完整，不能导出，没有生成文件。请重新导入它们之后再试。"));
+            if (mods.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 mod 都没有能装进游戏的文件，或者文件不完整，不能导出，没有生成文件。文件不完整的，请重新导入之后再试。"));
             return Task.FromResult((profile.Name, _game?.BuildId, enabled.Where(IsHollow).Select(m => m.Name).ToArray(), TakeForExport(mods)));
         }, publish: false).ConfigureAwait(false);
-        await RunExport(Tr("导出方案"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct)).ConfigureAwait(false);
+        await RunExport(Tr("导出方案"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct, withNotes)).ConfigureAwait(false);
         return leftOut;
     }
 
@@ -107,7 +110,7 @@ public sealed partial class ModManager
         var rows = RequireState().Mods;
         var mod = rows.FirstOrDefault(r => r.Mod.Id == modId)?.Mod ?? throw new ManagerException(Tr("找不到这个 mod，它可能已经被删除。什么都没有改动。"));
         RequireExportable(mod);
-        var files = mod.Files.Where(f => f.Selected).ToArray();
+        var files = mod.Files.Where(f => f.Selected || (mod.WaitsForPlace && f.AskedPlace is not null)).ToArray();
         var languages = LanguagesToExport(mod);
         long SizeOf(string language) => files.Where(f => f.Language?.Language == language).Sum(f => f.Size);
         return new ModExportPlan(
@@ -119,8 +122,8 @@ public sealed partial class ModManager
             mod.Source.IsPatch == true,
             mod.Ue4ss is not null,
             mod.NeedsRonbank,
-            // Documents are never kept, and a UE4SS, ronbank or ReShade in the archive is no part of the mod. Neither is worth a word.
-            mod.Files.Any(f => !f.InLibrary && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade, LeavesConfigsOut = mod.Files.Any(f => f is { Selected: false, Kept: true }) };
+            // A document that was left out changes nothing, and a UE4SS, ronbank or ReShade in the archive is no part of the mod. Neither is worth a word.
+            mod.Files.Any(f => !f.InLibrary && f.Target is not null && f.Kind.CanDeploy() && !IsLoader(f.Kind))) { NeedsReShade = mod.NeedsReShade, LeavesConfigsOut = mod.Files.Any(f => f is { Selected: false, Kept: true }), LeavesRefusedOut = mod.Files.Any(f => f is { Refused: not null, Target: null } && !(mod.WaitsForPlace && f.AskedPlace is not null)) };
     }
 
     public async Task ExportModAsync(Guid modId, string? language, string destination, IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -141,6 +144,7 @@ public sealed partial class ModManager
 
     private static void RequireExportable(ModPackage mod)
     {
+        if (HasNothingToInstall(mod)) throw new ManagerException(Trf($"“{mod.Name}”里没有能装进游戏的文件，不能导出。没有生成文件。"));
         if (IsHollow(mod)) throw new ManagerException(Trf($"“{mod.Name}”的文件不在 mod 库里，或者不完整，不能导出。没有生成文件。请重新导入它之后再试。"));
     }
 

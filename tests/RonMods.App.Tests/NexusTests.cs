@@ -74,6 +74,18 @@ public class NexusTests
     });
 
     [Fact]
+    public Task Switched_off_it_only_checks_when_asked() => Headless.Run(async () =>
+    {
+        var manager = new HookedManager { Adjust = s => s with { Settings = s.Settings with { AutoCheckMods = false }, Updates = new Dictionary<Guid, UpdateInfo>() } };
+        var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
+        await model.StartAsync();
+        await model.AutoCheck;
+        Assert.DoesNotContain("CheckUpdates", manager.Calls);
+        await model.CheckUpdatesCommand.ExecuteAsync(null);
+        Assert.Contains("CheckUpdates", manager.Calls);
+    });
+
+    [Fact]
     public Task Offline_start_stays_silent_and_a_requested_check_answers_without_a_dialog() => Headless.Run(async () =>
     {
         var (model, _) = await StartAsync(DemoOptions.Instant with { Offline = true });
@@ -98,9 +110,9 @@ public class NexusTests
 
         Assert.True(model.CanEdit);
         Assert.False(model.IsBusy);
-        Assert.True(model.CanCloseNow);
         await model.ApplyCommand.ExecuteAsync(null);
         Assert.False(model.HasPending);
+        Assert.True(model.CanCloseNow);
 
         // Asking while the quiet check still runs waits for the same one.
         var asked = model.CheckUpdatesCommand.ExecuteAsync(null);

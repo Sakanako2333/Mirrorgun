@@ -45,7 +45,11 @@ public sealed partial class ModStore
     internal bool AlwaysCopy { get; set; }
 
     private string? BesideProgram => _paths.ProgramFolder is { } folder ? LibraryLocation.Full(Path.Combine(folder, LibraryLocation.SubFolderName)) : null;
-    private static string Unfinished(string to) => to + ".moving";
+    /// <summary>Named after the library, because it is deleted without asking: a folder of somebody else must never have this name.</summary>
+    private static string Unfinished(string to, Guid libraryId) => $"{to}.moving-{libraryId:N}";
+
+    /// <summary>As versions up to 1.2.0 called it. Ours only when it has the marker of this library.</summary>
+    private static string? OldUnfinished(string to, Guid libraryId) => to + ".moving" is var folder && LibraryLocation.ReadMarker(folder).Id == libraryId ? folder : null;
     private static bool SameDrive(string a, string b) => string.Equals(Path.GetPathRoot(a), Path.GetPathRoot(b), StringComparison.OrdinalIgnoreCase);
 
     public LibraryMoveOffer? MoveOffer
@@ -62,7 +66,7 @@ public sealed partial class ModStore
                 : parent is not null && File.Exists(Path.Combine(parent, ProgramName)) ? LibraryMoveKind.Ask
                 : LibraryMoveKind.Possible;
             if (_settings.LibraryStaysAt is { } stays && SafeFolders.SamePath(stays, _libraryRoot)) kind = LibraryMoveKind.Possible;
-            return new LibraryMoveOffer(kind, _libraryRoot, to, same, _mods.Sum(m => m.Package.LibrarySize));
+            return new LibraryMoveOffer(kind, _libraryRoot, to, same, _mods.Sum(m => SizeOnDisk(m)));
         }
     }
 
@@ -92,9 +96,9 @@ public sealed partial class ModStore
             if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
             if (copy)
             {
-                CopyLibrary(from, Unfinished(to), progress, ct);
+                CopyLibrary(from, Unfinished(to, id), progress, ct);
                 Fault?.Invoke("move:copied");
-                MoveFolder(Unfinished(to), to);
+                MoveFolder(Unfinished(to, id), to);
             }
             else MoveFolder(from, to);
             Fault?.Invoke("move:moved");
@@ -184,10 +188,10 @@ public sealed partial class ModStore
     {
         try
         {
-            if (Directory.Exists(Unfinished(move.To!)))
+            foreach (var folder in new[] { Unfinished(move.To!, move.LibraryId), OldUnfinished(move.To!, move.LibraryId) }.OfType<string>().Where(Directory.Exists))
             {
-                File.Delete(Path.Combine(Unfinished(move.To!), LibraryLocation.MarkerFileName));
-                SafeFolders.DeleteChild(Unfinished(move.To!), Path.GetDirectoryName(move.To!)!);
+                File.Delete(Path.Combine(folder, LibraryLocation.MarkerFileName));
+                SafeFolders.DeleteChild(folder, Path.GetDirectoryName(move.To!)!);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { /* wiped before the next copy */ }
@@ -268,7 +272,7 @@ public sealed partial class ModStore
         // The files in the old folder are still the ones that the game shares.
         if (!Follow(move.To!, move.From!, copied: false, warnings)) return;
         Fault?.Invoke("move:back");
-        var (copy, aside) = (LibraryLocation.Full(move.To!), Unfinished(move.To!));
+        var (copy, aside) = (LibraryLocation.Full(move.To!), Unfinished(move.To!, move.LibraryId));
         bool IsCopy() => LibraryLocation.ReadMarker(copy).Id == move.LibraryId;
         try
         {

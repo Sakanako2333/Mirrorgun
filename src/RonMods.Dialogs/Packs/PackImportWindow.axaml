@@ -27,7 +27,7 @@
                 <Grid ColumnDefinitions="*,72,184" Background="Transparent">
                   <StackPanel Orientation="Horizontal" Spacing="10">
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" MaxWidth="176" />
-                    <TextBlock Classes="warning" FontSize="12" Text="{l:Tr '含脚本'}" IsVisible="{Binding HasCode}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr '里面有会在你电脑上运行的代码。'}" />
+                    <TextBlock Classes="warning" FontSize="12" Text="{Binding CodeText}" IsVisible="{Binding HasCode}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr '里面有会在你电脑上运行的代码。'}" />
                     <TextBlock Classes="caption" Text="{Binding Version}" IsVisible="{Binding HasVersion}" VerticalAlignment="Center"
                                MaxWidth="68" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Version}" />
                   </StackPanel>

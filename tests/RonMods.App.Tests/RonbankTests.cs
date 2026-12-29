@@ -128,7 +128,7 @@ public class RonbankTests
     {
         var (model, _) = await StartAsync(DemoTool.Missing);
         var rows = model.Rows.Count;
-        await model.ImportPathsAsync(["/" + RonbankPaths.DownloadName]);
+        await model.ImportPathsAsync(["/" + RonbankPaths.KnownFileName]);
         Assert.StartsWith("ronbank 0.1.0 已就绪。", model.ResultText);
         Assert.Equal(rows, model.Rows.Count);
     });

@@ -1,17 +1,24 @@
+using System.Text.RegularExpressions;
 using RonMods.Contracts;
 
 namespace RonMods.Nexus;
 
-/// <summary>The one ronbank release this program knows, see <see cref="ReleaseDownload"/>.</summary>
-public sealed class RonbankDownload : IRonbankDownload
+/// <summary>The newest ronbank, see <see cref="LatestRelease"/>.</summary>
+public sealed partial class RonbankDownload : IRonbankDownload
 {
-    private readonly ReleaseDownload _download;
+    private readonly LatestRelease _latest;
 
-    public RonbankDownload() => _download = new(Release(RonbankPaths.KnownReleases[0].ZipSha256));
-    internal RonbankDownload(HttpMessageHandler handler, string besideProgram, string sha256, TimeSpan silence) => _download = new(Release(sha256), handler, besideProgram, silence);
+    public RonbankDownload() => _latest = new(Tool(RonbankPaths.KnownReleases[0].ZipSha256));
+    internal RonbankDownload(HttpMessageHandler handler, string besideProgram, string sha256, TimeSpan silence) => _latest = new(Tool(sha256), handler, besideProgram, silence);
 
-    public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => _download.FetchAsync(folder, progress, ct);
+    public Task<ToolRelease> FindAsync(CancellationToken ct, bool online = false) => _latest.FindAsync(online, ct);
+    public Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => _latest.FetchAsync(release, folder, progress, ct);
 
-    // The zip has 0.2 MB.
-    private static ReleaseFile Release(string sha256) => new("ronbank", "GitHub", RonbankPaths.DownloadName, RonbankPaths.DownloadUrl, sha256, 8L << 20);
+    private static GitHubTool Tool(string sha256) => new("ronbank", RonbankPaths.Repository, Asset(), version => $"ronbank-loader-{version}.zip", () => RonbankPaths.DownloadName,
+        new("ronbank", RonbankPaths.KnownReleases[0].Version, RonbankPaths.KnownFileName, RonbankPaths.KnownFileUrl, sha256, 155_076, IsKnown: true),
+        // Published on Nexus first; the same zip may come to GitHub.
+        [.. RonbankPaths.KnownReleases.Skip(1).Select(r => r.ZipSha256)]);
+
+    [GeneratedRegex(@"^ronbank-loader-[\w.+-]+\.zip$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Asset();
 }

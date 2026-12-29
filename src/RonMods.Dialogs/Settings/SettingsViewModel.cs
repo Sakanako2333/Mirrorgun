@@ -49,18 +49,6 @@ public sealed partial class InlineMessage : ObservableObject
     public void Clear() => Set(Tone.None, string.Empty);
 }
 
-/// <summary>Files of others that a full reset moved out of the game.</summary>
-public sealed class SetAsideRow(SetAsideEntry entry)
-{
-    public string Id { get; } = entry.Id;
-    public string Folder { get; } = entry.Folder;
-    public int Count { get; } = entry.Files.Count;
-    public string Date { get; } = entry.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-    public string Detail { get; } = $"{Format.Files(entry.Files.Count)} · {Format.Size(entry.TotalSize)}";
-    public string FilesTip { get; } = string.Join('\n', entry.Files.Take(12).Select(f => Format.TargetPath(TargetRoot.Game, f)))
-        + (entry.Files.Count > 12 ? Trf($"\n……共 {Format.Files(entry.Files.Count)}") : string.Empty);
-}
-
 /// <summary>Every change is saved at once through the manager; a failure is shown inline and the old value stays.</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -76,9 +64,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string? _unreachable;
 
     /// <param name="links">Null = without the switch for downloads from Nexus.</param>
-    public SettingsViewModel(IModManager manager, ISettingsHost host, INexusLinks? links = null)
+    /// <param name="logs">Null = without the button that clears them.</param>
+    public SettingsViewModel(IModManager manager, ISettingsHost host, INexusLinks? links = null, IProgramLogs? logs = null)
     {
         _links = links;
+        _logs = logs;
         _manager = manager;
         _host = host;
         Ronbank = CreateRonbank();
@@ -104,24 +94,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _autoUpdate;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShareFiles))]
-    private bool _keepSeparateCopies = true;
+    private bool _autoCheckMods;
 
     [ObservableProperty]
     private LanguageChoice? _selectedLanguage;
-
-    /// <summary>The other choice; the two radio buttons are one setting.</summary>
-    public bool ShareFiles
-    {
-        get => !KeepSeparateCopies;
-        set => KeepSeparateCopies = !value;
-    }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSetAside))]
-    private IReadOnlyList<SetAsideRow> _setAside = [];
-
-    public bool HasSetAside => SetAside.Count > 0;
 
     public bool HasGame => GameFolder is not null;
     public string GameText => GameFolder ?? (_unreachable is null
@@ -141,13 +117,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     public InlineMessage LibraryMessage { get; } = new();
     public InlineMessage ImportMessage { get; } = new();
     public InlineMessage RestoreResult { get; } = new();
-    public InlineMessage CopiesMessage { get; } = new();
 
     public InlineMessage LanguageMessage { get; } = new();
     public InlineMessage ThemeMessage { get; } = new();
-
-    /// <summary>Stands outside the list, because the last entry takes the list with it.</summary>
-    public InlineMessage SetAsideMessage { get; } = new();
 
     // ---- activity ----
 
@@ -155,8 +127,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsIdle))]
     [NotifyCanExecuteChangedFor(nameof(ChangeGameCommand), nameof(DetectGameCommand), nameof(OpenGameCommand),
         nameof(ChangeLibraryCommand), nameof(OpenLibraryCommand), nameof(RestoreCommand), nameof(CloseCommand),
-        nameof(FullResetCommand), nameof(PutBackCommand), nameof(OpenSetAsideCommand),
-        nameof(OpenUe4ssPageCommand), nameof(DownloadUe4ssCommand), nameof(RemoveUe4ssCommand),
+        nameof(FullResetCommand), nameof(PutBackCommand), nameof(OpenSetAsideCommand), nameof(DeleteSetAsideCommand), nameof(ClearLogsCommand),
+        nameof(OpenUe4ssPageCommand), nameof(DownloadUe4ssCommand), nameof(CheckUe4ssCommand), nameof(RemoveUe4ssCommand),
         nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand))]
     private bool _isBusy;
 
@@ -276,6 +248,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (_manager.State is not null) await SaveAsync(s => s with { AutoUpdate = value });
     });
 
+    partial void OnAutoCheckModsChanged(bool value)
+    {
+        if (!_loading) _ = RunAsync(UpdateMessage, async () =>
+        {
+            if (_manager.State is not null) await SaveAsync(s => s with { AutoCheckMods = value });
+        });
+    }
+
     public InlineMessage UpdateMessage { get; } = new();
 
     /// <summary>Readable for somebody who does not understand the current language.</summary>
@@ -313,22 +293,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         LanguageMessage.Set(Tone.Info, "重新打开 Mirrorgun 后生效。 / Restart Mirrorgun to change the language."); // zh only
     });
 
-    partial void OnKeepSeparateCopiesChanged(bool value)
-    {
-        if (!_loading) _ = SaveCopiesAsync(value);
-    }
-
-    private Task SaveCopiesAsync(bool value) => RunAsync(CopiesMessage, async () =>
-    {
-        if (_manager.State is null) return;
-        await SaveAsync(s => s with { KeepSeparateCopies = value });
-        CopiesMessage.Set(Tone.Info, Tr("已保存。下次点“应用”时，游戏里的 mod 文件会按新的方式重新放一遍。"));
-    });
-
     private static bool SameFolder(string a, string b) =>
         string.Equals(a.Replace('/', '\\').TrimEnd('\\'), b.Replace('/', '\\').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
-    // ---- full reset, and the files it moved out ----
+    // ---- full reset ----
 
     [RelayCommand(CanExecute = nameof(CanUseGame))]
     private Task FullResetAsync() => RunAsync(RestoreResult, async () =>
@@ -336,37 +304,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         await _host.ShowFullResetAsync();
         Load();
     });
-
-    [RelayCommand(CanExecute = nameof(CanUseSetAside))]
-    private Task PutBackAsync(SetAsideRow row) => RunAsync(SetAsideMessage, async () =>
-    {
-        var noticesBefore = _manager.State?.Notices.ToHashSet() ?? [];
-        IsPuttingBack = true;
-        SetAsideMessage.Set(Tone.Info, Tr("正在放回游戏……"));
-        try
-        {
-            await _manager.PutBackAsync(row.Id, null, CancellationToken.None);
-        }
-        finally
-        {
-            IsPuttingBack = false;
-        }
-        Load();
-        var left = SetAside.FirstOrDefault(r => r.Id == row.Id)?.Count ?? 0;
-        var news = _manager.State?.Notices.Where(n => !noticesBefore.Contains(n)).ToList() ?? [];
-        if (left == 0 && news.Count == 0)
-        {
-            SetAsideMessage.Set(Tone.Success, Trf($"已放回 {Format.Files(row.Count)}。"));
-            return;
-        }
-        if (left > 0) news.Insert(0, Trf($"有 {Format.Files(left)}没有放回，原来的位置上已经有别的文件。它们还留在单独的文件夹里。"));
-        SetAsideMessage.Set(Tone.Warning, string.Join("\n", news));
-    });
-
-    [RelayCommand(CanExecute = nameof(CanUseSetAside))]
-    private Task OpenSetAsideAsync(SetAsideRow row) => OpenAsync(row.Folder, SetAsideMessage);
-
-    private bool CanUseSetAside(SetAsideRow? row) => IsIdle;
 
     // ---- restore ----
 
@@ -389,7 +326,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             var switched = profile.StartsWith(IModManager.VanillaProfileName, StringComparison.Ordinal)
                 ? Trf($"现在用的是方案“{profile}”，切回原来的方案就能重新启用 mod。") : string.Empty;
             var done = Trf($"已完成：mod 已经从游戏里移除，游戏原文件已经放回，mod 库没有变化。{switched}");
-            if (news.Count == 0) RestoreResult.Set(Tone.Success, done);
+            if (_manager.State is { KeptInGame.Count: > 0 }) RestoreResult.Set(Tone.Warning, Trf($"能取出的都已经从游戏里取出，有的移不走：\n{string.Join("\n", news)}"));
+            else if (news.Count == 0) RestoreResult.Set(Tone.Success, done);
             else RestoreResult.Set(Tone.Warning, Trf($"mod 已经移除，但有需要留意的情况：\n{string.Join("\n", news)}"));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -493,15 +431,15 @@ public sealed partial class SettingsViewModel : ObservableObject
             GameFolder = state?.Game?.RootPath;
             OnPropertyChanged(nameof(GameText));
             OnPropertyChanged(nameof(DetectText));
-            KeepSeparateCopies = state?.Settings.KeepSeparateCopies ?? true;
             SelectedTheme = Themes.FirstOrDefault(t => t.Code == state?.Settings.Theme) ?? Themes[0];
             SelectedLanguage = Languages.FirstOrDefault(l => l.Code == state?.Settings.Language) ?? Languages[0];
-            SetAside = state?.SetAside.OrderByDescending(e => e.CreatedAt).Select(e => new SetAsideRow(e)).ToList() ?? [];
+            LoadKept(state);
             LoadUe4ss(state);
             LoadTools(state);
             LibraryFolder = state?.LibraryRoot ?? string.Empty;
             EnableAfterImport = state?.Settings.EnableAfterImport ?? true;
             AutoUpdate = state?.Settings.AutoUpdate ?? true;
+            AutoCheckMods = state?.Settings.AutoCheckMods ?? true;
             TakesNexusLinks = _links?.IsOn == true;
         }
         finally

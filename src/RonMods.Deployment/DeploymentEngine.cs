@@ -125,7 +125,7 @@ public sealed class DeploymentEngineFactory : IDeploymentEngineFactory
                 var same = stat.Size == entry.Size && (stat.MtimeTicks == entry.MtimeTicks || (entry.Sha256 is not null && _fs.Hash(path, CancellationToken.None) == entry.Sha256));
                 if (same) unchanged++;
                 // Players change script files; that they are there is all that can be asked of them.
-                else if (!PlayerStore.Keeps(entry.Kind)) return false;
+                else if (!PlayerStore.Keeps(entry)) return false;
             }
             if (unchanged == 0) return false;
         }
@@ -191,6 +191,16 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     private Records? _records;
 
     public int LockWaitMs { get; init; }
+
+    public ModSettings Settings { get; set; } = ModSettings.None;
+    public LeaveAlone LeaveAlone { get; set; } = LeaveAlone.Nothing;
+    public KeptIn? KeptIn => ReadRecords(fresh: false).Manifest.KeptIn;
+
+    public IReadOnlyList<ChangedFile> ChangedFiles(Guid modId, Func<string, bool> owns)
+    {
+        var records = ReadRecords(fresh: true);
+        return Guarded(() => NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).ChangedFiles(modId, owns));
+    }
 
     /// <summary>The last move of the library when this engine was made, see <see cref="LibraryMoves"/>.</summary>
     public string? LibraryMove { get; init; }
@@ -269,13 +279,40 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     public DeploymentPreview Preview(IReadOnlyList<DesiredFile> desired)
     {
         var records = ReadRecords(fresh: true);
-        var plan = Guarded(() => NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).Build(desired, restoreOrphans: desired.Count == 0));
+        var plan = Guarded(() => NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).Build(desired, restoreOrphans: desired.Count == 0, settle: true));
         return new DeploymentPreview(plan.Steps, plan.Drift) { Unrecorded = plan.Unrecorded, PlayerFiles = plan.PlayerFiles, Skipped = plan.Skipped };
     }
 
     // Needs neither records nor disk.
     public IReadOnlyList<RefusedMod> FindTooLong(IReadOnlyList<DesiredFile> desired) =>
         NewPlanner(new Manifest(), LoadStatus.Missing, "preview", CancellationToken.None).FindTooLong(desired);
+
+    public IReadOnlyList<DesiredFile> FindMissing(IReadOnlyList<DesiredFile> desired)
+    {
+        try
+        {
+            var records = ReadRecords(fresh: false);
+            return NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).FindMissing(desired);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or DeploymentException)
+        {
+            // Whatever keeps this from being worked out keeps the preview from it too, and that one says so.
+            return [];
+        }
+    }
+
+    public IReadOnlyList<RefusedMod> FindUnreadable(IReadOnlyList<DesiredFile> desired)
+    {
+        try
+        {
+            var records = ReadRecords(fresh: false);
+            return NewPlanner(records.Manifest, records.Status, "preview", CancellationToken.None).FindUnreadable(desired);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or DeploymentException)
+        {
+            return []; // as above
+        }
+    }
 
     public IReadOnlyList<DriftedFile> CheckDrift()
     {
@@ -304,17 +341,19 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     {
         var rest = desired;
         var said = new List<string>();
+        var tools = new List<string>();
         while (true)
         {
             try
             {
-                var result = Run(planner => planner.Build(rest, restoreOrphans: rest.Count == 0), progress, ct);
-                return said.Count == 0 ? result : result with { Warnings = [.. said, .. result.Warnings] };
+                var result = Run(planner => planner.Build(rest, restoreOrphans: rest.Count == 0, settle: true), progress, ct);
+                return said.Count == 0 ? result : result with { Warnings = [.. said, .. result.Warnings], ToolsLeftOut = tools };
             }
             catch (LoaderTakenException taken)
             {
                 rest = rest.Where(f => f.Kind != taken.Loader.Kind).ToList();
                 said.AddRange([taken.Message, .. taken.Warnings]);
+                tools.Add(taken.Message);
             }
         }
     }
@@ -328,17 +367,48 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         public IReadOnlyList<string> Warnings { get; } = warnings;
     }
 
-    /// <summary>The step puts a file of ronbank or ReShade into the game, and that file (or its source) was taken away, refused or is held.</summary>
-    private (ProxyLoader Loader, bool Held)? TakenLoader(Plan plan, JournalOp? step, Exception error)
+    /// <summary>The step puts a file of ronbank or ReShade into the game, and that file (or its source) was taken away or refused.</summary>
+    private (ProxyLoader Loader, TakenCause Cause)? TakenLoader(Plan plan, JournalOp? step, Exception error) =>
+        PlacedBy(plan, step) is { } entry && ProxyLoader.Of(entry.Kind) is { } loader && CauseOf(step!, error) is { } cause ? (loader, cause) : null;
+
+    /// <summary>The same for a file of any other kind. Whether the rest can do without it is for the manager to say: it knows the mods.</summary>
+    private TakenFile? TakenFrom(Plan plan, JournalOp? step, Exception error, IReadOnlyList<string> warnings) =>
+        PlacedBy(plan, step) is { } entry ? CauseOf(step!, error) is { } cause ? new TakenFile(entry.ModId, Path.GetFileName(step!.To), cause, _fs.Stat(step.From!) is null, warnings) : null
+            // Making room or a folder for one of its files is not allowed.
+            : step is not null && error is UnauthorizedAccessException && plan.Owners.TryGetValue(step, out var owner) ? new TakenFile(owner, Path.GetFileName(step.To), TakenCause.Refused, false, warnings) : null;
+
+    /// <summary>
+    /// It is not allowed to take an installed file away or to put another one in its place. A scanner that stops the new file of an update
+    /// is another matter: the old one could go.
+    /// </summary>
+    private static TakenFile? StuckAt(Plan plan, JournalOp? step, Exception error, IReadOnlyList<string> warnings) =>
+        step is not null && plan.Holders.TryGetValue(step, out var holder) && (error is UnauthorizedAccessException || (step.Kind == OpKind.Move && UnreadableFileException.IsReason(error)))
+            ? new TakenFile(holder.Mod, Path.GetFileName(holder.Path), TakenCause.Refused, false, warnings) { Stuck = holder.Path } : null;
+
+    /// <summary>The mods that stay as they are in this run, and those that did in an earlier one and that nobody changed since.</summary>
+    private KeptIn? KeptAfter(Manifest before, IReadOnlyList<ManifestEntry> entries, string txId)
     {
-        if (step is null || plan.Placed.Where(p => p.Op == step).Select(p => ProxyLoader.Of(p.Entry.Kind)).FirstOrDefault() is not { } loader) return null;
-        if (error is FileNotFoundException or UnauthorizedAccessException
-            || (error is IOException && (error.HResult & 0xFFFF) is 225 or 226)
-            || (error is UnexpectedStateException && _fs.Stat(step.From!) is null)) return (loader, false);
-        // A scanner can hold ReShade's 5 MB for longer than opening it is tried again. Only for a new file: when one of ours
-        // is held, the game is running, and then nothing may change.
-        return loader == ProxyLoader.ReShade && step.Kind == OpKind.Place && error is IOException && (error.HResult & 0xFFFF) is 32 or 33 ? (loader, true) : null;
+        static HashSet<(TargetRoot, string, long, long)> FilesOf(IEnumerable<ManifestEntry> all, Guid mod) => [.. all.Where(e => e.ModId == mod).Select(e => (e.Root, e.RelativePath, e.Size, e.MtimeTicks))];
+        var now = LeaveAlone.Mods.Where(m => entries.Any(e => e.ModId == m)).Order().ToList();
+        var still = before.KeptIn is { } known ? known.Mods.Where(m => !now.Contains(m) && FilesOf(before.Entries, m) is { Count: > 0 } had && had.SetEquals(FilesOf(entries, m))).ToList() : [];
+        static HashSet<string> FoldersOf(IEnumerable<ManifestEntry> all, Guid mod) =>
+            [.. all.Where(e => e.ModId == mod && e.RelativePath.StartsWith(GameFolders.ManagedPaks + "/", StringComparison.OrdinalIgnoreCase)).Select(e => e.RelativePath[(GameFolders.ManagedPaks.Length + 1)..].Split('/')[0].ToUpperInvariant())];
+        var numbered = before.KeptIn is { } old ? old.Mods.Concat(old.Numbered).Where(m => !now.Contains(m) && !still.Contains(m) && FoldersOf(before.Entries, m) is { Count: > 0 } was && was.Overlaps(FoldersOf(entries, m))).Distinct().ToList() : [];
+        if (now.Count + still.Count + numbered.Count == 0) return null;
+        return (now.Count > 0 ? new KeptIn(txId, LeaveAlone.Note, [.. now, .. still]) : before.KeptIn! with { Mods = still }) with { Numbered = numbered };
     }
+
+    private static ManifestEntry? PlacedBy(Plan plan, JournalOp? step) => step is null ? null : plan.Placed.Where(p => p.Op == step).Select(p => p.Entry).FirstOrDefault();
+
+    /// <summary>Null for everything else. That another program holds a file is no reason to go on without it: closing that program puts it right.</summary>
+    private TakenCause? CauseOf(JournalOp step, Exception error) => error switch
+    {
+        FileNotFoundException => TakenCause.Scanner,
+        UnauthorizedAccessException => TakenCause.Refused,
+        UnexpectedStateException => _fs.Stat(step.From!) is null ? TakenCause.Scanner : null,
+        IOException when (error.HResult & 0xFFFF) is 225 or 226 => TakenCause.Scanner,
+        _ => null,
+    };
 
     public Task<DeploymentResult> RestoreAllAsync(IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => LockedWithLibrary(() => Run(planner => planner.Build([], restoreOrphans: true), progress, ct), ct));
@@ -364,7 +434,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         var entries = new List<SetAsideEntry>();
         foreach (var folder in _fs.ListChildren(SetAsideRoot))
         {
-            if (StateFiles.LoadSetAside(_fs, Path.Combine(folder, "manifest.json")) is not { } manifest || manifest.GameId != _gameId) continue;
+            if (IsLink(folder) || StateFiles.LoadSetAside(_fs, Path.Combine(folder, "manifest.json")) is not { } manifest || manifest.GameId != _gameId) continue;
             // After a partial put-back only what is still there counts.
             var left = manifest.Files.Select(f => (Name: f, Stat: _fs.Stat(Path.Combine(folder, "files", f.Replace('/', Path.DirectorySeparatorChar)))))
                 .Where(f => f.Stat is { IsDirectory: false }).ToList();
@@ -377,9 +447,11 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         Task.Run(() => LockedWithLibrary(() =>
         {
             var folder = Path.Combine(SetAsideRoot, setAsideId);
-            var manifest = setAsideId.IndexOfAny(['/', '\\', ':']) >= 0 || setAsideId is "" or "." or ".." ? null : StateFiles.LoadSetAside(_fs, Path.Combine(folder, "manifest.json"));
-            if (manifest is null || manifest.GameId != _gameId)
+            if (SetAsideManifestOf(setAsideId) is not { } manifest)
                 throw new DeploymentException(Trf($"找不到这批移走的文件的记录：{folder}。没有做任何改动；文件如果还在那个文件夹里，可以手动复制回游戏文件夹。"));
+            var links = new List<string>();
+            PlayerStore.Walk(_fs, folder, links: links);
+            if (links.Count > 0) throw new DeploymentException(Trf($"{links[0]} 是一个链接，指向别的地方，管理器不会从那里取文件。没有做任何改动。"));
             return Run(planner => planner.BuildPutBack(manifest, folder), progress, ct);
         }, ct));
 
@@ -398,7 +470,11 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         return (IReadOnlyList<StoredPlayerFiles>)stores;
     });
 
-    public Task DeletePlayerFilesAsync(string folder, CancellationToken ct) => Task.Run(() => Locked(() =>
+    public Task DeletePlayerFilesAsync(string folder, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: false, ct);
+
+    public Task<IReadOnlyList<string>> DeletePlayerFilesOfModAsync(string folder, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: true, ct);
+
+    private Task<IReadOnlyList<string>> DeletePlayerFiles(string folder, bool spareFound, CancellationToken ct) => Task.Run(() => Locked<IReadOnlyList<string>>(() =>
     {
         if (!SafePath.TryNormalize(folder, out var name, out _) || name != folder || name.Contains('/'))
             throw new DeploymentException(Trf($"“{folder}”不是一个脚本文件夹的名字。没有删除任何文件。"));
@@ -408,20 +484,31 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         {
             var path = Path.Combine(_playerRoot, name);
             var stat = _fs.Stat(path);
-            if (stat is null) return true;
+            if (stat is null) return [];
             var folders = new List<string>();
             var links = new List<string>();
             if (stat.IsLink || !stat.IsDirectory || _fs.Stat(_playerRoot) is { IsLink: true }) links.Add(path);
             var files = PlayerStore.Walk(_fs, path, folders, links);
             if (links.Count > 0) throw new DeploymentException(Trf($"{links[0]} 是一个链接，或者不是文件夹，管理器不会顺着它删除文件。没有删除任何文件。"));
+            var index = Path.Combine(path, PlayerStore.IndexFile);
+            string Stored(string file) => Path.GetRelativePath(path, file).Replace(Path.DirectorySeparatorChar, '/');
+            // A file has the line of its own name, one of another version the line of the place where it lies.
+            // One that an older version put here without noting whether it was in the game before the mod goes: the player decided that.
+            var notes = spareFound ? PlayerStore.LoadIndex(_fs, index) : new StoreIndex();
+            if (notes is null)
+                throw new DeploymentException(Trf($"{index} 损坏了，分不清这里哪些文件在装 mod 之前就已经在游戏里，所以一个都没有删除，都还在 {path}。不需要的话，可以在“设置”里清除。"));
+            var found = notes.Files.Where(f => f.Found == true).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var spared = files.Select(f => f.Path).Where(f => f != index && f != index + ".tmp" && Stored(f) is var stored
+                && found.Contains(PlayerStore.FromStored(stored) ?? stored)).ToHashSet();
             // The index goes last: until then it describes what is left.
-            foreach (var (file, _) in files.OrderBy(f => f.Path == Path.Combine(path, PlayerStore.IndexFile)))
+            foreach (var (file, _) in files.Where(f => !spared.Contains(f.Path) && (spared.Count == 0 || f.Path != index)).OrderBy(f => f.Path == index))
             {
                 ct.ThrowIfCancellationRequested();
                 _fs.Delete(file);
             }
-            foreach (var dir in folders.Prepend(path).Reverse()) _fs.RemoveDirectory(dir);
-            return true;
+            foreach (var dir in folders.Prepend(path).Reverse())
+                if (!spared.Any(f => f.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))) _fs.RemoveDirectory(dir);
+            return [.. spared.Select(Stored)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -430,7 +517,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     }, ct), ct);
 
     private Planner NewPlanner(Manifest manifest, LoadStatus status, string txId, CancellationToken ct) =>
-        new(_fs, _game, _gameId, _libraryRoot, manifest, status, txId, _maxPath, _playerRoot, ct);
+        new(_fs, _game, _gameId, _libraryRoot, manifest, status, txId, _maxPath, _playerRoot, ct) { Settings = Settings, LeaveAlone = LeaveAlone };
 
     /// <summary>
     /// For reading only: a damaged manifest counts as "we own nothing", so nothing is ever removed because of it. One
@@ -502,9 +589,11 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         Manifest manifest;
         Plan plan;
         var txId = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..24];
+        var (hadNoRecords, hadRecords) = (false, false);
         try
         {
             (manifest, var status) = LoadManifestForWriting(warnings);
+            (hadNoRecords, hadRecords) = (status == LoadStatus.Missing, status == LoadStatus.Ok);
             ct.ThrowIfCancellationRequested();
             plan = build(NewPlanner(manifest, status, txId, ct));
             foreach (var (folder, needed) in plan.SpaceNeeded)
@@ -513,7 +602,6 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                 if (free < needed)
                     throw new DeploymentException(
                         Trf($"磁盘空间不够：{folder} 所在的磁盘还差 {Messages.Size(needed - free)}（需要 {Messages.Size(needed)}，只剩 {Messages.Size(free)}）。没有做任何改动。") +
-                        (plan.SeparateCopyBytes > 0 ? Trf($"其中 {Messages.Size(plan.SeparateCopyBytes)} 是给 pak 另存的独立副本；在设置里打开“省空间”后，pak 不再多占这部分空间。") : "") +
                         Tr("请腾出空间后再试。"));
             }
         }
@@ -526,8 +614,10 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         var planned = warnings.Count;
 
         var journal = plan.ToJournal(txId, manifest);
+        journal.HadRecords = hadRecords;
         foreach (var (op, entry) in plan.Placed) op.Sha256 = PlacedHash(entry, ct);
-        var next = new Manifest { LastTxId = manifest.LastTxId, GameBuildId = _game.BuildId ?? manifest.GameBuildId, CreatedDirs = plan.CreatedDirs, HandedOver = plan.HandedOver, LeftInPlace = plan.LeftInPlace, FoundFiles = plan.FoundFiles, DamagedSources = plan.DamagedSources };
+        var next = new Manifest { LastTxId = manifest.LastTxId, GameBuildId = _game.BuildId ?? manifest.GameBuildId, CreatedDirs = plan.CreatedDirs, HandedOver = plan.HandedOver, LeftInPlace = plan.LeftInPlace, FoundFiles = plan.FoundFiles, DamagedSources = plan.DamagedSources, SettledSettings = plan.Settles ? plan.SettledSettings : manifest.SettledSettings };
+        next.KeptIn = KeptAfter(manifest, [.. plan.Entries, .. plan.Placed.Select(p => p.Entry)], txId);
         var result = new DeploymentResult(
             plan.Steps.Count(s => s.Action == DeployAction.Add),
             plan.Steps.Count(s => s.Action is DeployAction.Replace or DeployAction.Update),
@@ -541,6 +631,8 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             next.Entries = Sorted(plan.Entries);
             try
             {
+                // Without records nobody knows what is in the game, and an empty list must not look like knowing it: see Planner.FindPutInByHand.
+                if (hadNoRecords && StateFiles.Serialize(next).AsSpan().SequenceEqual(StateFiles.Serialize(new Manifest { LastTxId = next.LastTxId, GameBuildId = next.GameBuildId }))) return result;
                 if (!StateFiles.Serialize(next).AsSpan().SequenceEqual(StateFiles.Serialize(manifest))) _fs.WriteAtomic(ManifestPath, StateFiles.Serialize(next));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -568,10 +660,10 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         {
             var earlier = EarlierUse(journal);
             var marked = 0;
-            var results = new Dictionary<JournalOp, PlaceResult>();
+            var results = new Dictionary<JournalOp, string>();
             // Progress counts bytes, so that one 3 GB copy does not look like a hang; a step without a copy counts as little.
             const long stepWeight = 64 << 10;
-            var total = journal.Ops.Sum(op => stepWeight + (op.Kind is OpKind.Place or OpKind.Swap && !op.Link ? op.Size : 0));
+            var total = journal.Ops.Sum(op => stepWeight + (op.Kind is OpKind.Place or OpKind.Swap ? op.Size : 0));
             long done = 0;
             for (var i = 0; i < journal.Ops.Count; i++)
             {
@@ -595,8 +687,8 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                     progress?.Report(new OperationProgress(name, Math.Min(done, total), total));
                 }
                 if (executor.Run(current, ct, progress is null ? null : Copied) is { } placed) results[current] = placed;
-                // A link that became a copy, or a move across disks, wrote bytes the total did not expect.
-                done = before + stepWeight + (current.Kind is OpKind.Place or OpKind.Swap && !current.Link ? current.Size : 0);
+                // A move across disks wrote bytes the total did not expect.
+                done = before + stepWeight + (current.Kind is OpKind.Place or OpKind.Swap ? current.Size : 0);
                 progress?.Report(new OperationProgress(name, Math.Min(done, total), total));
             }
             current = null;
@@ -612,7 +704,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                     current = op;
                     throw new FileNotFoundException(null, op.To);
                 }
-                entries.Add(entry with { Linked = results[op].Linked, Sha256 = results[op].Sha256, MtimeTicks = stat.MtimeTicks });
+                entries.Add(entry with { Sha256 = results[op], MtimeTicks = stat.MtimeTicks });
             }
             next.Entries = Sorted(entries);
             next.LastTxId = txId;
@@ -641,9 +733,14 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                         $"操作记录已保留，请关闭游戏和其他 mod 工具后重新打开管理器，它会接着把改动撤回。"), e);
                 }
                 if (e is OperationCanceledException) throw;
-                if (TakenLoader(plan, current, e) is { } taken)
-                    throw new LoaderTakenException(taken.Loader, taken.Loader.LeftOut(Path.GetFileName(current!.To), taken.Held), e, [.. early, .. warnings.Skip(planned)]);
-                throw new DeploymentException(Trf($"{Messages.Describe(e, current?.To)}。这次的改动已全部撤回，游戏文件夹和操作之前一样。"), e);
+                List<string> said = [.. early, .. warnings.Skip(planned)];
+                var stuck = StuckAt(plan, current, e, said);
+                if (stuck is null && TakenLoader(plan, current, e) is { } taken)
+                    throw new LoaderTakenException(taken.Loader, taken.Loader.LeftOut(Path.GetFileName(current!.To), taken.Cause), e, said);
+                throw new DeploymentException(Trf($"{Messages.Describe(e, current?.To)}。这次的改动已全部撤回，游戏文件夹和操作之前一样。"), e)
+                {
+                    Taken = stuck ?? TakenFrom(plan, current, e, said),
+                };
             }
         }
 
@@ -666,7 +763,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
     /// </summary>
     private string? PlacedHash(ManifestEntry entry, CancellationToken ct)
     {
-        if (ProxyLoader.Of(entry.Kind) is null && entry.Kind != FileKind.ReShadePreset) return null;
+        if (ProxyLoader.Of(entry.Kind) is null && entry.Kind is not (FileKind.ReShadePreset or FileKind.GameDll or FileKind.GameConfig)) return null;
         try
         {
             return _fs.Hash(entry.SourcePath, ct);
@@ -836,6 +933,7 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             var executor = new Executor(_fs, warnings);
             // An undo that has begun proves the run was not committed, whatever can be read of the manifest now.
             var (commit, manifestStatus) = undone != int.MaxValue ? (Commit.No, LoadStatus.Ok) : CommitOf(journal.TxId);
+            if (manifestStatus == LoadStatus.Missing && journal.HadRecords) commit = Commit.Unknown;
             if (commit == Commit.Yes)
             {
                 executor.Cleanup(journal);
@@ -843,11 +941,13 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                 warnings.Insert(0, Tr("上次的改动已经生效，刚才清理了当时留下的临时文件。"));
                 return new DeploymentResult(0, 0, 0, 0, warnings);
             }
-            if (commit == Commit.Unknown && manifestStatus == LoadStatus.Damaged)
+            if (commit == Commit.Unknown && manifestStatus is LoadStatus.Damaged or LoadStatus.Missing)
             {
                 // It will never be known. Neither finishing nor undoing is safe, so the disk is left as it is.
                 SetJournalAside();
-                warnings.Add(Tr("上次的操作没有完成，而管理器的部署记录损坏了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 mod。"));
+                warnings.Add(manifestStatus == LoadStatus.Missing
+                    ? Tr("上次的操作没有完成，而管理器的部署记录不见了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 mod。")
+                    : Tr("上次的操作没有完成，而管理器的部署记录损坏了，无法判断那次改动有没有生效，所以没有自动撤回。管理器没有删除任何文件。建议在 Steam 里“验证游戏文件的完整性”，然后重新应用 mod。"));
                 return new DeploymentResult(0, 0, 0, 0, warnings);
             }
             if (commit == Commit.Unknown)
@@ -858,13 +958,14 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             // A "U" marker is written after its step is fully undone, so that step must not be looked at again:
             // by now its target may hold the older file that an earlier step moved back.
             // The start markers of new folders and of files placed or written where nothing was are not flushed, so after a power
-            // failure such a step may have run without one. Undoing these kinds is harmless when they did not run.
+            // failure such a step may have run without one. Undoing these kinds is harmless when they did not run, as long as only the
+            // content says what we placed: somebody else may have put a file there since.
             var earlier = EarlierUse(journal);
             bool MayHaveRun(int i) => i < Math.Min(resumeAt, undone) || (i >= resumeAt && journal.Ops[i].Kind is OpKind.MkDir or OpKind.Place or OpKind.Write && earlier[i] < 0);
             if (EndWithoutLibrary(journal, Enumerable.Range(0, journal.Ops.Count).Where(MayHaveRun).ToList(), Math.Min(resumeAt, undone), executor) is { } said)
                 return new DeploymentResult(0, 0, 0, 0, [said, .. warnings]);
             for (var i = journal.Ops.Count - 1; i >= resumeAt; i--)
-                if (MayHaveRun(i)) executor.Undo(journal.Ops[i]);
+                if (MayHaveRun(i)) executor.Undo(journal.Ops[i], strict: true);
             Undo(journal, Math.Min(resumeAt, undone), executor);
             EndTransaction();
             warnings.Insert(0, Tr("上次的操作中途中断了，已把当时的改动全部撤回，游戏文件夹和那次操作之前一样。可以重新应用。"));

@@ -35,7 +35,7 @@ public class RonbankCrashTests
         "remove" => engine.RemoveModAsync(IModStore.BankLoaderId, null, Ct),
         "on" => engine.ApplyAsync([.. box.Loader(), box.Sound(), box.Pak()], null, Ct),
         // Of a replaced dll nothing is touched, so something else has to change.
-        _ => engine.ApplyAsync(action.EndsWith("replaced", StringComparison.Ordinal) ? [.. box.Loader("2"), box.Sound(), box.Pak()] : [.. box.Loader("2"), box.Sound()], null, Ct),
+        _ => Sandbox.ApplyAround(engine, action.EndsWith("replaced", StringComparison.Ordinal) ? [.. box.Loader("2"), box.Sound(), box.Pak()] : [.. box.Loader("2"), box.Sound()]),
     };
 
     [Theory]
@@ -60,13 +60,14 @@ public class RonbankCrashTests
             (after, calls) = (box.Scripts.Snapshot(), box.Box.Fs.Calls);
             Assert.NotEqual(before, after);
         }
-        // A refused file of ronbank leaves only ronbank out.
+        // A refused file of ronbank leaves only ronbank out. One that is there and cannot be replaced stays, with all the rest of it.
         string? without = null;
         if (action.StartsWith("on", StringComparison.Ordinal) || action == "update")
         {
             var (box, _, _) = await Prepare(action, split);
             using var _box = box;
-            await Act(action == "on" ? "without" : "off", box, box.Box.Engine());
+            if (action == "update") await Sandbox.ApplyAround(box.Box.Engine(), [box.Sound()], IModStore.BankLoaderId);
+            else await Act(action == "on" ? "without" : "off", box, box.Box.Engine());
             without = box.Scripts.Snapshot();
         }
         var (sawBefore, sawAfter, sawWithout) = (false, false, false);

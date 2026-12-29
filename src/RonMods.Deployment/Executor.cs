@@ -6,8 +6,6 @@ namespace RonMods.Deployment;
 /// <summary>The disk is not in the state the plan was made for. Message is Chinese and shown as is.</summary>
 internal sealed class UnexpectedStateException(string message) : IOException(message);
 
-internal sealed record PlaceResult(bool Linked, string? Sha256);
-
 /// <param name="Missing">Moved files that are at neither end, with where they came from and went to.</param>
 /// <param name="Left">Mod files of the interrupted run that stay in the game.</param>
 internal sealed record Loss(List<(string From, string To)> Missing, List<string> Left);
@@ -18,9 +16,8 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
     // FAT and exFAT round file times; only used for the one step that was in flight when a run stopped.
     private static readonly long TimeTolerance = TimeSpan.FromSeconds(2).Ticks;
 
-    private const long HashLinksUpTo = 64L << 20;
-
-    public PlaceResult? Run(JournalOp op, CancellationToken ct, Action<long>? copied = null)
+    /// <returns>For Place and Swap the hash of what was put into the game, otherwise null.</returns>
+    public string? Run(JournalOp op, CancellationToken ct, Action<long>? copied = null)
     {
         switch (op.Kind)
         {
@@ -47,41 +44,29 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
             default:
                 RequireAbsent(op.To);
                 var temp = op.To + StateFiles.Temp;
-                var result = Materialize(op, op.To, temp, ct, copied);
-                if (!result.Linked) fs.Rename(temp, op.To);
-                return Confirm(op, result, ct);
+                var sha = Copy(op, temp, ct, copied);
+                fs.Rename(temp, op.To);
+                Confirm(op);
+                return sha;
         }
     }
 
-    /// <summary>The library file as a link at <paramref name="linkAt"/>, or else as a finished copy at <paramref name="copyAt"/>.</summary>
-    private PlaceResult Materialize(JournalOp op, string linkAt, string copyAt, CancellationToken ct, Action<long>? copied)
+    private string Copy(JournalOp op, string copyAt, CancellationToken ct, Action<long>? copied)
     {
         var source = fs.Stat(op.From!);
         if (source is null || source.IsDirectory || source.Size != op.Size || source.MtimeTicks != op.MtimeTicks)
             throw new UnexpectedStateException(Trf($"mod 库里的文件在操作过程中被改动或删除了：{op.From}")).ForPlayer();
-        if (op.Link)
-        {
-            try
-            {
-                fs.HardLink(op.From!, linkAt);
-                return new PlaceResult(true, null);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                // Linking is an optimisation (FAT/exFAT cannot, some folders forbid it); a copy always works.
-            }
-        }
         if (fs.Stat(copyAt) is not null) fs.Delete(copyAt);
         var sha = fs.Copy(op.From!, copyAt, ct, copied);
         if (fs.Stat(copyAt)?.Size != op.Size) throw new FileNotFoundException(null, op.To);
-        return new PlaceResult(false, sha);
+        return sha;
     }
 
     /// <summary>
     /// Replaces one of our files by the new one without a moment in which the target is missing: the old file gets a
     /// second name, then the new one is renamed over the target.
     /// </summary>
-    private PlaceResult Swap(JournalOp op, CancellationToken ct, Action<long>? copied)
+    private string Swap(JournalOp op, CancellationToken ct, Action<long>? copied)
     {
         if (fs.Stat(op.To) is not { IsDirectory: false }) throw new FileNotFoundException(null, op.To);
         RequireUnchanged(op, op.To);
@@ -89,7 +74,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
         var old = op.To + StateFiles.Old;
         if (fs.Stat(fresh) is not null) fs.Delete(fresh);
         RequireAbsent(old);
-        var result = Materialize(op, fresh, fresh, ct, copied);
+        var sha = Copy(op, fresh, ct, copied);
         // Copying can take minutes; the file that is about to lose its name must still be the one that was planned for.
         RequireUnchanged(op, op.To);
         try
@@ -102,18 +87,14 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
             fs.Rename(op.To, old);
         }
         fs.RenameOver(fresh, op.To);
-        return Confirm(op, result, ct);
+        Confirm(op);
+        return sha;
     }
 
-    private PlaceResult Confirm(JournalOp op, PlaceResult result, CancellationToken ct)
+    /// <summary>Antivirus may quarantine a file the moment it appears.</summary>
+    private void Confirm(JournalOp op)
     {
-        var (linked, sha) = result;
-        // Antivirus may quarantine a file the moment it appears.
         if (fs.Stat(op.To)?.Size != op.Size) throw new FileNotFoundException(null, op.To);
-        // A link is the library file itself: only a recorded hash can later tell a mere change of time from new content.
-        // Large files are left out so that installing a 3 GB map stays instant; for them any change of size or time counts.
-        if (linked && op.Size <= HashLinksUpTo) sha = fs.Hash(op.From!, ct);
-        return new PlaceResult(linked, sha);
     }
 
     private void RequireAbsent(string path)
@@ -174,6 +155,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
         }
         var temp = to + StateFiles.Temp;
         if (fs.Stat(temp) is not null) fs.Delete(temp);
+        var before = fs.Stat(from);
         var sha = fs.Copy(from, temp, ct, copied);
         if (fs.Stat(temp)?.Size != fs.Stat(from)?.Size || fs.Hash(temp, ct) != sha)
         {
@@ -181,12 +163,19 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
             throw new IOException(Trf($"复制后核对内容不一致：{to}")).ForPlayer();
         }
         fs.Rename(temp, to);
+        // Copying and checking can take minutes. What was written to the file since is not in the copy.
+        if (fs.Stat(from) is { } now && now != before)
+        {
+            fs.Delete(to);
+            throw new UnexpectedStateException(Trf($"文件在操作过程中被改动了：{from}。它可能是游戏、Steam 或编辑器刚写的，所以没有动它。请先关闭游戏、Steam 的更新和编辑器再试")).ForPlayer();
+        }
         fs.Delete(from);
     }
 
     /// <summary>Safe to call for a step that never ran, ran half, or was already undone.</summary>
     /// <param name="strict">
-    /// An earlier step of the run uses the same path, so by now the place may hold the file that step moved back.
+    /// An earlier step of the run uses the same path, so by now the place may hold the file that step moved back. Or nobody noted that the
+    /// step was started, so whatever is there may be somebody else's.
     /// Size and time are not enough then: only the content says whether it is the file this step placed.
     /// </param>
     public void Undo(JournalOp op, bool strict = false)
@@ -229,7 +218,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
                 else if (!target.IsDirectory && IsProvenOurs(op, target)) fs.RenameOver(old, op.To);
                 else
                 {
-                    fs.Delete(old);
+                    DropParked(op, old);
                     warnings.Add(Trf($"上次操作中断之后，{op.To} 被别的程序换成了另一个文件，现在的文件原样保留。"));
                 }
                 break;
@@ -256,7 +245,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
                 {
                     // One of our own files, parked; meanwhile another program put a file in its place. That one
                     // stays (it shows up as a changed file), and ours cannot go back, so it goes.
-                    fs.Delete(op.To);
+                    DropParked(op, op.To);
                     warnings.Add(Trf($"上次操作中断之后，{op.From} 被别的程序换成了另一个文件，现在的文件原样保留。"));
                 }
                 else if (op.AsideTo is not null)
@@ -276,7 +265,10 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
         }
     }
 
-    /// <summary>Size and time of the library file, or the library file itself. Link identity alone is not enough (file ids can collide across volumes).</summary>
+    /// <summary>
+    /// Size and time of the library file, or the library file itself (a run of 1.2.0 or earlier that was interrupted).
+    /// Identity alone is not enough (file ids can collide across volumes).
+    /// </summary>
     private bool IsWhatWePlaced(JournalOp op, FileStat target) =>
         target.Size == op.Size &&
         (Math.Abs(target.MtimeTicks - op.MtimeTicks) <= TimeTolerance || (fs.Stat(op.From!)?.Size == op.Size && fs.SameFile(op.To, op.From!)));
@@ -394,26 +386,36 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
     }
 
     /// <summary>
+    /// Undoing cannot put one of our own files back, because its place is taken. It is deleted, unless somebody wrote to it under its
+    /// temporary name.
+    /// </summary>
+    private void DropParked(JournalOp op, string path)
+    {
+        if (!HasExpectation(op) || IsAsExpected(op, fs.Stat(path), path)) fs.Delete(path);
+        else KeepParked(path, op.AsideTo, Tr("换下来的旧文件在操作中断之后又被别的程序改写了，所以没有删除"));
+    }
+
+    /// <summary>
     /// A parked file that is not what we parked. When it cannot be moved out of the game folder it stays; the next
     /// change at that place tries again (Planner.FreeName).
     /// </summary>
-    private void KeepParked(string path, string? to)
+    private void KeepParked(string path, string? to, string why)
     {
-        var why = Tr("换下来的旧文件在改动生效之后又被别的程序改写了，所以没有删除");
+        var place = path[..path.LastIndexOf(".ronmods-", StringComparison.Ordinal)];
         try
         {
             if (to is not null && fs.Stat(to) is null)
             {
                 fs.CreateDirectory(Path.GetDirectoryName(to)!);
                 Move(path, to, CancellationToken.None);
-                warnings.Add(Trf($"{path[..^StateFiles.Old.Length]} {why}，移到了 {to}。确认不需要后可以手动删除。"));
+                warnings.Add(Trf($"{place} {why}，移到了 {to}。确认不需要后可以手动删除。"));
                 return;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
         }
-        warnings.Add(Trf($"{path[..^StateFiles.Old.Length]} {why}，留在了 {path}。确认不需要后可以手动删除。"));
+        warnings.Add(Trf($"{place} {why}，留在了 {path}。确认不需要后可以手动删除。"));
     }
 
     /// <summary>After commit. Can be repeated.</summary>
@@ -425,7 +427,7 @@ internal sealed class Executor(IFileSystem fs, List<string> warnings)
         {
             if (fs.Stat(path) is not { IsDirectory: false } stat) continue;
             if (!parked.TryGetValue(path, out var op) || IsAsExpected(op, stat, path)) fs.Delete(path);
-            else KeepParked(path, op.AsideTo);
+            else KeepParked(path, op.AsideTo, Tr("换下来的旧文件在改动生效之后又被别的程序改写了，所以没有删除"));
         }
         // Before the folders we created: script folders are among these, and they lie inside those.
         foreach (var dir in journal.PruneDirs)
@@ -450,7 +452,7 @@ internal static class Messages
         var file = path is null ? Tr("文件") : Trf($"文件 {path}");
         switch (error)
         {
-            case DeploymentException or UnexpectedStateException:
+            case DeploymentException or UnexpectedStateException or UnreadableFileException:
                 return error.Message.TrimEnd('。', '.');
             case OperationCanceledException:
                 return Tr("操作已取消");

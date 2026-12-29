@@ -14,7 +14,7 @@ namespace RonMods.Groups;
 // separate last entry keeps the manifest in front and needs only one pass over the files.
 // Version 2 has the same layout and says that the pack has script mods or LogicMods paks in it, which a program that only
 // knows version 1 cannot install. Version 3 says the same about presets and shaders for ReShade (since 0.8.0), version 4 about
-// dlls beside the game's exe, settings of the game and files that keep a mod out of the game (since 1.3.0). A pack is always
+// dlls beside the game's exe, settings of the game and files that keep a mod out of the game (since 1.3.5). A pack is always
 // written as the lowest version that has what is in it; an older program says that it has to be updated for a higher one.
 // Hashes detect damage. They are no proof of who made the pack.
 
@@ -24,11 +24,11 @@ internal sealed record ModDto(string? Name, string? Version, string? Notes, Sour
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<RefusedDto?>? Refused = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] List<SettingsDto?>? Ue4ssSettings = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PatchOf = null,
-    // Path of the .uproject, which is not in the pack: what the mod installs was made for an editor, and whoever imports it is asked as well. Since 1.3.0.
+    // Path of the .uproject, which is not in the pack: what the mod installs was made for an editor, and whoever imports it is asked as well. Since 1.3.5.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MapProject = null);
 
 /// <summary>
-/// UE4SS settings of a mod, since 1.3.0. The whole file (some 10 KB) is in here and not an entry of the zip: programs before 1.3.0 refuse
+/// UE4SS settings of a mod, since 1.3.5. The whole file (some 10 KB) is in here and not an entry of the zip: programs before 1.3.5 refuse
 /// a pack with an entry they do not know, but skip this and import the mod as they always did.
 /// </summary>
 internal sealed record SettingsDto(string? Path, string? Layout, byte[]? Content);
@@ -183,7 +183,7 @@ internal static partial class PackFormat
             result.Add(new PackMod(name, CleanText(mod.Version, 100), CleanSource(mod.Source), CleanText(mod.Notes, 20_000), files)
             {
                 Refused = refused, Settings = settings,
-                // Skipped by programs before 1.3.0. One that makes no sense only costs itself: the mod is still a patch.
+                // Skipped by programs before 1.3.5. One that makes no sense only costs itself: the mod is still a patch.
                 PatchOf = mod.PatchOf is { } original && original >= 0 && original < mods.Count && original != result.Count && mod.Source?.IsPatch == true ? original : null,
             });
         }

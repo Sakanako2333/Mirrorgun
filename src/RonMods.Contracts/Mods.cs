@@ -88,7 +88,7 @@ public static class FileKindExtensions
 /// </param>
 /// <param name="Selected">
 /// True = the file is in the library and in use. False = it was left out on import (another variant, an optional part, or not
-/// installable). Since 1.3.0 it lies in the mod's folder all the same, as everything that was in the archive; before, only its name was remembered.
+/// installable). Since 1.3.5 it lies in the mod's folder all the same, as everything that was in the archive; before, only its name was remembered.
 /// </param>
 public sealed record ModFile(string LibraryPath, FileKind Kind, InstallTarget? Target, long Size, bool Selected)
 {

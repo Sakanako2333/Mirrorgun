@@ -184,7 +184,7 @@ public sealed partial class MainViewModel
             var scripts = members.Count(m => m.Row.Mod.Ue4ss is { Folders.Count: > 0 });
             if (scripts > 0) message += Trf($"\n其中 {Texts.Count(scripts)} 个含脚本。不会带上 UE4SS 和你改过的脚本设置，对方要自己准备 UE4SS。");
             var dlls = members.Count(m => m.Row.Mod.HasGameDll);
-            if (dlls > 0) message += Trf($"\n其中 {Texts.Count(dlls)} 个带有放在游戏程序旁边的 dll。对方要用 Mirrorgun 1.3.0 或更新的版本才能导入。");
+            if (dlls > 0) message += Trf($"\n其中 {Texts.Count(dlls)} 个带有放在游戏程序旁边的 dll。对方要用 Mirrorgun 1.3.5 或更新的版本才能导入。");
             if (await ConfirmExportAsync(Tr("导出分组"), message) is not { } withNotes) return;
             var path = await _shell.PickPackDestinationAsync(PackFileName(group.Name));
             if (path is null) return;

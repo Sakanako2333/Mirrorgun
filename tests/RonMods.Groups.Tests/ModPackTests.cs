@@ -599,7 +599,7 @@ public sealed class ModPackTests : IDisposable
         await _service.ExtractModAsync(Pack, 0, _folder.At("out"), null, Ct);
         Assert.Equal(settings.Content, File.ReadAllBytes(_folder.At("out/ue4ss/UE4SS-settings.ini")));
 
-        // Version and entries are those of a pack without: programs before 1.3.0 refuse any other entry.
+        // Version and entries are those of a pack without: programs before 1.3.5 refuse any other entry.
         using (var zip = await ZipFile.OpenReadAsync(Pack, Ct))
         {
             Assert.Equal(["manifest.json", "mods/0/ue4ss/Mods/Foo/Scripts/main.lua", "hashes.json"], zip.Entries.Select(e => e.FullName));

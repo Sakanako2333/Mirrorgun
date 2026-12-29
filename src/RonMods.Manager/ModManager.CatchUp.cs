@@ -123,7 +123,7 @@ public sealed partial class ModManager
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
     }
 
-    /// <summary>Since 1.3.0 everything in an archive is unpacked into the folder of the mod.</summary>
+    /// <summary>Since 1.3.5 everything in an archive is unpacked into the folder of the mod.</summary>
     private bool HasFiles(ModPackage mod, IReadOnlyList<ModFile> files) => files.All(f => File.Exists(store.GetSourcePath(mod, f)));
 
     public Task CatchUpAsync(CancellationToken ct)

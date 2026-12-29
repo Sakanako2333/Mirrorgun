@@ -72,7 +72,7 @@ public static class VoiceGroups
     }
 
     /// <summary>
-    /// The files with every one that waits for a character marked as in the library. Versions before 1.3.0 drop that mark, because they know it
+    /// The files with every one that waits for a character marked as in the library. Versions before 1.3.5 drop that mark, because they know it
     /// only for files that have a place.
     /// </summary>
     public static IReadOnlyList<ModFile> Kept(IReadOnlyList<ModFile> files, IReadOnlyList<VoiceGroup> groups)

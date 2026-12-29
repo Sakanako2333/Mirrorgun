@@ -45,7 +45,7 @@ public sealed partial class ModManager
 
     // ---- imported before the program knew about them ----
 
-    /// <summary>Settings that lie in the folder of the mod, as everything in its archive does since 1.3.0, but are not noted as such. Empty when they are not there: then the mod stays as it is.</summary>
+    /// <summary>Settings that lie in the folder of the mod, as everything in its archive does since 1.3.5, but are not noted as such. Empty when they are not there: then the mod stays as it is.</summary>
     private IReadOnlyList<ModFile> UnnotedSettings(ModPackage mod)
     {
         if (mod.Files.Any(f => f.SettingsFor is not null) || !mod.InstallFiles.Any()) return [];

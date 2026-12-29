@@ -22,7 +22,7 @@ Where people get stuck:
 
 ## More about the first steps
 
-1. Extract the archive to a permanent folder such as `D:\Mirrorgun` and double-click `Mirrorgun.exe` there. There is nothing to install. Your mods are kept in the `Library` folder next to it, so choose a drive with enough space. Every mod is kept twice, once in the library and once in the game, so that a damaged or changed file in the game can be brought back. For safety and stability, the former “Save space” option was removed in 1.3.0.
+1. Extract the archive to a permanent folder such as `D:\Mirrorgun` and double-click `Mirrorgun.exe` there. There is nothing to install. Your mods are kept in the `Library` folder next to it, so choose a drive with enough space. Every mod is kept twice, once in the library and once in the game, so that a damaged or changed file in the game can be brought back. For safety and stability, the former “Save space” option was removed in 1.3.5.
    The program is not digitally signed, so Windows may show a warning.
 2. It finds the game in your Steam libraries. If it does not, choose the `Ready Or Not` folder in the settings.
 3. Drag downloaded archives (zip, 7z, rar) or pak files into the window, several at once if you like.

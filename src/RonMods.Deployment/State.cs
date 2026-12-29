@@ -39,7 +39,7 @@ internal sealed class Manifest
 {
     /// <summary>
     /// 2 = has files of ronbank, which no program before 0.7.0 knows; 3 = of ReShade, its presets or shaders, unknown before 0.8.0;
-    /// 4 = dlls of mods beside the game's exe, 5 = settings of the game, both unknown before 1.3.0.
+    /// 4 = dlls of mods beside the game's exe, 5 = settings of the game, both unknown before 1.3.5.
     /// Everything else is still written as 1, so that a player who does not use these can go back to an older program.
     /// </summary>
     public const int CurrentVersion = 5;

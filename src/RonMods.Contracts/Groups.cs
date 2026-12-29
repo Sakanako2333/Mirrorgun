@@ -38,7 +38,7 @@ public sealed record PackMod(string Name, string? Version, ModSource Source, str
     /// <summary>SHA-256 of every one of <see cref="Files"/> as the pack states it, so that a pack that was replaced after the preview is another one.</summary>
     public IReadOnlyList<string> Hashes { get; init; } = [];
 
-    /// <summary>See <see cref="ModFile.SettingsFor"/>. Not among <see cref="Files"/>, and unknown to programs before 1.3.0, which import the mod without them.</summary>
+    /// <summary>See <see cref="ModFile.SettingsFor"/>. Not among <see cref="Files"/>, and unknown to programs before 1.3.5, which import the mod without them.</summary>
     public IReadOnlyList<PackSettings> Settings { get; init; } = [];
 
     /// <summary><see cref="ModSource.PatchOf"/> as the place of that mod in the pack, because ids are not handed on. Null when it is not in there.</summary>

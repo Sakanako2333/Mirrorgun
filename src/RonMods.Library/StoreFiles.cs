@@ -73,25 +73,25 @@ internal sealed class ModDto
     /// <summary>List of <see cref="ChoiceDto"/>; left out when there is nothing to choose. Any value passes, as with the tags.</summary>
     [JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Choices { get; set; }
     /// <summary>
-    /// <see cref="ModOption.Version"/> by the id of the option, new in 1.3.0. Not inside <see cref="Choices"/>: older versions keep unknown fields only here.
+    /// <see cref="ModOption.Version"/> by the id of the option, new in 1.3.5. Not inside <see cref="Choices"/>: older versions keep unknown fields only here.
     /// When such a version updates the mod, the ids are others, and this fits nothing any more.
     /// </summary>
     [JsonPropertyName("versions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Versions { get; set; }
-    /// <summary>Ids of the choices with <see cref="ModChoice.LooksExclusive"/>, new in 1.3.0. Beside <see cref="Choices"/> for the same reason as <see cref="Versions"/>.</summary>
+    /// <summary>Ids of the choices with <see cref="ModChoice.LooksExclusive"/>, new in 1.3.5. Beside <see cref="Choices"/> for the same reason as <see cref="Versions"/>.</summary>
     [JsonPropertyName("looksExclusive"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LooksExclusive { get; set; }
-    /// <summary><see cref="ModPackage.Voices"/>, new in 1.3.0: <see cref="VoicesDto"/>. Any value passes. Older versions keep it as an unknown field.</summary>
+    /// <summary><see cref="ModPackage.Voices"/>, new in 1.3.5: <see cref="VoicesDto"/>. Any value passes. Older versions keep it as an unknown field.</summary>
     [JsonPropertyName("voices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Voices { get; set; }
-    /// <summary><see cref="ModPackage.SettingsReset"/>, new in 1.3.0: <see cref="SettingsResetDto"/>. Any value passes.</summary>
+    /// <summary><see cref="ModPackage.SettingsReset"/>, new in 1.3.5: <see cref="SettingsResetDto"/>. Any value passes.</summary>
     [JsonPropertyName("settingsReset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? SettingsReset { get; set; }
     [JsonPropertyName("source")] public SourceDto? Source { get; set; }
     /// <summary>
-    /// List of <see cref="StoredMod.Others"/>, new in 1.3.0; left out when there are none. Any value passes. Older versions keep it as an
+    /// List of <see cref="StoredMod.Others"/>, new in 1.3.5; left out when there are none. Any value passes. Older versions keep it as an
     /// unknown field.
     /// </summary>
     [JsonPropertyName("otherFiles"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? OtherFiles { get; set; }
-    /// <summary><see cref="ModSource.PatchOf"/>, new in 1.3.0. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>.</summary>
+    /// <summary><see cref="ModSource.PatchOf"/>, new in 1.3.5. Beside <see cref="Source"/> for the same reason as <see cref="Untrusted"/>.</summary>
     [JsonPropertyName("patchOf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? PatchOf { get; set; }
-    /// <summary>True for <see cref="ModPackage.IsSettled"/>, new in 1.3.0.</summary>
+    /// <summary>True for <see cref="ModPackage.IsSettled"/>, new in 1.3.5.</summary>
     [JsonPropertyName("settled"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Settled { get; set; }
     /// <summary>True for <see cref="ModSource.Untrusted"/>. Not inside <see cref="Source"/>: older versions keep unknown fields only here.</summary>
     [JsonPropertyName("untrusted"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Untrusted { get; set; }
@@ -180,24 +180,24 @@ internal sealed class FileDto
     [JsonPropertyName("loader"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Loader { get; set; }
     /// <summary>For a preset, a shader or a file of ReShade in a mod: <see cref="ReShadeFileDto"/>. Any value passes, one that makes no sense counts as absent.</summary>
     [JsonPropertyName("reshade"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? ReShade { get; set; }
-    /// <summary>True for a file of <see cref="FileKind.GameDll"/>, new in 1.3.0; <see cref="Kind"/> then says injector, see <see cref="StoreFormat.ToDto(StoredMod)"/>.</summary>
+    /// <summary>True for a file of <see cref="FileKind.GameDll"/>, new in 1.3.5; <see cref="Kind"/> then says injector, see <see cref="StoreFormat.ToDto(StoredMod)"/>.</summary>
     [JsonPropertyName("gameDll"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? GameDll { get; set; }
-    /// <summary>True for a file of <see cref="FileKind.GameConfig"/>, new in 1.3.0; <see cref="Kind"/> then says config, which older versions never install.</summary>
+    /// <summary>True for a file of <see cref="FileKind.GameConfig"/>, new in 1.3.5; <see cref="Kind"/> then says config, which older versions never install.</summary>
     [JsonPropertyName("gameConfig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? GameConfig { get; set; }
-    /// <summary>Name of a <see cref="RefusalReason"/>, new in 1.3.0, for <see cref="ModFile.Refused"/>. Older versions keep both as unknown fields and install the rest of the mod.</summary>
+    /// <summary>Name of a <see cref="RefusalReason"/>, new in 1.3.5, for <see cref="ModFile.Refused"/>. Older versions keep both as unknown fields and install the rest of the mod.</summary>
     [JsonPropertyName("refused"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Refused { get; set; }
     /// <summary>True: it lies in an optional part, so only the file itself stays out.</summary>
     [JsonPropertyName("refusedPart"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? RefusedPart { get; set; }
-    /// <summary><see cref="ModFile.AskedPlace"/>, new in 1.3.0. While the file is not installed, <see cref="Kind"/> is what it is; <see cref="KindUnplaced"/> is there in any case.</summary>
+    /// <summary><see cref="ModFile.AskedPlace"/>, new in 1.3.5. While the file is not installed, <see cref="Kind"/> is what it is; <see cref="KindUnplaced"/> is there in any case.</summary>
     [JsonPropertyName("askedPlace"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? AskedPlace { get; set; }
     [JsonPropertyName("kindUnplaced"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? KindUnplaced { get; set; }
-    /// <summary>True for <see cref="ModFile.LooksOriginal"/>, new in 1.3.0. Only for a remark.</summary>
+    /// <summary>True for <see cref="ModFile.LooksOriginal"/>, new in 1.3.5. Only for a remark.</summary>
     [JsonPropertyName("looksOriginal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? LooksOriginal { get; set; }
     /// <summary><see cref="ModFile.BesideRefused"/>. Only for a remark, so any text passes.</summary>
     [JsonPropertyName("besideRefused"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? BesideRefused { get; set; }
-    /// <summary>"new" or "old" for <see cref="ModFile.SettingsFor"/>, new in 1.3.0. Older versions keep it as an unknown field and see a file of UE4SS that was left out.</summary>
+    /// <summary>"new" or "old" for <see cref="ModFile.SettingsFor"/>, new in 1.3.5. Older versions keep it as an unknown field and see a file of UE4SS that was left out.</summary>
     [JsonPropertyName("ue4ssSettings"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Ue4ssSettings { get; set; }
-    /// <summary>Name of a <see cref="BundledScriptState"/>, new in 1.3.0. A value that makes no sense counts as absent.</summary>
+    /// <summary>Name of a <see cref="BundledScriptState"/>, new in 1.3.5. A value that makes no sense counts as absent.</summary>
     [JsonPropertyName("bundledScript"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? BundledScript { get; set; }
     // Both or neither.
     [JsonPropertyName("language"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? Language { get; set; }
@@ -365,8 +365,8 @@ internal static class StoreFormat
 
     /// <remarks>
     /// A version drops a file whose kind it does not know from the record for good. So a file of ronbank (new in 0.7.0) or for
-    /// ReShade (new in 0.8.0) or a dll beside the exe (new in 1.3.0) in a mod is written as what older versions take it for, an injector, with a mark that they keep as
-    /// an unknown field. An injector is never installed, whatever its target. In the same way a setting of the game (new in 1.3.0) is written as a config. The copies in <see cref="LibraryFile.BankLoader"/>
+    /// ReShade (new in 0.8.0) or a dll beside the exe (new in 1.3.5) in a mod is written as what older versions take it for, an injector, with a mark that they keep as
+    /// an unknown field. An injector is never installed, whatever its target. In the same way a setting of the game (new in 1.3.5) is written as a config. The copies in <see cref="LibraryFile.BankLoader"/>
     /// and <see cref="LibraryFile.ReShade"/> need no such care: they never read them.
     /// </remarks>
     public static ModDto ToDto(StoredMod stored)

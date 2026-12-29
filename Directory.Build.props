@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>1.2.0</Version>
+    <Version>1.3.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Source Link does not know the SHA-256 commit ids of this repository and would stop the build. -->
     <EnableSourceLink>false</EnableSourceLink>

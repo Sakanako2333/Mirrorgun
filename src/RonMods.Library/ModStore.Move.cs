@@ -289,12 +289,8 @@ public sealed partial class ModStore
                 settings = settings with { LibraryRoot = LibraryLocation.Full(move.To!), LibraryStaysAt = null };
                 settingsDirty = true;
                 _moveDone = move;
-                // Now, before anything in the new library is tidied up.
+                // Now, before anything in the new library is tidied up. Whether the new files are still good is looked at when the old ones are deleted.
                 _moveCopied = move.Copied ? CopiedBy(move) : [];
-                // Every file was read back a moment ago, unless the program ended since. Then anybody may have written into the new library.
-                if (openMove == OpenMove.Settle)
-                    foreach (var (path, file) in _moveCopied.ToList())
-                        if (!file.HasGoodCopy(Path.Combine(move.To!, path))) _moveCopied.Remove(path);
                 return;
             }
             ForgetMove(move);
@@ -435,7 +431,10 @@ public sealed partial class ModStore
                     if (old && IsTemporary(root, entry.FullName)) SafeFolders.DeleteChild(entry.FullName, folder);
                     else all &= DeleteCopied(root, entry.FullName, old, copied, kept);
                 }
-                else if (!copied.TryGetValue(path, out var known) || !known.DeleteIfSame(entry.FullName, old ? known.Old : known.Copy)) kept.Add(path);
+                else if (!copied.TryGetValue(path, out var known)
+                    // Right before each one, not once for all: what is deleted here may be the only good one, and with a big library this takes a while.
+                    || (old && !known.HasGoodCopy(Path.Combine(_libraryRoot, path)))
+                    || !known.DeleteIfSame(entry.FullName, old ? known.Old : known.Copy)) kept.Add(path);
                 else Fault?.Invoke("move:deleted");
             }
             // Gone by itself.

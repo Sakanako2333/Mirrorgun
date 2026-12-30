@@ -400,12 +400,104 @@ public class LibraryMoveTests : Sandbox
         Assert.Equal("the game's", File.ReadAllText(closed));
         Assert.Contains("没能检查或删除", Assert.Single(store.LoadWarnings), StringComparison.Ordinal);
 
-        static FileStream? Hold(string path)
+    }
+
+    /// <summary>Nobody can read it until the result is disposed. Off Windows the rights have to be put back too.</summary>
+    private static FileStream? Hold(string path)
+    {
+        if (OperatingSystem.IsWindows()) return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        return null;
+    }
+
+    [Theory(DisplayName = "坏了的话：搬库没有中断，但新库里的备份在删旧库之前坏了或没了，旧库里唯一一份好的也被删了")]
+    [InlineData("move:moved", "gone"), InlineData("move:moved", "changed"), InlineData("move:moved", "changed, same time"), InlineData("move:moved", "held")]
+    [InlineData("move:saved", "gone"), InlineData("move:saved", "changed"), InlineData("move:saved", "changed, same time"), InlineData("move:saved", "held")]
+    public void An_old_file_stays_when_the_new_one_is_spoiled_during_the_move(string step, string how)
+    {
+        OldVersionWithAMod();
+        Published();
+        var inNew = Path.Combine(Beside, "originals", "1", "Game", "a.bank");
+        FileStream? held = null;
+        var store = Start(copy: true);
+        store.Fault = s =>
         {
-            if (OperatingSystem.IsWindows()) return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            File.SetUnixFileMode(path, UnixFileMode.None);
-            return null;
+            if (s != step) return;
+            var time = File.GetLastWriteTimeUtc(inNew);
+            if (how == "gone") File.Delete(inNew);
+            else if (how == "held") held = Hold(inNew);
+            else File.WriteAllText(inNew, "the GAME's");
+            if (how == "changed, same time") File.SetLastWriteTimeUtc(inNew, time);
+        };
+        try { store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken); }
+        finally
+        {
+            held?.Dispose();
+            if (how == "held" && !OperatingSystem.IsWindows()) File.SetUnixFileMode(inNew, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
+        Assert.Equal(Beside, store.LibraryRoot);
+        // Only this one: the rest is good in the new library.
+        var old = Assert.Single(Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories));
+        Assert.Equal(Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank"), old);
+        Assert.Equal("the game's", File.ReadAllText(old));
+        var warning = Assert.Single(store.LoadWarnings);
+        Assert.Contains("a.bank", warning, StringComparison.Ordinal);
+        Assert.Contains(LibraryDir, warning, StringComparison.Ordinal);
+        Assert.False(store.MoveUnfinished);
+        Assert.Empty(Start(copy: true).LoadWarnings);
+        Assert.Equal("the game's", File.ReadAllText(old));
+    }
+
+    [Theory(DisplayName = "坏了的话：旧库删到一半时新库里的文件坏了，后面还没删的旧文件照样被删")]
+    [InlineData(false), InlineData(true)]
+    public void The_new_file_is_looked_at_right_before_the_old_one_is_deleted(bool interrupted)
+    {
+        OldVersionWithAMod();
+        Published();
+        string? spoiled = null;
+        byte[] good = [];
+        var store = Start(copy: true);
+        store.Fault = s =>
+        {
+            if (s != "move:deleted" || spoiled is not null) return;
+            // Whichever comes later: the order of the files is that of the drive.
+            spoiled = Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(LibraryDir, f)).First(f => f != LibraryLocation.MarkerFileName);
+            good = File.ReadAllBytes(Path.Combine(LibraryDir, spoiled));
+            File.Delete(Path.Combine(Beside, spoiled));
+            if (interrupted) throw new SimulatedCrash();
+        };
+        if (interrupted)
+        {
+            Assert.Throws<SimulatedCrash>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+            store.Dispose();
+            store = Start(copy: true);
+        }
+        else store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        Assert.Equal(Beside, store.LibraryRoot);
+        Assert.Equal(good, File.ReadAllBytes(Path.Combine(LibraryDir, spoiled!)));
+        Assert.Contains(store.LoadWarnings, w => w.Contains(LibraryDir, StringComparison.Ordinal) && w.Contains(Path.GetFileName(spoiled!), StringComparison.Ordinal));
+        Assert.False(store.MoveUnfinished);
+    }
+
+    [Fact(DisplayName = "坏了的话：搬完正要删旧库时新硬盘断开了，旧库里的文件也被删了")]
+    public void Nothing_is_deleted_when_the_new_drive_is_gone()
+    {
+        OldVersionWithAMod();
+        Published();
+        var store = Start(copy: true);
+        string[] Old() => [.. Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != LibraryLocation.MarkerFileName).Order(StringComparer.Ordinal)];
+        var before = Old();
+        Assert.NotEmpty(before);
+        store.Fault = s => { if (s == "move:saved") Directory.Move(Beside, Path.Combine(Root, "unplugged")); };
+        store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        Assert.Equal(before, Old());
+        Assert.Contains(store.LoadWarnings, w => w.Contains(LibraryDir, StringComparison.Ordinal));
+        store.Dispose();
+        // Plugged in again.
+        Directory.Move(Path.Combine(Root, "unplugged"), Beside);
+        var next = Start(copy: true);
+        Assert.Equal(Beside, next.LibraryRoot);
+        Assert.True(IsComplete(next, Assert.Single(next.Mods)));
     }
 
     [Fact(DisplayName = "坏了的话：把真实记录复制进测试包的 sandbox，测试包就去用真实的 mod 库")]

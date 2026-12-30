@@ -9,7 +9,8 @@ if (-not $env:RONMODS_DATA -or -not $env:RONMODS_GAME) { throw 'The settings of 
 
 function Snapshot { Get-ChildItem $env:RONMODS_GAME -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object }
 
-function Try-Program([string[]]$Arguments) {
+# -Asks: there are changes that are not applied, so the program asks before it closes. That it is still there is what is expected then.
+function Try-Program([string[]]$Arguments, [switch]$Asks) {
     $what = "Mirrorgun $Arguments"
     $start = @{ FilePath = $Program; PassThru = $true }
     if ($Arguments) { $start.ArgumentList = $Arguments }
@@ -30,6 +31,12 @@ function Try-Program([string[]]$Arguments) {
         if (-not $process.Responding) { throw "The window of $what does not answer." }
         $title = $process.MainWindowTitle
         [void]$process.CloseMainWindow()
+        if ($Asks) {
+            if ($process.WaitForExit(5000)) { throw "$what closed without asking about the changes that are not applied." }
+            $process.Refresh()
+            if (-not $process.Responding) { throw "The question of $what before it closes does not answer." }
+            return '{0}: window "{1}" after {2:n1} s, asked before closing' -f $what, $title, $opened
+        }
         if (-not $process.WaitForExit(20000)) { throw "$what did not close." }
         if ($process.ExitCode -ne 0) { throw "$what closed with $($process.ExitCode)." }
         '{0}: window "{1}" after {2:n1} s, closed properly' -f $what, $title, $opened
@@ -39,7 +46,7 @@ function Try-Program([string[]]$Arguments) {
 
 $before = Snapshot
 Try-Program @()
-Try-Program @('--demo')
+Try-Program @('--demo') -Asks
 $crash = Get-ChildItem $env:RONMODS_DATA -Recurse -Filter crash.txt -ErrorAction SilentlyContinue
 if ($crash) { Get-Content $crash[0].FullName -Encoding UTF8; throw 'The program wrote a crash report.' }
 $log = Get-ChildItem (Join-Path $env:RONMODS_DATA 'logs') -Filter *.txt -ErrorAction SilentlyContinue | Select-Object -First 1

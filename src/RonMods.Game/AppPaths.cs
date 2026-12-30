@@ -25,6 +25,7 @@ public sealed class AppPaths : IAppPaths
         DataRoot = data ?? Path.Combine(LocalFolder(host), "Mirrorgun");
         GameLocalAppData = host.OverridePath(HostSystem.LocalAppDataVariable) ?? Path.Combine(LocalFolder(host), "ReadyOrNot");
         _libraryOverride = host.OverridePath(HostSystem.LibraryVariable);
+        OnlyInside = host.OverridePath(HostSystem.SandboxVariable);
         // Only the published program: a test host or "dotnet" has a folder too, but not one to keep mods in.
         ProgramFolder = host.OverridePath(HostSystem.ProgramVariable)
             ?? (_dataRedirected || !string.Equals(Path.GetFileName(host.ProgramPath), "Mirrorgun.exe", StringComparison.OrdinalIgnoreCase) && !IsUpdateCopy(host.ProgramPath) ? null : Path.GetDirectoryName(host.ProgramPath));
@@ -51,6 +52,8 @@ public sealed class AppPaths : IAppPaths
     public string DataRoot { get; }
 
     public string GameLocalAppData { get; }
+
+    public string? OnlyInside { get; }
 
     public string DefaultLibraryRoot(string? gameRoot)
     {

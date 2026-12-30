@@ -15,6 +15,7 @@ internal sealed class FakePaths(string root) : IAppPaths
 
     public string? ProgramFolder { get; set; }
     public string? Unfit { get; set; }
+    public string? OnlyInside { get; set; }
     public string? ProgramFolderProblem(string? gameRoot) => Unfit;
     public string LegacyLibraryRoot(string? gameRoot) => ProgramFolder is null ? DefaultLibraryRoot(gameRoot) : Path.Combine(root, "library");
 

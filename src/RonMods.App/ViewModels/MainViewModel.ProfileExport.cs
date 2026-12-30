@@ -32,6 +32,6 @@ public sealed partial class MainViewModel
         if (!await RunBusyAsync(Trf($"正在导出 {profile.Name}"), Tr("没有导出成功"), cancellable: true, async (progress, ct) => leftOut = await _manager.ExportProfileAsync(profile.Id, path, progress, ct, withNotes))) return;
         ResultText = Trf($"已导出方案“{profile.Name}”：{path}");
         if (leftOut.Count > 0)
-            await _shell.ShowErrorAsync(Tr("有 Mod 没有带上"), Trf($"方案已经导出，但这些 Mod 没有能装进游戏的文件，或者文件不完整，没有放进去：{string.Join(Tr("、"), leftOut.Select(n => $"“{n}”"))}。文件不完整的，重新导入之后可以再导出一次。"));
+            await _shell.ShowErrorAsync(Tr("有 Mod 没有带上"), Trf($"方案已经导出，但这些 Mod 没有能装进游戏的文件，或者文件不完整、被改过，没有放进去：{string.Join(Tr("、"), leftOut.Select(n => $"“{n}”"))}。文件不完整或被改过的，重新导入之后可以再导出一次。"));
     });
 }

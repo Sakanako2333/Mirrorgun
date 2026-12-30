@@ -189,6 +189,8 @@ public sealed partial class ModStore : IModStore, IDisposable
                 warnings.Add(Trf($"设置里的 Mod 库文件夹“{settings.LibraryRoot}”不是完整路径，已改用默认位置。"));
                 settings = settings with { LibraryRoot = null };
             }
+            // Records of a real library that were copied to try something with them still name it.
+            else if (settings.LibraryRoot is { } recorded && !MayUse(recorded)) settings = settings with { LibraryRoot = null };
         }
         _settingsExtra = settingsFile?.Extra;
 
@@ -288,7 +290,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             try
             {
                 if (settings.LibraryRoot is null && _paths.ProgramFolderProblem(settings.GameRoot) is { } unfit) throw new InvalidOperationException(unfit).ForPlayer();
-                var resolved = LibraryLocation.Resolve(root, settings.GameRoot, _paths.GameLocalAppData, out _);
+                var resolved = LibraryLocation.Resolve(root, settings.GameRoot, _paths.GameLocalAppData, _paths.OnlyInside, out _);
                 if (!SafeFolders.SamePath(resolved, root))
                 {
                     _libraryRoot = root = resolved;
@@ -313,6 +315,8 @@ public sealed partial class ModStore : IModStore, IDisposable
         settingsDirty |= _ready && _libraryId != recordedId;
     }
 
+    private bool MayUse(string folder) => _paths.OnlyInside is not { } only || LibraryLocation.IsInside(folder, only);
+
     private (string Path, Guid? Id)? ReadPointer()
     {
         try
@@ -320,7 +324,7 @@ public sealed partial class ModStore : IModStore, IDisposable
             var path = DataFile(PointerName);
             if (!File.Exists(path)) return null;
             var file = JsonSerializer.Deserialize(File.ReadAllBytes(path), StoreJsonContext.Readable.LibraryPointerFile);
-            return file is { Format: >= 1 and <= StoreFormat.Current, Path: { } target } && Path.IsPathFullyQualified(target) ? (target, file.LibraryId) : null;
+            return file is { Format: >= 1 and <= StoreFormat.Current, Path: { } target } && Path.IsPathFullyQualified(target) && MayUse(target) ? (target, file.LibraryId) : null;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return null; }
     }
@@ -863,7 +867,7 @@ public sealed partial class ModStore : IModStore, IDisposable
         string? resolved = null;
         var marker = default(LibraryMarker);
         string? refusal = null;
-        try { resolved = LibraryLocation.Resolve(requested, settings.GameRoot, _paths.GameLocalAppData, out marker); }
+        try { resolved = LibraryLocation.Resolve(requested, settings.GameRoot, _paths.GameLocalAppData, _paths.OnlyInside, out marker); }
         catch (InvalidOperationException e) { refusal = e.Message; }
 
         if (resolved is not null && SafeFolders.SamePath(resolved, _libraryRoot))

@@ -168,6 +168,97 @@ public class LibraryMoveTests : Sandbox
         AssertMoved(next, mod, time);
     }
 
+    [Theory(DisplayName = "坏了的话：搬 mod 库的那一刻放进目标文件夹的东西，或名叫 desktop.ini 的文件夹，全没了")]
+    [InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public void What_is_in_the_new_place_is_never_deleted(bool copy, bool late)
+    {
+        var (mod, time) = OldVersionWithAMod();
+        Published();
+        var mine = Path.Combine(Beside, late ? "photo.jpg" : "desktop.ini", late ? "" : "photo.jpg").TrimEnd(Path.DirectorySeparatorChar);
+        void Put() { Directory.CreateDirectory(Path.GetDirectoryName(mine)!); File.WriteAllText(mine, "mine"); }
+        if (!late) Put();
+        var store = Start(copy);
+        store.Fault = s => { if (late && s == "move:noted") Put(); };
+        if (late) Assert.Contains("还在原来的位置", Assert.Throws<IOException>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken)).Message);
+        else Assert.Throws<InvalidOperationException>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+        Assert.Equal("mine", File.ReadAllText(mine));
+        Assert.Equal(LibraryDir, store.LibraryRoot);
+        Assert.True(IsComplete(store, Assert.Single(store.Mods)));
+
+        // With only what Explorer leaves there it is as good as empty.
+        store.Fault = null;
+        Directory.Delete(Beside, recursive: true);
+        Directory.CreateDirectory(Beside);
+        File.WriteAllText(Path.Combine(Beside, "desktop.ini"), "x");
+        File.SetAttributes(Path.Combine(Beside, "desktop.ini"), FileAttributes.ReadOnly);
+        store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        AssertMoved(store, mod, time);
+    }
+
+    [Theory(DisplayName = "坏了的话：跨盘搬 mod 库时往旧文件夹里加的、改的文件没了，也没有提示")]
+    [InlineData(null), InlineData("move:saved")]
+    public void What_was_added_or_changed_while_copying_stays_in_the_old_folder(string? interrupted)
+    {
+        var (mod, _) = OldVersionWithAMod();
+        Published();
+        var added = Path.Combine(LibraryDir, "mods", "mine", "late.txt");
+        var changed = Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank");
+        var store = Start(copy: true);
+        store.Fault = s =>
+        {
+            if (s == "move:copied")
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(added)!);
+                File.WriteAllText(added, "late");
+                // As long as before.
+                File.WriteAllText(changed, "the gamer's"[..^1]);
+                File.SetLastWriteTimeUtc(changed, DateTime.UtcNow.AddMinutes(1));
+            }
+            if (s == interrupted) throw new SimulatedCrash();
+        };
+        if (interrupted is null) store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        else
+        {
+            Assert.Throws<SimulatedCrash>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+            store.Dispose();
+            store = Start(copy: true);
+        }
+
+        Assert.Equal(Beside, store.LibraryRoot);
+        Assert.Equal(mod.Id, Assert.Single(store.Mods).Id);
+        Assert.Equal("the game's", File.ReadAllText(Path.Combine(Beside, "originals", "1", "Game", "a.bank")));
+        Assert.Equal([added, changed], Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        Assert.Equal(("late", "the gamer'"), (File.ReadAllText(added), File.ReadAllText(changed)));
+        var warning = Assert.Single(store.LoadWarnings);
+        Assert.Contains("2 个文件", warning, StringComparison.Ordinal);
+        Assert.Contains("late.txt", warning, StringComparison.Ordinal);
+        Assert.False(File.Exists(Data("library-move.json")));
+        // Said once, and the rest is not taken for a library.
+        Assert.Empty(Start(copy: true).LoadWarnings);
+    }
+
+    [Fact(DisplayName = "坏了的话：把真实记录复制进测试包的 sandbox，测试包就去用真实的 mod 库")]
+    public void A_build_to_try_things_with_leaves_the_library_alone_that_copied_records_name()
+    {
+        var real = Path.Combine(Root, "real");
+        var store = Open();
+        store.SaveSettings(store.Settings with { LibraryRoot = real });
+        Add(store, "Real");
+        store.Dispose();
+        var before = Directory.GetFileSystemEntries(real, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+
+        // The settings and library-location.json both name the real one.
+        var only = Path.Combine(Root, "sandbox");
+        Directory.CreateDirectory(only);
+        Paths.OnlyInside = only;
+        Paths.ProgramFolder = only;
+        var trying = Open();
+        Assert.Equal(Path.Combine(only, "Library"), trying.LibraryRoot);
+        Assert.Throws<InvalidOperationException>(() => trying.SaveSettings(trying.Settings with { LibraryRoot = real }));
+        Assert.Equal(Path.Combine(only, "Library"), trying.LibraryRoot);
+        Assert.Equal(before, Directory.GetFileSystemEntries(real, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+    }
+
     /// <summary>A copying move that ended when the copy was complete and noted, but not yet in the settings.</summary>
     private ModPackage CopyWithoutSettings()
     {

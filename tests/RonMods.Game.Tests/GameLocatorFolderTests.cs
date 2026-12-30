@@ -109,6 +109,26 @@ public sealed class GameLocatorFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_build_to_try_things_with_takes_no_game_outside_its_folder()
+    {
+        var sandbox = _temp.Folder("sandbox");
+        var fake = SteamTree.AddGame(_temp.Folder("sandbox", "SteamLibrary"), buildId: "1", lastUpdated: "1795000000");
+        var host = new FakeHost { Windows = true };
+        host.Variables[HostSystem.GameVariable] = fake;
+        host.Variables[HostSystem.SandboxVariable] = sandbox;
+        var locator = new GameLocator(new AppPaths(host), host);
+
+        Assert.Equal(fake, locator.FromFolder(fake)?.RootPath);
+        Assert.Equal(fake, locator.Detect()?.RootPath);
+        // The player picks it, or the settings name it.
+        Assert.Null(locator.FromFolder(_game));
+        Assert.Null(locator.FromFolder(Path.Combine(_game, "ReadyOrNot")));
+        // Every other program takes what the player picks.
+        host.Variables.Remove(HostSystem.SandboxVariable);
+        Assert.Equal(_game, new GameLocator(new AppPaths(host), host).FromFolder(_game)?.RootPath);
+    }
+
+    [Fact]
     public void The_folder_named_by_the_game_variable_is_accepted_when_it_is_given_back()
     {
         var sandbox = _temp.Folder("sandbox", "empty");

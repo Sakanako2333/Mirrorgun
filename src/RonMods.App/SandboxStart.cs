@@ -17,6 +17,7 @@ internal static class SandboxStart
         if (!File.Exists(Path.Combine(root, MarkerName))) return null;
         return new Dictionary<string, string>
         {
+            ["RONMODS_SANDBOX"] = root,
             ["RONMODS_GAME"] = Path.Combine(root, "SteamLibrary", "steamapps", "common", "Ready Or Not"),
             ["RONMODS_LOCALAPPDATA"] = Path.Combine(root, "LocalAppData", "ReadyOrNot"),
             ["RONMODS_DATA"] = Path.Combine(root, "LocalAppData", "Mirrorgun"),

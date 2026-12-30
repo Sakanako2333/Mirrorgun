@@ -86,7 +86,7 @@ public sealed partial class ModManager
     /// </summary>
     public async Task<IReadOnlyList<string>> ExportProfileAsync(Guid profileId, string destination, IProgress<OperationProgress>? progress, CancellationToken ct, bool withNotes = false)
     {
-        var (name, buildId, leftOut, job) = await Enqueue(Tr("导出方案"), ct, _ =>
+        var (name, buildId, leftOut, job) = await Enqueue(Tr("导出方案"), ct, async _ =>
         {
             RequireDestination(destination);
             RequireLibrary();
@@ -94,12 +94,31 @@ public sealed partial class ModManager
             var byId = Library(profile).ToDictionary(m => m.Id);
             var enabled = profile.Order.Where(profile.Enabled.Contains).Select(id => byId[id]).ToArray();
             if (enabled.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里没有启用的 Mod，没有生成文件。"));
-            var mods = enabled.Where(m => !IsHollow(m)).ToArray();
-            if (mods.Length == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 Mod 都没有能装进游戏的文件，或者文件不完整，不能导出，没有生成文件。文件不完整的，请重新导入之后再试。"));
-            return Task.FromResult((profile.Name, _game?.BuildId, enabled.Where(IsHollow).Select(m => m.Name).ToArray(), TakeForExport(mods)));
+            var (mods, without) = (new List<ModPackage>(), new List<string>());
+            foreach (var mod in enabled)
+                if (IsHollow(mod) || !await IsAsImported(mod, ct).ConfigureAwait(false)) without.Add(mod.Name);
+                else mods.Add(mod);
+            if (mods.Count == 0) throw new ManagerException(Trf($"方案“{profile.Name}”里启用的 Mod 都没有能装进游戏的文件，或者文件不完整、被改过，不能导出，没有生成文件。文件不完整或被改过的，请重新导入之后再试。"));
+            return (profile.Name, _game?.BuildId, without, TakeForExport(mods));
         }, publish: false).ConfigureAwait(false);
         await RunExport(Tr("导出方案"), job, ct, source => packs.ExportAsync(name, job.Mods, source, buildId, destination, progress, ct, withNotes)).ConfigureAwait(false);
         return leftOut;
+    }
+
+    /// <summary>
+    /// Whether the library still has every file that would be handed on, as it came. The export looks again while it copies, but
+    /// there one file ends all of it.
+    /// </summary>
+    private async Task<bool> IsAsImported(ModPackage mod, CancellationToken ct)
+    {
+        foreach (var file in (mod.WaitsForPlace ? mod.WithDlls(true) : mod).InstallFiles.Where(f => !IsLoader(f.Kind)))
+        {
+            var path = store.GetSourcePath(mod, file);
+            if (new FileInfo(path) is not { Exists: true } info || info.Length != file.Size) return false;
+            // Only known for small files, such as scripts.
+            if (file.Sha256 is { } known && !string.Equals(await HashFile(path, ct).ConfigureAwait(false), known, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return true;
     }
 
     // ---- one mod as an ordinary zip ----

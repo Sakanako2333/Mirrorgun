@@ -471,7 +471,7 @@
  "这次没有移除，什么都没有改动。请再点一次“移除”，看过之后再决定。": "Nothing was removed or changed. Press “Remove” again, look at the files and then decide.",
  "{0} 里的 {1} 在装“{2}”之前就已经在游戏里，所以没有删除，收在 {3}。": "{1} in {0} was in the game before “{2}” was installed, so it was not deleted. It is kept in {3}.",
  "这些 Mod 里没有能装进游戏的文件，不能导出：{0}。没有生成文件。请先把它们移出分组。": "These mods have no files that can go into the game and cannot be exported: {0}. No file was created. Please take them out of the group first.",
- "方案“{0}”里启用的 Mod 都没有能装进游戏的文件，或者文件不完整，不能导出，没有生成文件。文件不完整的，请重新导入之后再试。": "The mods enabled in the profile “{0}” all have no files that can go into the game, or their files are incomplete, so it cannot be exported. No file was created. Import the incomplete ones again and try once more.",
+ "方案“{0}”里启用的 Mod 都没有能装进游戏的文件，或者文件不完整、被改过，不能导出，没有生成文件。文件不完整或被改过的，请重新导入之后再试。": "The mods enabled in the profile “{0}” all have no files that can go into the game, or their files are incomplete or were changed, so it cannot be exported. No file was created. Import the incomplete or changed ones again and try once more.",
  "“{0}”里没有能装进游戏的文件，不能导出。没有生成文件。": "“{0}” has no files that can go into the game and cannot be exported. No file was created.",
  "这个 Mod 里没有本程序能安装的文件，所以没有东西装进游戏。": "This mod has no files that this program can install, so nothing was put into the game.",
  "这些 Mod 带了自己的 UE4SS 设置，以前没有用，现在启用时会用它们的：{0}。启用着的，点“应用”后生效。": "These mods bring their own UE4SS settings, which were not used before. Now they are used while the mods are on: {0}. For those that are on, this takes effect after you click “Apply”.",

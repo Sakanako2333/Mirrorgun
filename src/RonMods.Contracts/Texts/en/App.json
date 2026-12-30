@@ -935,7 +935,7 @@
  "“{0}”盖过了 {1} 个 Mod，名字见上面的提示。": "“{0}” overrides {1} {1|mod|mods}; the notice above has the names.",
  ".exe、.bat 一类的程序只存在 Mod 库里，不放进游戏，也不会运行": "Programs such as .exe and .bat files stay in the mod library. They are not put into the game and never run",
  "{0} 个文件不能安装": "{0} {0|file|files} cannot be installed",
- "方案已经导出，但这些 Mod 没有能装进游戏的文件，或者文件不完整，没有放进去：{0}。文件不完整的，重新导入之后可以再导出一次。": "The profile was exported, but these mods have no files that can go into the game, or their files are incomplete, so they are not in it: {0}. Import the incomplete ones again, then you can export once more.",
+ "方案已经导出，但这些 Mod 没有能装进游戏的文件，或者文件不完整、被改过，没有放进去：{0}。文件不完整或被改过的，重新导入之后可以再导出一次。": "The profile was exported, but these mods have no files that can go into the game, or their files are incomplete or were changed, so they are not in it: {0}. Import the incomplete or changed ones again, then you can export once more.",
  "刚导入的“{0}”盖过了{1}。它们有相同的内容，应用后用“{2}”的。": "“{0}”, which you just imported, overrides {1}. They have the same content, and after applying the one of “{2}” is used.",
  "“{0}”盖过了{1}": "“{0}” overrides {1}",
  "它盖过了{0}。": "It overrides {0}.",

@@ -26,6 +26,8 @@ public sealed partial class ModStore
     private const string MoveName = "library-move.json";
     private const string ProgramName = "Mirrorgun.exe";
     private LibraryMoveFile? _moveDone;
+    /// <summary>What the old folder has that is in the new one as well, by full path, with size and time. Set together with <see cref="_moveDone"/>.</summary>
+    private Dictionary<string, (long Size, DateTime Time)> _moveCopied = [];
 
     /// <summary>What reading everything does about library-move.json.</summary>
     private enum OpenMove
@@ -80,7 +82,7 @@ public sealed partial class ModStore
         if (_libraryId is not { } id) throw new InvalidOperationException(Tr("Mod 库的标记文件读不出来，所以没有搬，文件没有动。请点“刷新”后再试。")).ForPlayer();
         if (LibraryLocation.IsInside(to, from) || LibraryLocation.IsInside(from, to))
             throw new InvalidOperationException(Trf($"新位置 {to} 和现在的 Mod 库互相包含，所以没有搬，文件没有动。")).ForPlayer();
-        if (!SafeFolders.SamePath(LibraryLocation.Resolve(to, _settings.GameRoot, _paths.GameLocalAppData, out var marker), to) || marker.Exists)
+        if (!SafeFolders.SamePath(LibraryLocation.Resolve(to, _settings.GameRoot, _paths.GameLocalAppData, _paths.OnlyInside, out var marker), to) || marker.Exists)
             throw new InvalidOperationException(Trf($"{to} 里已经有别的文件，所以没有搬，文件没有动。")).ForPlayer();
 
         var copy = AlwaysCopy || !SameDrive(from, to);
@@ -93,7 +95,7 @@ public sealed partial class ModStore
             Fault?.Invoke("move:noted");
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             // An empty folder of that name is in the way of a rename.
-            if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
+            LibraryLocation.DeleteEmpty(to);
             if (copy)
             {
                 CopyLibrary(from, Unfinished(to, id), progress, ct);
@@ -179,7 +181,7 @@ public sealed partial class ModStore
         try
         {
             var file = File.Exists(DataFile(MoveName)) ? JsonSerializer.Deserialize(File.ReadAllBytes(DataFile(MoveName)), StoreJsonContext.Readable.LibraryMoveFile) : null;
-            return file is { From: { } from, To: { } to } && Path.IsPathFullyQualified(from) && Path.IsPathFullyQualified(to) && file.LibraryId != Guid.Empty ? file : null;
+            return file is { From: { } from, To: { } to } && Path.IsPathFullyQualified(from) && Path.IsPathFullyQualified(to) && MayUse(from) && MayUse(to) && file.LibraryId != Guid.Empty ? file : null;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return null; }
     }
@@ -226,6 +228,8 @@ public sealed partial class ModStore
                 settings = settings with { LibraryRoot = LibraryLocation.Full(move.To!), LibraryStaysAt = null };
                 settingsDirty = true;
                 _moveDone = move;
+                // Now, before anything in the new library is tidied up.
+                _moveCopied = FindCopied(move);
                 return;
             }
             ForgetMove(move);
@@ -245,7 +249,7 @@ public sealed partial class ModStore
         }
         // Nobody chose this place, so it is not in the settings of older versions.
         if (settings.LibraryRoot is null && !here.Exists && LibraryLocation.Full(_paths.LegacyLibraryRoot(settings.GameRoot)) is var legacy
-            && (pointer is null || SafeFolders.SamePath(pointer.Value.Path, legacy)) && LibraryLocation.ReadMarker(legacy).Exists)
+            && (pointer is null || SafeFolders.SamePath(pointer.Value.Path, legacy)) && MayUse(legacy) && LibraryLocation.ReadMarker(legacy).Exists)
         {
             settings = settings with { LibraryRoot = legacy };
             settingsDirty = true;
@@ -309,22 +313,89 @@ public sealed partial class ModStore
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add(Trf($"Mod 库换了位置，但安装记录没能一起更新（{e.Message}）。如果有 Mod 显示“待更新”，点一次“应用”就好。")); return false; }
     }
 
+    /// <summary>Copying takes minutes, and all that time the player can put files into the old folder or change some.</summary>
+    private static Dictionary<string, (long Size, DateTime Time)> FindCopied(LibraryMoveFile move)
+    {
+        var copied = new Dictionary<string, (long, DateTime)>(StringComparer.Ordinal);
+        try
+        {
+            if (LibraryLocation.ReadMarker(move.From!).Id != move.LibraryId) return copied;
+            foreach (var file in Files(move.From!))
+            {
+                var there = new FileInfo(Path.Combine(move.To!, Path.GetRelativePath(move.From!, file.FullName)));
+                if (there.Exists && there.Length == file.Length && (IsSameTime(there, file) || HasSameContent(there, file))) copied[file.FullName] = (file.Length, file.LastWriteTimeUtc);
+            }
+        }
+        // What was not looked at stays.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return copied;
+
+        // Drives that are not NTFS keep it to two seconds.
+        static bool IsSameTime(FileInfo a, FileInfo b) => (a.LastWriteTimeUtc - b.LastWriteTimeUtc).Duration() <= TimeSpan.FromSeconds(2);
+
+        static bool HasSameContent(FileInfo a, FileInfo b)
+        {
+            using var one = a.OpenRead();
+            using var other = b.OpenRead();
+            return SHA256.HashData(one).AsSpan().SequenceEqual(SHA256.HashData(other));
+        }
+    }
+
+    /// <summary>Deletes what the new library has too, file by file, and the folders that are empty then.</summary>
+    /// <param name="kept">Gets the files that the new library does not have.</param>
+    /// <returns>False when something could not be deleted.</returns>
+    private bool DeleteCopied(DirectoryInfo folder, bool top, List<string> kept)
+    {
+        var all = true;
+        foreach (var entry in folder.EnumerateFileSystemInfos().ToList())
+        {
+            try
+            {
+                if (SafeFolders.IsLink(entry)) kept.Add(entry.FullName);
+                else if (entry is DirectoryInfo sub)
+                {
+                    if (top && sub.Name is "staging" or "trash") SafeFolders.DeleteChild(sub.FullName, folder.FullName);
+                    else all &= DeleteCopied(sub, top: false, kept);
+                }
+                else if (entry is FileInfo file && _moveCopied.TryGetValue(file.FullName, out var known) && known == (file.Length, file.LastWriteTimeUtc))
+                {
+                    if (file.IsReadOnly) file.IsReadOnly = false;
+                    file.Delete();
+                }
+                else kept.Add(entry.FullName);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all = false; }
+        }
+        // Not recursive: what comes into it now is not lost either.
+        if (all && !folder.EnumerateFileSystemInfos().Any()) folder.Delete();
+        return all;
+    }
+
     /// <summary>The new place is in the settings now; the old folder is not needed any more.</summary>
     private void FinishMove(List<string> warnings)
     {
         if (_moveDone is not { } move) return;
         _moveDone = null;
         Fault?.Invoke("move:saved");
+        var kept = new List<string>();
+        var all = true;
         try
         {
             if (LibraryLocation.ReadMarker(move.From!).Id == move.LibraryId && !SafeFolders.SamePath(move.From!, _libraryRoot))
             {
                 // Without its marker nothing takes the remains for a library, should this be interrupted.
                 File.Delete(Path.Combine(move.From!, LibraryLocation.MarkerFileName));
-                SafeFolders.DeleteChild(move.From!, Path.GetDirectoryName(LibraryLocation.Full(move.From!))!);
+                all = DeleteCopied(new DirectoryInfo(LibraryLocation.Full(move.From!)), top: true, kept);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { all = false; }
+        _moveCopied = [];
+        if (kept.Count > 0)
+        {
+            var names = string.Join(Tr("、"), kept.Take(3).Select(p => Path.GetRelativePath(move.From!, p)));
+            warnings.Add(Trf($"Mod 库已经搬到 {move.To}。旧文件夹 {move.From} 里有 {kept.Count} 个文件是搬的时候新加的或改过的，没有带到新的 Mod 库，留在原处没有删除，例如：{names}。需要的话，请自己复制过去。"));
+        }
+        else if (!all)
         {
             warnings.Add(Trf($"Mod 库已经搬好，但旧文件夹没能全部删除：{move.From}。里面的东西已经用不到了，可以自己删掉。"));
         }

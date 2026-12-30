@@ -60,7 +60,30 @@ internal static class LibraryLocation
     {
         if (File.Exists(folder)) return false;
         if (!Directory.Exists(folder)) return true;
-        return !Directory.EnumerateFileSystemEntries(folder).Any(e => !Ignorable.Contains(Path.GetFileName(e)));
+        return new DirectoryInfo(folder).EnumerateFileSystemInfos().All(IsIgnorable);
+    }
+
+    /// <summary>A folder of such a name is somebody's, with whatever is in it.</summary>
+    private static bool IsIgnorable(FileSystemInfo entry) => entry is FileInfo && Ignorable.Contains(entry.Name);
+
+    /// <summary>
+    /// Takes away a folder for which <see cref="IsMissingOrEmpty"/> is true. Never recursive: what somebody puts there in this moment stays,
+    /// and the folder with it.
+    /// </summary>
+    /// <exception cref="IOException">Something came into it.</exception>
+    public static void DeleteEmpty(string folder)
+    {
+        var info = new DirectoryInfo(folder);
+        if (!info.Exists) return;
+        if (!SafeFolders.IsLink(info))
+        {
+            foreach (var entry in info.EnumerateFileSystemInfos().Where(IsIgnorable).ToList())
+            {
+                entry.Attributes &= ~FileAttributes.ReadOnly;
+                entry.Delete();
+            }
+        }
+        info.Delete();
     }
 
     public static bool IsDriveRoot(string path) => SafeFolders.SamePath(path, Path.GetPathRoot(Path.GetFullPath(path)) ?? path);
@@ -80,9 +103,12 @@ internal static class LibraryLocation
     /// there yet is used as it is. Any other folder, and every drive root, only gets a folder of ours inside
     /// it, so the player's own files are never mixed with, mistaken for, or cleaned up as library content.
     /// </summary>
+    /// <param name="onlyInside">See <see cref="IAppPaths.OnlyInside"/>.</param>
     /// <exception cref="InvalidOperationException">The place cannot be used; the message says why. Nothing was created.</exception>
-    public static string Resolve(string chosen, string? gameRoot, string saveRoot, out LibraryMarker marker)
+    public static string Resolve(string chosen, string? gameRoot, string saveRoot, string? onlyInside, out LibraryMarker marker)
     {
+        if (onlyInside is not null && !IsInside(chosen, onlyInside))
+            throw new InvalidOperationException(Trf($"这是测试包，只能使用 {onlyInside} 里面的文件夹。没有使用 {chosen}，文件没有动。")).ForPlayer();
         var root = Full(chosen);
         marker = ReadMarker(root);
         if (IsDriveRoot(root) || (!marker.Exists && !IsMissingOrEmpty(root)))

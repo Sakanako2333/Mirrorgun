@@ -130,6 +130,43 @@ public sealed partial class GroupScenarios
         await friends.RestoreAsync();
     }
 
+    [Theory(DisplayName = "坏了的话：方案里有一个 mod 的文件没了或被改过，整个方案都导不出来；或少了一个却不说")]
+    [InlineData("gone"), InlineData("shorter"), InlineData("edited")]
+    public async Task One_damaged_mod_does_not_keep_the_others_from_being_exported(string damage)
+    {
+        await using var mine = await World.CreateAsync(scenario: "profile-damaged");
+        await using var friends = await World.CreateAsync(scenario: "profile-damaged-friend");
+        var (_, members) = await SetUpGroup(mine);
+        if (damage == "edited")
+        {
+            // Only of scripts is it known what they were like.
+            var script = await mine.ImportAsync("scripts");
+            await mine.EnableAsync(script);
+            members = [.. members, script];
+        }
+        var (mod, file) = members.SelectMany(m => m.InstallFiles.Select(f => (Mod: m, File: f))).First(f => damage != "edited" || f.File is { Sha256: not null, Size: > 0 });
+        var path = Path.Combine(mine.Sandbox.LibraryRoot, "mods", mod.FolderName, file.LibraryPath.Replace('/', Path.DirectorySeparatorChar));
+        var bytes = await File.ReadAllBytesAsync(path, World.Ct);
+        if (damage == "gone") File.Delete(path);
+        else
+        {
+            if (damage == "edited") bytes[0] ^= 1;
+            await File.WriteAllBytesAsync(path, damage == "edited" ? bytes : bytes[..^1], World.Ct);
+        }
+
+        var pack = Path.Combine(friends.Sandbox.Root, "p.ronpack");
+        Assert.Equal([mod.Name], await mine.Manager.ExportProfileAsync(mine.State.ActiveProfile.Id, pack, null, World.Ct));
+        var preview = await friends.Manager.ReadPackAsync(pack, World.Ct);
+        Assert.Equal(mine.State.Mods.Where(r => r.Enabled && r.Mod.Id != mod.Id).Select(r => r.Mod.Name), preview.Contents.Mods.Select(m => m.Name));
+        await friends.Manager.ImportPackAsync(preview, preview.Contents.GroupName, enable: true, trustCode: false, null, World.Ct);
+        Assert.Equal(members.Length - 1, friends.State.Mods.Count);
+
+        // For a group the player picked every mod.
+        var group = await mine.Manager.CreateGroupAsync("damaged", [mod.Id, members.First(m => m.Id != mod.Id).Id]);
+        await Assert.ThrowsAsync<ManagerException>(() => mine.Manager.ExportGroupAsync(group.Id, pack + "2", null, World.Ct));
+        Assert.False(File.Exists(pack + "2"));
+    }
+
     [Theory(DisplayName = "坏了的话：别人做过手脚的分组文件改了玩家的存档、库或游戏")]
     [InlineData("changed-byte")]
     [InlineData("save-target")]

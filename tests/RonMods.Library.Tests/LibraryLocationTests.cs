@@ -38,7 +38,7 @@ public class LibraryLocationTests : Sandbox
         var mods = Path.Combine(Root, "Game", "mods");
         Put(Path.Combine(mods, "Mirrorgun", "Mirrorgun.exe"));
         foreach (var picked in new[] { mods, Path.Combine(mods, "Mirrorgun") })
-            Assert.Equal(Path.Combine(picked, IAppPaths.LibraryFolderName), LibraryLocation.Resolve(picked, null, Path.Combine(Root, "saves"), out _));
+            Assert.Equal(Path.Combine(picked, IAppPaths.LibraryFolderName), LibraryLocation.Resolve(picked, null, Path.Combine(Root, "saves"), null, out _));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class LibraryLocationTests : Sandbox
     {
         var holder = Path.Combine(Root, "holder");
         Put(Path.Combine(holder, IAppPaths.LibraryFolderName, "someone-elses.txt"));
-        var error = Assert.Throws<InvalidOperationException>(() => LibraryLocation.Resolve(holder, null, Paths.GameLocalAppData, out _));
+        var error = Assert.Throws<InvalidOperationException>(() => LibraryLocation.Resolve(holder, null, Paths.GameLocalAppData, null, out _));
         Assert.Contains(IAppPaths.LibraryFolderName, error.Message);
 
         // A marked library that has the game inside it (the marker was copied or the game was installed into it).
@@ -147,7 +147,7 @@ public class LibraryLocationTests : Sandbox
         LibraryLocation.CreateWithMarker(marked, DiskRetry.Default);
         var game = Path.Combine(marked, "Ready Or Not");
         Directory.CreateDirectory(game);
-        Assert.Throws<InvalidOperationException>(() => LibraryLocation.Resolve(marked, game, Paths.GameLocalAppData, out _));
+        Assert.Throws<InvalidOperationException>(() => LibraryLocation.Resolve(marked, game, Paths.GameLocalAppData, null, out _));
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class LibraryLocationTests : Sandbox
     {
         // Read-only: Resolve only looks, it creates nothing.
         var driveRoot = Path.GetPathRoot(Root)!;
-        var resolved = LibraryLocation.Resolve(driveRoot, null, Paths.GameLocalAppData, out _); // the player's real library may be there
+        var resolved = LibraryLocation.Resolve(driveRoot, null, Paths.GameLocalAppData, null, out _); // the player's real library may be there
         Assert.Equal(Path.Combine(driveRoot, "Mirrorgun", IAppPaths.LibraryFolderName), resolved);
         Assert.True(LibraryLocation.IsDriveRoot(driveRoot));
         Assert.False(LibraryLocation.IsDriveRoot(Root));

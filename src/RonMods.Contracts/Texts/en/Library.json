@@ -9,6 +9,8 @@
  "{0} 复制后的内容和原来的不一样，目标硬盘可能有问题。": "The copy {0} differs from the original. There may be a problem with the target drive.",
  "Mod 库换了位置，但安装记录没能一起更新（{0}）。如果有 Mod 显示“待更新”，点一次“应用”就好。": "The mod library is in a new place, but the installation records could not be updated with it ({0}). If a mod is shown as waiting for an update, choose “Apply” once.",
  "Mod 库已经搬好，但旧文件夹没能全部删除：{0}。里面的东西已经用不到了，可以自己删掉。": "The mod library was moved, but the old folder could not be deleted completely: {0}. Nothing in it is needed any more, so you can delete it.",
+ "Mod 库已经搬到 {0}。旧文件夹 {1} 里有 {2} 个文件是搬的时候新加的或改过的，没有带到新的 Mod 库，留在原处没有删除，例如：{3}。需要的话，请自己复制过去。": "The mod library is now in {0}. In the old folder {1}, {2} {2|file was|files were} added or changed during the move. They are not in the new mod library and were left where they are, for example: {3}. Copy them over yourself if you need them.",
+ "这是测试包，只能使用 {0} 里面的文件夹。没有使用 {1}，文件没有动。": "This is a build for testing and can only use folders inside {0}. {1} was not used and no file was changed.",
  "拒绝删除：{0} 不在 {1} 里面。没有删除任何文件。": "Deletion refused: {0} is not inside {1}. No files were deleted.",
  "拒绝删除：{0} 是一个链接，不是普通文件夹。没有删除任何文件。": "Deletion refused: {0} is a link, not a normal folder. No files were deleted.",
  "Mirrorgun 的 Mod 库。请不要删除或修改这个文件。": "Mod library of Mirrorgun. Do not delete or change this file.",

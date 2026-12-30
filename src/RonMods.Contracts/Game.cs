@@ -149,4 +149,10 @@ public interface IAppPaths
 
     /// <summary>Why no library can be kept beside the program where it is now, with what to do; null when it can.</summary>
     string? ProgramFolderProblem(string? gameRoot) => null;
+
+    /// <summary>
+    /// A build to try things with uses no game and no library outside this folder, whoever names it: the player or records that were
+    /// copied from a real library. Null for every other program.
+    /// </summary>
+    string? OnlyInside => null;
 }

@@ -25,6 +25,8 @@ internal class HostSystem
     public const string GameVariable = "RONMODS_GAME";
     public const string LocalAppDataVariable = "RONMODS_LOCALAPPDATA";
     public const string ProgramVariable = "RONMODS_PROGRAM";
+    /// <summary>Unlike the others it forbids: see <see cref="IAppPaths.OnlyInside"/>.</summary>
+    public const string SandboxVariable = "RONMODS_SANDBOX";
 
     public static HostSystem Current { get; } = new();
 

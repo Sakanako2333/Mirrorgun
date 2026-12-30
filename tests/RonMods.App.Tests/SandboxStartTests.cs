@@ -19,8 +19,10 @@ public sealed class SandboxStartTests : IDisposable
         File.WriteAllText(Path.Combine(_folder, SandboxStart.FolderName, SandboxStart.MarkerName), "");
 
         var variables = SandboxStart.Variables(program)!;
-        Assert.Equal(["RONMODS_DATA", "RONMODS_GAME", "RONMODS_LIBRARY", "RONMODS_LOCALAPPDATA"], variables.Keys.Order(StringComparer.Ordinal));
-        Assert.All(variables.Values, v => Assert.StartsWith(Path.Combine(_folder, SandboxStart.FolderName) + Path.DirectorySeparatorChar, v, StringComparison.Ordinal));
+        Assert.Equal(["RONMODS_DATA", "RONMODS_GAME", "RONMODS_LIBRARY", "RONMODS_LOCALAPPDATA", "RONMODS_SANDBOX"], variables.Keys.Order(StringComparer.Ordinal));
+        var root = Path.Combine(_folder, SandboxStart.FolderName);
+        Assert.Equal(root, variables["RONMODS_SANDBOX"]);
+        Assert.All(variables.Where(v => v.Key != "RONMODS_SANDBOX"), v => Assert.StartsWith(root + Path.DirectorySeparatorChar, v.Value, StringComparison.Ordinal));
     }
 
     [Theory, InlineData("Mirrorgun.exe"), InlineData("Mirrorgun.old.exe"), InlineData("Mirrorgun-test.exe"), InlineData("dotnet")]

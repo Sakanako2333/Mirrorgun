@@ -64,7 +64,8 @@ public sealed class GameLocator : IGameLocator
         var forced = _forcedGameFolder ?? _host.OverridePath(HostSystem.GameVariable);
         if (forced is not null && IsSameOrInside(PathText.Normalize(folder), forced) && Directory.Exists(folder)) return FromForcedFolder(forced);
 
-        return FindGameRoot(folder) is { } root ? Describe(root, ManifestFor(root)) : null;
+        if (FindGameRoot(folder) is not { } root) return null;
+        return _paths.OnlyInside is { } only && !IsSameOrInside(root, only) ? null : Describe(root, ManifestFor(root));
     }
 
     public bool IsGameRunning() =>

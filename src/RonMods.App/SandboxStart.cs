@@ -21,6 +21,7 @@ internal static class SandboxStart
             ["RONMODS_GAME"] = Path.Combine(root, "SteamLibrary", "steamapps", "common", "Ready Or Not"),
             ["RONMODS_LOCALAPPDATA"] = Path.Combine(root, "LocalAppData", "ReadyOrNot"),
             ["RONMODS_DATA"] = Path.Combine(root, "LocalAppData", "Mirrorgun"),
+            ["RONMODS_VORTEXDATA"] = Path.Combine(root, "AppData", "Vortex"),
             ["RONMODS_LIBRARY"] = Path.Combine(root, "ModLibrary"),
         };
     }

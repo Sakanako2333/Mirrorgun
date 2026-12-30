@@ -24,7 +24,7 @@ public sealed partial class TakeOverViewModel : ObservableObject
 
     public TakeOverViewModel(TakeOverPlan plan)
     {
-        Choices = [.. plan.Mods.OrderBy(m => m.Kind == HandPlacedKind.Script ? 0 : 1).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).Select(m => new ChoiceRow(m, Recount))];
+        Choices = [.. plan.Mods.OrderBy(m => m.Kind == HandPlacedKind.Script ? 0 : 1).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).Select(m => new ChoiceRow(m, Chose))];
         Filters = [new(Tr("全部"), null), new(Tr("只看脚本"), HandPlacedKind.Script), new(Tr("只看 pak"), HandPlacedKind.Pak)];
         _filter = Filters[0];
         var remarks = new List<NoticeViewModel>
@@ -35,7 +35,7 @@ public sealed partial class TakeOverViewModel : ObservableObject
             remarks.Add(new(Tone.Info, Tr("不会动："), Tr("这些也是手动放的，但不接管，留在原处。存档、设置、被改过的声音和视频，还有认不出的 dll 也都不动。"), [.. plan.Others.Select(p => Format.TargetPath(TargetRoot.Game, p))], 100));
         else remarks.Add(new(Tone.Info, Tr("不会动："), Tr("存档、设置、被改过的声音和视频，还有认不出的 dll。"), []));
         if (plan.Unread.Count > 0)
-            remarks.Add(new(Tone.Warning, Tr("没有看到："), Tr("这些打不开，或者是指向别处的链接，所以没有列出来。"), [.. plan.Unread.Select(p => Format.TargetPath(TargetRoot.Game, p))], 100));
+            remarks.Add(new(Tone.Warning, Tr("没有看到："), Tr("这些打不开、太深，或者是指向别处的链接，所以没有列出来。"), [.. plan.Unread.Select(p => Format.TargetPath(TargetRoot.Game, p))], 100));
         Remarks = remarks;
         Recount();
     }
@@ -59,6 +59,14 @@ public sealed partial class TakeOverViewModel : ObservableObject
     private void TickAll(bool chosen)
     {
         foreach (var choice in Choices) choice.IsChosen = chosen;
+    }
+
+    /// <summary>The parts of one mod in the library go together: only all of them are the same as it.</summary>
+    private void Chose(ChoiceRow row)
+    {
+        if (row.Mod.IsPartOfSame)
+            foreach (var other in Choices.Where(c => c.Mod.IsPartOfSame && c.Mod.SameAsId == row.Mod.SameAsId)) other.IsChosen = row.IsChosen;
+        Recount();
     }
 
     private void Recount()
@@ -167,7 +175,7 @@ public sealed partial class TakeOverViewModel : ObservableObject
             Hint = Tr("有 Mod 的名称是空的，请先填上。");
             return;
         }
-        CloseRequested?.Invoke([.. _rows.Select(r => new TakeOverMod(r.Name.Trim(), r.Parts)), .. OnlyMoved.Select(m => new TakeOverMod(m.Name, [m]))]);
+        CloseRequested?.Invoke([.. _rows.Select(r => new TakeOverMod(r.Name.Trim(), r.Parts)), .. OnlyMoved.GroupBy(m => m.IsPartOfSame ? m.SameAsId : null).SelectMany(g => g.Key is null ? g.Select(m => new TakeOverMod(m.Name, [m])) : [new TakeOverMod(g.First().SameAs!, [.. g])])]);
     }
 
     [RelayCommand]
@@ -185,6 +193,15 @@ public sealed record KindFilter(string Text, HandPlacedKind? Kind);
 /// <summary>What is said about one thing in the game on both pages.</summary>
 internal static class Describe
 {
+    private const int MostFiles = 40;
+
+    /// <summary>For a tip: a script can have hundreds.</summary>
+    public static string Files(IReadOnlyList<HandPlacedMod> parts)
+    {
+        var files = parts.SelectMany(p => p.Files).Select(f => Format.TargetPath(TargetRoot.Game, f.Path)).ToList();
+        return string.Join('\n', files.Take(MostFiles)) + (files.Count > MostFiles ? "\n" + Trf($"……共 {files.Count} 个文件") : string.Empty);
+    }
+
     public static string Kind(HandPlacedKind kind) => kind == HandPlacedKind.Script ? Tr("脚本") : "pak";
     public static string Place(HandPlacedMod mod) => mod.Place.Replace('/', '\\') switch
     {
@@ -195,16 +212,17 @@ internal static class Describe
     };
 }
 
-public sealed partial class ChoiceRow(HandPlacedMod mod, Action changed) : ObservableObject
+public sealed partial class ChoiceRow(HandPlacedMod mod, Action<ChoiceRow> changed) : ObservableObject
 {
     [ObservableProperty] private bool _isChosen;
-    partial void OnIsChosenChanged(bool value) => changed();
+    partial void OnIsChosenChanged(bool value) => changed(this);
 
     public HandPlacedMod Mod => mod;
     public string Name => mod.Name;
     public string Place => Describe.Place(mod);
     public string Detail => $"{Describe.Kind(mod.Kind)} · {Format.Size(mod.Size)}";
-    public string Remark => mod.SameAs is { } same ? Trf($"Mod 库里的“{same}”内容相同，只移到一边") : mod.IsOff ? Tr("已停用") : string.Empty;
+    public string Remark => string.Join(Tr("；"), new[] { mod.IsOff ? Tr("已停用") : string.Empty, mod.SameAs is { } same ? Trf($"Mod 库里的“{same}”内容相同，只移到一边") : string.Empty }.Where(t => t.Length > 0));
+    public string AllFiles => Describe.Files([mod]);
     public bool HasRemark => Remark.Length > 0;
 }
 
@@ -219,6 +237,7 @@ public sealed partial class BindRow(IReadOnlyList<HandPlacedMod> parts, string n
     public bool IsBound => parts.Count > 1;
     public string Detail => $"{string.Join(" + ", parts.Select(p => Describe.Kind(p.Kind)).Distinct())} · {Format.Size(parts.Sum(p => p.Size))}";
     public string Places => string.Join('\n', parts.Take(MostPlaces).Select(Describe.Place)) + (parts.Count > MostPlaces ? "\n" + Trf($"……共 {parts.Count} 项") : string.Empty);
+    public string AllFiles => Describe.Files(parts);
     /// <summary>Whoever binds something that is off to something that is on may not expect it to run.</summary>
     public string Remark => !parts.Any(p => p.IsOff) ? string.Empty : IsBound ? Tr("里面有已停用的，启用这个 Mod 后也会一起生效。") : Tr("已停用");
     public bool HasRemark => Remark.Length > 0;

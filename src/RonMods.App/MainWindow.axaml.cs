@@ -26,8 +26,9 @@ public sealed partial class MainWindow : Window
 
     /// <param name="pages">Null = the player's browser. Tests and the demo pass their own, so they never open one.</param>
     /// <param name="size">As it was left. Null = as designed.</param>
+    /// <param name="paths">Only for where Vortex is. Null = nobody looks for it.</param>
     /// <param name="log">Null = nothing is logged, as in the demo.</param>
-    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null, NexusFeature? nexus = null, WindowSize? size = null)
+    internal MainWindow(IModManager manager, IDialogs dialogs, IPageOpener? pages, ActivityLog? log = null, IProgramUpdates? updates = null, NexusFeature? nexus = null, WindowSize? size = null, IAppPaths? paths = null)
     {
         InitializeComponent();
         InitializeSize(size);
@@ -38,7 +39,7 @@ public sealed partial class MainWindow : Window
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
         IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log, nexus?.Links);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
-        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true, TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn };
+        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { VortexFolders = paths?.VortexFolders ?? [], VortexOnlyInside = paths?.OnlyInside, HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true, TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn };
         _nexus = nexus;
         _model.RestartRequested += Close;
         _model.BringIntoViewRequested += BringIntoView;

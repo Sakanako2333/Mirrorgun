@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
@@ -6,6 +7,7 @@ using RonMods.Ui;
 
 namespace RonMods.App.Tests;
 
+/// <summary>What Vortex has downloaded is imported from there. Nothing of Vortex or of the game is touched.</summary>
 public sealed class VortexMigrationTests : IDisposable
 {
     private sealed class Paths(string root) : IAppPaths
@@ -16,166 +18,304 @@ public sealed class VortexMigrationTests : IDisposable
     }
 
     private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory();
-    /// <summary>Temporary folders on a Mac are behind a link themselves, and links on the way are refused.</summary>
     private string Root => OperatingSystem.IsMacOS() ? "/private" + _temp.FullName : _temp.FullName;
     private string GameRoot => Path.Combine(Root, "game");
-    private GameInstall Game => new(GameRoot, Path.Combine(Root, "local"), null, null);
-    private const string Source = "Example 8812 1.1 2026-12-04T18-47Z 8Xjir3Hba";
+    private string Vortex => Path.Combine(Root, "Vortex");
+    private string Downloads => Path.Combine(Vortex, "downloads", "readyornot");
     private const string Manifest = "vortex.deployment.json";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose() => _temp.Delete(true);
 
-    private string Write(string relative, string content)
+    private static string Write(string path, string content)
     {
-        var path = Path.Combine(GameRoot, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;
     }
 
-    private static EnvironmentReport Report(params string[] paths) =>
-        new([new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", paths)], []);
+    private string InGame(string relative, string content) => Write(Path.Combine(GameRoot, relative), content);
+
+    private string Zip(string name, params (string File, string Content)[] files) => ZipIn(Downloads, name, files);
+
+    private static string ZipIn(string folder, string name, params (string File, string Content)[] files)
+    {
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name);
+        File.Delete(path);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (file, content) in files)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(file).Open());
+            writer.Write(content);
+        }
+        return path;
+    }
+
+    /// <summary>The record of a deployment, with a file of each of these mods.</summary>
+    private string Record(params string[] sources) => InGame(Manifest, JsonSerializer.Serialize(new { gameId = "readyornot", files = sources.Select((s, i) => new { source = s, relPath = $"{i}.pak" }) }));
+
+    /// <summary>The copy Vortex writes of its settings, with what else is in it.</summary>
+    private string Backup(string name, string? downloads, params (string Mod, string Archive)[] mods) => Write(Path.Combine(Vortex, "temp", "state_backups_full", name), JsonSerializer.Serialize(new
+    {
+        confidential = new { account = new { nexus = new { APIKey = "secret" } } },
+        settings = new { downloads = downloads is null ? new Dictionary<string, object>() : new Dictionary<string, object> { ["path"] = downloads, ["maxParallelDownloads"] = 1 } },
+        persistent = new
+        {
+            mods = new { readyornot = mods.Select((m, i) => (m, i)).ToDictionary(m => "id" + m.i, m => new { archiveId = "dl" + m.i, installationPath = m.m.Mod }) },
+            downloads = new { files = mods.Select((m, i) => (m, i)).ToDictionary(m => "dl" + m.i, m => new { localPath = m.m.Archive, game = new[] { "readyornot" } }) },
+        },
+    }));
+
+    private VortexDownloads Look(string? picked = null, IEnumerable<ModPackage>? library = null, params string[] records) => VortexFolder.Look([Vortex, Path.Combine(Root, "ProgramData", "vortex")], picked, records, library ?? [], Ct);
+
+    private static string[] Names(VortexDownloads found) => [.. found.Archives.Select(a => Path.GetFileName(a.Path))];
+
+    // ---- finding them ----
 
     [Fact]
-    public void Missing_files_skip_the_whole_source_across_manifests_only_once()
+    public void Without_settings_the_usual_place_is_taken_and_only_finished_downloads_are_listed()
     {
-        Write("a.pak", "first");
-        Write("b.pak", "second");
-        var a = Write(Manifest, """{"files":[{"source":"A","relPath":"a.pak"},{"source":"B","relPath":"b.pak"}]}""");
-        var b = Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"lost.bank"},{"source":"A","relPath":"missing.mp4"}]}""");
-        var scan = VortexMigration.Scan(Game, Report(a, b), Ct);
-        Assert.Equal("B", Assert.Single(scan.Packages).Source);
-        Assert.Contains("lost.bank", Assert.Single(scan.Unusable).Reason);
-        Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"lost.bank"},{"source":"A","relPath":"../a.pak"}]}""");
-        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(a, b), Ct));
+        Assert.Null(Look().Folder);
+        Assert.Empty(Look().Archives);
+        Zip("B.zip", ("b.pak", "b"));
+        foreach (var name in new[] { "a.7z", "c.RAR", "__vortex_tmp_123.zip", "notes.txt", "__vortex_downloads_folder" }) Write(Path.Combine(Downloads, name), "x");
+        Write(Path.Combine(Vortex, "downloads", "skyrim", "other.zip"), "x");
+        Directory.CreateDirectory(Path.Combine(Downloads, "folder.zip"));
+        var found = Look();
+        Assert.Equal(Downloads, found.Folder);
+        Assert.Equal(["a.7z", "B.zip", "c.RAR"], Names(found));
+        Assert.DoesNotContain(found.Archives, a => a.InUse || a.MayBeInLibrary);
+        Assert.False(found.MarksMayBeMissing);
     }
 
     [Theory]
-    [InlineData(-1000, true)]
-    [InlineData(-999, false)]
-    [InlineData(0, false)]
-    [InlineData(999, false)]
-    [InlineData(1000, true)]
-    public void Checks_both_sides_of_the_one_second_tolerance(int delta, bool changed)
+    [InlineData("full")]
+    [InlineData("userdata")]
+    [InlineData("relative")]
+    public void The_folder_the_player_has_chosen_in_Vortex_is_found(string kind)
     {
-        Write("mod.pak", "mod");
-        var audio = Write("audio.bank", "audio");
-        File.SetLastWriteTimeUtc(audio, DateTime.UnixEpoch.AddDays(20000));
-        var time = new DateTimeOffset(File.GetLastWriteTimeUtc(audio)).ToUnixTimeMilliseconds() + delta;
-        var path = Write(Manifest, JsonSerializer.Serialize(new
+        Zip("usual.zip", ("a.pak", "a"));
+        var chosen = kind == "full" ? Path.Combine(Root, "D", "Vortex Mods") : Path.Combine(Vortex, "mine");
+        ZipIn(Path.Combine(chosen, "readyornot"), "mine.zip", ("a.pak", "a"));
+        Backup("hourly.json", kind switch { "full" => chosen, "userdata" => Path.Combine("{USERDATA}", "mine"), _ => "mine" });
+        Assert.Equal(["mine.zip"], Names(Look()));
+    }
+
+    [Fact]
+    public void Old_or_broken_settings_do_not_hide_the_usual_place()
+    {
+        Zip("usual.zip", ("a.pak", "a"));
+        var old = Backup("manual.json", Path.Combine(Root, "gone"));
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-30));
+        Assert.Equal(["usual.zip"], Names(Look()));
+        // The newest was interrupted; the one before it knows.
+        ZipIn(Path.Combine(Root, "gone", "readyornot"), "moved.zip", ("a.pak", "a"));
+        Write(Path.Combine(Vortex, "temp", "state_backups_full", "hourly.json"), "{ \"settings\": {");
+        Assert.Equal(["moved.zip"], Names(Look()));
+        foreach (var strange in new[] { "[]", "null", "{\"settings\":[],\"persistent\":{\"mods\":{\"readyornot\":{\"a\":1}},\"downloads\":3}}", "{\"settings\":{\"downloads\":{\"path\":7}}}" })
         {
-            files = new object[] { new { source = "A", relPath = "mod.pak" }, new { source = "A", relPath = "audio.bank", time } }
-        }));
-        var scan = VortexMigration.Scan(Game, Report(path), Ct);
-        if (changed)
-        {
-            Assert.Empty(scan.Packages);
-            Assert.Equal("A", Assert.Single(scan.Unusable).Source);
-        }
-        else
-        {
-            Assert.Empty(scan.Unusable);
-            Assert.Equal(2, Assert.Single(scan.Packages).Files.Count);
+            Write(Path.Combine(Vortex, "temp", "state_backups_full", "hourly.json"), strange);
+            Assert.Equal(["usual.zip"], Names(Look()));
         }
     }
 
     [Fact]
-    public Task Import_copies_only_deployed_files_and_leaves_existing_mods_alone() => Headless.Run(async () =>
+    public void Several_accounts_share_a_folder_of_their_own()
     {
-        var paths = new Paths(Root);
-        Write("ReadyOrNot.exe", "");
-        var pak = Write(GameFolders.ManagedPaks + "/AAA-Example/Example.pak", "deployed");
-        Write(GameFolders.ManagedPaks + "/AAA-Example/unrelated.pak", "unrelated");
-        var manifest = Write(GameFolders.ManagedPaks + "/vortex.deployment.ue4-sortable-modtype.json",
-            JsonSerializer.Serialize(new { files = new[] { new { source = Source, target = "AAA-Example", relPath = "Example.pak" } } }));
-        var original = File.ReadAllText(manifest);
-        using (var store = new ModStore(paths))
-        {
-            store.Load();
-            store.SaveSettings(store.Settings with { GameRoot = GameRoot, EnableAfterImport = true });
-        }
-        var shell = new FakeShell { Confirm = false };
-        using var library = new ModStore(paths);
-        var manager = Composition.CreateManager(paths, store: library);
-        using var model = new MainViewModel(manager, shell);
-        await model.StartAsync();
-        Assert.Equal(GameRoot, model.State!.Game!.RootPath);
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Single(shell.Confirms);
-        Assert.Empty(model.State.Mods);
-        shell.Confirm = true;
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Empty(shell.Errors);
-        var row = Assert.Single(model.State.Mods);
-        Assert.False(row.Enabled);
-        Assert.True(model.State.Settings.EnableAfterImport);
-        Assert.Equal(8812, row.Mod.Source.NexusModId);
-        var file = Assert.Single(row.Mod.InstallFiles);
-        Assert.Equal("deployed", File.ReadAllText(Path.Combine(model.State.LibraryRoot, "mods", row.Mod.FolderName, file.LibraryPath)));
-        Assert.Equal(original, File.ReadAllText(manifest));
-        Assert.Equal("deployed", File.ReadAllText(pak));
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Equal(row.Mod.Id, Assert.Single(model.State.Mods).Mod.Id);
-        Assert.Single(shell.Errors);
-    });
-
-    // ---- what is in the library already ----
-
-    private const string Paks = GameFolders.ManagedPaks + "/";
-
-    /// <summary>Puts files into the game the way Vortex leaves them there. Replaces what was deployed before.</summary>
-    private void Deploy(params (string Source, string File, string Content)[] files)
-    {
-        foreach (var (_, file, content) in files) Write(file, content);
-        Write(Manifest, JsonSerializer.Serialize(new { files = files.Select(f => new { source = f.Source, relPath = f.File }) }));
+        var shared = Path.Combine(Root, "ProgramData", "vortex", "downloads", "readyornot");
+        Directory.CreateDirectory(Downloads);
+        ZipIn(shared, "shared.zip", ("a.pak", "a"));
+        Assert.Equal(shared, Look().Folder);
     }
+
+    [Fact]
+    public void The_player_can_pick_the_folder_of_the_game_or_the_one_above_it()
+    {
+        var mine = Path.Combine(Root, "mine");
+        ZipIn(Path.Combine(mine, "readyornot"), "a.zip", ("a.pak", "a"));
+        ZipIn(mine, "above.zip", ("a.pak", "a"));
+        Assert.Equal(["a.zip"], Names(Look(mine)));
+        Assert.Equal(["a.zip"], Names(Look(Path.Combine(mine, "readyornot"))));
+        Assert.Null(Look(Path.Combine(Root, "not there")).Folder);
+    }
+
+    [Fact]
+    public void What_is_in_use_is_marked_and_what_has_no_archive_is_named()
+    {
+        foreach (var name in new[] { "By settings.zip", "By name-1-0.7z", "Twice.zip", "Unused.zip" }) Zip(name, ("a.pak", "a"));
+        Backup("hourly.json", null, ("Renamed by the player", "By settings.zip"), ("Deleted", "no longer there.zip"));
+        var record = Record("Renamed by the player", "By name-1-0", "Twice+Red", "Deleted", "Nobody knows");
+        var found = Look(null, null, record);
+        Assert.Equal(["By name-1-0.7z", "By settings.zip", "Twice.zip"], found.Archives.Where(a => a.InUse).Select(a => Path.GetFileName(a.Path)));
+        Assert.Equal("Unused.zip", Names(found)[^1]);
+        Assert.Equal(["Deleted", "Nobody knows"], found.WithoutArchive);
+        Assert.False(found.MarksMayBeMissing);
+
+        // One record that cannot be read costs marks, not the import.
+        var broken = InGame("sub/" + Manifest, "{ broken");
+        found = Look(null, null, record, broken, Path.Combine(GameRoot, "gone.json"));
+        Assert.True(found.MarksMayBeMissing);
+        Assert.Equal(4, found.Archives.Count);
+        Assert.Equal(3, found.Archives.Count(a => a.InUse));
+        var other = InGame("other/" + Manifest, """{"gameId":"skyrim","files":[{"source":"Unused","relPath":"a"}]}""");
+        Assert.DoesNotContain(Look(null, null, other).Archives, a => a.InUse);
+    }
+
+    /// <summary>Somebody used Vortex alone before, and now with others on the same computer. The same name is another file there.</summary>
+    [Fact]
+    public void The_downloads_of_the_installation_that_is_in_the_game_count()
+    {
+        var shared = Path.Combine(Root, "ProgramData", "vortex", "downloads");
+        Zip("Rifle.zip", ("a.pak", "old"));
+        ZipIn(Path.Combine(shared, "readyornot"), "Rifle.zip", ("a.pak", "new"));
+        Write(Path.Combine(Vortex, "downloads", "__vortex_downloads_folder"), """{"instance":"alone"}""");
+        Write(Path.Combine(shared, "__vortex_downloads_folder"), """{"instance":"shared"}""");
+        string Of(string instance) => InGame(Manifest, $$"""{"gameId":"readyornot","instance":"{{instance}}","files":[{"source":"Rifle","relPath":"a.pak"}]}""");
+        Assert.Equal(Path.Combine(shared, "readyornot"), Look(null, null, Of("shared")).Folder);
+        var alone = Look(null, null, Of("alone"));
+        Assert.Equal(Downloads, alone.Folder);
+        Assert.True(Assert.Single(alone.Archives).InUse);
+        // Of an installation that is not here nothing is known, so nothing is marked.
+        var other = Look(null, null, Of("another computer"));
+        Assert.False(Assert.Single(other.Archives).InUse);
+        Assert.Equal(["Rifle"], other.WithoutArchive);
+        Assert.False(Assert.Single(Look(Path.Combine(Vortex, "downloads"), null, Of("shared")).Archives).InUse);
+    }
+
+    [Fact]
+    public void An_archive_that_is_known_to_be_gone_is_not_replaced_by_one_with_a_similar_name()
+    {
+        Zip("Rifle.zip", ("a.pak", "a"));
+        Backup("hourly.json", null, ("Rifle", "Rifle-1234-v2.7z"));
+        var found = Look(null, null, Record("Rifle"));
+        Assert.False(Assert.Single(found.Archives).InUse);
+        Assert.Equal(["Rifle"], found.WithoutArchive);
+        // Where only the name tells, all that have it are marked.
+        File.Delete(Path.Combine(Vortex, "temp", "state_backups_full", "hourly.json"));
+        Zip("Rifle.7z", ("a.pak", "a"));
+        Assert.Equal(2, Look(null, null, Record("Rifle")).Archives.Count(a => a.InUse));
+    }
+
+    [Fact]
+    public void A_folder_of_the_settings_that_cannot_be_reached_is_named()
+    {
+        Zip("usual.zip", ("a.pak", "a"));
+        var chosen = Path.Combine(Root, "not connected");
+        Backup("hourly.json", chosen);
+        var found = Look();
+        Assert.Equal((Downloads, Path.Combine(chosen, "readyornot")), (found.Folder, found.MissingFolder));
+        ZipIn(Path.Combine(chosen, "readyornot"), "mine.zip", ("a.pak", "a"));
+        Assert.Null(Look().MissingFolder);
+    }
+
+    /// <summary>A real copy of the settings in a sandbox must not lead to the real downloads.</summary>
+    [Fact]
+    public void A_sandbox_does_not_look_outside_by_itself()
+    {
+        var real = Path.Combine(Root, "real");
+        ZipIn(Path.Combine(real, "readyornot"), "real.zip", ("a.pak", "a"));
+        Backup("hourly.json", real);
+        Zip("made up.zip", ("a.pak", "a"));
+        Assert.Equal(["real.zip"], Names(Look()));
+        var found = VortexFolder.Look([Vortex], null, [], [], Ct, onlyInside: Vortex);
+        Assert.Equal(["made up.zip"], Names(found));
+        Assert.Null(found.MissingFolder);
+        Assert.Null(VortexFolder.Look([Vortex], null, [], [], Ct, onlyInside: Path.Combine(Root, "Vor")).Folder);
+    }
+
+    [Fact]
+    public void An_archive_in_several_files_is_listed_once_and_unknown_kinds_are_marked()
+    {
+        foreach (var name in new[] { "a.part1.rar", "a.part2.rar", "b.part01.rar", "b.part10.rar", "c.part2.rar", "d.rar", "d.r00", "e.zip", "e.z01", "f.7z.001", "g.tar.gz" }) Write(Path.Combine(Downloads, name), "x");
+        var found = Look();
+        Assert.Equal(["a.part1.rar", "b.part01.rar", "c.part2.rar", "d.rar", "e.zip", "f.7z.001", "g.tar.gz"], Names(found).Order(StringComparer.Ordinal));
+        Assert.Equal("g.tar.gz", Path.GetFileName(Assert.Single(found.Archives, a => a.IsClosed).Path));
+    }
+
+    // ---- importing them ----
 
     /// <summary>The real program with a library of its own.</summary>
     private Task WithProgram(Func<MainViewModel, IModManager, FakeShell, Task> play) => Headless.Run(async () =>
     {
         var paths = new Paths(Root);
-        Write("ReadyOrNot.exe", "");
+        InGame("ReadyOrNot.exe", "");
         Directory.CreateDirectory(Path.Combine(GameRoot, GameFolders.Paks));
         using (var store = new ModStore(paths))
         {
             store.Load();
-            store.SaveSettings(store.Settings with { GameRoot = GameRoot });
+            store.SaveSettings(store.Settings with { GameRoot = GameRoot, EnableAfterImport = true });
         }
         using var library = new ModStore(paths);
         var (manager, shell) = (Composition.CreateManager(paths, store: library), new FakeShell());
-        using var model = new MainViewModel(manager, shell);
+        using var model = new MainViewModel(manager, shell) { VortexFolders = [Vortex] };
         await model.StartAsync();
         await play(model, manager, shell);
     });
 
-    private static async Task<ModPackage> Import(IModManager manager, string folder, Func<PackageAnalysis, ImportChoices>? choose = null)
+    private static async Task<ModPackage> Import(IModManager manager, string path)
     {
-        await using var session = await manager.BeginImportAsync([folder], Ct);
-        return await manager.CommitImportAsync(session, choose?.Invoke(session.Analysis) ?? ImportChoices.Defaults(session.Analysis), (Guid?)null, null, Ct);
-    }
-
-    /// <summary>A download that the player has unpacked beside the game.</summary>
-    private string Unpacked(string name, params (string File, string Content)[] files)
-    {
-        foreach (var (file, content) in files) Write($"../downloads/{name}/{file}", content);
-        return Path.GetFullPath(Path.Combine(GameRoot, "../downloads", name));
+        await using var session = await manager.BeginImportAsync([path], Ct);
+        return await manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), (Guid?)null, null, Ct);
     }
 
     private static string[] Contents(MainViewModel model) => [.. model.State!.Mods.SelectMany(m => m.Mod.InstallFiles.Where(f => !f.Generated)
         .Select(f => File.ReadAllText(Path.Combine(model.State.LibraryRoot, "mods", m.Mod.FolderName, f.LibraryPath)))).Order(StringComparer.Ordinal)];
 
+    private Dictionary<string, (string, DateTime)> Everything(string folder) => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(f => f, f => (Convert.ToHexString(File.ReadAllBytes(f)), File.GetLastWriteTimeUtc(f)));
+
+    [Fact]
+    public Task The_whole_archive_comes_in_and_nothing_of_Vortex_or_the_game_changes() => WithProgram(async (model, _, shell) =>
+    {
+        Zip("Example-8812-1-1-1797000000.zip", ("Example_P.pak", "pak"), ("readme.txt", "read me"));
+        Zip("Unused-1234-1-0-1797000000.zip", ("Unused_P.pak", "unused"));
+        // What is in the game is not what is imported.
+        InGame(GameFolders.ManagedPaks + "/AAA-Example/Example_P.pak", "in the game");
+        Record("Example-8812-1-1-1797000000");
+        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.True(model.IsVortexLocked);
+        var (vortex, game) = (Everything(Vortex), Everything(GameRoot));
+
+        shell.Vortex = _ => null;
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(model.State!.Mods);
+
+        shell.Vortex = found => [.. found.Archives.Where(a => a.InUse).Select(a => a.Path)];
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        var mod = Assert.Single(model.State.Mods);
+        Assert.False(mod.Enabled);
+        Assert.True(model.State.Settings.EnableAfterImport);
+        Assert.Equal(8812, mod.Mod.Source.NexusModId);
+        Assert.Equal(["pak"], Contents(model));
+        Assert.Equal("read me", File.ReadAllText(Path.Combine(model.State.LibraryRoot, "mods", mod.Mod.FolderName, "readme.txt")));
+        Assert.Contains("Purge", model.ResultText);
+        Assert.Equal(vortex, Everything(Vortex));
+        Assert.Equal(game, Everything(GameRoot));
+
+        // It works after the purge as well.
+        File.Delete(Path.Combine(GameRoot, Manifest));
+        await model.LookForPurgeAsync();
+        Assert.False(model.IsVortexLocked);
+        shell.Vortex = found => [.. found.Archives.Where(a => !a.MayBeInLibrary).Select(a => a.Path)];
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(["pak", "unused"], Contents(model));
+        Assert.DoesNotContain("Purge", model.ResultText);
+    });
+
     [Theory]
     // Real names. All that tells them apart are numbers, which change from version to version as well.
     [InlineData("RON Tarkov MDR 556 FDE V1.3.2-9065-1-3-2-1797000000", "pakchunk999-TarkovWeapons_MDR556_Ron161_R1_P.pak", "RON Tarkov MDR 762 V1.3.3-9065-1-3-3-1797000500", "pakchunk999-TarkovWeapons_MDR762_Ron161_R1_P.pak")]
     [InlineData("GF2 UMP45-9589-1-1797000000", "pakchunk99999-Mods_GF2_UMP45_Selector_v015_P.pak", "GF2 UMP9-9589-1-1797000500", "pakchunk99999-Mods_GF2_UMP9_Selector_v015_P.pak")]
-    // The same name on two pages, and a page with two files that have nothing in common.
+    // The same name on two pages, a page with two files that have nothing in common, and an update.
     [InlineData("SAR9-8166-1-0-1797000000", "SAR9_P.pak", "SAR9-8211-1-0-1797000500", "SAR9_Remake_P.pak")]
     [InlineData("Red-9001-1-0-1797000000", "RedPaint_P.pak", "Blue-9001-1-0-1797000500", "BlueSky_P.pak")]
-    public Task Mods_that_only_look_alike_are_all_imported(string firstSource, string firstPak, string secondSource, string secondPak) => WithProgram(async (model, _, shell) =>
+    [InlineData("Example-8812-1-0-1797000000", "Example_P.pak", "Example-8812-1-1-1797000500", "Example_P.pak")]
+    public Task Archives_that_only_look_alike_are_all_imported(string first, string firstPak, string second, string secondPak) => WithProgram(async (model, _, shell) =>
     {
-        Deploy((firstSource, Paks + firstPak, "one"), (secondSource, Paks + secondPak, "two"));
-        await model.RefreshCommand.ExecuteAsync(null);
+        Zip(first + ".zip", (firstPak, "one"));
+        Zip(second + ".zip", (secondPak, "two"));
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         Assert.Equal(["one", "two"], Contents(model));
@@ -185,68 +325,104 @@ public sealed class VortexMigrationTests : IDisposable
         // Once more: now both are there with the same content.
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(2, model.State.Mods.Count);
-        Assert.Contains("2 项未迁移", Assert.Single(shell.Errors).Title);
+        Assert.Contains("2 个没有导入", Assert.Single(shell.Errors).Title);
     });
 
     [Fact]
-    public Task Another_version_is_a_mod_of_its_own_and_the_old_one_stays() => WithProgram(async (model, manager, shell) =>
+    public Task The_same_content_is_not_imported_again_whatever_it_is_called_and_however_it_came_in() => WithProgram(async (model, manager, shell) =>
     {
-        var old = await Import(manager, Unpacked("Example-8812-1-0-1790000000", ("Example_P.pak", "old one")));
-        Deploy(("Example-8812-1-1-1797000000", Paks + "Example_P.pak", "new one"));
-        await model.RefreshCommand.ExecuteAsync(null);
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Empty(shell.Errors);
-        Assert.Equal(["new one", "old one"], Contents(model));
-        Assert.Equal(old, model.State!.Mods.Single(m => m.Mod.Id == old.Id).Mod with { Files = old.Files, Choices = old.Choices, Voices = old.Voices, Tags = old.Tags });
-        Assert.False(model.State.Mods.Single(m => m.Mod.Id != old.Id).Enabled);
-    });
-
-    [Fact]
-    public Task What_was_imported_from_its_archive_is_not_imported_again() => WithProgram(async (model, manager, shell) =>
-    {
-        // Vortex leaves the text out, and the name of the mod is another one by now.
-        var mod = await Import(manager, Unpacked("Pack-8812-1-0-1790000000", ("inner/Example_P.pak", "pak"), ("inner/Second_P.pak", "second"), ("readme.txt", "read me")));
+        // From a folder, so there is no archive to recognise it by.
+        var folder = Path.Combine(Root, "unpacked", "Pack-8812-1-0-1790000000");
+        foreach (var (file, content) in new[] { ("inner/Example_P.pak", "pak"), ("inner/Second_P.pak", "second"), ("inner/empty.txt", ""), ("readme.txt", "read me") }) Write(Path.Combine(folder, file), content);
+        var mod = await Import(manager, folder);
         await manager.RenameModAsync(mod.Id, "Mine");
-        Deploy(("Something else", Paks + "AAA-Pack/Example_P.pak", "pak"), ("Something else", Paks + "AAA-Pack/Second_P.pak", "second"));
-        await model.RefreshCommand.ExecuteAsync(null);
+        Zip("Something else.zip", ("inner/Example_P.pak", "pak"), ("inner/Second_P.pak", "second"), ("inner/empty.txt", ""), ("readme.txt", "read me"));
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(mod.Id, Assert.Single(model.State!.Mods).Mod.Id);
-        Assert.Contains("Something else：和 Mod 库里的“Mine”内容完全相同", Assert.Single(shell.Errors).Message);
+        Assert.Contains("Something else.zip：和 Mod 库里的“Mine”内容完全相同", Assert.Single(shell.Errors).Message);
     });
 
     [Theory]
     [InlineData("more")]
     [InlineData("less")]
+    [InlineData("twice")]
     [InlineData("damaged")]
     [InlineData("gone")]
     public Task One_file_that_differs_is_enough_to_import_it(string difference) => WithProgram(async (model, manager, shell) =>
     {
-        var mod = await Import(manager, Unpacked("Pack-8812-1-0-1790000000", ("Example_P.pak", "pak"), ("Second_P.pak", "second")));
+        (string, string)[] files = [("Example_P.pak", "pak"), ("Second_P.pak", "second"), ("a/readme.txt", "read me")];
+        var mod = await Import(manager, ZipIn(Path.Combine(Root, "mine"), "Pack-8812-1-0-1790000000.zip", files));
         var inLibrary = Path.Combine(manager.State!.LibraryRoot, "mods", mod.FolderName, "Second_P.pak");
         if (difference == "damaged") File.WriteAllText(inLibrary, "sEcond");
         if (difference == "gone") File.Delete(inLibrary);
-        List<(string, string, string)> files = [("Pack", Paks + "Example_P.pak", "pak")];
-        if (difference != "less") files.Add(("Pack", Paks + "Second_P.pak", "second"));
-        if (difference == "more") files.Add(("Pack", Paks + "Third_P.pak", "third"));
-        Deploy([.. files]);
-        await model.RefreshCommand.ExecuteAsync(null);
+        if (difference == "less") files = [files[0], files[2]];
+        if (difference == "more") files = [.. files, ("Third_P.pak", "third")];
+        if (difference == "twice") files = [.. files, ("b/readme.txt", "read me")];
+        Zip("Pack-8812-1-0-1790000000.zip", files);
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         var added = Assert.Single(model.State!.Mods, m => m.Mod.Id != mod.Id).Mod;
-        Assert.Equal(files.Count, added.InstallFiles.Count());
+        Assert.Equal(files.Count(f => f.Item1.EndsWith(".pak", StringComparison.Ordinal)), added.InstallFiles.Count());
+        // The one that was there is as it was: this never updates anything.
+        Assert.Equal(mod.Source, model.State.Mods.Single(m => m.Mod.Id == mod.Id).Mod.Source);
+    });
+
+    /// <summary>One archive with two versions, and one with only the version that is in use: they are not the same.</summary>
+    [Fact]
+    public Task An_archive_that_is_only_a_part_of_another_is_imported() => WithProgram(async (model, manager, shell) =>
+    {
+        await Import(manager, ZipIn(Path.Combine(Root, "mine"), "Both.zip", ("pakchunk99-Red_1_P.pak", "one"), ("pakchunk99-Red_2_P.pak", "two"), ("readme.txt", "read me")));
+        Zip("One.zip", ("pakchunk99-Red_1_P.pak", "one"));
+        Zip("No text.zip", ("pakchunk99-Red_1_P.pak", "one"), ("pakchunk99-Red_2_P.pak", "two"));
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(3, model.State!.Mods.Count);
+    });
+
+    /// <summary>On Windows there is room for only one of them, so the other one was never compared.</summary>
+    [Fact]
+    public Task What_cannot_be_stored_is_told_and_does_not_count_as_the_same() => WithProgram(async (model, manager, shell) =>
+    {
+        await Import(manager, ZipIn(Path.Combine(Root, "mine"), "Good.zip", ("A_P.pak", "one")));
+        Zip("Strange.zip", ("A_P.pak", "one"), ("a_p.pak", "two"));
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(1, shell.ImportWindows);
+        Assert.Equal(2, model.State!.Mods.Count);
+        Assert.Contains("1 个没有完整导入", Assert.Single(shell.Errors).Title);
+        Assert.DoesNotContain("排好顺序", model.ResultText);
+        // The very same archive again is the same all the same.
+        shell.Errors.Clear();
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(2, model.State.Mods.Count);
+        Assert.Contains("内容完全相同", Assert.Single(shell.Errors).Message);
+    });
+
+    [Fact]
+    public Task Who_stops_on_the_way_is_told_how_many_are_left_and_not_to_purge() => WithProgram(async (model, _, shell) =>
+    {
+        Record("A");
+        await model.RefreshCommand.ExecuteAsync(null);
+        foreach (var name in new[] { "A", "B", "C" }) Zip(name + ".zip", (name + "_P.pak", name), (name + "/Scripts/main.lua", "print(1)"));
+        shell.Import = session =>
+        {
+            if (shell.ImportWindows == 2) model.CancelCommand.Execute(null);
+            return new(ImportChoices.Defaults(session.Analysis), null);
+        };
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Single(model.State!.Mods);
+        Assert.Contains("还有 2 个没有处理", model.ResultText);
+        Assert.DoesNotContain("Purge", model.ResultText);
     });
 
     /// <summary>What the player picked since then does not make it another mod.</summary>
     [Fact]
-    public Task Another_choice_in_the_library_changes_nothing() => WithProgram(async (model, manager, shell) =>
+    public Task Another_choice_in_the_library_changes_nothing() => WithProgram(async (model, _, shell) =>
     {
-        Deploy(("GFL2 Char", Paks + "pakchunk99-Red_P.pak", "standard"), ("GFL2 Char", Paks + "pakchunk99-Red_1_P.pak", "one"), ("GFL2 Char", Paks + "pakchunk99-Red_2_P.pak", "two"));
-        await model.RefreshCommand.ExecuteAsync(null);
-        ImportChoices Pick(PackageAnalysis analysis, int index) => ImportChoices.Defaults(analysis) with
+        Zip("GFL2 Char.zip", ("pakchunk99-Red_P.pak", "standard"), ("pakchunk99-Red_1_P.pak", "one"), ("pakchunk99-Red_2_P.pak", "two"));
+        shell.Import = session => new ImportDecision(ImportChoices.Defaults(session.Analysis) with
         {
-            SelectedOptions = analysis.Variants.ToDictionary(v => v.Id, IReadOnlySet<string> (v) => new HashSet<string> { v.Options[index].Id }),
-        };
-        shell.Import = session => new ImportDecision(Pick(session.Analysis, 1), null);
+            SelectedOptions = session.Analysis.Variants.ToDictionary(v => v.Id, IReadOnlySet<string> (v) => new HashSet<string> { v.Options[1].Id }),
+        }, null);
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         Assert.Equal(1, shell.ImportWindows);
@@ -260,9 +436,7 @@ public sealed class VortexMigrationTests : IDisposable
     [Fact]
     public Task Scripts_are_the_same_although_the_library_has_added_a_file() => WithProgram(async (model, _, shell) =>
     {
-        const string scripts = GameFolders.Binaries + "/ue4ss/Mods/";
-        Deploy(("Tool", scripts + "Tool/Scripts/main.lua", "print(1)"));
-        await model.RefreshCommand.ExecuteAsync(null);
+        Zip("Tool.zip", ("Tool/Scripts/main.lua", "print(1)"));
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         Assert.Contains(Assert.Single(model.State!.Mods).Mod.InstallFiles, f => f.Generated);
@@ -270,7 +444,7 @@ public sealed class VortexMigrationTests : IDisposable
         Assert.Single(model.State.Mods);
         Assert.Contains("内容完全相同", Assert.Single(shell.Errors).Message);
         // In another place in the game it is something else.
-        Deploy(("Tool", scripts + "Other/Scripts/main.lua", "print(1)"));
+        Zip("Tool.zip", ("Other/Scripts/main.lua", "print(1)"));
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(2, model.State.Mods.Count);
     });
@@ -278,9 +452,8 @@ public sealed class VortexMigrationTests : IDisposable
     [Fact]
     public Task A_patch_is_still_recognised_and_the_window_does_not_offer_to_replace_anything() => WithProgram(async (model, manager, shell) =>
     {
-        await Import(manager, Unpacked("Big Pack-8812-1-0-1790000000", ("Example_P.pak", "pak"), ("Second_P.pak", "second")));
-        Deploy(("Big Pack Patch-8812-1-1-1797000000", Paks + "Second_P.pak", "better"));
-        await model.RefreshCommand.ExecuteAsync(null);
+        await Import(manager, ZipIn(Path.Combine(Root, "mine"), "Big Pack-8812-1-0-1790000000.zip", ("Example_P.pak", "pak"), ("Second_P.pak", "second")));
+        Zip("Big Pack Patch-8812-1-1-1797000000.zip", ("Second_P.pak", "better"));
         shell.Import = session =>
         {
             Assert.True(session.AddsOnly);
@@ -292,7 +465,7 @@ public sealed class VortexMigrationTests : IDisposable
         Assert.Equal(1, shell.ImportWindows);
         Assert.Single(model.State!.Mods, m => m.Mod.Source.IsPatch == true);
         // Closed without an answer: said, and nothing imported.
-        Deploy(("Big Pack Patch-8812-1-2-1797000900", Paks + "Second_P.pak", "best"));
+        Zip("Big Pack Patch-8812-1-1-1797000000.zip", ("Second_P.pak", "best"));
         shell.Import = _ => null;
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(2, model.State.Mods.Count);
@@ -300,189 +473,22 @@ public sealed class VortexMigrationTests : IDisposable
     });
 
     [Fact]
-    public async Task Combines_sources_across_manifests_and_rechecks_changes()
+    public Task One_that_cannot_be_read_does_not_stop_the_others() => WithProgram(async (model, _, shell) =>
     {
-        Write("a.pak", "first");
-        var second = Write("sub/b.pak", "second");
-        var a = Write(Manifest, """{"files":[{"source":"A","relPath":"a.pak","target":""}]}""");
-        var b = Write("sub/" + Manifest, """{"files":[{"source":"A","relPath":"b.pak"}]}""");
-        var package = Assert.Single(VortexMigration.Scan(Game, Report(a, a, b), Ct).Packages);
-        Assert.Equal(2, package.Files.Count);
-        File.WriteAllText(second, "changed while confirming");
-        await Assert.ThrowsAsync<ManagerException>(() => VortexMigration.CopyAsync(package, Root, Ct));
-        Assert.Throws<OperationCanceledException>(() => VortexMigration.Scan(Game, Report(a), new CancellationToken(true)));
-    }
-
-    [Theory]
-    [InlineData("..", "", "a.pak")]
-    [InlineData("A", "../other", "a.pak")]
-    [InlineData("A", "", "sub/../a.pak")]
-    [InlineData("A", "", "C:\\a.pak")]
-    public void Rejects_invalid_records(string source, string target, string relPath)
-    {
-        Write("a.pak", "original");
-        var manifest = Write(Manifest, JsonSerializer.Serialize(new { files = new[] { new { source, target, relPath } } }));
-        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
-    }
-
-    [Fact]
-    public void Rejects_malformed_or_external_manifests()
-    {
-        var broken = Write(Manifest, "{");
-        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(broken), Ct));
-        var outside = Path.Combine(Root, Manifest);
-        File.WriteAllText(outside, """{"files":[]}""");
-        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(outside), Ct));
-        Assert.Empty(VortexMigration.Scan(Game, Report(), Ct).Packages);
-    }
-
-    [Fact]
-    public void Rejects_a_mismatched_staging_marker_and_skips_non_links()
-    {
-        var staging = Directory.CreateDirectory(Path.Combine(Root, "staging")).FullName;
-        var marker = Path.Combine(staging, "__vortex_staging_folder");
-        File.WriteAllText(marker, """{"game":"readyornot","instance":"other"}""");
-        Write("a.pak", "original");
-        var manifest = Write(Manifest, JsonSerializer.Serialize(new
+        Write(Path.Combine(Downloads, "A broken.zip"), "this is no archive");
+        Zip("B gone.zip", ("a.pak", "a"));
+        Zip("C good.zip", ("Good_P.pak", "good"));
+        shell.Vortex = found =>
         {
-            deploymentMethod = "symlink_activator", stagingPath = staging, targetPath = GameRoot, instance = "mine",
-            files = new[] { new { source = "A", relPath = "a.pak" } }
-        }));
-        Assert.Throws<ManagerException>(() => VortexMigration.Scan(Game, Report(manifest), Ct));
-        File.WriteAllText(marker, """{"game":"readyornot","instance":"mine"}""");
-        var found = VortexMigration.Scan(Game, Report(manifest), Ct);
-        Assert.Empty(found.Packages);
-        Assert.Equal("A", Assert.Single(found.Unusable).Source);
-    }
-
-    [Theory]
-    [InlineData("symlink_activator")]
-    [InlineData("symlink_activator_elevated")]
-    public async Task Both_kinds_of_symlink_deployment_are_followed_to_the_staging_folder(string method)
-    {
-        var (root, game) = (Root, Game);
-        var staging = Path.Combine(root, "staging");
-        Directory.CreateDirectory(Path.Combine(staging, "A"));
-        Directory.CreateDirectory(game.RootPath);
-        File.WriteAllText(Path.Combine(staging, "__vortex_staging_folder"), """{"game":"readyornot","instance":"mine"}""");
-        File.WriteAllText(Path.Combine(staging, "A", "a.pak"), "staged");
-        try { File.CreateSymbolicLink(Path.Combine(game.RootPath, "a.pak"), Path.Combine(staging, "A", "a.pak")); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Assert.Skip("Windows does not let this user make links."); }
-        var manifest = Path.Combine(game.RootPath, Manifest);
-        File.WriteAllText(manifest, JsonSerializer.Serialize(new
-        {
-            deploymentMethod = method, stagingPath = staging, targetPath = game.RootPath, instance = "mine",
-            files = new[] { new { source = "A", relPath = "a.pak", time = Time(Path.Combine(staging, "A", "a.pak")) } }
-        }));
-        var found = VortexMigration.Scan(game, Report(manifest), Ct);
-        Assert.Empty(found.Unusable);
-        var folder = await VortexMigration.CopyAsync(Assert.Single(found.Packages), Path.Combine(root, "copy"), Ct);
-        Assert.Equal("staged", File.ReadAllText(Path.Combine(folder, "a.pak")));
-        Assert.False(File.GetAttributes(Path.Combine(folder, "a.pak")).HasFlag(FileAttributes.ReparsePoint));
-
-        // A link that leads anywhere else is never followed.
-        File.WriteAllText(Path.Combine(root, "private.txt"), "private");
-        File.Delete(Path.Combine(game.RootPath, "a.pak"));
-        File.CreateSymbolicLink(Path.Combine(game.RootPath, "a.pak"), Path.Combine(root, "private.txt"));
-        Assert.Empty(VortexMigration.Scan(game, Report(manifest), Ct).Packages);
-    }
-
-    private static long Time(string path) => new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeSeconds() * 1000;
-
-    [Fact]
-    public void The_load_order_of_Vortex_is_kept()
-    {
-        foreach (var file in new[] { "~mods/AAB-first/z.pak", "~mods/aac-second/a.pak", "~mods/ZZZZ-last/b.pak", "sound.bank" }) Write(file, "x");
-        var manifest = Write(Manifest, """
-            {"files":[{"source":"last","relPath":"b.pak","target":"~mods/ZZZZ-last"},{"source":"second","relPath":"a.pak","target":"~mods/aac-second"},
-            {"source":"sound","relPath":"sound.bank"},{"source":"first","relPath":"z.pak","target":"~mods/AAB-first"}]}
-            """);
-        Assert.Equal(["sound", "first", "second", "last"], VortexMigration.Scan(Game, Report(manifest), Ct).Packages.Select(p => p.Source));
-    }
-
-    [Fact]
-    public void A_mod_that_is_not_complete_any_more_is_left_out_alone()
-    {
-        var good = Write("good.pak", "x");
-        var half = Write("half.pak", "x");
-        var verified = Write("verified.bank", "the original of the game");
-        File.SetLastWriteTimeUtc(verified, DateTime.UtcNow.AddDays(-30));
-        var manifest = Write(Manifest, JsonSerializer.Serialize(new
-        {
-            files = new object[]
-            {
-                new { source = "good", relPath = "good.pak", time = Time(good) },
-                new { source = "half", relPath = "gone.pak", time = 0 },
-                new { source = "half", relPath = "half.pak", time = Time(half) },
-                new { source = "verified", relPath = "verified.bank", time = Time(good) },
-            }
-        }));
-        var found = VortexMigration.Scan(Game, Report(manifest), Ct);
-        Assert.Equal("good", Assert.Single(found.Packages).Source);
-        Assert.Equal(["half", "verified"], found.Unusable.Select(u => u.Source));
-        Assert.Contains("gone.pak", found.Unusable[0].Reason);
-        Assert.Contains("Steam", found.Unusable[1].Reason);
-    }
-
-    [Fact]
-    public Task Mods_that_cannot_be_copied_are_listed_with_the_reason() => Headless.Run(async () =>
-    {
-        var manifest = Write(Manifest, """{"files":[{"source":"half","relPath":"gone.pak"}]}""");
-        var shell = new FakeShell();
-        var manager = new HookedManager { Adjust = s => s with { Game = Game, Environment = Report(manifest) } };
-        var model = new MainViewModel(manager, shell);
-        await model.StartAsync();
+            File.Delete(Path.Combine(Downloads, "B gone.zip"));
+            return [.. found.Archives.Select(a => a.Path)];
+        };
         await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Contains("half：", Assert.Single(shell.Errors).Message);
-        Assert.Empty(shell.Confirms);
-
-        Write("good.pak", "x");
-        File.WriteAllText(manifest, """{"files":[{"source":"half","relPath":"gone.pak"},{"source":"good","relPath":"good.pak"}]}""");
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Contains("另有 1 个来源", Assert.Single(shell.Confirms));
-        Assert.Contains("CommitImport", manager.Calls);
-        Assert.Contains("gone.pak", shell.Errors[^1].Message);
-    });
-
-    [Fact]
-    public Task Files_beside_the_saves_are_not_copied_but_named() => Headless.Run(async () =>
-    {
-        Write("good.pak", "x");
-        var folder = Path.Combine(Game.LocalAppDataPath, "Saved");
-        foreach (var file in new[] { "Paks/more.pak", "Config/Windows/Engine.ini", "SaveGames/player.sav" })
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!);
-            File.WriteAllText(Path.Combine(folder, file), "x");
-        }
-        var manifest = Write(Manifest, """{"files":[{"source":"good","relPath":"good.pak"}]}""");
-        var local = Path.Combine(folder, Manifest);
-        File.WriteAllText(local, """{"files":[{"source":"good","relPath":"Paks/more.pak"},{"source":"good","relPath":"SaveGames/player.sav"},{"source":"Sharp","relPath":"Config/Windows/Engine.ini"}]}""");
-        var shell = new FakeShell();
-        var manager = new HookedManager { Adjust = s => s with { Game = Game, Environment = Report(manifest, local) } };
-        using var model = new MainViewModel(manager, shell);
-        await model.StartAsync();
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Contains("CommitImport", manager.Calls);
+        Assert.Equal(["good"], Contents(model));
         var (title, message) = Assert.Single(shell.Errors);
-        Assert.Contains("2 项未迁移", title);
-        Assert.Contains(@"Sharp：存档位置里只搬 pak，这些文件没有搬过来：Saved\Config\Windows\Engine.ini", message);
-        Assert.Contains(@"good：存档位置里只搬 pak，这些文件没有搬过来：Saved\SaveGames\player.sav", message);
-        Assert.DoesNotContain("more.pak", message);
-
-        // Also when there is nothing else.
-        File.WriteAllText(manifest, """{"files":[]}""");
-        File.WriteAllText(local, """{"files":[{"source":"Sharp","relPath":"Config/Windows/Engine.ini"}]}""");
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Contains("Engine.ini", shell.Errors[^1].Message);
-        Assert.Single(shell.Confirms);
+        Assert.Contains("2 个没有导入", title);
+        Assert.Contains("看一下是哪些", model.ResultText);
+        Assert.Contains("A broken.zip", message);
+        Assert.Contains("B gone.zip", message);
     });
-
-    [Fact]
-    public void Personal_saves_are_not_migration_sources()
-    {
-        Directory.CreateDirectory(Game.LocalAppDataPath);
-        var manifest = Path.Combine(Game.LocalAppDataPath, Manifest);
-        File.WriteAllText(manifest, """{"files":[{"source":"A","relPath":"Saved/SaveGames/player.sav"}]}""");
-        Assert.Empty(VortexMigration.Scan(Game, Report(manifest), Ct).Packages);
-    }
 }

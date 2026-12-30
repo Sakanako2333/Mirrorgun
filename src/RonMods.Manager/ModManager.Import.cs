@@ -89,7 +89,7 @@ public sealed partial class ModManager
         }
 
         private ModPackage? SameArchive =>
-            hash.IsCompletedSuccessfully && hash.Result is { } sha ? library.FirstOrDefault(m => string.Equals(m.Source.Sha256, sha, StringComparison.OrdinalIgnoreCase)) : null;
+            !AddsOnly && hash.IsCompletedSuccessfully && hash.Result is { } sha ? library.FirstOrDefault(m => string.Equals(m.Source.Sha256, sha, StringComparison.OrdinalIgnoreCase)) : null;
 
         public async ValueTask DisposeAsync()
         {
@@ -152,7 +152,7 @@ public sealed partial class ModManager
 
     public Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) => BeginImport(paths, asNew: false, ct);
 
-    private Task<IImportSession> BeginImport(IReadOnlyList<string> paths, bool asNew, CancellationToken ct, bool everyScript = false) => Enqueue<IImportSession>(Tr("读取要导入的文件"), ct, async _ =>
+    private Task<IImportSession> BeginImport(IReadOnlyList<string> paths, bool asNew, CancellationToken ct, Func<PackageAnalysis, PackageAnalysis>? asPlaced = null) => Enqueue<IImportSession>(Tr("读取要导入的文件"), ct, async _ =>
     {
         if (paths is null || paths.Count == 0) throw new ManagerException(Tr("没有选择要导入的文件。"));
         var sources = paths.ToArray();
@@ -175,8 +175,12 @@ public sealed partial class ModManager
             listing = listing with { RonbankDll = ronbank?.Entry, ReShadeDll = reShade?.Entry, ReShadePresets = presets.Keys.ToHashSet(StringComparer.Ordinal) };
             var analysis = WithPage(sources, WithFolderName(sources, listing, analyzer.Analyze(listing)));
             if (only32Bit) analysis = Explain32Bit(analysis);
+            if (asPlaced is not null) analysis = asPlaced(analysis);
             var library = Library();
-            var same = asNew ? FindSameContent(p => InSources(sources, p), analysis, library, ct) : null;
+            // Reading a big archive to its end takes a while, so only when it is the one thing that can tell.
+            var isArchive = asNew && IsArchive(sources, analysis);
+            var sha = isArchive && (analysis.Files.Any(f => f is { Crc: null, Size: > 0 }) || analysis.Issues.Any(i => i.Code == IssueCode.UnsafePathRejected)) && library.Any(m => m.Source.Sha256 is not null) ? await hash.WaitAsync(ct).ConfigureAwait(false) : null;
+            var same = !asNew ? null : isArchive ? FindSameArchive(sha, analysis, library, ct) : FindSameContent(AsOnDisk(p => InSources(sources, p)), analysis, library, ct, all: asPlaced is not null);
             var match = asNew ? CompareAsNew(sources, analysis, library) : Compare(sources, analysis, library, await SamePatch(analysis, library, hash, ct).ConfigureAwait(false));
             if (MissingInPackage(match, presets, library) is { Length: > 0 } missing) match = match with { Analysis = match.Analysis with { Issues = [.. match.Analysis.Issues, .. missing] } };
             var bundled = ChangedBundledScripts(match.Analysis, readable);
@@ -188,7 +192,7 @@ public sealed partial class ModManager
             ct.ThrowIfCancellationRequested();
             var session = new ImportSession(sources, match, library, hash, hashCancel)
             {
-                AddsOnly = asNew, SameContent = same, RunsEveryScript = everyScript,
+                AddsOnly = asNew, SameContent = same, RunsEveryScript = asPlaced is not null,
                 FindName = mod => ImportMatch.NameAfterUpdate(mod, match.Analysis, ReadName),
                 FindVariants = mod => Compare(sources, analysis, library, mod).Analysis.Variants,
                 FindChangedSettings = mod => [.. ChangedFilesOf(mod).Where(f => f is { IsSettings: true, WasThere: false }).Select(f => $"{f.Folder}/{f.Path}")],

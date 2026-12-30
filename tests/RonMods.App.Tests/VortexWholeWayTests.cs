@@ -22,14 +22,15 @@ public sealed class VortexWholeWayTests : IDisposable
     private const string Sounds = "Tactical Audio Overhaul-4477-1-2-1792500000";
     private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory();
     private readonly GameSandbox _sandbox;
-    private readonly string _staging;
+    private readonly string _staging, _vortex;
     private readonly List<ModStore> _open = [];
 
     public VortexWholeWayTests()
     {
         var root = OperatingSystem.IsMacOS() ? "/private" + _temp.FullName : _temp.FullName;
         _sandbox = GameSandbox.Create(Path.Combine(root, "sandbox"), new SandboxOptions { WriteArchives = false });
-        _staging = Path.Combine(root, "vortex", "readyornot", "mods");
+        _vortex = Path.Combine(root, "vortex");
+        _staging = Path.Combine(_vortex, "readyornot", "mods");
         // The player's own, not from Vortex: without it script mods are not installed.
         foreach (var (path, bytes) in ScriptArchives.LoaderFiles("test", Ue4ssLayout.New)) FileTools.Write(_sandbox.GameFile(ScriptArchives.Win64 + path), bytes);
     }
@@ -76,6 +77,7 @@ public sealed class VortexWholeWayTests : IDisposable
     {
         var archive = ModArchiveCatalog.Build(_sandbox.Seed, _sandbox.Root).Single(a => a.Key == key);
         var name = Path.GetFileNameWithoutExtension(archive.FileName);
+        FileTools.Write(Path.Combine(_vortex, "downloads", "readyornot", archive.FileName), archive.ToZip());
         foreach (var entry in archive.Entries)
             if (place(entry) is { } path) FileTools.Write(Path.Combine(_staging, name, path), entry.Data, new DateTime(2026, 11, 2, 9, 30, 0, 700, DateTimeKind.Utc));
         return (name, prefix.Length > 0 ? prefix + "-" + name : "");
@@ -111,7 +113,7 @@ public sealed class VortexWholeWayTests : IDisposable
         CloseStores();
         _open.Add(new ModStore(paths));
         var manager = Composition.CreateManager(paths, store: _open[^1]);
-        var model = new MainViewModel(manager, shell);
+        var model = new MainViewModel(manager, shell) { VortexFolders = [_vortex] };
         await model.StartAsync();
         Assert.Equal(_sandbox.GameRoot, model.State!.Game!.RootPath);
         return (model, manager, shell);
@@ -132,14 +134,12 @@ public sealed class VortexWholeWayTests : IDisposable
 
         var (model, manager, shell) = await OpenAsync();
         using var _ = model;
+        shell.Vortex = InUse;
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         // The first sound mod is covered completely by the second and was never in the game.
         Assert.Equal(9, model.State!.Mods.Count);
         Assert.DoesNotContain(model.State.Mods, m => m.Enabled);
-        // The last one wins. "_P" and the folder count before the prefix.
-        Assert.Equal(["Minimal HUD", "NVG Rework", "Tactical HUD", "Better Flashlight", "Clean HUD"],
-            model.State.ActiveProfile.Order.Select(id => model.State.Mods.Single(m => m.Mod.Id == id).Mod).Where(m => m.InstallFiles.Any(f => f.Kind == FileKind.Pak)).Select(m => m.Name));
         Assert.Empty(Look().DifferencesFrom(deployed, compareTimes: true));
 
         vortex.Purge();
@@ -150,6 +150,7 @@ public sealed class VortexWholeWayTests : IDisposable
         await model.LookForPurgeAsync();
         Assert.False(model.IsVortexLocked);
         Assert.DoesNotContain(model.State.Environment.Findings, f => f.Kind == EnvironmentFindingKind.VortexManaged);
+        await Arrange(manager);
         await Enable(manager, model);
         await model.ApplyCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
@@ -175,6 +176,7 @@ public sealed class VortexWholeWayTests : IDisposable
         var stagedThen = LookAtVortex();
         var (model, manager, shell) = await OpenAsync();
         using var _ = model;
+        shell.Vortex = InUse;
         await model.MigrateVortexCommand.ExecuteAsync(null);
         await Enable(manager, model);
         // Locked, whatever way is tried.
@@ -241,6 +243,46 @@ public sealed class VortexWholeWayTests : IDisposable
             Assert.True(model.IsVortexLocked);
         }
     });
+
+    /// <summary>What tools/try-out/步骤.txt says about the scene with Vortex, looked at like Mirrorgun-sandbox.exe does.</summary>
+    [Fact]
+    public Task The_scene_to_try_it_by_hand_shows_what_its_steps_say() => Headless.Run(async () =>
+    {
+        var scenes = Path.Combine(_sandbox.Root, "scenes");
+        Assert.Equal(0, TryOut.Run([TryOut.Switch, scenes]));
+        var scene = Path.Combine(scenes, "2-Vortex和手动放的");
+        var sandbox = GameSandbox.Open(scene);
+        var paths = new Paths(sandbox);
+        CloseStores();
+        _open.Add(new ModStore(paths));
+        var (manager, shell) = (Composition.CreateManager(paths, store: _open[^1]), new FakeShell { Vortex = InUse });
+        using var model = new MainViewModel(manager, shell) { VortexFolders = [Path.Combine(scene, "AppData", "Vortex")], VortexOnlyInside = scene };
+        await model.StartAsync();
+        if (model.State!.Game is null) await manager.SetGameFolderAsync(sandbox.GameRoot);
+        Assert.True(model.IsVortexLocked);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        var found = Assert.Single(shell.VortexWindows);
+        Assert.Equal(Path.GetFullPath(Path.Combine(scene, "D盘", "Vortex下载", "readyornot")), found.Folder);
+        Assert.Equal((4, 3), (found.Archives.Count, found.Archives.Count(a => a.InUse)));
+        Assert.Empty(found.WithoutArchive);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(3, model.State.Mods.Count);
+        shell.Vortex = all => [.. all.Archives.Select(a => a.Path)];
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(4, model.State.Mods.Count);
+        Assert.Contains("3 个没有导入", Assert.Single(shell.Errors).Title);
+    });
+
+    private static IReadOnlyList<string> InUse(VortexDownloads found) => [.. found.Archives.Where(a => a.InUse).Select(a => a.Path)];
+
+    /// <summary>The order is the player's to set. Here as it was: the last one wins, and "_P" and the folder count before the prefix.</summary>
+    private static async Task Arrange(IModManager manager)
+    {
+        string[] order = ["Minimal HUD", "NVG Rework", "Tactical HUD", "Better Flashlight", "Clean HUD"];
+        var mods = manager.State!.Mods.Select(m => m.Mod).ToList();
+        Assert.All(order, n => Assert.Contains(mods, m => m.Name == n));
+        await manager.SetOrderAsync([.. mods.OrderBy(m => Array.IndexOf(order, m.Name)).Select(m => m.Id)]);
+    }
 
     private static bool IsMod(string key) => !key.EndsWith("__vortex_staging_folder", StringComparison.Ordinal) && !key.Contains("vortex.deployment", StringComparison.Ordinal);
 

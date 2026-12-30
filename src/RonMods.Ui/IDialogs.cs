@@ -79,6 +79,10 @@ public interface IDialogs
     /// <summary>Which of the paks and scripts that were put in by hand become mods, and which of them are one. Null = cancelled.</summary>
     Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => throw new NotSupportedException();
 
+    /// <summary>Which of the archives Vortex has downloaded are imported; the player can also say where they are. Null = cancelled.</summary>
+    /// <param name="look">Looks into another folder.</param>
+    Task<IReadOnlyList<string>?> ShowVortexAsync(Window owner, VortexDownloads found, Func<string, Task<VortexDownloads>> look) => throw new NotSupportedException();
+
     /// <summary>Findings about the game folder (foreign paks, mod.io, UE4SS, ...).</summary>
     Task ShowEnvironmentAsync(Window owner, EnvironmentReport report);
 

@@ -35,7 +35,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:ChoiceRow">
                 <CheckBox IsChecked="{Binding IsChosen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}" Margin="0,3">
-                  <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="{Binding Place}">
+                  <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="{Binding AllFiles}">
                     <StackPanel>
                       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                       <TextBlock Classes="caption" Text="{Binding Place}" TextTrimming="PathSegmentEllipsis" />
@@ -95,7 +95,7 @@
                     <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Name}" IsVisible="{Binding !IsBound}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                       <TextBox Text="{Binding Name}" IsVisible="{Binding IsBound}" MaxLength="80" AutomationProperties.Name="{l:Tr '名称'}" Margin="0,0,0,4" />
-                      <TextBlock Classes="caption" Text="{Binding Places}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Places}" />
+                      <TextBlock Classes="caption" Text="{Binding Places}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding AllFiles}" />
                       <TextBlock Classes="caption" Text="{Binding Remark}" IsVisible="{Binding HasRemark}" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" />
                     </StackPanel>
                     <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" Margin="12,0,0,0" />

@@ -210,6 +210,10 @@ internal sealed class FakeShell : IShell
     public Func<Task> FullReset { get; set; } = () => Task.CompletedTask;
     public Task ShowFullResetAsync() => FullReset();
     /// <summary>Answer to the window for what was put in by hand; null = cancelled.</summary>
+    /// <summary>What the player ticks. By default everything.</summary>
+    public Func<VortexDownloads, IReadOnlyList<string>?> Vortex { get; set; } = found => [.. found.Archives.Select(a => a.Path)];
+    public List<VortexDownloads> VortexWindows { get; } = [];
+    public Task<IReadOnlyList<string>?> ShowVortexAsync(VortexDownloads found, Func<string, Task<VortexDownloads>> look) { VortexWindows.Add(found); return Task.FromResult(Vortex(found)); }
     public Func<TakeOverPlan, IReadOnlyList<TakeOverMod>?> TakeOver { get; set; } = plan => [.. plan.Mods.Select(m => new TakeOverMod(m.Name, [m]))];
     public int TakeOverWindows { get; private set; }
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan) { TakeOverWindows++; return Task.FromResult(TakeOver(plan)); }

@@ -61,7 +61,7 @@ public sealed class KeptOutTests : IDisposable
             store.SaveSettings(store.Settings with { GameRoot = _sandbox.GameRoot });
         }
         var shell = new FakeShell();
-        var model = new MainViewModel(Composition.CreateManager(paths, store: _store = new ModStore(paths)), shell);
+        var model = new MainViewModel(Composition.CreateManager(paths, store: _store = new ModStore(paths)), shell) { VortexFolders = [Path.Combine(_temp.FullName, "vortex")] };
         await model.StartAsync();
         return (model, shell);
     }
@@ -311,7 +311,14 @@ public sealed class KeptOutTests : IDisposable
     {
         var staging = Path.Combine(_temp.FullName, "vortex", "readyornot", "mods");
         foreach (var (path, data) in new[] { ("Good/" + Mods + "good_P.pak", Pak("good_P.pak")), ("Needs Dll/" + Mods + "needs_P.pak", Pak("needs_P.pak")), ("Needs Dll/" + Win64 + "dxgi.dll", [1, 2, 3]), ("Papers/" + Win64 + "notes.txt", Encoding.UTF8.GetBytes("Read this before you play, please.")) })
+        {
             FileTools.Write(Path.Combine(staging, path), data);
+            var archive = Path.Combine(_temp.FullName, "vortex", "downloads", "readyornot", path.Split('/')[0] + ".zip");
+            Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
+            using var zip = ZipFile.Open(archive, ZipArchiveMode.Update);
+            using var stream = zip.CreateEntry(path[(path.IndexOf('/') + 1)..]).Open();
+            stream.Write(data);
+        }
         var vortex = new VortexDeployer("hardlink_activator", staging, [new VortexTarget("", _sandbox.GameRoot, ("Good", ""), ("Needs Dll", ""), ("Papers", ""))]);
         vortex.Deploy();
         var (model, shell) = await OpenAsync();
@@ -322,8 +329,12 @@ public sealed class KeptOutTests : IDisposable
 
         vortex.Purge();
         await model.RefreshCommand.ExecuteAsync(null);
-        foreach (var row in model.Rows.ToList()) row.IsEnabled = true;
-        await Headless.WaitFor(() => model.State.Mods.All(m => m.Enabled), "all enabled");
+        // One after the other: the question about one of them is a window over all the others.
+        foreach (var name in new[] { "Good", "Needs Dll", "Papers" })
+        {
+            Row(model, name).IsEnabled = true;
+            await Headless.WaitFor(() => model.State.Mods.Single(m => m.Mod.Name == name).Enabled, name);
+        }
         await model.ApplyCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         Assert.Equal((true, true, RowStatus.Skipped), (Row(model, "Good").IsApplied, Row(model, "Needs Dll").IsApplied, Row(model, "Papers").Status));

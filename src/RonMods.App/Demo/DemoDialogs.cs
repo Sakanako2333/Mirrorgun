@@ -71,6 +71,7 @@ public sealed class DemoDialogs : IDialogs
         await AskAsync(owner, Tr("还原成原版"), Tr("已经让 Steam 开始验证游戏文件（演示里没有真的启动 Steam）。"), Tr("关闭"), false, cancel: false);
     }
 
+    public Task<IReadOnlyList<string>?> ShowVortexAsync(Window owner, VortexDownloads found, Func<string, Task<VortexDownloads>> look) => new RonMods.Dialogs.Dialogs().ShowVortexAsync(owner, found, look);
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => new RonMods.Dialogs.Dialogs().ShowTakeOverAsync(owner, plan);
 
     public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>

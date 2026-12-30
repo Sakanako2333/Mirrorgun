@@ -35,14 +35,17 @@ The interface is in Chinese on a Chinese Windows and in English on every other. 
 
 ## Migrate from Vortex
 
-1. Leave Vortex mods deployed. Open the arrow beside Import in Mirrorgun and select “Migrate from Vortex”. No extension is needed.
-2. Review the count and size and choose “Copy to library”. Files from the same source are grouped together. Review any prompts for scripts, tools or variants. New mods stay disabled. Existing mods are never replaced. Only a mod with exactly the same content as one in the library is skipped. One that merely has a similar name or similar file names, or is another version, is imported as a new mod.
-3. Check the imports and skipped items. The mods keep the load order they had in Vortex. Mods with files that are missing, or that Steam has replaced with the original ones, are skipped and the reason is shown. Only files recorded as deployed can be copied. Inactive mods, overridden files, profiles and conflict rules are left out. Import the original archive separately for any missing files.
-4. When ready to switch, purge in Vortex. Go back to Mirrorgun, enable the mods you want, check their order and apply.
+1. Open the arrow beside Import in Mirrorgun and select “Migrate from Vortex”. No extension is needed. It is best to do this before you purge in Vortex, because then you can see which mods you are using. It also works after the purge.
+2. Mirrorgun finds the download folder of Vortex and lists the archives in it. If it finds none or the wrong one, click “Choose folder”. Vortex shows where it is under Settings → Downloads.
+3. Tick the archives to import, or click “Only those in use”, then click “Import”. The whole archive goes into the library, just as if you had dropped it into the window. For scripts and for archives with several versions, the import window asks.
+4. Look at what was not imported, and why. Only a mod with exactly the same content as one in the library is skipped. One that merely has a similar name, or is another version, is imported as a new mod. Existing mods are never replaced.
+5. Purge in Vortex, go back to Mirrorgun, set the order, enable the mods you want, then click “Apply”.
+
+New mods stay disabled. The order, the enabled mods, profiles and conflict rules of Vortex are not brought over. Only original archives are used: download those again that were deleted from the download folder. No file of Vortex is touched.
 
 While mods from Vortex are in the game, the whole window is locked, because two managers changing the same files spoil each other's backups and restores. Purge in Vortex, then come back to this window and it unlocks by itself; if not, click “Check again”. If Vortex is uninstalled and cannot purge any more, click “Vortex is uninstalled?”.
 If the last time changes were applied was interrupted and mods from Vortex are still there, no game files are touched until the window unlocks; then it is settled automatically.
-From the saves folder only paks are copied; other files are listed as not migrated.
+
 
 ## Take over mods put in by hand
 

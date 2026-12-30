@@ -11,7 +11,7 @@
 - 游戏闪退或 Mod 没效果时，体检会分析日志，指出可能有问题的 Mod
 - 认得补丁包，中文、日文语音自动对应
 - 用标签整理和筛选 Mod
-- 以前用 Vortex 的，可以把它装进游戏的 Mod 一次迁移过来，保留先后顺序
+- 以前用 Vortex 的，可以把它下载过的压缩包一次导入过来
 - 分组可以导出成一个文件，分享给朋友；单个 Mod 可以导出成 zip
 - 支持需要 UE4SS 的脚本 Mod、需要 ronbank 的声音 Mod 和 ReShade 的画面预设，缺的工具和着色器点一下就能下载
 - 有新版时会提醒，点一下就能更新，只换程序本身，不动 Mod 和设置
@@ -42,7 +42,7 @@ A mod manager for the Steam version of Ready or Not, for Windows. The interface 
 - A health check reads the logs and points at mods that may cause trouble
 - Recognises patches, and follows the voice language you use
 - Sort and filter your mods with tags
-- Coming from Vortex? Move the mods it has deployed over in one go, in the same load order
+- Coming from Vortex? Import the archives it has downloaded in one go
 - Export a group of mods as one file for a friend, or one mod as a zip
 - Supports script mods that need UE4SS, sound mods that need ronbank, and presets for ReShade; missing tools and shaders come with one click
 - Tells you about new versions and updates with one click. Only the program is replaced, not your mods or settings

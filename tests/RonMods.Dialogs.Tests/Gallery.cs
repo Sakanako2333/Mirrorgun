@@ -264,6 +264,11 @@ internal static class Gallery
         });
         yield return new Scene("takeover-bind-hint", () => TakeOver(TakeOverTests.Plan()), async w => { await ToBinding(w); Taking(w).BindCommand.Execute(null); await Settle(); }, new Size(667, 427));
         yield return new Scene("takeover-many", () => TakeOver(TakeOverTests.Many(400)), ToBinding);
+        RonMods.Dialogs.Vortex.VortexWindow Vortex(RonMods.Contracts.VortexDownloads found) => new(new(found, _ => Task.FromResult(found)));
+        yield return new Scene("vortex", () => Vortex(VortexTests.Some()), async w => { ((RonMods.Dialogs.Vortex.VortexViewModel)w.DataContext!).SelectInUseCommand.Execute(null); await Settle(); });
+        yield return new Scene("vortex-small-screen", () => Vortex(VortexTests.Some()), null, new Size(667, 427));
+        yield return new Scene("vortex-nothing", () => Vortex(VortexTests.Nothing));
+        yield return new Scene("vortex-many", () => Vortex(VortexTests.Many(400)));
         yield return new Scene("apply-unrecorded", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []) { Unrecorded = 1204 })));
         yield return new Scene("restore-confirm", () => new ConfirmWindow(new ConfirmViewModel(SettingsViewModel.RestoreTitle, SettingsViewModel.RestoreMessage, "还原", true)));
         yield return new Scene("environment", () => new EnvironmentWindow(new EnvironmentViewModel(Samples.Environment())),

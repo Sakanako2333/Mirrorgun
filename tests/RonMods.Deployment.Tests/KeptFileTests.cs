@@ -198,6 +198,52 @@ public class KeptFileTests
 
     private static InstallTarget Of(string relative) => InstallTarget.Create(TargetRoot.Game, relative);
 
+    /// <summary>What was looked at and copied before is what leaves, or nothing does.</summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("", true)]
+    [InlineData("changed", false)]
+    [InlineData("added", false)]
+    [InlineData("gone", false)]
+    [InlineData("long", false)]
+    [InlineData("link", false)]
+    public async Task Files_that_were_looked_at_leave_only_as_they_were(string change, bool otherVolume)
+    {
+        if (change == "link" && OperatingSystem.IsWindows()) return; // needs a right that players do not have either
+        using var box = new Sandbox();
+        if (otherVolume) box.SplitVolumes();
+        const string folder = GameFolders.Paks + "/Pack";
+        string[] files = [folder + "/a.pak", folder + "/sub/some_longer_name.pak"];
+        foreach (var file in files) Sandbox.Outside(box.G(file), "HAND " + file);
+        HandPlacedFile[] seen = [.. files.Select(f => new FileInfo(box.G(f))).Select((f, i) => new HandPlacedFile(files[i], f.Length, f.LastWriteTimeUtc.Ticks))];
+        switch (change)
+        {
+            case "changed": Sandbox.Outside(box.G(files[0]), "HAND another"); break;
+            case "added": Sandbox.Outside(box.G(folder + "/new.txt"), "new"); break;
+            case "gone": File.Delete(box.G(files[1])); break;
+            // Long enough for the folder, not for the file in it.
+            case "long": box.MaxPath = box.G(files[1]).Length + 2; break;
+            case "link":
+                Directory.CreateDirectory(Path.Combine(box.Root, "elsewhere"));
+                Directory.CreateSymbolicLink(Path.Combine(box.Library, "set-aside"), Path.Combine(box.Root, "elsewhere"));
+                break;
+        }
+        var before = box.Snapshot();
+        var run = () => box.Engine().SetAsideAsync([Of(folder)], seen, null, Ct);
+        if (change.Length > 0)
+        {
+            Assert.Contains("没有做任何改动", (await Assert.ThrowsAsync<DeploymentException>(run)).Message);
+            Assert.Equal(before, box.Snapshot());
+            Assert.Empty(box.Engine().SetAside);
+            return;
+        }
+        var entry = await run();
+        Assert.Equal(files, entry.Files.Order(StringComparer.Ordinal));
+        Assert.False(Directory.Exists(box.G(folder)));
+        await box.Engine().PutBackAsync(entry.Id, null, Ct);
+        Assert.All(files, f => Assert.Equal("HAND " + f, File.ReadAllText(box.G(f))));
+    }
+
     /// <summary>The folder of a whole entry was moved elsewhere and a link left in its place. Its files are not deleted and not moved through that.</summary>
     [Fact]
     public async Task An_entry_that_is_a_link_is_neither_listed_nor_followed()

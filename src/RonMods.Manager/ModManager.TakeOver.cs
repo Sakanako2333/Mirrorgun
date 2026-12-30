@@ -6,6 +6,13 @@ namespace RonMods.Manager;
 // the old files leave the game folder, to where they can be put back from. Whatever goes wrong before that costs nothing.
 public sealed partial class ModManager
 {
+    /// <summary>One file with the part it belongs to. The key it is kept by is its place in the package, and so in the library.</summary>
+    private sealed record PlacedFile(HandPlacedMod Part, HandPlacedFile File);
+
+    /// <summary>What is in the library for a mod that may leave the game.</summary>
+    /// <param name="Files">As they were when they were compared, full path and stamp. Another window can change the library meanwhile.</param>
+    private sealed record Stored(TakeOverMod Mod, Guid Id, bool IsNew, IReadOnlyList<(string Path, long Size, long Written)> Files);
+
     public Task<TakeOverPlan> PlanTakeOverAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Enqueue(Tr("查看手动放的 Mod"), ct, async op =>
     {
         RequireLibrary();
@@ -19,11 +26,12 @@ public sealed partial class ModManager
         {
             ct.ThrowIfCancellationRequested();
             progress?.Report(new(Tr("正在和 Mod 库比较…"), mods.Count, found.Mods.Count));
-            var analysis = analyzer.Analyze(new PackageListing(NameOfSource(mod), [.. mod.Files.Select(f => new PackageEntry(HandPlaced.SwitchedOn(f.Path), f.Size))], []));
-            var paths = mod.Files.ToDictionary(f => HandPlaced.SwitchedOn(f.Path), f => HandPlaced.Full(game, f.Path), StringComparer.Ordinal);
+            var (analysis, inside) = Analyse([mod]);
             var name = mod is { Kind: HandPlacedKind.Pak } && !IsFolder(mod) && analysis.SuggestedName.Trim() is { Length: > 0 } better ? better : mod.Name;
-            mods.Add(mod with { Name = name, SameAs = FindSameContent(p => paths[p], analysis, library, ct)?.Name });
+            var same = FindSameContent(AsOnDisk(p => HandPlaced.Full(game, inside[p].File.Path)), analysis, library, ct, all: true);
+            mods.Add(mod with { Name = name, SameAs = same?.Name, SameAsId = same?.Id });
         }
+        FindBound(mods, library, ct);
         var taken = mods.SelectMany(m => m.Files).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool IsLeft(string path)
         {
@@ -34,10 +42,59 @@ public sealed partial class ModManager
         return new TakeOverPlan(mods, [.. BuildResetPlan(game, engine).ForeignFiles.Where(IsLeft)]) { Unread = found.Unread };
     }, publish: false);
 
+    /// <summary>
+    /// Several that were bound and stored as one mod before the player stopped. Each of them alone is not the same as it, but together they are.
+    /// </summary>
+    private void FindBound(List<HandPlacedMod> mods, IReadOnlyList<ModPackage> library, CancellationToken ct)
+    {
+        foreach (var package in library)
+        {
+            var parts = mods.Index().Where(m => m.Item.SameAsId is null && m.Item.Files.Where(f => !HandPlaced.IsJunk(f.Path)).All(f => package.Files.Any(p => p.Size == f.Size && p.LibraryPath.EndsWith("/" + Path.GetFileName(HandPlaced.SwitchedOn(m.Item, f.Path)), StringComparison.OrdinalIgnoreCase)
+                || p.LibraryPath.Equals(Path.GetFileName(HandPlaced.SwitchedOn(m.Item, f.Path)), StringComparison.OrdinalIgnoreCase)))).ToList();
+            if (parts.Count < 2 || TakeOverMod.Clash(parts.Select(p => p.Item)) is not null) continue;
+            var (analysis, inside) = Analyse([.. parts.Select(p => p.Item)]);
+            if (FindSameContent(AsOnDisk(p => HandPlaced.Full(_game!, inside[p].File.Path)), analysis, [package], ct, all: true) is null) continue;
+            foreach (var (index, part) in parts) mods[index] = part with { SameAs = package.Name, SameAsId = package.Id, IsPartOfSame = true };
+        }
+    }
+
     private static bool IsFolder(HandPlacedMod mod) => mod.Files.All(f => f.Path != mod.Place);
 
     /// <summary>A pak is called like its file, as when it is dropped into the window.</summary>
-    private static string NameOfSource(HandPlacedMod mod) => IsFolder(mod) ? mod.Name : Path.GetFileName(HandPlaced.SwitchedOn(mod.Place));
+    private static string NameOfSource(HandPlacedMod mod) => IsFolder(mod) ? mod.Name : Path.GetFileName(HandPlaced.SwitchedOn(mod, mod.Place));
+
+    /// <summary>The package as it would be with every file at its place in the game.</summary>
+    private (PackageAnalysis Analysis, Dictionary<string, PlacedFile> Inside) Analyse(IReadOnlyList<HandPlacedMod> parts)
+    {
+        var inside = AtTheirPlaces(parts);
+        return (AsPlaced(analyzer.Analyze(new PackageListing(NameOfSource(parts[0]), [.. inside.Where(f => !HandPlaced.IsJunk(f.Key)).Select(f => new PackageEntry(f.Key, f.Value.File.Size))], [])), inside), inside);
+    }
+
+    private static Dictionary<string, PlacedFile> AtTheirPlaces(IEnumerable<HandPlacedMod> parts) =>
+        parts.SelectMany(p => p.Files.Select(f => new PlacedFile(p, f))).ToDictionary(f => HandPlaced.SwitchedOn(f.Part, f.File.Path), StringComparer.Ordinal);
+
+    /// <summary>
+    /// The files lay where they work, so nobody has to guess what they are for, choose between versions, or find a place for what did nothing there:
+    /// the paks are paks, what is in the folder of a script belongs to it, and everything else is only kept.
+    /// </summary>
+    private static PackageAnalysis AsPlaced(PackageAnalysis analysis, IReadOnlyDictionary<string, PlacedFile> inside)
+    {
+        PlannedFile Place(PlannedFile file)
+        {
+            var kept = new PlannedFile(file.SourcePath, file.Size, file.Kind.CanDeploy() ? FileKind.Unknown : file.Kind, null) { Crc = file.Crc };
+            if (!inside.TryGetValue(file.SourcePath, out var placed)) return kept;
+            if (placed.Part.Kind == HandPlacedKind.Pak) return file is { Kind: FileKind.Pak or FileKind.LogicModPak, Target: not null } ? kept with { Kind = file.Kind, Target = file.Target } : kept;
+            // A program is never installed, wherever it lies.
+            if (file.Kind == FileKind.Executable) return kept;
+            var target = InstallTarget.Create(TargetRoot.Game, $"{Ue4ssPaths.ModsRoot(Ue4ssLayout.New)}/{placed.Part.Name}/{placed.File.Path[(placed.Part.Place.Length + 1)..]}");
+            return Ue4ssPaths.Fits(FileKind.Ue4ssMod, target) ? kept with { Kind = FileKind.Ue4ssMod, Target = target } : kept;
+        }
+        return analysis with
+        {
+            Files = [.. analysis.Files.Select(Place)], Variants = [], VoiceQuestions = [], Issues = [], Loader = null, IsLoaderOnly = false, BankLoader = null, IsBankLoaderOnly = false,
+            ReShade = null, IsReShadeOnly = false, ModsTxtPath = null, NamedScriptFolder = null, NamedScriptFolderInFull = null,
+        };
+    }
 
     public async Task<TakeOverResult> TakeOverAsync(IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
@@ -49,10 +106,9 @@ public sealed partial class ModManager
             RequireSpace(mods);
         }).ConfigureAwait(false);
 
-        var added = new List<Guid>();
-        var kept = new List<TakeOverMod>();
+        var stored = new List<Stored>();
         var failed = new List<string>();
-        var known = 0;
+        TakeOverResult Stopped() => new([.. stored.Where(s => s.IsNew).Select(s => s.Id)], 0, failed, []) { Cancelled = true };
         try
         {
             foreach (var (index, mod) in mods.Index())
@@ -62,23 +118,30 @@ public sealed partial class ModManager
                 progress?.Report(new(label, 0, 0));
                 try
                 {
-                    if (await TakeIn(mod, progress is null ? null : new Relabelled(progress, label), ct).ConfigureAwait(false) is { } id) added.Add(id);
-                    else known++;
-                    kept.Add(mod);
+                    stored.Add(await TakeIn(mod, progress is null ? null : new Relabelled(progress, label), ct).ConfigureAwait(false));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     failed.Add(Trf($"{mod.Name}：{Translate(ex, Tr("接管手动放的 Mod")).Message}"));
                 }
             }
+            progress?.Report(new(Tr("正在把原来的文件移到一边…"), 0, 0));
+            ct.ThrowIfCancellationRequested();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) { return Stopped(); }
+
+        List<(Stored Mod, string Why)> stay = [];
+        try
         {
-            return new(added, 0, failed, []) { Cancelled = true };
+            if (stored.Count > 0) stay = await Enqueue(Tr("把原来的文件移到一边"), ct, op => MoveAside(op, stored, progress, ct)).ConfigureAwait(false);
         }
-        progress?.Report(new(Tr("正在把原来的文件移到一边…"), 0, 0));
-        var notMoved = kept.Count == 0 ? [] : await Enqueue(Tr("把原来的文件移到一边"), CancellationToken.None, op => MoveAside(op, kept, progress)).ConfigureAwait(false);
-        return new(added, known, failed, notMoved);
+        // The engine has undone what it had begun.
+        catch (OperationCanceledException) { return Stopped(); }
+        var stays = stay.Select(s => s.Mod).ToHashSet();
+        return new([.. stored.Where(s => s.IsNew).Select(s => s.Id)], stored.Count(s => !s.IsNew && !stays.Contains(s)), failed, [.. stay.Select(s => Trf($"{s.Mod.Mod.Name}：{s.Why}"))])
+        {
+            CanBePutBack = stays.Count < stored.Count, StillInGame = stays.Count(s => s.IsNew),
+        };
     }
 
     private async Task<IDeploymentEngine> RequireTakeOver(Op op, CancellationToken ct)
@@ -108,32 +171,30 @@ public sealed partial class ModManager
 
     // ---- into the library ----
 
-    /// <returns>The new mod; null when the library has the very same one already.</returns>
-    private async Task<Guid?> TakeIn(TakeOverMod mod, IProgress<OperationProgress>? progress, CancellationToken ct)
+    private async Task<Stored> TakeIn(TakeOverMod mod, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         var game = _game!;
         if (mod.Parts.Any(p => !HandPlaced.IsAsSeen(game, p))) throw new ManagerException(Tr("它的文件在你选择之后变过，没有接管。请重新打开这个窗口再看一次。"));
-        if (TakeOverMod.Clash(mod.Parts) is { } twice) throw new ManagerException(Trf($"里面有两个 {twice}，在游戏里会放到同一个位置，不能绑在一起，所以没有接管。请把它们分开。"));
+        if (TakeOverMod.Clash(mod.Parts) is { } twice) throw new ManagerException(Trf($"里面有两个 {twice}，在一个 Mod 里只能装其中一个，所以没有接管。"));
         var staging = string.Empty;
         try
         {
             IReadOnlyList<string> sources;
-            // Where each file lies in the package, and so in the library.
-            Dictionary<string, HandPlacedFile> inside;
+            Dictionary<string, PlacedFile> inside;
             if (mod.Parts.All(CanBeReadInPlace) && mod.Parts.Select(p => Path.GetFileName(p.Place)).Distinct(StringComparer.OrdinalIgnoreCase).Count() == mod.Parts.Count)
             {
                 sources = [.. mod.Parts.Select(p => HandPlaced.Full(game, p.Place))];
-                inside = mod.Parts.SelectMany(p => p.Files.Select(f => (File: f, Path: !IsFolder(p) ? Path.GetFileName(p.Place) : (mod.Parts.Count == 1 ? string.Empty : Path.GetFileName(p.Place) + "/") + f.Path[(p.Place.Length + 1)..])))
-                    .ToDictionary(f => f.Path, f => f.File, StringComparer.Ordinal);
+                string Inside(HandPlacedMod part, HandPlacedFile file) => !IsFolder(part) ? Path.GetFileName(part.Place)
+                    : (mod.Parts.Count == 1 ? string.Empty : Path.GetFileName(part.Place) + "/") + file.Path[(part.Place.Length + 1)..];
+                inside = mod.Parts.SelectMany(p => p.Files.Select(f => new PlacedFile(p, f))).ToDictionary(f => Inside(f.Part, f.File), StringComparer.Ordinal);
             }
             else
             {
                 // Scripts and logic mods are recognised by their folders, and one that is off has another name. Few of them are big.
-                inside = mod.Parts.SelectMany(p => p.Files).DistinctBy(f => HandPlaced.SwitchedOn(f.Path), StringComparer.OrdinalIgnoreCase).ToDictionary(f => HandPlaced.SwitchedOn(f.Path), StringComparer.Ordinal);
-                if (inside.Count != mod.Parts.Sum(p => p.Files.Count)) throw new InvalidOperationException("Two files of one place.");
+                inside = AtTheirPlaces(mod.Parts);
                 staging = await Enqueue(Tr("接管手动放的 Mod"), ct, _ => Task.FromResult(store.CreateStagingFolder()), publish: false).ConfigureAwait(false);
                 var package = Path.Combine(staging, NameOfSource(mod.Parts[0]));
-                foreach (var (path, file) in inside) await CopyFile(HandPlaced.Full(game, file.Path), InStaging(package, path), ct).ConfigureAwait(false);
+                foreach (var (path, file) in inside) await CopyFile(HandPlaced.Full(game, file.File.Path), InStaging(package, path), ct).ConfigureAwait(false);
                 sources = [package];
                 // A single pak is the package itself, as when it is dropped into the window.
                 if (inside.Count == 1 && mod.Parts[0].Kind == HandPlacedKind.Pak && !IsLogicMod(mod.Parts[0]))
@@ -144,29 +205,30 @@ public sealed partial class ModManager
                 }
             }
 
-            await using var session = await BeginImport(sources, asNew: true, ct, everyScript: true).ConfigureAwait(false);
-            if (session.SameContent is not null) return null;
-            var choices = ImportChoices.Defaults(session.Analysis);
-            var stored = await CommitImportAsync(session, choices with
-            {
-                Name = mod.Name,
-                ImportDisabled = true,
-                UseBundledLoader = false,
-                // They were all in the game together, so nobody has to choose between them.
-                SelectedOptions = session.Analysis.Variants.ToDictionary(v => v.Id, IReadOnlySet<string> (v) => v.Mode == SelectionMode.AnyNumber ? v.Options.Select(o => o.Id).ToHashSet()
-                    : choices.SelectedOptions[v.Id] is { Count: 1 } one ? one : new HashSet<string> { v.Options[0].Id }),
-            }, replaceModId: null, progress, ct).ConfigureAwait(false);
+            await using var session = await BeginImport(sources, asNew: true, ct, asPlaced: a => AsPlaced(a, inside)).ConfigureAwait(false);
+            if (session.SameContent is { } same)
+                return await Enqueue(Tr("核对存进 Mod 库的文件"), ct, _ => Task.FromResult(Compared(mod, same, inside, isNew: false, ct)), publish: false).ConfigureAwait(false);
+            var added = await CommitImportAsync(session, ImportChoices.Defaults(session.Analysis) with { Name = mod.Name, ImportDisabled = true, UseBundledLoader = false }, replaceModId: null, progress, ct).ConfigureAwait(false);
             try
             {
-                if (await Enqueue(Tr("核对存进 Mod 库的文件"), ct, _ => Task.FromResult(WhatIsMissing(stored.Id, mod, inside, ct)), publish: false).ConfigureAwait(false) is { } problem)
-                    throw new ManagerException(problem);
+                return await Enqueue(Tr("核对存进 Mod 库的文件"), ct, op =>
+                {
+                    var stored = Compared(mod, added, inside, isNew: true, ct);
+                    string[] folders = [.. mod.Parts.Where(p => p.Kind == HandPlacedKind.Script).Select(p => p.Name)];
+                    if (folders.Length > 0)
+                    {
+                        op.Mutated = true;
+                        store.UpdateMod(FindMod(added.Id) with { SettingsReset = SettingsReset.ForTakenOver(folders) });
+                    }
+                    return Task.FromResult(stored);
+                }, publish: false).ConfigureAwait(false);
             }
             catch
             {
-                await RemoveModAsync(stored.Id, CancellationToken.None).ConfigureAwait(false);
+                // Only the import is undone. Removing a mod would also delete the settings that are kept for a script of this name.
+                await Enqueue(Tr("接管手动放的 Mod"), CancellationToken.None, op => { op.Mutated = true; return Task.FromResult(store.RemoveModIfUnchanged(added)); }).ConfigureAwait(false);
                 throw;
             }
-            return stored.Id;
         }
         finally
         {
@@ -188,64 +250,104 @@ public sealed partial class ModManager
         await input.CopyToAsync(output, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Why the files may not leave the game: null when the library has every one of them, and each part of the mod can be installed from there.</summary>
-    private string? WhatIsMissing(Guid id, TakeOverMod mod, Dictionary<string, HandPlacedFile> inside, CancellationToken ct)
+    /// <summary>The library has every file with this content, and every pak and script goes into the game from there. Otherwise it says why not.</summary>
+    private Stored Compared(TakeOverMod mod, ModPackage package, IReadOnlyDictionary<string, PlacedFile> inside, bool isNew, CancellationToken ct)
     {
-        var package = FindMod(id);
+        // As the profile has it, which is how it was compared before.
+        package = Library().FirstOrDefault(m => m.Id == package.Id) ?? FindMod(package.Id);
+        var installed = package.InstallFiles.Select(f => f.LibraryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = new List<(string, long, long)>();
+        // One that was there before may have another order of folders, and has been compared already.
+        var places = isNew ? inside.Keys.ToDictionary(p => p, p => p, StringComparer.Ordinal)
+            : Match(AsOnDisk(p => HandPlaced.Full(_game!, inside[p].File.Path)), AsPlaced(analyzer.Analyze(new PackageListing(NameOfSource(mod.Parts[0]), [.. inside.Where(f => !HandPlaced.IsJunk(f.Key)).Select(f => new PackageEntry(f.Key, f.Value.File.Size))], [])), inside).Files, package, all: true, ct)
+                ?.ToDictionary(m => m.Key, m => m.Value.LibraryPath, StringComparer.Ordinal) ?? throw new ManagerException(Tr("Mod 库里的文件刚刚变过，没有接管。可以再试一次。"));
         foreach (var (path, file) in inside)
         {
             ct.ThrowIfCancellationRequested();
-            if (!SameContent(HandPlaced.Full(_game!, file.Path), store.GetSourcePath(package, new ModFile(path, FileKind.Unknown, null, file.Size, false))))
-                return Trf($"存进 Mod 库的 {Path.GetFileName(path)} 和游戏里的不一样，没有接管。可以再试一次。");
+            if (!places.TryGetValue(path, out var place)) continue; // left by an operating system
+            var full = store.GetSourcePath(package, new ModFile(place, FileKind.Unknown, null, file.File.Size, false));
+            if (isNew && !SameContent(HandPlaced.Full(_game!, file.File.Path), full))
+                throw new ManagerException(Trf($"存进 Mod 库的 {Path.GetFileName(path)} 和游戏里的不一样，没有接管。可以再试一次。"));
+            var now = new FileInfo(full);
+            files.Add((full, now.Length, now.LastWriteTimeUtc.Ticks));
+            var works = file.Part.Kind == HandPlacedKind.Pak ? HandPlaced.IsPak(path) : HandPlaced.IsEntry(file.Part, file.File.Path);
+            if (works && !installed.Contains(place)) throw new ManagerException(Trf($"管理器不知道 {Path.GetFileName(path)} 该怎么装，接管以后就用不了了，所以没有接管。"));
         }
-        var installed = package.InstallFiles.Select(f => f.LibraryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var places = inside.ToDictionary(f => f.Value.Path, f => f.Key, StringComparer.Ordinal);
-        return mod.Parts.FirstOrDefault(p => !p.Files.Any(f => installed.Contains(places[f.Path]))) is { } part
-            ? Trf($"管理器认不出 {part.Name} 该怎么装，接管以后就用不了了，所以没有接管。") : null;
+        return new(mod, package.Id, isNew, files);
     }
 
     // ---- out of the game ----
 
-    private async Task<IReadOnlyList<string>> MoveAside(Op op, IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress)
+    private async Task<List<(Stored, string)>> MoveAside(Op op, IReadOnlyList<Stored> mods, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        var problems = new List<string>();
-        void Stays(TakeOverMod mod, string why) => problems.Add(Trf($"{mod.Name}：{why}"));
+        var stay = new List<(Stored, string)>();
         IDeploymentEngine engine;
-        try { engine = await RequireTakeOver(op, CancellationToken.None).ConfigureAwait(false); }
+        try { engine = await RequireTakeOver(op, ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            foreach (var mod in mods) Stays(mod, Translate(ex, Tr("把原来的文件移到一边")).Message);
-            return problems;
+            var why = Translate(ex, Tr("把原来的文件移到一边")).Message;
+            return [.. mods.Select(m => (m, why))];
         }
-        var ready = new List<TakeOverMod>();
+        var ready = new List<Stored>();
         foreach (var mod in mods)
-            if (mod.Parts.All(p => HandPlaced.IsAsSeen(_game!, p))) ready.Add(mod);
-            else Stays(mod, Tr("游戏里的文件在存进 Mod 库之后又变过，所以留在原处。"));
-        if (ready.Count == 0) return problems;
+            if (!mod.Files.All(IsStillThere)) stay.Add((mod, Tr("Mod 库里的那份刚刚被改过或删掉了，所以游戏里的文件留在原处。")));
+            else if (!mod.Mod.Parts.All(p => HandPlaced.IsAsSeen(_game!, p))) stay.Add((mod, Tr("游戏里的文件在存进 Mod 库之后又变过，所以留在原处。")));
+            else if (InUse(mod) is { } held) stay.Add((mod, Trf($"{held} 正被别的程序占用。请关掉占用它的程序，再接管一次。")));
+            else ready.Add(mod);
+        if (ready.Count == 0) return stay;
         op.Mutated = true;
-        try
-        {
-            // Together, so that there is one entry to put back and not one for each.
-            await engine.SetAsideAsync(TargetsOf(ready), progress, CancellationToken.None).ConfigureAwait(false);
-        }
+        // Together, so that there is one entry to put back and not one for each.
+        try { await Move(ready).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException && ready.Count > 1)
         {
-            // One file that is in use must not keep all the others in the game.
+            // Whatever is wrong with one of them must not keep all the others in the game.
+            var gone = new List<string>();
             foreach (var mod in ready)
             {
-                try { await engine.SetAsideAsync(TargetsOf([mod]), progress, CancellationToken.None).ConfigureAwait(false); }
-                catch (Exception one) when (one is not OperationCanceledException) { Stays(mod, Translate(one, Tr("把原来的文件移到一边")).Message); }
+                if (!mod.Files.All(IsStillThere))
+                {
+                    stay.Add((mod, Tr("Mod 库里的那份刚刚被改过或删掉了，所以游戏里的文件留在原处。")));
+                    continue;
+                }
+                try { gone.Add((await Move([mod]).ConfigureAwait(false)).Id); }
+                catch (OperationCanceledException)
+                {
+                    // Cancelled means that nothing has left the game. What cannot go back is where it can be put back from later.
+                    foreach (var id in gone)
+                        try { await engine.PutBackAsync(id, null, CancellationToken.None).ConfigureAwait(false); }
+                        catch (Exception back) when (back is not OperationCanceledException) { op.Notices.Add(Trf($"取消以后，有的文件没能放回游戏：{Translate(back, Tr("把文件放回游戏")).Message}可以在设置里再放一次。")); }
+                    throw;
+                }
+                catch (Exception one) { stay.Add((mod, Translate(one, Tr("把原来的文件移到一边")).Message)); }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Stays(ready[0], Translate(ex, Tr("把原来的文件移到一边")).Message);
+            stay.Add((ready[0], Translate(ex, Tr("把原来的文件移到一边")).Message));
         }
-        return problems;
+        return stay;
+
+        // The engine compares once more, right before it moves them.
+        Task<SetAsideEntry> Move(IReadOnlyList<Stored> which)
+        {
+            var parts = which.SelectMany(m => m.Mod.Parts).ToList();
+            return engine.SetAsideAsync([.. parts.SelectMany(p => p.IsWholeFolder ? [p.Place] : p.Files.Select(f => f.Path)).Select(p => InstallTarget.Create(TargetRoot.Game, p))], [.. parts.SelectMany(p => p.Files)], progress, ct);
+        }
+
+        static bool IsStillThere((string Path, long Size, long Written) file) => new FileInfo(file.Path) is { Exists: true } now && now.Length == file.Size && now.LastWriteTimeUtc.Ticks == file.Written;
     }
 
-    private static InstallTarget[] TargetsOf(IEnumerable<TakeOverMod> mods) =>
-        [.. mods.SelectMany(m => m.Parts).SelectMany(p => p.IsWholeFolder ? [p.Place] : p.Files.Select(f => f.Path)).Select(p => InstallTarget.Create(TargetRoot.Game, p))];
+    /// <summary>Only Windows keeps an open file from being moved. Asked beforehand, the others still go together.</summary>
+    private string? InUse(Stored mod)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        foreach (var file in mod.Mod.Parts.SelectMany(p => p.Files))
+        {
+            try { using var _ = new FileStream(HandPlaced.Full(_game!, file.Path), FileMode.Open, FileAccess.Read, FileShare.None); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Path.GetFileName(file.Path); }
+        }
+        return null;
+    }
 
     private sealed class Relabelled(IProgress<OperationProgress> inner, string label) : IProgress<OperationProgress>
     {

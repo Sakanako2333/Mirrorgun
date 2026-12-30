@@ -420,12 +420,16 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
 
     private string SetAsideRoot => Path.Combine(Path.GetFullPath(_libraryRoot), "set-aside");
 
-    public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+    public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) => MoveOut(targets, null, progress, ct);
+
+    public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IReadOnlyList<HandPlacedFile> asSeen, IProgress<OperationProgress>? progress, CancellationToken ct) => MoveOut(targets, asSeen, progress, ct);
+
+    private Task<SetAsideEntry> MoveOut(IReadOnlyList<InstallTarget> targets, IReadOnlyList<HandPlacedFile>? asSeen, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => LockedWithLibrary(() =>
         {
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..20];
             SetAsideManifest? made = null;
-            Run(planner => { var plan = planner.BuildSetAside(targets, id, DateTimeOffset.Now); made = plan.SetAside; return plan; }, progress, ct);
+            Run(planner => { var plan = planner.BuildSetAside(targets, id, DateTimeOffset.Now, asSeen); made = plan.SetAside; return plan; }, progress, ct);
             return new SetAsideEntry(id, made!.CreatedAt, made.Files, made.TotalSize, Path.Combine(SetAsideRoot, id));
         }, ct));
 

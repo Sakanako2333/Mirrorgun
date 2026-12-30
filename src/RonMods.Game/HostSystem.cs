@@ -24,6 +24,7 @@ internal class HostSystem
     public const string LibraryVariable = "RONMODS_LIBRARY";
     public const string GameVariable = "RONMODS_GAME";
     public const string LocalAppDataVariable = "RONMODS_LOCALAPPDATA";
+    public const string VortexVariable = "RONMODS_VORTEXDATA";
     public const string ProgramVariable = "RONMODS_PROGRAM";
     /// <summary>Unlike the others it forbids: see <see cref="IAppPaths.OnlyInside"/>.</summary>
     public const string SandboxVariable = "RONMODS_SANDBOX";
@@ -43,6 +44,10 @@ internal class HostSystem
     /// <summary>Empty when the system cannot tell.</summary>
     public virtual string LocalApplicationData =>
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+
+    /// <summary>%AppData% and %ProgramData%. Empty off Windows.</summary>
+    public virtual IReadOnlyList<string> ApplicationData => !IsWindows ? []
+        : [.. new[] { Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.CommonApplicationData }.Select(f => Environment.GetFolderPath(f, Environment.SpecialFolderOption.DoNotVerify)).Where(p => p.Length > 0)];
 
     /// <summary>Empty when the system cannot tell.</summary>
     public virtual string UserProfile =>

@@ -293,7 +293,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             Add(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning,
                 Tr("游戏文件夹里有 Vortex 的部署记录，说明 Vortex 也在管理这个游戏的 Mod。"
                 + "两个管理器替换同一个文件时，各自的备份和还原会互相打乱，可能没法还原回原版。"
-                + "建议只用其中一个：继续用 Vortex，就不要在这里启用 Mod；改用本管理器，可先点“导入”旁的箭头，选择“从 Vortex 迁移”，核对后在 Vortex 里清除部署（Purge），再回来启用。"),
+                + "建议只用其中一个：继续用 Vortex，就不要在这里启用 Mod；改用本管理器，可先点“导入”旁的箭头，选择“从 Vortex 迁移”，再在 Vortex 里清除部署（Purge），然后回来启用。"),
                 _vortexManifests.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }
 

@@ -177,4 +177,22 @@ public sealed class TakeOverTests
         model.NextCommand.Execute(null);
         Assert.Equal(9, Assert.Single(answers)!.Count);
     }
+
+    [Fact]
+    public void The_parts_of_a_mod_in_the_library_are_ticked_together_and_two_copies_of_one_are_not()
+    {
+        var (tool, rifle) = (Guid.NewGuid(), Guid.NewGuid());
+        var (model, answers) = Open(new(
+        [
+            Script("Tool") with { SameAs = "Tool", SameAsId = tool, IsPartOfSame = true }, Pak("ToolData", "ToolData_P.pak") with { SameAs = "Tool", SameAsId = tool, IsPartOfSame = true },
+            Pak("Rifle", "Rifle_P.pak") with { SameAs = "Rifle", SameAsId = rifle }, Pak("Rifle", "~mods/Rifle_P.pak") with { SameAs = "Rifle", SameAsId = rifle },
+        ], []));
+        model.Choices.Single(c => c.Name == "ToolData").IsChosen = true;
+        Assert.Equal(["Tool", "ToolData"], model.Choices.Where(c => c.IsChosen).Select(c => c.Name).Order(StringComparer.Ordinal));
+        model.SelectAllCommand.Execute(null);
+        model.NextCommand.Execute(null);
+        Assert.Equal([1, 1, 2], Assert.Single(answers)!.Select(m => m.Parts.Count).Order());
+        model.Choices.Single(c => c.Name == "Tool").IsChosen = false;
+        Assert.Equal(2, model.Choices.Count(c => c.IsChosen));
+    }
 }

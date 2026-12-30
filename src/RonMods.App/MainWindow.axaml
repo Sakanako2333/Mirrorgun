@@ -1038,7 +1038,7 @@
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560" Margin="24" Spacing="14">
           <TextBlock Name="LockTitle" Classes="title" Text="{l:Tr 'Vortex 装的 Mod 还在游戏里，Mirrorgun 先锁住了'}" TextWrapping="Wrap" />
           <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr 'Vortex 和 Mirrorgun 会替换同样的游戏文件。两边一起用，各自的备份会互相打乱，可能没法还原成原版。'}" />
-          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '要用 Mirrorgun，请先在 Vortex 里清除部署（Purge），再回到这个窗口，会自动解锁。想把 Vortex 里的 Mod 搬过来，要在清除部署之前先点“从 Vortex 迁移”。'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '要用 Mirrorgun，请先在 Vortex 里清除部署（Purge），再回到这个窗口，会自动解锁。想把 Vortex 里的 Mod 搬过来，点“从 Vortex 迁移”。清除部署以后也能迁移，只是看不出当时用的是哪些。'}" />
           <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '继续用 Vortex 的话，这里不用管，从 Vortex 或 Steam 启动游戏就行。'}" />
           <TextBlock Name="InterruptedNote" IsVisible="{Binding InterruptedRunWaits}" TextWrapping="Wrap" LineHeight="22" FontWeight="SemiBold" Text="{l:Tr '上一次应用到一半时被意外中断，还没有处理完。现在不会动游戏文件，等 Vortex 的 Mod 清除后会自动接着处理。'}" />
           <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,6,0,0">

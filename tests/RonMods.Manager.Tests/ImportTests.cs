@@ -58,6 +58,32 @@ public class ImportTests : TestBase
         Assert.False(W.Row(mod).Enabled);
     }
 
+    /// <summary>Some archives have no checksums. Then only the mod from this very archive is the same, and only while all of it is there.</summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("gone", false)]
+    [InlineData("empty gone", false)]
+    [InlineData("shorter", false)]
+    [InlineData("other archive", false)]
+    public async Task Without_checksums_an_archive_is_the_same_only_when_the_library_still_has_it(string change, bool isSame)
+    {
+        await Start();
+        var archive = W.Archive("Pack.rar", ("a.pak", "X/a"), ("b.pak", "X/b"), ("empty.txt", ""));
+        var mod = await Import(archive);
+        string InLibrary(string name) => W.Store.GetSourcePath(mod, mod.Files.Single(f => f.LibraryPath == name));
+        switch (change)
+        {
+            case "gone": File.Delete(InLibrary("b.pak")); break;
+            case "empty gone": File.Delete(InLibrary("empty.txt")); break;
+            case "shorter": File.WriteAllText(InLibrary("b.pak"), "X"); break;
+            case "other archive": File.AppendAllText(archive, "packed again"); break;
+        }
+        await using var session = await M.BeginImportAsNewAsync(archive, Ct);
+        Assert.All(session.Analysis.Files, f => Assert.Null(f.Crc));
+        Assert.Equal(isSame ? mod.Id : null, session.SameContent?.Id);
+        Assert.Null(session.ExistingMod);
+    }
+
     [Fact]
     public async Task An_archive_that_was_imported_before_is_recognised()
     {

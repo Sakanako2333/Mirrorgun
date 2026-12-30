@@ -14,6 +14,7 @@ using RonMods.Dialogs.Reset;
 using RonMods.Dialogs.Settings;
 using RonMods.Dialogs.Shell;
 using RonMods.Dialogs.TakeOver;
+using RonMods.Dialogs.Vortex;
 using RonMods.Ui;
 
 namespace RonMods.Dialogs;
@@ -40,6 +41,9 @@ public sealed class Dialogs : IDialogs
 
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) =>
         Show<IReadOnlyList<TakeOverMod>?>(owner, new TakeOverWindow(new TakeOverViewModel(plan)));
+
+    public Task<IReadOnlyList<string>?> ShowVortexAsync(Window owner, VortexDownloads found, Func<string, Task<VortexDownloads>> look) =>
+        Show<IReadOnlyList<string>?>(owner, new VortexWindow(new VortexViewModel(found, look)));
 
     public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>
         Show<object?>(owner, new EnvironmentWindow(new EnvironmentViewModel(report)));

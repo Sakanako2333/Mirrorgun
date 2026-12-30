@@ -234,10 +234,10 @@ public interface IModManager
     Task<TakeOverResult> TakeOverAsync(IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>
-    /// For files that another manager has in the game as a mod of its own: whatever they look like, they do not update a mod in the library.
+    /// For an archive or a folder of another manager: whatever it looks like, it does not update a mod in the library.
     /// See <see cref="IImportSession.AddsOnly"/> and <see cref="IImportSession.SameContent"/>.
     /// </summary>
-    Task<IImportSession> BeginImportAsNewAsync(string folder, CancellationToken ct) => BeginImportAsync([folder], ct);
+    Task<IImportSession> BeginImportAsNewAsync(string path, CancellationToken ct) => BeginImportAsync([path], ct);
     /// <param name="replaceExisting">Update <see cref="IImportSession.ExistingMod"/> instead of adding a second mod.</param>
     /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS, <see cref="IModStore.BankLoader"/> for one that is only ronbank, <see cref="IModStore.ReShade"/> for ReShade.</returns>
     Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct);

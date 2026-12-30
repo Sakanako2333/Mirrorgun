@@ -64,6 +64,8 @@ GitHub runs them on Windows for every pull request (`.github/workflows/test.yml`
 
 `tools/mutate.py` breaks the program in small ways, in copies, and tells which of the changes no test noticed.
 
+`tools/try-out.sh` packs the program with a made-up game, to try it by hand: a menu starts over, and checks that no file was lost.
+
 The tests use temporary folders and do not need the game. Two sets of test data are left out here, because they list files of other authors' mods and a private game folder.
 
 ## AI disclosure

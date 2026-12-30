@@ -26,6 +26,9 @@ public sealed class AppPaths : IAppPaths
         GameLocalAppData = host.OverridePath(HostSystem.LocalAppDataVariable) ?? Path.Combine(LocalFolder(host), "ReadyOrNot");
         _libraryOverride = host.OverridePath(HostSystem.LibraryVariable);
         OnlyInside = host.OverridePath(HostSystem.SandboxVariable);
+        // Vortex keeps its data for one player, or in the second place for all of them. A sandbox or a test run never looks at the real one.
+        VortexFolders = host.OverridePath(HostSystem.VortexVariable) is { } vortex ? [vortex]
+            : OnlyInside is not null || _dataRedirected || host.GameIsRedirected ? [] : [.. host.ApplicationData.Select(p => Path.Combine(p, "Vortex"))];
         // Only the published program: a test host or "dotnet" has a folder too, but not one to keep mods in.
         ProgramFolder = host.OverridePath(HostSystem.ProgramVariable)
             ?? (_dataRedirected || !string.Equals(Path.GetFileName(host.ProgramPath), "Mirrorgun.exe", StringComparison.OrdinalIgnoreCase) && !IsUpdateCopy(host.ProgramPath) ? null : Path.GetDirectoryName(host.ProgramPath));
@@ -54,6 +57,8 @@ public sealed class AppPaths : IAppPaths
     public string GameLocalAppData { get; }
 
     public string? OnlyInside { get; }
+
+    public IReadOnlyList<string> VortexFolders { get; }
 
     public string DefaultLibraryRoot(string? gameRoot)
     {

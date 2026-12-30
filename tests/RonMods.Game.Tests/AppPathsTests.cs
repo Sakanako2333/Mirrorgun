@@ -19,6 +19,24 @@ public sealed class AppPathsTests : IDisposable
         Assert.Equal(Path.Combine(_temp.Root, "Local", "Mirrorgun", "Library"), Path.GetFullPath(paths.DefaultLibraryRoot(null)));
     }
 
+    /// <summary>Its files have the login to Nexus in them. Nobody who only tries something out has to look there.</summary>
+    [Fact]
+    public void The_folder_of_Vortex_is_not_looked_for_in_a_sandbox_or_a_test_run()
+    {
+        _host.Windows = true;
+        _host.AppData = ["roaming", "programdata"];
+        Assert.Equal([Path.Combine("roaming", "Vortex"), Path.Combine("programdata", "Vortex")], new AppPaths(_host).VortexFolders);
+        foreach (var name in new[] { "RONMODS_SANDBOX", "RONMODS_DATA", "RONMODS_GAME", "RONMODS_LOCALAPPDATA" })
+        {
+            _host.Variables[name] = Path.GetTempPath();
+            Assert.Empty(new AppPaths(_host).VortexFolders);
+            _host.Variables.Remove(name);
+        }
+        _host.Variables["RONMODS_SANDBOX"] = Path.GetTempPath();
+        _host.Variables["RONMODS_VORTEXDATA"] = Path.Combine(Path.GetTempPath(), "made up");
+        Assert.Equal([Path.Combine(Path.GetTempPath(), "made up")], new AppPaths(_host).VortexFolders);
+    }
+
     [Fact]
     public void Each_variable_replaces_its_folder()
     {

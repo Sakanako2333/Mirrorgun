@@ -78,7 +78,7 @@ internal static class Program
         var paths = new AppPaths();
         ThemeChoice.Show(ModStore.ReadTheme(paths.DataRoot));
         _log = ActivityLog.Open(paths.DataRoot);
-        var window = new MainWindow(Composition.CreateManager(paths, _nexus?.Logins), new Dialogs.Dialogs(), null, _log, _updates, _nexus, ModStore.ReadWindow(paths.DataRoot));
+        var window = new MainWindow(Composition.CreateManager(paths, _nexus?.Logins), new Dialogs.Dialogs(), null, _log, _updates, _nexus, ModStore.ReadWindow(paths.DataRoot), paths);
         window.Opened += (_, _) => _swap?.SayHello();
         return window;
     }

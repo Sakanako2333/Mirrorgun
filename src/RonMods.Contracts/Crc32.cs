@@ -1,7 +1,7 @@
-namespace RonMods.Archives;
+namespace RonMods.Contracts;
 
 /// <summary>CRC-32 (IEEE) as used by zip, 7z and rar. SharpCompress 1.0 does not verify it on extraction.</summary>
-internal struct Crc32
+public struct Crc32
 {
     private static readonly uint[] Table = BuildTable();
     private uint _state;

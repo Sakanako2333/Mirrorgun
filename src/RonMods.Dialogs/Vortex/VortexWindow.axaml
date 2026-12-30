@@ -1,0 +1,75 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Vortex"
+                x:Class="RonMods.Dialogs.Vortex.VortexWindow"
+                x:DataType="vm:VortexViewModel"
+                Title="{l:Tr '从 Vortex 迁移'}"
+                Width="720" Height="600" MinHeight="300" CanResize="False">
+  <Grid RowDefinitions="*,Auto">
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="24,20,24,16">
+      <StackPanel Spacing="10">
+        <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '这些是 Vortex 下载过的压缩包。勾选要导入的，和把压缩包拖进来一样，会存进 Mod 库。'}" />
+        <ScrollViewer Name="RemarksScroll" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Remarks}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="s:NoticeViewModel"><s:NoticeView /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+        <TextBlock Name="FolderLabel" Classes="caption" Text="{Binding FolderText}" ToolTip.Tip="{Binding FolderText}" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center" />
+        <Button Name="FolderButton" Grid.Column="1" Classes="compact" Content="{Binding FolderButtonText}" Command="{Binding PickFolderCommand}" Margin="12,0,0,0" />
+      </Grid>
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,8,0,8" IsVisible="{Binding HasArchives}">
+        <TextBox Name="SearchBox" Text="{Binding Search}" PlaceholderText="{l:Tr '搜索文件名'}" MaxLength="100" />
+        <Button Name="SelectInUseButton" Grid.Column="1" Classes="compact" Content="{l:Tr '只选正在用的'}" Command="{Binding SelectInUseCommand}" IsVisible="{Binding HasInUse}" Margin="8,0,0,0" />
+        <Button Name="SelectAllButton" Grid.Column="2" Classes="compact" Content="{l:Tr '全选'}" Command="{Binding SelectAllCommand}" Margin="6,0,0,0" />
+        <Button Grid.Column="3" Classes="compact" Content="{l:Tr '全不选'}" Command="{Binding SelectNoneCommand}" Margin="6,0,0,0" />
+      </Grid>
+      <Border Grid.Row="3" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4">
+        <Panel>
+          <TextBlock Name="EmptyLabel" Classes="caption" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Margin="12" />
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="10,4">
+            <ItemsControl Name="ArchiveList" ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:ArchiveRow">
+                  <CheckBox IsChecked="{Binding IsChosen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}" Margin="0,3">
+                    <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="{Binding Name}">
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="caption" Text="{Binding Remark}" IsVisible="{Binding HasRemark}" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </Grid>
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Panel>
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="1" Classes="footer">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+          <TextBlock Name="HintText" Classes="error" Text="{Binding Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"
+                     IsVisible="{Binding Hint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Name="CountLabel" Classes="caption" Text="{Binding CountText}" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Name="ImportButton" Classes="primary" Content="{l:Tr '导入'}" Command="{Binding ImportCommand}" />
+          <Button Name="CancelButton" Content="{l:Tr '取消'}" Command="{Binding CancelCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</s:DialogWindow>

@@ -19,6 +19,9 @@ public interface IShell
     Task ShowFullResetAsync();
     /// <summary>Null = cancelled.</summary>
     Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan);
+    /// <summary>Which archives of Vortex to import. Null = cancelled.</summary>
+    /// <param name="look">Looks into another folder.</param>
+    Task<IReadOnlyList<string>?> ShowVortexAsync(VortexDownloads found, Func<string, Task<VortexDownloads>> look);
     Task ShowEnvironmentAsync(EnvironmentReport report);
     /// <summary>Looks at everything and shows what was found. The mod the player wants to see in the list, or null.</summary>
     Task<Guid?> ShowHealthAsync();

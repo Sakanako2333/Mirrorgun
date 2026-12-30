@@ -24,6 +24,8 @@ internal sealed class FakeHost : HostSystem
 
     public string Profile { get; set; } = string.Empty;
 
+    public IReadOnlyList<string> AppData { get; set; } = [];
+
     public int CodePage { get; set; } = 1252;
 
     public int RegistryReads { get; private set; }
@@ -36,6 +38,8 @@ internal sealed class FakeHost : HostSystem
     public override bool IsWindows => Windows;
 
     public override string LocalApplicationData => LocalData;
+
+    public override IReadOnlyList<string> ApplicationData => AppData;
 
     public override string UserProfile => Profile;
 

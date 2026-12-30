@@ -1337,7 +1337,7 @@ internal sealed partial class Planner
     private void SetFoundAside()
     {
         if (_foundLeaving.Count == 0) return;
-        AddSetAside(_txId, DateTimeOffset.Now, _foundLeaving.Select(f => (f.Slot.Path, f.Slot.Target.RelativePath, f.Slot.Stat!.Size)).ToList(), []);
+        AddSetAside(_txId, DateTimeOffset.Now, _foundLeaving.Select(f => (f.Slot.Path, f.Slot.Target.RelativePath, f.Slot.Stat!)).ToList(), []);
         var names = string.Join(Tr("、"), _foundLeaving.Take(3).Select(f => f.Slot.Target.RelativePath)) + (_foundLeaving.Count > 3 ? Trf($" 等 {_foundLeaving.Count} 个文件") : "");
         var mods = string.Join(Tr("、"), _foundLeaving.Select(f => f.Entry.ModName).Distinct());
         _plan.Warnings.Add(Trf($"{names} 在用管理器安装 {mods} 之前就已经在游戏里，不是管理器放的，所以没有删除，移到了 {Path.Combine(_libraryRoot, "set-aside", _txId)}。需要时可以在设置的“从游戏里移出来的文件”里放回游戏。"));
@@ -1346,14 +1346,15 @@ internal sealed partial class Planner
     // ---------- set aside / put back ----------
 
     /// <summary>Moves files that are not ours out of the game folder into &lt;library&gt;/set-aside/&lt;id&gt;/files/, with a manifest next to them.</summary>
-    public Plan BuildSetAside(IReadOnlyList<InstallTarget> targets, string id, DateTimeOffset now)
+    public Plan BuildSetAside(IReadOnlyList<InstallTarget> targets, string id, DateTimeOffset now, IReadOnlyList<HandPlacedFile>? asSeen = null)
     {
         if (targets.Count == 0) throw new DeploymentException(Tr("没有选择要移走的文件。没有做任何改动。"));
         var root = RootDir(TargetRoot.Game);
         var managed = Owned.Select(e => InstallTarget.Create(e.Root, e.RelativePath).Key).ToHashSet();
-        var files = new List<(string Path, string Relative, long Size)>();
+        var files = new List<(string Path, string Relative, FileStat Seen)>();
         var dirs = new List<(string Path, string Relative)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var expected = asSeen?.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
 
         void Collect(string path)
         {
@@ -1370,7 +1371,14 @@ internal sealed partial class Planner
                 return;
             }
             if (WhyNotSetAside(relative, managed) is { } refusal) throw new DeploymentException(Trf($"不能移走 {path}：{refusal}。没有做任何改动。"));
-            files.Add((path, relative, stat.Size));
+            if (expected is not null)
+            {
+                if (!expected.Remove(relative, out var before) || before.Size != stat.Size || before.Written != stat.MtimeTicks)
+                    throw new DeploymentException(Trf($"{path} 刚刚变过，或者是新放进去的，所以没有移走。没有做任何改动。"));
+                // Nothing goes where it could not come back from.
+                if (IsTooLong(path)) throw new DeploymentException(Trf($"{path} 的路径太长（{path.Length} 个字符），移走以后就放不回来了，所以没有移走。没有做任何改动。"));
+            }
+            files.Add((path, relative, stat));
         }
 
         foreach (var target in targets)
@@ -1381,6 +1389,7 @@ internal sealed partial class Planner
             if (_fs.Stat(path) is null) throw new DeploymentException(Trf($"找不到要移走的文件：{path}。没有做任何改动。"));
             Collect(path);
         }
+        if (expected is { Count: > 0 }) throw new DeploymentException(Trf($"找不到要移走的文件：{expected.Values.First().Path}。没有做任何改动。"));
 
         _plan.SetAside = AddSetAside(id, now, files, dirs.Select(d => d.Relative).ToList());
         foreach (var dir in dirs.OrderByDescending(d => d.Path.Length)) _plan.Arrive.Add(new JournalOp { Kind = OpKind.RmDir, To = dir.Path });
@@ -1401,12 +1410,15 @@ internal sealed partial class Planner
         return _plan;
     }
 
-    private SetAsideManifest AddSetAside(string id, DateTimeOffset now, List<(string Path, string Relative, long Size)> files, List<string> dirs)
+    private SetAsideManifest AddSetAside(string id, DateTimeOffset now, List<(string Path, string Relative, FileStat Seen)> files, List<string> dirs)
     {
         var folder = Path.Combine(_libraryRoot, "set-aside", id);
+        // We make none: the files would be somewhere else on the disk, and gone from the list together with the link.
+        if (_fs.Stat(Path.GetDirectoryName(folder)!) is { IsLink: true })
+            throw new DeploymentException(Trf($"{Path.GetDirectoryName(folder)} 是一个链接，指向别的地方，管理器不会把文件存到那里。没有做任何改动。请先移开这个链接。"));
         var manifest = new SetAsideManifest
         {
-            Id = id, GameId = _gameId, CreatedAt = now, TotalSize = files.Sum(f => f.Size), Files = files.Select(f => f.Relative).ToList(), Dirs = dirs,
+            Id = id, GameId = _gameId, CreatedAt = now, TotalSize = files.Sum(f => f.Seen.Size), Files = files.Select(f => f.Relative).ToList(), Dirs = dirs,
         };
         var manifestPath = Path.Combine(folder, "manifest.json");
         EnsureLibraryDirs(manifestPath);
@@ -1417,8 +1429,9 @@ internal sealed partial class Planner
         {
             var to = Destination(file.Relative);
             EnsureLibraryDirs(to);
-            AddSpace(file.Path, to, file.Size);
-            _plan.Vacate.Add(MoveOp(file.Path, to, foreign: true));
+            AddSpace(file.Path, to, file.Seen.Size);
+            // Moving to another drive takes a while, and somebody may save a file further down the list meanwhile.
+            _plan.Vacate.Add(Expecting(MoveOp(file.Path, to, foreign: true), file.Seen));
         }
         return manifest;
     }

@@ -109,7 +109,7 @@ internal sealed partial class Planner
             return;
         }
         MarkGone(stored);
-        if (stored.Found == true) PutAway(stored.FullPath, key, stored.Stat.Size, stored.Original, stored.Found, reset.ModName);
+        if (stored.Found == true || reset.PutsAway) PutAway(stored.FullPath, key, stored.Stat.Size, stored.Original, stored.Found, reset.ModName);
         else DeleteChanged(stored.FullPath, key, reset.ModName);
     }
 

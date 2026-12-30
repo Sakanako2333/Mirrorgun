@@ -118,7 +118,8 @@ public interface IStockFileWatch
 
 /// <summary>
 /// App folders. Environment variables override the defaults so tests and the Mac build never touch real data:
-/// RONMODS_DATA (settings, state), RONMODS_LIBRARY, RONMODS_GAME (game folder), RONMODS_LOCALAPPDATA (replaces %LocalAppData%\ReadyOrNot).
+/// RONMODS_DATA (settings, state), RONMODS_LIBRARY, RONMODS_GAME (game folder), RONMODS_LOCALAPPDATA (replaces %LocalAppData%\ReadyOrNot),
+/// RONMODS_VORTEXDATA (replaces %AppData%\Vortex).
 /// </summary>
 public interface IAppPaths
 {
@@ -155,4 +156,7 @@ public interface IAppPaths
     /// copied from a real library. Null for every other program.
     /// </summary>
     string? OnlyInside => null;
+
+    /// <summary>Where Vortex keeps its own data, the likelier place first. They may not exist. Empty when nobody may look.</summary>
+    IReadOnlyList<string> VortexFolders => [];
 }

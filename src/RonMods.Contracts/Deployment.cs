@@ -242,6 +242,12 @@ public interface IDeploymentEngine
     /// <param name="targets">Files or folders below the game folder. Files that ship with the game or are ours are refused.</param>
     Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>
+    /// The same for files that have been looked at before: when one of them has changed since, is gone, or cannot come back to its place, or when
+    /// there is another one in the folders, nothing is moved.
+    /// </summary>
+    Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IReadOnlyList<HandPlacedFile> asSeen, IProgress<OperationProgress>? progress, CancellationToken ct) => SetAsideAsync(targets, progress, ct);
+
     IReadOnlyList<SetAsideEntry> SetAside => [];
 
     /// <summary>Moves them back. A place that is taken by now is skipped with a warning and stays set aside.</summary>

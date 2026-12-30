@@ -23,14 +23,21 @@ internal sealed class HandPlaced
     {
         _game = game;
         _ours = managed.Where(t => t.Root == TargetRoot.Game).Select(t => t.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        AddPaks(GameFolders.Paks, isRoot: true);
-        foreach (var layout in Enum.GetValues<Ue4ssLayout>()) AddScripts(Ue4ssPaths.ModsRoot(layout));
+        if (IsReached(GameFolders.Paks)) AddPaks(GameFolders.Paks, isRoot: true);
+        foreach (var layout in Enum.GetValues<Ue4ssLayout>())
+            if (IsReached(Ue4ssPaths.ModsRoot(layout))) AddScripts(Ue4ssPaths.ModsRoot(layout));
     }
 
     public static bool IsPak(string path) => path.EndsWith(".pak", StringComparison.OrdinalIgnoreCase);
     public static bool IsPakSwitchedOff(string path) => path.EndsWith(".pak" + Off, StringComparison.OrdinalIgnoreCase);
-    /// <summary>The path with which the file works.</summary>
-    public static string SwitchedOn(string path) => IsPakSwitchedOff(path) ? path[..^Off.Length] : path;
+    /// <summary>Put there by an operating system. It leaves the game with the rest, but makes no mod another one. As in Plan.IsJunk.</summary>
+    public static bool IsJunk(string path) => NameOf(path) is var name && (name.StartsWith("._", StringComparison.Ordinal) || new[] { "desktop.ini", "Thumbs.db", ".DS_Store" }.Contains(name, StringComparer.OrdinalIgnoreCase));
+    private static string SwitchedOn(string path) => IsPakSwitchedOff(path) ? path[..^Off.Length] : path;
+    /// <summary>The path with which the file works. In the folder of a script every name is the author's.</summary>
+    public static string SwitchedOn(HandPlacedMod part, string path) => part.Kind == HandPlacedKind.Pak ? SwitchedOn(path) : path;
+    /// <summary>What UE4SS starts.</summary>
+    public static bool IsEntry(HandPlacedMod script, string path) => Entries.Any(e => path.Equals($"{script.Place}/{e}", StringComparison.OrdinalIgnoreCase));
+    private static readonly string[] Entries = ["Scripts/main.lua", "dlls/main.dll"];
 
     // ---- paks ----
 
@@ -48,12 +55,12 @@ internal sealed class HandPlaced
     }
 
     /// <summary>Every pak is one mod, with the files that belong to it by name.</summary>
-    private void AddLoose(IReadOnlyList<HandPlacedFile> files, bool inPaks = false)
+    private void AddLoose(IReadOnlyList<HandPlacedFile> files, bool inPaks = false, bool onlyOff = false)
     {
         foreach (var pak in files.Where(f => IsPak(f.Path) || IsPakSwitchedOff(f.Path)))
         {
             var path = SwitchedOn(pak.Path);
-            if (_ours.Contains(pak.Path) || (inPaks && StockNames.IsStockPak(NameOf(path)))) continue;
+            if ((onlyOff && path == pak.Path) || _ours.Contains(pak.Path) || (inPaks && StockNames.IsStockPak(NameOf(path)))) continue;
             var stem = path[..^".pak".Length];
             // One that is off leaves them to the pak of the same name that is on.
             var own = path != pak.Path && files.Any(f => f.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ? []
@@ -66,15 +73,19 @@ internal sealed class HandPlaced
     {
         var files = new List<HandPlacedFile>();
         var complete = Collect(folder, files, 0);
-        var off = files.Where(f => IsPakSwitchedOff(f.Path)).ToList();
+        // Half a mod would look like a complete one.
+        if (!complete) return;
         // The player added something to a folder of ours: that says nothing about the rest of it.
         if (!files.Any(f => IsPak(f.Path)) || files.Any(f => _ours.Contains(f.Path)))
         {
             foreach (var group in files.GroupBy(f => f.Path[..f.Path.LastIndexOf('/')])) AddLoose([.. group]);
             return;
         }
-        foreach (var pak in off) AddLoose([pak]);
-        Mods.Add(new(HandPlacedKind.Pak, NameOf(folder), folder, [.. files.Except(off)]) { IsWholeFolder = complete && off.Count == 0 });
+        // Those that are off are mods of their own, with what belongs to them.
+        var before = Mods.Count;
+        foreach (var group in files.GroupBy(f => f.Path[..f.Path.LastIndexOf('/')])) AddLoose([.. group], onlyOff: true);
+        var off = Mods.Skip(before).SelectMany(m => m.Files).ToHashSet();
+        Mods.Add(new(HandPlacedKind.Pak, NameOf(folder), folder, [.. files.Where(f => !off.Contains(f))]) { IsWholeFolder = off.Count == 0 });
     }
 
     // ---- scripts ----
@@ -88,8 +99,8 @@ internal sealed class HandPlaced
             var files = new List<HandPlacedFile>();
             var complete = Collect(folder, files, 0);
             bool Has(string inside) => files.Any(f => f.Path.Equals($"{folder}/{inside}", StringComparison.OrdinalIgnoreCase));
-            // What UE4SS starts. A folder without either is no script, whoever made it.
-            if (!complete || !(Has("Scripts/main.lua") || Has("dlls/main.dll"))) continue;
+            // A folder without what UE4SS starts is no script, whoever made it.
+            if (!complete || !Entries.Any(Has)) continue;
             on ??= EnabledIn(root + "/mods.txt");
             Mods.Add(new(HandPlacedKind.Script, NameOf(folder), folder, files) { IsWholeFolder = true, IsOff = !Has(Ue4ssPaths.EnabledFile) && !on.Contains(NameOf(folder)) });
         }
@@ -109,10 +120,21 @@ internal sealed class HandPlaced
         var before = Unread.Count;
         var (folders, files) = List(folder);
         into.AddRange(files);
-        var complete = depth < MaxDepth;
-        if (complete)
-            foreach (var sub in folders) complete &= Collect(sub, into, depth + 1);
-        return complete && Unread.Count == before;
+        if (depth < MaxDepth) foreach (var sub in folders) Collect(sub, into, depth + 1);
+        else Unread.AddRange(folders);
+        return Unread.Count == before;
+    }
+
+    /// <summary>A link on the way leads out of the game folder, to files that are somebody else's.</summary>
+    private bool IsReached(string folder)
+    {
+        for (var path = folder; path.Length > 0; path = path.Contains('/') ? path[..path.LastIndexOf('/')] : string.Empty)
+        {
+            if (new DirectoryInfo(Full(path)) is not { Exists: true } there || (there.Attributes & FileAttributes.ReparsePoint) == 0) continue;
+            Unread.Add(path);
+            return false;
+        }
+        return true;
     }
 
     private (List<string> Folders, List<HandPlacedFile> Files) List(string folder)
@@ -138,16 +160,24 @@ internal sealed class HandPlaced
         return (folders, files);
     }
 
-    /// <summary>The files of a mod as they are now; null when one is gone, or when its folder has others.</summary>
+    /// <summary>False when a file has changed or is gone, or when its folder has others or a link by now.</summary>
     public static bool IsAsSeen(GameInstall game, HandPlacedMod mod)
     {
         try
         {
             foreach (var file in mod.Files)
                 if (new FileInfo(Full(game, file.Path)) is not { Exists: true } now || now.Length != file.Size || now.LastWriteTimeUtc.Ticks != file.Written) return false;
-            return !mod.IsWholeFolder || Directory.EnumerateFiles(Full(game, mod.Place), "*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true }).Count() == mod.Files.Count;
+            return !mod.IsWholeFolder || CountIn(new DirectoryInfo(Full(game, mod.Place))) == mod.Files.Count;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static int CountIn(DirectoryInfo folder)
+    {
+        if ((folder.Attributes & FileAttributes.ReparsePoint) != 0) return int.MinValue / 2;
+        var count = 0;
+        foreach (var entry in folder.EnumerateFileSystemInfos("*", Everything)) count += entry is DirectoryInfo sub ? CountIn(sub) : 1;
+        return count;
     }
 
     public static string Full(GameInstall game, string relative) => Path.Combine(game.RootPath, relative.Replace('/', Path.DirectorySeparatorChar));

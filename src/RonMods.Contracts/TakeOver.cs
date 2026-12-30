@@ -17,6 +17,10 @@ public sealed record HandPlacedMod(HandPlacedKind Kind, string Name, string Plac
     public bool IsOff { get; init; }
     /// <summary>Name of the mod in the library with the very same content. It only has to leave the game.</summary>
     public string? SameAs { get; init; }
+    /// <summary>That mod.</summary>
+    public Guid? SameAsId { get; init; }
+    /// <summary>It is only a part of that mod. All with the same <see cref="SameAsId"/> together are the same as it.</summary>
+    public bool IsPartOfSame { get; init; }
     public long Size => Files.Sum(f => f.Size);
 }
 
@@ -32,26 +36,29 @@ public sealed record TakeOverPlan(IReadOnlyList<HandPlacedMod> Mods, IReadOnlyLi
 public sealed record TakeOverMod(string Name, IReadOnlyList<HandPlacedMod> Parts)
 {
     /// <summary>
-    /// The name of a pak or script folder that two of the parts have. All paks of a mod go into one folder of the game, and all scripts into one
+    /// The name of a pak or script folder that is in there twice. All paks of a mod go into one folder of the game, and all scripts into one
     /// too, so there is no room for both.
     /// </summary>
     public static string? Clash(IEnumerable<HandPlacedMod> parts)
     {
         static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
         const string off = ".disabled";
-        static IEnumerable<string> Names(HandPlacedMod part) => (part.Kind == HandPlacedKind.Script ? [NameOf(part.Place)]
-            : part.Files.Select(f => NameOf(f.Path)).Select(n => n.EndsWith(".pak" + off, StringComparison.OrdinalIgnoreCase) ? n[..^off.Length] : n).Where(n => n.EndsWith(".pak", StringComparison.OrdinalIgnoreCase)))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+        static IEnumerable<string> Names(HandPlacedMod part) => part.Kind == HandPlacedKind.Script ? [NameOf(part.Place)]
+            : part.Files.Select(f => NameOf(f.Path)).Select(n => n.EndsWith(".pak" + off, StringComparison.OrdinalIgnoreCase) ? n[..^off.Length] : n).Where(n => n.EndsWith(".pak", StringComparison.OrdinalIgnoreCase));
         return parts.SelectMany(Names).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Skip(1).Any())?.Key;
     }
 }
 
 /// <param name="Added">The new mods. They are off.</param>
-/// <param name="OnlyMoved">How many were in the library already and only left the game.</param>
+/// <param name="OnlyMoved">How many were in the library already and have only left the game.</param>
 /// <param name="Failed">One text each. Their files are where they were, and nothing of them is in the library.</param>
 /// <param name="NotMoved">One text each: in the library now, but the old files are still in the game.</param>
 public sealed record TakeOverResult(IReadOnlyList<Guid> Added, int OnlyMoved, IReadOnlyList<string> Failed, IReadOnlyList<string> NotMoved)
 {
     /// <summary>Stopped by the player before anything left the game folder.</summary>
     public bool Cancelled { get; init; }
+    /// <summary>How many of <see cref="Added"/> still have their old files in the game.</summary>
+    public int StillInGame { get; init; }
+    /// <summary>Old files are among those that can be put back.</summary>
+    public bool CanBePutBack { get; init; }
 }

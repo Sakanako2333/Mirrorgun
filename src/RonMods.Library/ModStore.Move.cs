@@ -43,14 +43,26 @@ internal sealed class CopiedFile
     [JsonPropertyName("old")] public FileMark? Old { get; set; }
     [JsonPropertyName("copy")] public FileMark? Copy { get; set; }
 
+    private bool IsSame(FileStream stream, FileMark? mark) => stream.Length == Size
+        && ((mark is { Change: not null } && FileMark.Of(stream.SafeFileHandle) == mark) || string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), Sha256, StringComparison.Ordinal));
+
+    /// <summary>Whether the copy still is what was copied. No when it cannot be read.</summary>
+    public bool HasGoodCopy(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1, FileOptions.SequentialScan);
+            return IsSame(stream, Copy);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <returns>False when it is another file by now, or has other content. Then it is still there.</returns>
     public bool DeleteIfSame(string file, FileMark? mark)
     {
         // On Windows nobody can write to it from here on until it is gone.
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1, FileOptions.SequentialScan);
-        if (stream.Length != Size) return false;
-        if (mark is not { Change: not null } || FileMark.Of(stream.SafeFileHandle) != mark)
-            if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), Sha256, StringComparison.Ordinal)) return false;
+        if (!IsSame(stream, mark)) return false;
         var info = new FileInfo(file);
         if (info.IsReadOnly) info.IsReadOnly = false;
         info.Delete();
@@ -279,6 +291,10 @@ public sealed partial class ModStore
                 _moveDone = move;
                 // Now, before anything in the new library is tidied up.
                 _moveCopied = move.Copied ? CopiedBy(move) : [];
+                // Every file was read back a moment ago, unless the program ended since. Then anybody may have written into the new library.
+                if (openMove == OpenMove.Settle)
+                    foreach (var (path, file) in _moveCopied.ToList())
+                        if (!file.HasGoodCopy(Path.Combine(move.To!, path))) _moveCopied.Remove(path);
                 return;
             }
             ForgetMove(move);
@@ -331,12 +347,12 @@ public sealed partial class ModStore
         {
             if (Directory.Exists(copy))
             {
-                if (LibraryLocation.ReadMarker(copy) is { Exists: true, Id: null }) return;
-                var copied = CopiedBy(move);
-                // Without its marker nothing takes the remains for a library.
-                File.Delete(Path.Combine(copy, LibraryLocation.MarkerFileName));
-                Fault?.Invoke("move:copy-marker-gone");
-                if (!DeleteCopied(copy, copy, old: false, copied, kept)) return;
+                var marker = LibraryLocation.ReadMarker(copy);
+                if (marker is { Exists: true, Id: null }) return;
+                // Without the marker it is done already, or this is another folder. Nothing in it is deleted then.
+                if (!marker.Exists) kept.AddRange(Directory.EnumerateFiles(copy, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(copy, f)));
+                else if (!DeleteCopied(copy, copy, old: false, CopiedBy(move), kept)) return;
+                DeleteMarker(copy, "move:copy-marker-gone");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; /* something in it is open */ }
@@ -391,17 +407,26 @@ public sealed partial class ModStore
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
-    /// <summary>Deletes what the move copied, file by file, and the folders that are empty then.</summary>
+    /// <summary>Last of all: until then it is the proof that this is the folder of the move, and not another one that has its path by now.</summary>
+    private void DeleteMarker(string root, string step)
+    {
+        File.Delete(Path.Combine(root, LibraryLocation.MarkerFileName));
+        Fault?.Invoke(step);
+        if (!Directory.EnumerateFileSystemEntries(root).Any()) Directory.Delete(root);
+    }
+
+    /// <summary>Deletes what the move copied, file by file, and the folders that are empty then. Leaves the marker, see <see cref="DeleteMarker"/>.</summary>
     /// <param name="old">The folder it was copied from. Otherwise the copy.</param>
     /// <param name="kept">Gets the files that are not from the move, or not as it left them.</param>
     /// <returns>False when something could not be looked at or deleted.</returns>
-    private static bool DeleteCopied(string root, string folder, bool old, Dictionary<string, CopiedFile> copied, List<string> kept)
+    private bool DeleteCopied(string root, string folder, bool old, Dictionary<string, CopiedFile> copied, List<string> kept)
     {
         var all = true;
         var info = new DirectoryInfo(folder);
         foreach (var entry in info.EnumerateFileSystemInfos().ToList())
         {
             var path = Path.GetRelativePath(root, entry.FullName);
+            if (path == LibraryLocation.MarkerFileName) continue;
             try
             {
                 if (SafeFolders.IsLink(entry)) kept.Add(path);
@@ -411,6 +436,7 @@ public sealed partial class ModStore
                     else all &= DeleteCopied(root, entry.FullName, old, copied, kept);
                 }
                 else if (!copied.TryGetValue(path, out var known) || !known.DeleteIfSame(entry.FullName, old ? known.Old : known.Copy)) kept.Add(path);
+                else Fault?.Invoke("move:deleted");
             }
             // Gone by itself.
             catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
@@ -438,17 +464,23 @@ public sealed partial class ModStore
             var all = false;
             try
             {
-                if (marker.Id is { } other && other != move.LibraryId) all = true; // another library by now
-                else if (marker.Id is not null || !marker.Exists)
+                if (marker.Id == move.LibraryId)
                 {
-                    // Without its marker nothing takes the remains for a library, should this be interrupted.
-                    File.Delete(Path.Combine(from, LibraryLocation.MarkerFileName));
-                    Fault?.Invoke("move:marker-gone");
-                    all = DeleteCopied(from, from, old: true, _moveCopied, kept);
+                    var deleted = DeleteCopied(from, from, old: true, _moveCopied, kept);
+                    // Also when something is left: nothing may take the remains for a library.
+                    DeleteMarker(from, "move:marker-gone");
+                    all = deleted;
+                }
+                else if (marker.Id is not null) all = true; // another library by now
+                // Interrupted at the very end, or another folder: not touched, unless there is nothing in it.
+                else if (!marker.Exists && !Directory.EnumerateFileSystemEntries(from).Any())
+                {
+                    Directory.Delete(from);
+                    all = true;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-            if (kept.Count > 0) warnings.Add(Trf($"Mod 库已经搬到 {move.To}。旧文件夹 {from} 里还有 {kept.Count} 个文件没有带到新的 Mod 库，留在原处没有删除，例如：{Some(kept)}。它们是搬的时候新加的、改过的，或者是链接。需要的话，请自己复制过去。"));
+            if (kept.Count > 0) warnings.Add(Trf($"Mod 库已经搬到 {move.To}。旧文件夹 {from} 里还有 {kept.Count} 个文件在新的 Mod 库里没有，或者和那里的不一样，留在原处没有删除，例如：{Some(kept)}。它们是搬的时候新加的，两边有一边改过的，或者是链接。需要的话，请自己复制过去。"));
             if (!all) warnings.Add(Trf($"Mod 库已经搬好，但旧文件夹 {from} 里有些内容没能检查或删除。自己删掉它之前，请先看看里面有没有你放进去的或改过的文件。"));
         }
         _moveCopied = [];

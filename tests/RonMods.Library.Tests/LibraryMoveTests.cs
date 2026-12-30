@@ -141,7 +141,7 @@ public class LibraryMoveTests : Sandbox
 
     [Theory]
     [InlineData("move:noted", false), InlineData("move:moved", false), InlineData("move:saved", false)]
-    [InlineData("move:noted", true), InlineData("move:file", true), InlineData("move:copied", true), InlineData("move:moved", true), InlineData("move:saved", true), InlineData("move:marker-gone", true)]
+    [InlineData("move:noted", true), InlineData("move:file", true), InlineData("move:copied", true), InlineData("move:moved", true), InlineData("move:saved", true), InlineData("move:deleted", true), InlineData("move:marker-gone", true)]
     public void Interrupted_anywhere_nothing_is_lost(string step, bool copy)
     {
         var (mod, time) = OldVersionWithAMod();
@@ -157,7 +157,7 @@ public class LibraryMoveTests : Sandbox
         Assert.Equal(mod.Id, Assert.Single(next.Mods).Id);
         Assert.True(IsComplete(next, next.Mods[0]));
         // A copy is the library only when the settings name it; the old one may have been used by another window since.
-        if (step is "move:saved" or "move:marker-gone" || (step is "move:moved" && !copy)) Assert.Equal(Beside, next.LibraryRoot);
+        if (step is "move:saved" or "move:deleted" or "move:marker-gone" || (step is "move:moved" && !copy)) Assert.Equal(Beside, next.LibraryRoot);
         else
         {
             Assert.Equal(LibraryDir, next.LibraryRoot);
@@ -196,7 +196,7 @@ public class LibraryMoveTests : Sandbox
     }
 
     [Theory(DisplayName = "坏了的话：跨盘搬 mod 库时往旧文件夹里加的、改的文件没了，也没有提示")]
-    [InlineData(null), InlineData("move:saved"), InlineData("move:marker-gone")]
+    [InlineData(null), InlineData("move:saved"), InlineData("move:deleted"), InlineData("move:marker-gone")]
     public void What_was_added_or_changed_while_copying_stays_in_the_old_folder(string? interrupted)
     {
         var (mod, _) = OldVersionWithAMod();
@@ -230,8 +230,13 @@ public class LibraryMoveTests : Sandbox
         Assert.Equal([added, changed], Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
         Assert.Equal(("late", "the gamer'"), (File.ReadAllText(added), File.ReadAllText(changed)));
         var warning = Assert.Single(store.LoadWarnings);
-        Assert.Contains("还有 2 个文件", warning, StringComparison.Ordinal);
-        Assert.Contains("late.txt", warning, StringComparison.Ordinal);
+        // At the very end only the two are left, and without the marker nobody can tell whose folder it is.
+        if (interrupted == "move:marker-gone") Assert.Contains("没能检查或删除", warning, StringComparison.Ordinal);
+        else
+        {
+            Assert.Contains("还有 2 个文件", warning, StringComparison.Ordinal);
+            Assert.Contains("late.txt", warning, StringComparison.Ordinal);
+        }
         Assert.False(File.Exists(Data("library-move.json")));
         // Said once, and the rest is not taken for a library.
         Assert.Empty(Start(copy: true).LoadWarnings);
@@ -279,8 +284,8 @@ public class LibraryMoveTests : Sandbox
     }
 
     [Theory(DisplayName = "坏了的话：搬 mod 库时崩溃，之后放进新文件夹的东西在下次打开时没了，也没有提示")]
-    [InlineData(false, false), InlineData(true, false), InlineData(false, true)]
-    public void What_came_into_the_unfinished_copy_stays(bool interruptedAgain, bool noList)
+    [InlineData(null, false), InlineData("move:deleted", false), InlineData("move:copy-marker-gone", false), InlineData(null, true)]
+    public void What_came_into_the_unfinished_copy_stays(string? interruptedAgain, bool noList)
     {
         var mod = CopyWithoutSettings();
         // As an older version wrote it.
@@ -294,11 +299,11 @@ public class LibraryMoveTests : Sandbox
         var changed = Path.Combine(Beside, "originals", "1", "Game", "a.bank");
         File.WriteAllText(mine, "mine");
         File.WriteAllText(changed, "the GAME's");
-        if (interruptedAgain)
+        if (interruptedAgain is not null)
         {
             var broken = Open(load: false);
             broken.LibraryMoved = (_, _, _) => { };
-            CrashAt(broken, "move:copy-marker-gone");
+            CrashAt(broken, interruptedAgain);
             Assert.Throws<SimulatedCrash>(broken.Load);
             broken.Dispose();
         }
@@ -313,6 +318,66 @@ public class LibraryMoveTests : Sandbox
         Assert.Contains(Beside, warning, StringComparison.Ordinal);
         Assert.False(next.MoveUnfinished);
         // Said once.
+        Assert.Empty(Start(copy: true).LoadWarnings);
+    }
+
+    /// <summary>A copying move that ended when the settings named the new library, before anything in the old folder was deleted.</summary>
+    private void CopiedAndNamed()
+    {
+        OldVersionWithAMod();
+        Published();
+        var store = Start(copy: true);
+        CrashAt(store, "move:saved");
+        Assert.Throws<SimulatedCrash>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+        store.Dispose();
+    }
+
+    [Theory(DisplayName = "坏了的话：搬完崩溃后新库里的文件坏了或被换掉，旧库里唯一一份好的也被删了")]
+    [InlineData(false), InlineData(true)]
+    public void An_old_file_stays_when_the_new_library_does_not_have_it_any_more(bool gone)
+    {
+        CopiedAndNamed();
+        var inNew = Path.Combine(Beside, "originals", "1", "Game", "a.bank");
+        var time = File.GetLastWriteTimeUtc(inNew);
+        if (gone) File.Delete(inNew);
+        else
+        {
+            File.WriteAllText(inNew, "the GAME's");
+            File.SetLastWriteTimeUtc(inNew, time);
+        }
+        var next = Start(copy: true);
+        Assert.Equal(Beside, next.LibraryRoot);
+        var old = Assert.Single(Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories));
+        Assert.Equal("the game's", File.ReadAllText(old));
+        Assert.Contains("a.bank", Assert.Single(next.LoadWarnings), StringComparison.Ordinal);
+        Assert.False(next.MoveUnfinished);
+    }
+
+    [Theory(DisplayName = "坏了的话：搬库中断后，同一个路径换成了别的文件夹（例如盘符相同的备份盘），里面的文件被删了")]
+    [InlineData(true), InlineData(false)]
+    public void Another_folder_with_the_same_path_is_left_alone(bool old)
+    {
+        if (old) CopiedAndNamed();
+        else
+        {
+            CopyWithoutSettings();
+            var broken = Open(load: false);
+            broken.LibraryMoved = (_, _, _) => { };
+            CrashAt(broken, "move:back");
+            Assert.Throws<SimulatedCrash>(broken.Load);
+            broken.Dispose();
+        }
+        // A backup of the same files, but not the library: it has no marker.
+        var folder = old ? LibraryDir : Beside;
+        File.Delete(Path.Combine(folder, LibraryLocation.MarkerFileName));
+        var before = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(before);
+        var next = Start(copy: true);
+        Assert.Equal(old ? Beside : LibraryDir, next.LibraryRoot);
+        Assert.True(IsComplete(next, Assert.Single(next.Mods)));
+        Assert.Equal(before, Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        Assert.Contains(folder, Assert.Single(next.LoadWarnings), StringComparison.Ordinal);
+        Assert.False(next.MoveUnfinished);
         Assert.Empty(Start(copy: true).LoadWarnings);
     }
 
@@ -380,7 +445,7 @@ public class LibraryMoveTests : Sandbox
         return mod;
     }
 
-    [Theory, InlineData(null), InlineData("move:back"), InlineData("move:copy-marker-gone")]
+    [Theory, InlineData(null), InlineData("move:back"), InlineData("move:deleted"), InlineData("move:copy-marker-gone")]
     public void Going_back_keeps_what_came_into_the_old_library_since(string? interrupted)
     {
         CopyWithoutSettings();

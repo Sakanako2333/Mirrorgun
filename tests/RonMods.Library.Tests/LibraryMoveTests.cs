@@ -141,7 +141,7 @@ public class LibraryMoveTests : Sandbox
 
     [Theory]
     [InlineData("move:noted", false), InlineData("move:moved", false), InlineData("move:saved", false)]
-    [InlineData("move:noted", true), InlineData("move:file", true), InlineData("move:copied", true), InlineData("move:moved", true), InlineData("move:saved", true)]
+    [InlineData("move:noted", true), InlineData("move:file", true), InlineData("move:copied", true), InlineData("move:moved", true), InlineData("move:saved", true), InlineData("move:marker-gone", true)]
     public void Interrupted_anywhere_nothing_is_lost(string step, bool copy)
     {
         var (mod, time) = OldVersionWithAMod();
@@ -157,7 +157,7 @@ public class LibraryMoveTests : Sandbox
         Assert.Equal(mod.Id, Assert.Single(next.Mods).Id);
         Assert.True(IsComplete(next, next.Mods[0]));
         // A copy is the library only when the settings name it; the old one may have been used by another window since.
-        if (step is "move:saved" || (step is "move:moved" && !copy)) Assert.Equal(Beside, next.LibraryRoot);
+        if (step is "move:saved" or "move:marker-gone" || (step is "move:moved" && !copy)) Assert.Equal(Beside, next.LibraryRoot);
         else
         {
             Assert.Equal(LibraryDir, next.LibraryRoot);
@@ -196,7 +196,7 @@ public class LibraryMoveTests : Sandbox
     }
 
     [Theory(DisplayName = "坏了的话：跨盘搬 mod 库时往旧文件夹里加的、改的文件没了，也没有提示")]
-    [InlineData(null), InlineData("move:saved")]
+    [InlineData(null), InlineData("move:saved"), InlineData("move:marker-gone")]
     public void What_was_added_or_changed_while_copying_stays_in_the_old_folder(string? interrupted)
     {
         var (mod, _) = OldVersionWithAMod();
@@ -230,11 +230,117 @@ public class LibraryMoveTests : Sandbox
         Assert.Equal([added, changed], Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
         Assert.Equal(("late", "the gamer'"), (File.ReadAllText(added), File.ReadAllText(changed)));
         var warning = Assert.Single(store.LoadWarnings);
-        Assert.Contains("2 个文件", warning, StringComparison.Ordinal);
+        Assert.Contains("还有 2 个文件", warning, StringComparison.Ordinal);
         Assert.Contains("late.txt", warning, StringComparison.Ordinal);
         Assert.False(File.Exists(Data("library-move.json")));
         // Said once, and the rest is not taken for a library.
         Assert.Empty(Start(copy: true).LoadWarnings);
+    }
+
+    [Theory(DisplayName = "坏了的话：跨盘搬 mod 库时改了一个文件，大小没变、时间也和原来一样，改动没了")]
+    [InlineData(0), InlineData(1), InlineData(null)]
+    public void A_change_is_noticed_whatever_the_time_of_the_file_says(int? secondsLater)
+    {
+        OldVersionWithAMod();
+        Published();
+        var changed = Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank");
+        var time = new DateTime(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(changed, time);
+        var store = Start(copy: true);
+        store.Fault = s =>
+        {
+            if (s != "move:copied") return;
+            File.WriteAllText(changed, "the GAME's");
+            if (secondsLater is { } seconds) File.SetLastWriteTimeUtc(changed, time.AddSeconds(seconds));
+        };
+        store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        Assert.Equal("the GAME's", File.ReadAllText(changed));
+        Assert.Contains("a.bank", Assert.Single(store.LoadWarnings), StringComparison.Ordinal);
+        Assert.Equal(changed, Assert.Single(Directory.GetFiles(LibraryDir, "*", SearchOption.AllDirectories)));
+    }
+
+    [Theory(DisplayName = "坏了的话：只是碰过、内容没变的文件被当成改过的，留下一堆用不到的旧文件")]
+    [InlineData(false), InlineData(true)]
+    public void A_file_with_the_same_content_is_not_kept(bool readOnly)
+    {
+        var (mod, time) = OldVersionWithAMod();
+        Published();
+        var touched = Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank");
+        var store = Start(copy: true);
+        store.Fault = s =>
+        {
+            if (s != "move:copied") return;
+            File.SetLastWriteTimeUtc(touched, DateTime.UtcNow);
+            if (readOnly) File.SetAttributes(touched, FileAttributes.ReadOnly);
+        };
+        store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken);
+        AssertMoved(store, mod, time);
+        Assert.Empty(store.LoadWarnings);
+    }
+
+    [Theory(DisplayName = "坏了的话：搬 mod 库时崩溃，之后放进新文件夹的东西在下次打开时没了，也没有提示")]
+    [InlineData(false, false), InlineData(true, false), InlineData(false, true)]
+    public void What_came_into_the_unfinished_copy_stays(bool interruptedAgain, bool noList)
+    {
+        var mod = CopyWithoutSettings();
+        // As an older version wrote it.
+        if (noList)
+        {
+            var note = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Data("library-move.json")))!.AsObject();
+            Assert.True(note.Remove("files"));
+            File.WriteAllText(Data("library-move.json"), note.ToJsonString());
+        }
+        var mine = Path.Combine(Beside, "mods", "my backup.zip");
+        var changed = Path.Combine(Beside, "originals", "1", "Game", "a.bank");
+        File.WriteAllText(mine, "mine");
+        File.WriteAllText(changed, "the GAME's");
+        if (interruptedAgain)
+        {
+            var broken = Open(load: false);
+            broken.LibraryMoved = (_, _, _) => { };
+            CrashAt(broken, "move:copy-marker-gone");
+            Assert.Throws<SimulatedCrash>(broken.Load);
+            broken.Dispose();
+        }
+        var next = Start(copy: true);
+        Assert.Equal(LibraryDir, next.LibraryRoot);
+        Assert.True(IsComplete(next, Assert.Single(next.Mods)));
+        Assert.Equal(mod.Id, next.Mods[0].Id);
+        Assert.Equal([mine, changed], Directory.GetFiles(Beside, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        Assert.Equal(("mine", "the GAME's"), (File.ReadAllText(mine), File.ReadAllText(changed)));
+        var warning = Assert.Single(next.LoadWarnings);
+        Assert.Contains("2 个文件", warning, StringComparison.Ordinal);
+        Assert.Contains(Beside, warning, StringComparison.Ordinal);
+        Assert.False(next.MoveUnfinished);
+        // Said once.
+        Assert.Empty(Start(copy: true).LoadWarnings);
+    }
+
+    [Fact(DisplayName = "坏了的话：旧文件夹里有没检查完的内容，却说已经用不到了、可以删掉")]
+    public void What_could_not_be_looked_at_is_not_called_useless()
+    {
+        OldVersionWithAMod();
+        Published();
+        var closed = Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank");
+        FileStream? held = null;
+        var store = Start(copy: true);
+        store.Fault = s => { if (s == "move:copied") held = Hold(closed); };
+        try { store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken); }
+        finally
+        {
+            held?.Dispose();
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        Assert.Equal(Beside, store.LibraryRoot);
+        Assert.Equal("the game's", File.ReadAllText(closed));
+        Assert.Contains("没能检查或删除", Assert.Single(store.LoadWarnings), StringComparison.Ordinal);
+
+        static FileStream? Hold(string path)
+        {
+            if (OperatingSystem.IsWindows()) return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            File.SetUnixFileMode(path, UnixFileMode.None);
+            return null;
+        }
     }
 
     [Fact(DisplayName = "坏了的话：把真实记录复制进测试包的 sandbox，测试包就去用真实的 mod 库")]
@@ -242,7 +348,7 @@ public class LibraryMoveTests : Sandbox
     {
         var real = Path.Combine(Root, "real");
         var store = Open();
-        store.SaveSettings(store.Settings with { LibraryRoot = real });
+        store.SaveSettings(store.Settings with { LibraryRoot = real, GameRoot = Game("real") });
         Add(store, "Real");
         store.Dispose();
         var before = Directory.GetFileSystemEntries(real, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
@@ -254,6 +360,7 @@ public class LibraryMoveTests : Sandbox
         Paths.ProgramFolder = only;
         var trying = Open();
         Assert.Equal(Path.Combine(only, "Library"), trying.LibraryRoot);
+        Assert.Null(trying.Settings.GameRoot);
         Assert.Throws<InvalidOperationException>(() => trying.SaveSettings(trying.Settings with { LibraryRoot = real }));
         Assert.Equal(Path.Combine(only, "Library"), trying.LibraryRoot);
         Assert.Equal(before, Directory.GetFileSystemEntries(real, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
@@ -273,7 +380,7 @@ public class LibraryMoveTests : Sandbox
         return mod;
     }
 
-    [Theory, InlineData(null), InlineData("move:back"), InlineData("move:aside")]
+    [Theory, InlineData(null), InlineData("move:back"), InlineData("move:copy-marker-gone")]
     public void Going_back_keeps_what_came_into_the_old_library_since(string? interrupted)
     {
         CopyWithoutSettings();
@@ -292,7 +399,7 @@ public class LibraryMoveTests : Sandbox
         Assert.Empty(next.LoadWarnings);
         Assert.False(next.MoveUnfinished);
         Assert.Empty(Directory.GetDirectories(Program));
-        if (interrupted != "move:aside") Assert.Equal((Beside, LibraryDir, false), _followed[^1]);
+        Assert.Equal((Beside, LibraryDir, false), _followed[^1]);
         next.MoveLibrary(next.MoveOffer!.To, null, TestContext.Current.CancellationToken);
         Assert.Equal("put there by another window", File.ReadAllText(Path.Combine(Beside, "originals", "1", "Game", "b.bank")));
         Assert.False(Directory.Exists(LibraryDir));

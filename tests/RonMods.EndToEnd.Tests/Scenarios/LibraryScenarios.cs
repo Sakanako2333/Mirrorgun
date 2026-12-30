@@ -41,6 +41,45 @@ public sealed class LibraryScenarios
         world.AssertPristine("after restoring with the moved library");
     }
 
+    [Fact(DisplayName = "坏了的话：把装着 mod 的真实记录复制进测试包，测试包用不了，或动了真实的游戏和 mod 库")]
+    public async Task A_build_to_try_things_with_works_on_copied_records()
+    {
+        await using var real = await World.CreateAsync(scenario: "real-records");
+        var mods = new[] { await real.ImportAsync("flashlight", InstallScenarios.AllOptions), await real.ImportAsync("gunsounds-a") };
+        await real.EnableAsync(mods);
+        await real.ApplyAsync();
+        var before = real.Snapshot();
+        await real.CloseAppAsync();
+
+        await using var trying = await World.CreateAsync(start: false, scenario: "copied-records");
+        CopyFolder(real.Sandbox.DataRoot, trying.Sandbox.DataRoot);
+        CopyFolder(real.Sandbox.LibraryRoot, trying.Sandbox.LibraryRoot);
+        var library = Directory.GetFiles(real.Sandbox.LibraryRoot, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+        trying.OnlyInside = trying.Sandbox.Root;
+        trying.SteamKnows = [trying.Sandbox.GameRoot];
+        await trying.OpenAppAsync();
+        Assert.True(TestRun.SamePath(trying.Sandbox.GameRoot, trying.State.Game!.RootPath), trying.State.Game.RootPath);
+        Assert.True(TestRun.SamePath(trying.Sandbox.LibraryRoot, trying.State.LibraryRoot), trying.State.LibraryRoot);
+        Assert.Equal(mods.Select(m => m.Id).Order(), trying.State.Mods.Select(r => r.Mod.Id).Order());
+        Assert.True(trying.State.Preview.NeedsApply);
+        await trying.ApplyAsync();
+        Assert.All(trying.State.Mods, m => Assert.True(m.Applied));
+        await trying.RestoreAsync();
+
+        real.AssertUnchangedSince(before, "trying something with a copy of the records");
+        Assert.Equal(library, Directory.GetFiles(real.Sandbox.LibraryRoot, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+    }
+
     /// <summary>One more window, for a program folder on another drive: then the library is copied and the old one deleted.</summary>
     private static Composed Window(World world)
     {

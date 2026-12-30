@@ -191,6 +191,8 @@ public sealed partial class ModStore : IModStore, IDisposable
             }
             // Records of a real library that were copied to try something with them still name it.
             else if (settings.LibraryRoot is { } recorded && !MayUse(recorded)) settings = settings with { LibraryRoot = null };
+            // The same for the game. Otherwise the program would wait for the folder in which the records have mods.
+            if (_paths.OnlyInside is not null && settings.GameRoot is { } game && !(Path.IsPathFullyQualified(game) && MayUse(game))) settings = settings with { GameRoot = null };
         }
         _settingsExtra = settingsFile?.Extra;
 

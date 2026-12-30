@@ -73,7 +73,7 @@ internal sealed class World : IAsyncDisposable
     public async Task<ManagerState> OpenAppAsync()
     {
         if (_app is not null) throw new InvalidOperationException("The app is already running; close it first.");
-        _app = Composition.Compose(Sandbox, new SandboxPaths(Sandbox, ProgramFolder));
+        _app = Composition.Compose(Sandbox, new SandboxPaths(Sandbox, ProgramFolder, OnlyInside));
         _app.Locator.SteamKnows = SteamKnows;
         return await Within(Manager.StartAsync(Ct), "StartAsync");
     }
@@ -82,6 +82,9 @@ internal sealed class World : IAsyncDisposable
 
     /// <summary>Where the published program would be; null as for every development run.</summary>
     public string? ProgramFolder { get; set; }
+
+    /// <summary>For a build to try things with; null as for every other program.</summary>
+    public string? OnlyInside { get; set; }
 
     /// <summary>Closes the app: releases whatever it holds so that another instance (or process) can take over.</summary>
     public async Task CloseAppAsync()

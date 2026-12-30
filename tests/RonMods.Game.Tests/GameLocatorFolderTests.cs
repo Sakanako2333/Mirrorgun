@@ -120,6 +120,12 @@ public sealed class GameLocatorFolderTests : IDisposable
 
         Assert.Equal(fake, locator.FromFolder(fake)?.RootPath);
         Assert.Equal(fake, locator.Detect()?.RootPath);
+        // Not found by going up either: the folder around the sandbox may be a game.
+        SteamTree.AddGame(_temp.Folder("outer"), buildId: "2", lastUpdated: "1795000000");
+        var outer = Path.Combine(_temp.Root, "outer", "steamapps", "common", "Ready Or Not");
+        var within = new FakeHost { Windows = true };
+        within.Variables[HostSystem.SandboxVariable] = _temp.Folder("outer", "steamapps", "common", "Ready Or Not", "try");
+        Assert.Null(new GameLocator(new AppPaths(within), within).FromFolder(Path.Combine(outer, "try")));
         // The player picks it, or the settings name it.
         Assert.Null(locator.FromFolder(_game));
         Assert.Null(locator.FromFolder(Path.Combine(_game, "ReadyOrNot")));

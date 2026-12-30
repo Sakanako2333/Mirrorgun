@@ -198,8 +198,9 @@ internal static class Composition
 }
 
 /// <summary>The sandbox's folders as the app's folders, for scenarios that share one process.</summary>
-internal sealed class SandboxPaths(GameSandbox sandbox, string? program = null) : IAppPaths
+internal sealed class SandboxPaths(GameSandbox sandbox, string? program = null, string? onlyInside = null) : IAppPaths
 {
+    public string? OnlyInside => onlyInside;
     public string? ProgramFolder => program;
     public string LegacyLibraryRoot(string? gameRoot) => sandbox.LibraryRoot;
     public string DataRoot => sandbox.DataRoot;

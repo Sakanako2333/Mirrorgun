@@ -64,8 +64,7 @@ public sealed class GameLocator : IGameLocator
         var forced = _forcedGameFolder ?? _host.OverridePath(HostSystem.GameVariable);
         if (forced is not null && IsSameOrInside(PathText.Normalize(folder), forced) && Directory.Exists(folder)) return FromForcedFolder(forced);
 
-        if (FindGameRoot(folder) is not { } root) return null;
-        return _paths.OnlyInside is { } only && !IsSameOrInside(root, only) ? null : Describe(root, ManifestFor(root));
+        return FindGameRoot(folder) is { } root ? Describe(root, ManifestFor(root)) : null;
     }
 
     public bool IsGameRunning() =>
@@ -123,8 +122,10 @@ public sealed class GameLocator : IGameLocator
     private string? FindGameRoot(string? folder)
     {
         var current = PathText.Normalize(folder);
-        if (current is null || !Directory.Exists(current)) return null;
-        for (; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+        // Asked before the disk is: a folder that is not to be used is not looked at either.
+        bool MayLook(string? path) => !string.IsNullOrEmpty(path) && (_paths.OnlyInside is not { } only || IsSameOrInside(path, only));
+        if (!MayLook(current) || !Directory.Exists(current)) return null;
+        for (; current is not null && MayLook(current); current = Path.GetDirectoryName(current))
         {
             if (LooksLikeGame(current) && (ManifestFor(current) is not null || HasGameFiles(current))) return current;
         }

@@ -17,6 +17,8 @@ public interface IShell
     Task ShowSettingsAsync();
     /// <summary>Plan, progress and result in one dialog; returns when it is closed.</summary>
     Task ShowFullResetAsync();
+    /// <summary>Null = cancelled.</summary>
+    Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan);
     Task ShowEnvironmentAsync(EnvironmentReport report);
     /// <summary>Looks at everything and shows what was found. The mod the player wants to see in the list, or null.</summary>
     Task<Guid?> ShowHealthAsync();

@@ -44,6 +44,21 @@ While mods from Vortex are in the game, the whole window is locked, because two 
 If the last time changes were applied was interrupted and mods from Vortex are still there, no game files are touched until the window unlocks; then it is settled automatically.
 From the saves folder only paks are copied; other files are listed as not migrated.
 
+## Take over mods put in by hand
+
+Paks and scripts you once put into the game by hand can become mods of the library. You do not need their archives.
+
+1. Close the game, open the arrow beside Import and select “Take over mods put in by hand”.
+2. Tick what you want to take over. Every pak is one mod. Paks in a folder of their own are one mod together (`~mods`, `mods` and `LogicMods` are only places to put mods, so what is inside them counts). Every script folder is one mod. Those with exactly the same content as a mod in the library are marked; they are only moved out of the game.
+3. Some mods consist of several paks or scripts. Tick those of the same mod and click “Bind into one mod” to enable and disable them together. Similar names are pointed out but never bound by themselves. If you are not sure, leave them apart; they work all the same, and you can put them into a group later. This cannot be changed after the take-over. Two paks or script folders of the same name cannot be bound.
+4. Click “Take over”. The files are first stored in the library and checked. Only when all of that is done are the old files moved aside. What could not be stored stays in the game, and the reason is shown.
+
+Mods that were taken over are disabled: check the order, enable them, then click “Apply”. Paks with `.disabled` behind their name and scripts that were not switched on can be taken over as well, and work once you enable them.
+
+Not taken over and not touched: UE4SS and the scripts that come with it, `mods.txt`, ReShade, ronbank, voices, changed sounds and videos, ini files, dlls, `.asi` files, saves, and mods from the game's own mod menu (mod.io). While mods from Vortex are in the game nothing can be taken over; purge in Vortex first.
+
+To undo it, put the files back in Settings under the files moved out of the game, then remove the mods from the library.
+
 ## What can be installed
 
 | Installed | Only reported, not installed |

@@ -17,7 +17,7 @@
 - 有新版时会提醒，点一下就能更新，只换程序本身，不动 Mod 和设置
 - 界面有中文和英文
 
-Mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前手动装过的 Mod，请先从游戏里移出来再导入，步骤见压缩包里的使用说明。
+Mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前手动放进游戏的 pak 和脚本，可以点“导入”旁的箭头，用“接管手动放的 Mod”存进来，步骤见压缩包里的使用说明。
 
 程序没有数字签名，Windows 可能弹出安全提示。它只为三件事联网：在 Nexus Mods 上查 Mod 有没有新版；从 GitHub 查找和下载程序自己的新版；你点按钮时下载 UE4SS、ronbank 或 ReShade（来自 reshade.me 和 GitHub）。不登录，不收集使用数据。
 
@@ -47,7 +47,7 @@ A mod manager for the Steam version of Ready or Not, for Windows. The interface 
 - Supports script mods that need UE4SS, sound mods that need ronbank, and presets for ReShade; missing tools and shaders come with one click
 - Tells you about new versions and updates with one click. Only the program is replaced, not your mods or settings
 
-Mods are kept in the `Library` folder next to the program. Do not delete it. Mods you installed by hand should be moved out of the game before you import them; the guide in the archive explains how.
+Mods are kept in the `Library` folder next to the program. Do not delete it. Paks and scripts you put into the game by hand can be taken over: open the arrow beside Import and select “Take over mods put in by hand”. The guide in the archive explains how.
 
 The program is not digitally signed, so Windows may show a warning. It goes online for three things only: to look for newer versions of your mods on Nexus Mods, to look for and download new versions of itself on GitHub, and to download UE4SS, ronbank or ReShade (from reshade.me and GitHub) when you press the button. There is no login and no usage data is collected.
 

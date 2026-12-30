@@ -36,7 +36,7 @@ public sealed partial class ModManager
                 .GroupBy(f => Ue4ssPaths.ModFolder(f.Target!)!, StringComparer.OrdinalIgnoreCase).ToArray();
             var missing = folders.Where(g => !g.Any(f => string.Equals(Ue4ssPaths.PathInModFolder(f.Target!), Ue4ssPaths.EnabledFile, StringComparison.OrdinalIgnoreCase))).ToArray();
             if (missing.Length == 0) return;
-            if (missing.Length < folders.Length)
+            if (missing.Length < folders.Length && !import.RunsEveryScript)
             {
                 on ??= Ue4ssPaths.EnabledInModsTxt(await ReadModsTxt(import, ct).ConfigureAwait(false));
                 missing = missing.Where(g => on.Contains(g.Key)).ToArray();

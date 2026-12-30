@@ -225,6 +225,14 @@ public interface IModManager
     Task CatchUpAsync(CancellationToken ct) => Task.CompletedTask;
 
     Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct);
+    /// <summary>Which paks and script folders were put into the game by hand, and which of them the library has already. Changes nothing.</summary>
+    Task<TakeOverPlan> PlanTakeOverAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Task.FromResult(new TakeOverPlan([], []));
+    /// <summary>
+    /// Puts them into the library, switched off, and then moves the old files out of the game, from where <see cref="PutBackAsync"/> brings them
+    /// back. One that fails stays as it was and does not stop the others.
+    /// </summary>
+    Task<TakeOverResult> TakeOverAsync(IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>
     /// For files that another manager has in the game as a mod of its own: whatever they look like, they do not update a mod in the library.
     /// See <see cref="IImportSession.AddsOnly"/> and <see cref="IImportSession.SameContent"/>.

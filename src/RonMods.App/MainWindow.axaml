@@ -313,6 +313,7 @@
               <MenuFlyout Placement="BottomEdgeAlignedRight">
                 <MenuItem Header="{l:Tr '选择文件…'}" Command="{Binding ImportCommand}" InputGesture="Ctrl+I" />
                 <MenuItem Header="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" />
+                <MenuItem Header="{l:Tr '接管手动放的 Mod…'}" Command="{Binding TakeOverCommand}" />
                 <MenuItem Header="{l:Tr '粘贴 Nexus 地址…'}" Command="{Binding PasteAddressCommand}" InputGesture="Ctrl+V" />
               </MenuFlyout>
             </Button.Flyout>

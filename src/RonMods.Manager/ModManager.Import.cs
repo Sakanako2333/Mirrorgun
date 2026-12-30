@@ -44,6 +44,8 @@ public sealed partial class ModManager
         public bool HasBrokenModsTxt { get; set; }
         public bool AddsOnly { get; init; }
         public ModPackage? SameContent { get; init; }
+        /// <summary>Which scripts run is not told by what lies beside them here: once the mod is on, all of them do.</summary>
+        public bool RunsEveryScript { get; init; }
         /// <summary>What the files looked like when the player was shown what is in them, see <see cref="StampOf"/>.</summary>
         public string? Stamp { get; init; }
         /// <summary>For a mod in the library what the player changed in its settings.</summary>
@@ -150,7 +152,7 @@ public sealed partial class ModManager
 
     public Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) => BeginImport(paths, asNew: false, ct);
 
-    private Task<IImportSession> BeginImport(IReadOnlyList<string> paths, bool asNew, CancellationToken ct) => Enqueue<IImportSession>(Tr("读取要导入的文件"), ct, async _ =>
+    private Task<IImportSession> BeginImport(IReadOnlyList<string> paths, bool asNew, CancellationToken ct, bool everyScript = false) => Enqueue<IImportSession>(Tr("读取要导入的文件"), ct, async _ =>
     {
         if (paths is null || paths.Count == 0) throw new ManagerException(Tr("没有选择要导入的文件。"));
         var sources = paths.ToArray();
@@ -174,7 +176,7 @@ public sealed partial class ModManager
             var analysis = WithPage(sources, WithFolderName(sources, listing, analyzer.Analyze(listing)));
             if (only32Bit) analysis = Explain32Bit(analysis);
             var library = Library();
-            var same = asNew ? FindSameContent(sources[0], analysis, library, ct) : null;
+            var same = asNew ? FindSameContent(p => InSources(sources, p), analysis, library, ct) : null;
             var match = asNew ? CompareAsNew(sources, analysis, library) : Compare(sources, analysis, library, await SamePatch(analysis, library, hash, ct).ConfigureAwait(false));
             if (MissingInPackage(match, presets, library) is { Length: > 0 } missing) match = match with { Analysis = match.Analysis with { Issues = [.. match.Analysis.Issues, .. missing] } };
             var bundled = ChangedBundledScripts(match.Analysis, readable);
@@ -186,7 +188,7 @@ public sealed partial class ModManager
             ct.ThrowIfCancellationRequested();
             var session = new ImportSession(sources, match, library, hash, hashCancel)
             {
-                AddsOnly = asNew, SameContent = same,
+                AddsOnly = asNew, SameContent = same, RunsEveryScript = everyScript,
                 FindName = mod => ImportMatch.NameAfterUpdate(mod, match.Analysis, ReadName),
                 FindVariants = mod => Compare(sources, analysis, library, mod).Analysis.Variants,
                 FindChangedSettings = mod => [.. ChangedFilesOf(mod).Where(f => f is { IsSettings: true, WasThere: false }).Select(f => $"{f.Folder}/{f.Path}")],

@@ -38,6 +38,10 @@ internal sealed class HookedManager : IModManager
 
     public async Task<ManagerState> StartAsync(CancellationToken ct) { await Enter("Start", ct); return Adjust(await _inner.StartAsync(ct)); }
     public async Task<ManagerState> RefreshAsync(CancellationToken ct) { await Enter("Refresh", ct); return Adjust(await _inner.RefreshAsync(ct)); }
+    public TakeOverPlan TakeOverPlan { get; set; } = new([], []);
+    public Func<IReadOnlyList<TakeOverMod>, TakeOverResult> TakeOver { get; set; } = _ => new([], 0, [], []);
+    public Task<TakeOverPlan> PlanTakeOverAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Task.FromResult(TakeOverPlan);
+    public Task<TakeOverResult> TakeOverAsync(IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress, CancellationToken ct) => Task.FromResult(TakeOver(mods));
     public async Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) { await Enter("BeginImport", ct); return Recognised is null ? await _inner.BeginImportAsync(paths, ct) : new LateSession(await _inner.BeginImportAsync(paths, ct), Recognised); }
     /// <summary>The mod that an archive turns out to be, but only when it is waited for: like the hash of a big file.</summary>
     public Func<string, ModPackage?>? Recognised { get; set; }
@@ -205,6 +209,10 @@ internal sealed class FakeShell : IShell
     public Task ShowSettingsAsync() => SettingsFailure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
     public Func<Task> FullReset { get; set; } = () => Task.CompletedTask;
     public Task ShowFullResetAsync() => FullReset();
+    /// <summary>Answer to the window for what was put in by hand; null = cancelled.</summary>
+    public Func<TakeOverPlan, IReadOnlyList<TakeOverMod>?> TakeOver { get; set; } = plan => [.. plan.Mods.Select(m => new TakeOverMod(m.Name, [m]))];
+    public int TakeOverWindows { get; private set; }
+    public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan) { TakeOverWindows++; return Task.FromResult(TakeOver(plan)); }
     public int EnvironmentWindows { get; private set; }
     public Task ShowEnvironmentAsync(EnvironmentReport report) { EnvironmentWindows++; return Task.CompletedTask; }
     /// <summary>The mod picked in the health window.</summary>

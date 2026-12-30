@@ -76,6 +76,9 @@ public interface IDialogs
     /// </summary>
     Task ShowFullResetAsync(Window owner, IModManager manager);
 
+    /// <summary>Which of the paks and scripts that were put in by hand become mods, and which of them are one. Null = cancelled.</summary>
+    Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => throw new NotSupportedException();
+
     /// <summary>Findings about the game folder (foreign paks, mod.io, UE4SS, ...).</summary>
     Task ShowEnvironmentAsync(Window owner, EnvironmentReport report);
 

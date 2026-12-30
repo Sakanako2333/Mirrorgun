@@ -13,6 +13,7 @@ using RonMods.Dialogs.Packs;
 using RonMods.Dialogs.Reset;
 using RonMods.Dialogs.Settings;
 using RonMods.Dialogs.Shell;
+using RonMods.Dialogs.TakeOver;
 using RonMods.Ui;
 
 namespace RonMods.Dialogs;
@@ -36,6 +37,9 @@ public sealed class Dialogs : IDialogs
         Show<object?>(owner, new SettingsWindow(manager, openPage, links, logs));
 
     public Task ShowFullResetAsync(Window owner, IModManager manager) => Show<object?>(owner, new FullResetWindow(new FullResetViewModel(manager)));
+
+    public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) =>
+        Show<IReadOnlyList<TakeOverMod>?>(owner, new TakeOverWindow(new TakeOverViewModel(plan)));
 
     public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>
         Show<object?>(owner, new EnvironmentWindow(new EnvironmentViewModel(report)));

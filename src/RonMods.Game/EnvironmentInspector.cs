@@ -143,8 +143,8 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
             {
                 var message =
                     Trf($"游戏的 Paks 文件夹里有 {foreign.Count} 个不是本管理器安装的 Mod 文件（.pak），可能是手动放进去的，或是其他工具安装的。"
-                    + $"游戏会照常加载它们；平时本管理器不会改动这些文件，也没法单独停用它们，只有“还原成原版”可以把它们移出游戏文件夹。"
-                    + $"想在这里统一管理的话，可以把对应的压缩包导入本管理器，再把这些文件从游戏文件夹里移走。");
+                    + $"游戏会照常加载它们；平时本管理器不会改动这些文件，也没法单独停用它们。"
+                    + $"想在这里统一管理的话，可以点“导入”旁边的箭头，选“接管手动放的 Mod”。");
                 if (foreignWithIoStore > 0)
                 {
                     message += Trf($"其中 {foreignWithIoStore} 个带有同名的 .utoc / .ucas 文件（另一种打包格式），本管理器读不了这种格式，没法检查它们和其他 Mod 是否冲突。");

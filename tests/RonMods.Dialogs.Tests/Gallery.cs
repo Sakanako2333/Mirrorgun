@@ -248,6 +248,22 @@ internal static class Gallery
         yield return new Scene("reset-done", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(Samples.SetAside()[1], true, []))), StartReset);
         yield return new Scene("reset-done-by-hand", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(Samples.SetAside()[1], false, ["有 1 个文件正被别的程序占用，没有移走：dxgi.dll。关掉那个程序后可以再做一次。"]))), StartReset);
         yield return new Scene("reset-failed", () => Reset(foreign, (_, _, _) => throw new RonMods.Contracts.ManagerException("游戏正在运行，现在不能改动它的文件。没有改动任何文件。")), StartReset);
+        RonMods.Dialogs.TakeOver.TakeOverWindow TakeOver(RonMods.Contracts.TakeOverPlan plan) => new(new(plan));
+        static RonMods.Dialogs.TakeOver.TakeOverViewModel Taking(DialogWindow w) => (RonMods.Dialogs.TakeOver.TakeOverViewModel)w.DataContext!;
+        static async Task ToBinding(DialogWindow w) { Taking(w).SelectAllCommand.Execute(null); Taking(w).NextCommand.Execute(null); await Settle(); }
+        yield return new Scene("takeover-choose", () => TakeOver(TakeOverTests.Plan()), async w => { Taking(w).Choices[0].IsChosen = Taking(w).Choices[3].IsChosen = true; await Settle(); });
+        yield return new Scene("takeover-choose-small-screen", () => TakeOver(TakeOverTests.Plan()), null, new Size(667, 427));
+        yield return new Scene("takeover-bind", () => TakeOver(TakeOverTests.Plan()), ToBinding);
+        yield return new Scene("takeover-bound", () => TakeOver(TakeOverTests.Plan()), async w =>
+        {
+            await ToBinding(w);
+            Taking(w).Likely[0].BindCommand.Execute(null);
+            Taking(w).Rows[^1].IsPicked = Taking(w).Rows[1].IsPicked = true;
+            Taking(w).BindCommand.Execute(null);
+            await Settle();
+        });
+        yield return new Scene("takeover-bind-hint", () => TakeOver(TakeOverTests.Plan()), async w => { await ToBinding(w); Taking(w).BindCommand.Execute(null); await Settle(); }, new Size(667, 427));
+        yield return new Scene("takeover-many", () => TakeOver(TakeOverTests.Many(400)), ToBinding);
         yield return new Scene("apply-unrecorded", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []) { Unrecorded = 1204 })));
         yield return new Scene("restore-confirm", () => new ConfirmWindow(new ConfirmViewModel(SettingsViewModel.RestoreTitle, SettingsViewModel.RestoreMessage, "还原", true)));
         yield return new Scene("environment", () => new EnvironmentWindow(new EnvironmentViewModel(Samples.Environment())),

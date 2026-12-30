@@ -19,6 +19,7 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) => dialogs.ShowApplyPreviewAsync(owner, preview);
     public Task ShowSettingsAsync() => dialogs.ShowSettingsAsync(owner, manager, OpenPageAsync, links, log);
     public Task ShowFullResetAsync() => dialogs.ShowFullResetAsync(owner, manager);
+    public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan) => dialogs.ShowTakeOverAsync(owner, plan);
     public Task ShowEnvironmentAsync(EnvironmentReport report) => dialogs.ShowEnvironmentAsync(owner, report);
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive) =>

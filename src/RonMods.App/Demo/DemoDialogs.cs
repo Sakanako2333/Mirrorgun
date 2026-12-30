@@ -71,6 +71,8 @@ public sealed class DemoDialogs : IDialogs
         await AskAsync(owner, Tr("还原成原版"), Tr("已经让 Steam 开始验证游戏文件（演示里没有真的启动 Steam）。"), Tr("关闭"), false, cancel: false);
     }
 
+    public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => new RonMods.Dialogs.Dialogs().ShowTakeOverAsync(owner, plan);
+
     public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>
         AskAsync(owner, Tr("检查游戏目录"), report.Findings.Count == 0 ? Tr("没有发现问题。") : string.Join("\n\n", report.Findings.Select(f => f.Message)), Tr("关闭"), false, cancel: false);
 

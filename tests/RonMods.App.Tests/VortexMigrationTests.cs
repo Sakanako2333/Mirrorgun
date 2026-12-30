@@ -2,6 +2,7 @@ using System.Text.Json;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
 using RonMods.Library;
+using RonMods.Ui;
 
 namespace RonMods.App.Tests;
 
@@ -117,6 +118,185 @@ public sealed class VortexMigrationTests : IDisposable
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(row.Mod.Id, Assert.Single(model.State.Mods).Mod.Id);
         Assert.Single(shell.Errors);
+    });
+
+    // ---- what is in the library already ----
+
+    private const string Paks = GameFolders.ManagedPaks + "/";
+
+    /// <summary>Puts files into the game the way Vortex leaves them there. Replaces what was deployed before.</summary>
+    private void Deploy(params (string Source, string File, string Content)[] files)
+    {
+        foreach (var (_, file, content) in files) Write(file, content);
+        Write(Manifest, JsonSerializer.Serialize(new { files = files.Select(f => new { source = f.Source, relPath = f.File }) }));
+    }
+
+    /// <summary>The real program with a library of its own.</summary>
+    private Task WithProgram(Func<MainViewModel, IModManager, FakeShell, Task> play) => Headless.Run(async () =>
+    {
+        var paths = new Paths(Root);
+        Write("ReadyOrNot.exe", "");
+        Directory.CreateDirectory(Path.Combine(GameRoot, GameFolders.Paks));
+        using (var store = new ModStore(paths))
+        {
+            store.Load();
+            store.SaveSettings(store.Settings with { GameRoot = GameRoot });
+        }
+        using var library = new ModStore(paths);
+        var (manager, shell) = (Composition.CreateManager(paths, store: library), new FakeShell());
+        using var model = new MainViewModel(manager, shell);
+        await model.StartAsync();
+        await play(model, manager, shell);
+    });
+
+    private static async Task<ModPackage> Import(IModManager manager, string folder, Func<PackageAnalysis, ImportChoices>? choose = null)
+    {
+        await using var session = await manager.BeginImportAsync([folder], Ct);
+        return await manager.CommitImportAsync(session, choose?.Invoke(session.Analysis) ?? ImportChoices.Defaults(session.Analysis), (Guid?)null, null, Ct);
+    }
+
+    /// <summary>A download that the player has unpacked beside the game.</summary>
+    private string Unpacked(string name, params (string File, string Content)[] files)
+    {
+        foreach (var (file, content) in files) Write($"../downloads/{name}/{file}", content);
+        return Path.GetFullPath(Path.Combine(GameRoot, "../downloads", name));
+    }
+
+    private static string[] Contents(MainViewModel model) => [.. model.State!.Mods.SelectMany(m => m.Mod.InstallFiles.Where(f => !f.Generated)
+        .Select(f => File.ReadAllText(Path.Combine(model.State.LibraryRoot, "mods", m.Mod.FolderName, f.LibraryPath)))).Order(StringComparer.Ordinal)];
+
+    [Theory]
+    // Real names. All that tells them apart are numbers, which change from version to version as well.
+    [InlineData("RON Tarkov MDR 556 FDE V1.3.2-9065-1-3-2-1797000000", "pakchunk999-TarkovWeapons_MDR556_Ron161_R1_P.pak", "RON Tarkov MDR 762 V1.3.3-9065-1-3-3-1797000500", "pakchunk999-TarkovWeapons_MDR762_Ron161_R1_P.pak")]
+    [InlineData("GF2 UMP45-9589-1-1797000000", "pakchunk99999-Mods_GF2_UMP45_Selector_v015_P.pak", "GF2 UMP9-9589-1-1797000500", "pakchunk99999-Mods_GF2_UMP9_Selector_v015_P.pak")]
+    // The same name on two pages, and a page with two files that have nothing in common.
+    [InlineData("SAR9-8166-1-0-1797000000", "SAR9_P.pak", "SAR9-8211-1-0-1797000500", "SAR9_Remake_P.pak")]
+    [InlineData("Red-9001-1-0-1797000000", "RedPaint_P.pak", "Blue-9001-1-0-1797000500", "BlueSky_P.pak")]
+    public Task Mods_that_only_look_alike_are_all_imported(string firstSource, string firstPak, string secondSource, string secondPak) => WithProgram(async (model, _, shell) =>
+    {
+        Deploy((firstSource, Paks + firstPak, "one"), (secondSource, Paks + secondPak, "two"));
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(["one", "two"], Contents(model));
+        Assert.DoesNotContain(model.State!.Mods, m => m.Enabled);
+        // There is nothing to ask: they are mods of their own whatever they look like.
+        Assert.Equal(0, shell.ImportWindows);
+        // Once more: now both are there with the same content.
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(2, model.State.Mods.Count);
+        Assert.Contains("2 项未迁移", Assert.Single(shell.Errors).Title);
+    });
+
+    [Fact]
+    public Task Another_version_is_a_mod_of_its_own_and_the_old_one_stays() => WithProgram(async (model, manager, shell) =>
+    {
+        var old = await Import(manager, Unpacked("Example-8812-1-0-1790000000", ("Example_P.pak", "old one")));
+        Deploy(("Example-8812-1-1-1797000000", Paks + "Example_P.pak", "new one"));
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(["new one", "old one"], Contents(model));
+        Assert.Equal(old, model.State!.Mods.Single(m => m.Mod.Id == old.Id).Mod with { Files = old.Files, Choices = old.Choices, Voices = old.Voices, Tags = old.Tags });
+        Assert.False(model.State.Mods.Single(m => m.Mod.Id != old.Id).Enabled);
+    });
+
+    [Fact]
+    public Task What_was_imported_from_its_archive_is_not_imported_again() => WithProgram(async (model, manager, shell) =>
+    {
+        // Vortex leaves the text out, and the name of the mod is another one by now.
+        var mod = await Import(manager, Unpacked("Pack-8812-1-0-1790000000", ("inner/Example_P.pak", "pak"), ("inner/Second_P.pak", "second"), ("readme.txt", "read me")));
+        await manager.RenameModAsync(mod.Id, "Mine");
+        Deploy(("Something else", Paks + "AAA-Pack/Example_P.pak", "pak"), ("Something else", Paks + "AAA-Pack/Second_P.pak", "second"));
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(mod.Id, Assert.Single(model.State!.Mods).Mod.Id);
+        Assert.Contains("Something else：和 Mod 库里的“Mine”内容完全相同", Assert.Single(shell.Errors).Message);
+    });
+
+    [Theory]
+    [InlineData("more")]
+    [InlineData("less")]
+    [InlineData("damaged")]
+    [InlineData("gone")]
+    public Task One_file_that_differs_is_enough_to_import_it(string difference) => WithProgram(async (model, manager, shell) =>
+    {
+        var mod = await Import(manager, Unpacked("Pack-8812-1-0-1790000000", ("Example_P.pak", "pak"), ("Second_P.pak", "second")));
+        var inLibrary = Path.Combine(manager.State!.LibraryRoot, "mods", mod.FolderName, "Second_P.pak");
+        if (difference == "damaged") File.WriteAllText(inLibrary, "sEcond");
+        if (difference == "gone") File.Delete(inLibrary);
+        List<(string, string, string)> files = [("Pack", Paks + "Example_P.pak", "pak")];
+        if (difference != "less") files.Add(("Pack", Paks + "Second_P.pak", "second"));
+        if (difference == "more") files.Add(("Pack", Paks + "Third_P.pak", "third"));
+        Deploy([.. files]);
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        var added = Assert.Single(model.State!.Mods, m => m.Mod.Id != mod.Id).Mod;
+        Assert.Equal(files.Count, added.InstallFiles.Count());
+    });
+
+    /// <summary>What the player picked since then does not make it another mod.</summary>
+    [Fact]
+    public Task Another_choice_in_the_library_changes_nothing() => WithProgram(async (model, manager, shell) =>
+    {
+        Deploy(("GFL2 Char", Paks + "pakchunk99-Red_P.pak", "standard"), ("GFL2 Char", Paks + "pakchunk99-Red_1_P.pak", "one"), ("GFL2 Char", Paks + "pakchunk99-Red_2_P.pak", "two"));
+        await model.RefreshCommand.ExecuteAsync(null);
+        ImportChoices Pick(PackageAnalysis analysis, int index) => ImportChoices.Defaults(analysis) with
+        {
+            SelectedOptions = analysis.Variants.ToDictionary(v => v.Id, IReadOnlySet<string> (v) => new HashSet<string> { v.Options[index].Id }),
+        };
+        shell.Import = session => new ImportDecision(Pick(session.Analysis, 1), null);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(1, shell.ImportWindows);
+        Assert.Single(Contents(model));
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Single(model.State!.Mods);
+        Assert.Contains("内容完全相同", Assert.Single(shell.Errors).Message);
+        Assert.Equal(1, shell.ImportWindows);
+    });
+
+    [Fact]
+    public Task Scripts_are_the_same_although_the_library_has_added_a_file() => WithProgram(async (model, _, shell) =>
+    {
+        const string scripts = GameFolders.Binaries + "/ue4ss/Mods/";
+        Deploy(("Tool", scripts + "Tool/Scripts/main.lua", "print(1)"));
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Contains(Assert.Single(model.State!.Mods).Mod.InstallFiles, f => f.Generated);
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Single(model.State.Mods);
+        Assert.Contains("内容完全相同", Assert.Single(shell.Errors).Message);
+        // In another place in the game it is something else.
+        Deploy(("Tool", scripts + "Other/Scripts/main.lua", "print(1)"));
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(2, model.State.Mods.Count);
+    });
+
+    [Fact]
+    public Task A_patch_is_still_recognised_and_the_window_does_not_offer_to_replace_anything() => WithProgram(async (model, manager, shell) =>
+    {
+        await Import(manager, Unpacked("Big Pack-8812-1-0-1790000000", ("Example_P.pak", "pak"), ("Second_P.pak", "second")));
+        Deploy(("Big Pack Patch-8812-1-1-1797000000", Paks + "Second_P.pak", "better"));
+        await model.RefreshCommand.ExecuteAsync(null);
+        shell.Import = session =>
+        {
+            Assert.True(session.AddsOnly);
+            Assert.Equal(ExistingRelation.PatchedByThis, session.Relation);
+            return new ImportDecision(ImportChoices.Defaults(session.Analysis), null);
+        };
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(1, shell.ImportWindows);
+        Assert.Single(model.State!.Mods, m => m.Mod.Source.IsPatch == true);
+        // Closed without an answer: said, and nothing imported.
+        Deploy(("Big Pack Patch-8812-1-2-1797000900", Paks + "Second_P.pak", "best"));
+        shell.Import = _ => null;
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.Equal(2, model.State.Mods.Count);
+        Assert.Contains("没有导入", Assert.Single(shell.Errors).Message);
     });
 
     [Fact]

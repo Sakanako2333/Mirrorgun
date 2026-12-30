@@ -179,6 +179,21 @@ public class ImportViewModelTests
         Assert.Equal("Gunfighter Sounds", model.BuildDecision().Choices.Name);
     }
 
+    /// <summary>Migrating from Vortex: every mod there is one of its own.</summary>
+    [Theory]
+    [InlineData(ExistingRelation.SameMod)]
+    [InlineData(ExistingRelation.PatchedByThis)]
+    public void Files_that_only_may_be_added_are_never_an_update(ExistingRelation relation)
+    {
+        var existing = Samples.Mod("My Sounds", "2.0");
+        var model = new ImportViewModel(Samples.Simple(), existing, relation: relation, library: [existing, Samples.Mod("Other", "1")], addsOnly: true);
+        Assert.False(model.CanUpdate || model.ReplaceExisting || model.UpdatesExisting);
+        Assert.Equal(relation == ExistingRelation.PatchedByThis, model.AddAsPatch);
+        Assert.True(model.CanImport);
+        Assert.Null(model.BuildDecision().ReplaceModId);
+        Assert.NotEmpty(model.PatchTargets);
+    }
+
     /// <summary>9442: three paks that look like versions and are most likely one set.</summary>
     internal static PackageAnalysis Guessed()
     {

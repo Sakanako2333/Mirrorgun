@@ -141,6 +141,13 @@ public interface IImportSession : IAsyncDisposable
     bool KeptEverything => true;
     /// <summary>A mod already in the library that this looks like an update of (same Nexus id, or same name).</summary>
     ModPackage? ExistingMod { get; }
+    /// <summary>
+    /// From <see cref="IModManager.BeginImportAsNewAsync"/>: this never takes the place of a mod in the library, so an update is not offered. Of
+    /// the mods it looks like only those it seems to be a patch for are named.
+    /// </summary>
+    bool AddsOnly => false;
+    /// <summary>With <see cref="AddsOnly"/>: a mod in the library with the very same content, so there is nothing to import. Null when there is none.</summary>
+    ModPackage? SameContent => null;
     /// <summary>For <see cref="ExistingRelation.SameMod"/> there is no answer to start with: whether to update is for the player to say.</summary>
     ExistingRelation Relation => ExistingRelation.SameMod;
     /// <summary>What an update may replace, the likeliest first. The player can pick another one than <see cref="ExistingMod"/>.</summary>
@@ -218,6 +225,11 @@ public interface IModManager
     Task CatchUpAsync(CancellationToken ct) => Task.CompletedTask;
 
     Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct);
+    /// <summary>
+    /// For files that another manager has in the game as a mod of its own: whatever they look like, they do not update a mod in the library.
+    /// See <see cref="IImportSession.AddsOnly"/> and <see cref="IImportSession.SameContent"/>.
+    /// </summary>
+    Task<IImportSession> BeginImportAsNewAsync(string folder, CancellationToken ct) => BeginImportAsync([folder], ct);
     /// <param name="replaceExisting">Update <see cref="IImportSession.ExistingMod"/> instead of adding a second mod.</param>
     /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS, <see cref="IModStore.BankLoader"/> for one that is only ronbank, <see cref="IModStore.ReShade"/> for ReShade.</returns>
     Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct);

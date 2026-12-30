@@ -57,7 +57,7 @@ public sealed partial class ImportViewModel : ObservableObject
     public ImportViewModel(IImportSession session)
         : this(session.Analysis, session.ExistingMod, session.SourcePaths, session.CurrentLoader, session.CanUseBundledLoader, () => session.ExistingMod, session.Relation, session.PatchFor,
             session.Ronbank, session.CurrentBankLoader, session.ReShade, session.CurrentReShade, session.PatchVariants, () => session.ChangedSettings,
-            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.Library, session.NameAfterUpdate)
+            session.UpdateCandidates, session.VariantsFor, session.ChangedSettingsOf, session.Library, session.NameAfterUpdate, session.AddsOnly)
     {
     }
 
@@ -69,8 +69,9 @@ public sealed partial class ImportViewModel : ObservableObject
         RonbankCheck? ronbank = null, ModPackage? currentBankLoader = null, ReShadeCheck? reShade = null, ModPackage? currentReShade = null,
         IReadOnlyList<VariantGroup>? patchVariants = null, Func<IReadOnlyList<string>>? changedSettings = null,
         IReadOnlyList<ModPackage>? candidates = null, Func<ModPackage, IReadOnlyList<VariantGroup>>? variantsFor = null, Func<ModPackage, IReadOnlyList<string>>? changedSettingsOf = null,
-        IReadOnlyList<ModPackage>? library = null, Func<ModPackage, string>? nameAfterUpdate = null)
+        IReadOnlyList<ModPackage>? library = null, Func<ModPackage, string>? nameAfterUpdate = null, bool addsOnly = false)
     {
+        _addsOnly = addsOnly;
         _nameAfterUpdate = nameAfterUpdate;
         _variantsFor = variantsFor;
         _changedSettingsOf = changedSettingsOf;
@@ -84,7 +85,7 @@ public sealed partial class ImportViewModel : ObservableObject
         _name = analysis.SuggestedName ?? string.Empty;
         _relation = relation;
         // What looks like the same mod starts as an update of it, on the player's word (2026-12-30).
-        _replaceExisting = existingMod is not null && relation == ExistingRelation.SameMod;
+        _replaceExisting = !addsOnly && existingMod is not null && relation == ExistingRelation.SameMod;
         _patchFor = patchFor ?? new Dictionary<string, PatchedMod>();
         _looksLikePatch = _patchFor.Count > 0 || (existingMod is not null && relation == ExistingRelation.PatchedByThis);
         _asPatch = _looksLikePatch && !_replaceExisting;
@@ -368,7 +369,9 @@ public sealed partial class ImportViewModel : ObservableObject
     private UpdateTarget? _updateTarget;
 
     public IReadOnlyList<UpdateTarget> UpdateTargets { get; private set; }
-    public bool CanUpdate => UpdateTargets.Count > 0;
+    public bool CanUpdate => !_addsOnly && UpdateTargets.Count > 0;
+    /// <summary>See <see cref="IImportSession.AddsOnly"/>.</summary>
+    private readonly bool _addsOnly;
     public bool HasUpdateChoice => UpdateTargets.Count > 1 || (_updateTarget is null && CanUpdate);
 
     /// <summary>The likeliest one to start with. Picking another one is no answer to whether it is an update at all.</summary>

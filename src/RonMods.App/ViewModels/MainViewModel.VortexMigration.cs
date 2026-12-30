@@ -49,23 +49,28 @@ public sealed partial class MainViewModel
                 try
                 {
                     var folder = await Task.Run(() => VortexMigration.CopyAsync(package, temp.FullName, ct), ct);
-                    await using var session = await _manager.BeginImportAsync([folder], ct);
+                    await using var session = await _manager.BeginImportAsNewAsync(folder, ct);
                     var analysis = session.Analysis;
-                    if ((session.ExistingMod != null && session.Relation == ExistingRelation.SameMod)
-                        || (analysis.IsLoaderOnly && session.CurrentLoader != null)
+                    if ((analysis.IsLoaderOnly && session.CurrentLoader != null)
                         || (analysis.IsBankLoaderOnly && session.CurrentBankLoader != null)
                         || (analysis.IsReShadeOnly && session.CurrentReShade != null))
                     {
-                        skipped.Add(Trf($"{name}：库中已有相似的 Mod，请单独导入以更新。"));
+                        skipped.Add(Trf($"{name}：Mod 库里已经有 {ToolIn(analysis)}，没有替换。要换成这一份，请单独导入。"));
+                        continue;
+                    }
+                    // Only the same content makes it the same mod. Names that differ in a number may be two weapons as well as two versions.
+                    if (session.SameContent is { } same)
+                    {
+                        skipped.Add(Trf($"{name}：和 Mod 库里的“{same.Name}”内容完全相同，没有重复导入。"));
                         continue;
                     }
                     var simple = NeedsNoLook(session) && analysis.Loader == null
                         && !analysis.Issues.Any(i => i.Code == IssueCode.ContainsCode);
                     var decision = simple ? new ImportDecision(ImportChoices.Defaults(analysis), null)
                         : await _shell.ShowImportAsync(session);
-                    if (decision == null || decision.ReplaceModId != null)
+                    if (decision == null)
                     {
-                        skipped.Add(Trf($"{name}：已跳过，迁移不会替换库中的 Mod。"));
+                        skipped.Add(Trf($"{name}：你关掉了导入窗口，没有导入。"));
                         continue;
                     }
                     var choices = decision.Choices with { ImportDisabled = true };

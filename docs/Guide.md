@@ -182,6 +182,7 @@ When there are several, an English one is shown first (a Chinese one when the pr
 
 When two mods change the same file, the one with the higher priority wins. The list goes from low to high, so the lower one wins. With “Lower one wins” next to the search box you can turn it around, and the upper one wins. That only changes how the list is shown, not which mod wins in the game.
 Select a mod to see on the right what it conflicts with, in which files, and which one wins.
+The program compares the content of files that two paks have in common and says how many are different, the same, or not certain. When all are the same it is no conflict: the list says “Same content as” the other mod, and there is nothing to do. Files that are not certain count as different, so you are still told. The comparison runs in the background; right after the start, conflicts may be shown first and updated a moment later.
 Some things cannot be used together: when two mods have a script folder, DLL, game settings file, LogicMods pak or shared script library of the same name with different content, only the one with the higher priority is installed. The other one stays out completely, says “Conflicts with another mod”, and names the mod and the files. To use it instead, give it the higher priority or disable the mod that wins now, then press “Apply”. If the content is the same, both are installed. Other mods are not affected.
 Drag the handle on the left to change the order. For a few mods the file name decides, and changing the order has no effect; the program says so.
 
@@ -191,7 +192,7 @@ Click “Lower one wins” next to the search box and choose “Sort automatical
 - A mod that shares files with several others goes below them, so only that one is covered.
 - When both are about equal, it stays as it is. Choose the one you like.
 When you change one pair, others that depend on it change at once. Mods without shared files do not move. Only the order in the list changes; the game changes when you click “Apply”. You can go back with “Undo sorting” in the same menu, until you change the order again or restart the program.
-The program only looks at which files are the same. It cannot tell which mod looks better, and it does not find conflicts between mods that change different files.
+The program only looks at which files and contents are the same. It cannot tell which mod looks better, and it does not find conflicts between mods that change different files.
 
 Drag the lines between the column headers to change the widths. When you open the details or resize the window, the name and the hint grow and shrink together in the proportion you gave them. The columns on both sides of the line adjust together: the side that gets narrower first gives up its empty space, then all of its columns shrink; the side that gets wider first shows what was cut off, and the rest goes to the name or the hint. Double-click a line to fit the column to its content. The gap between the list and the details can be dragged as well; double-click it to reset it. Right-click the headers to reset all widths.
 

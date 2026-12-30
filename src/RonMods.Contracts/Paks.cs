@@ -86,7 +86,8 @@ public sealed record ConflictReport(IReadOnlyList<ModConflict> Conflicts, IReadO
     /// <summary>What there is to tell in a count or a list: without what is the same anyway, and one entry for the same paks however they compare.</summary>
     public IReadOnlyList<ModConflict> Worthwhile() =>
         [.. Conflicts.Where(c => !c.IsSame).GroupBy(c => c.Kind != ConflictKind.SameAsset ? (object)c : string.Join('\n', c.Participants.Select(p => $"{p.ModId}|{p.FilePath}")))
-            .Select(g => g.Skip(1).Any() ? g.First() with { Items = [.. g.SelectMany(c => c.Items)], Matches = [], Copies = [] } : g.First())];
+            .Select(g => g.Skip(1).Any() ? g.First() with { Items = [.. g.SelectMany(c => c.Items)], Copies = [],
+                Matches = g.All(c => c.Matches.Count == c.Participants.Count) ? [.. g.First().Participants.Select((_, i) => g.Min(c => c.Matches[i]))] : [] } : g.First())];
 }
 
 public interface IConflictDetector

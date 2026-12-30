@@ -13,6 +13,12 @@ public sealed partial class MainViewModel
     private Task SortAsync() => ExclusiveAsync(async () =>
     {
         await WaitForLightOpsAsync();
+        // Nobody is asked about what turns out to be the same a moment later.
+        if (State is { Conflicts.Comparing: true })
+        {
+            await Task.WhenAny(_manager.ComparingAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
+            if (_manager.State is { } now) ApplyState(now);
+        }
         if (State is not { } state) return;
         if (_manager.PlanOrder([]).Pairs.Count == 0)
         {

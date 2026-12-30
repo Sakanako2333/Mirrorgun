@@ -48,7 +48,9 @@ public sealed partial class SortViewModel : ObservableObject
     private void Show()
     {
         var pairs = _proposal.Pairs.ToDictionary(p => SortPairViewModel.KeyOf(p.Loser, p.Winner));
-        foreach (var row in Pairs) row.Update(pairs[row.Key]);
+        // Two whose content turned out to be the same meanwhile are no pair any more. Whether anything has changed is asked again at the end.
+        foreach (var row in Pairs)
+            if (pairs.GetValueOrDefault(row.Key) is { } pair) row.Update(pair);
         var turned = _proposal.Pairs.Count(p => p.Turned);
         Result = turned == 0 ? Tr("和现在的顺序一样，不用调整。") : Trf($"和现在相比，有 {turned} 对会换过来。其他 Mod 的先后不变。");
         ConfirmCommand.NotifyCanExecuteChanged();

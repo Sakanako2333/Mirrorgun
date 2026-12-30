@@ -117,18 +117,22 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
     private bool AddSamePaks(IReadOnlyList<MountedPak> lowestFirst, List<ModConflict> conflicts, IPakContents known)
     {
         var pending = false;
-        var closed = lowestFirst.Where(p => p.Info.Status is not (PakReadStatus.Ok or PakReadStatus.NotAPak)).ToArray();
-        for (var i = 0; i < closed.Length; i++)
+        // Each file is read once, however many of them have the same size.
+        foreach (var alike in lowestFirst.Where(p => p.Info.Status != PakReadStatus.Ok).GroupBy(p => known.SizeOf(p.Info)).Where(g => g.Key > 0))
         {
-            for (var j = closed.Length - 1; j > i; j--)
+            var paks = alike.ToArray();
+            // Nothing to compare it with, and reading it takes long.
+            if (paks.Length < 2 || paks[0].ModId is { } only && Array.TrueForAll(paks, p => p.ModId == only)) continue;
+            var hashes = Array.ConvertAll(paks, p => known.HashOf(p.Info));
+            pending |= hashes.Contains(null);
+            for (var i = 0; i < paks.Length; i++)
             {
-                if (closed[i].ModId is { } mod && closed[j].ModId == mod) continue;
-                var same = known.AreSame(closed[i].Info, closed[j].Info);
-                pending |= same is null;
-                if (same != true) continue;
-                MountedPak[] both = [closed[i], closed[j]];
-                conflicts.Add(new ModConflict(ConflictKind.SameAsset, [.. both.Select(Of)], [both[1].GameRelativePath[(both[1].GameRelativePath.LastIndexOf('/') + 1)..]], WinnerSurvivesAnyOrder(both)) { Matches = [AssetMatch.Same, AssetMatch.Same], Copies = [1, 1] });
-                break;
+                if (string.IsNullOrEmpty(hashes[i])) continue;
+                var winner = paks.Length - 1;
+                while (winner > i && (hashes[winner] != hashes[i] || (paks[winner].ModId is { } mod && mod == paks[i].ModId))) winner--;
+                if (winner <= i) continue;
+                MountedPak[] both = [paks[i], paks[winner]];
+                conflicts.Add(new ModConflict(ConflictKind.SameAsset, Array.ConvertAll(both, Of), [both[1].GameRelativePath[(both[1].GameRelativePath.LastIndexOf('/') + 1)..]], WinnerSurvivesAnyOrder(both)) { Matches = [AssetMatch.Same, AssetMatch.Same], Copies = [1, 1] });
             }
         }
 
@@ -144,14 +148,19 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
         var index = new Dictionary<string, int>(AssetPathComparer.Instance);
         var lookup = index.GetAlternateLookup<ReadOnlySpan<char>>();
 
+        // Which asset each file belongs to, so that they need not be looked up a second time; -1 for those that do not count.
+        var slots = new int[]?[lowestFirst.Count];
         for (var rank = 0; rank < lowestFirst.Count; rank++)
         {
             var info = lowestFirst[rank].Info;
             if (info.Status != PakReadStatus.Ok) continue;
+            var ownSlots = known is null ? null : slots[rank] = new int[info.AssetPaths.Count];
             var own = lowestFirst[rank].ModId;
             var count = 0;
-            foreach (var path in info.AssetPaths)
+            for (var at = 0; at < info.AssetPaths.Count; at++)
             {
+                var path = info.AssetPaths[at];
+                if (ownSlots is not null) ownSlots[at] = -1;
                 if (AssetIdentity.IsIgnored(path)) continue;
                 var key = AssetIdentity.KeyOf(path, out var isHeader);
                 if (lookup.TryGetValue(key, out var slot))
@@ -173,10 +182,12 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
                 }
                 else
                 {
-                    lookup[key] = assets.Count;
+                    lookup[key] = slot = assets.Count;
                     assets.Add(new Asset { Shown = path, ShownIsHeader = isHeader, LastRank = rank });
                     count++;
                 }
+
+                if (ownSlots is not null) ownSlots[at] = slot;
             }
 
             if (own is { } owner) contents[owner] = contents.GetValueOrDefault(owner) + count;
@@ -184,22 +195,22 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
 
         // Several paks of one mod sharing an asset is how that mod is built, not a conflict between mods.
         bool IsWithinOneMod(List<int> ranks) => lowestFirst[ranks[0]].ModId is { } only && ranks.TrueForAll(r => lowestFirst[r].ModId == only);
-        var compared = known is null ? null : new Comparison(lowestFirst, known, assets, lookup, IsWithinOneMod);
+        var compared = known is null ? null : new Comparison(lowestFirst, known, assets, slots, IsWithinOneMod);
 
         // One conflict per set of paks, however many assets the set shares, and for each way they compare.
-        var groups = new Dictionary<List<int>, List<(AssetMatch[] Matches, int[] Copies, List<string> Items)>>(RankListComparer.Instance);
+        var groups = new Dictionary<List<int>, Dictionary<string, (AssetMatch[] Matches, int[] Copies, List<string> Items)>>(RankListComparer.Instance);
         for (var slot = 0; slot < assets.Count; slot++)
         {
             var asset = assets[slot];
             if (asset.Ranks is null || IsWithinOneMod(asset.Ranks)) continue;
             var (matches, copies) = compared?.Of(slot, asset.Ranks) ?? ([], []);
             if (!groups.TryGetValue(asset.Ranks, out var ways)) groups.Add(asset.Ranks, ways = []);
-            var way = ways.Find(w => w.Matches.AsSpan().SequenceEqual(matches) && w.Copies.AsSpan().SequenceEqual(copies));
-            if (way.Items is null) ways.Add(way = (matches, copies, []));
+            var key = string.Concat(matches.Select(m => (char)('0' + (int)m)).Concat(copies.Select(c => (char)(' ' + c))));
+            if (!ways.TryGetValue(key, out var way)) ways.Add(key, way = (matches, copies, []));
             way.Items.Add(asset.Shown);
         }
 
-        var ordered = new List<KeyValuePair<List<int>, List<(AssetMatch[] Matches, int[] Copies, List<string> Items)>>>(groups);
+        var ordered = new List<KeyValuePair<List<int>, Dictionary<string, (AssetMatch[] Matches, int[] Copies, List<string> Items)>>>(groups);
         ordered.Sort(static (a, b) => RankListComparer.Compare(a.Key, b.Key));
         foreach (var (ranks, ways) in ordered)
         {
@@ -208,7 +219,7 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
             var participants = Array.ConvertAll(members, Of);
             var decided = WinnerSurvivesAnyOrder(members);
             // The worst first.
-            foreach (var (matches, copies, items) in ways.OrderBy(w => w.Matches.Length == 0 ? AssetMatch.Different : w.Matches.Min()).ThenBy(w => w.Matches.Sum(m => (int)m)))
+            foreach (var (matches, copies, items) in ways.Values.OrderBy(w => w.Matches.Length == 0 ? AssetMatch.Different : w.Matches.Min()).ThenBy(w => w.Matches.Sum(m => (int)m)))
             {
                 items.Sort(StringComparer.OrdinalIgnoreCase);
                 conflicts.Add(new ModConflict(ConflictKind.SameAsset, participants, items, decided) { Matches = matches, Copies = copies });

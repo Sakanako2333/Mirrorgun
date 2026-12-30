@@ -34,6 +34,9 @@ public sealed partial class MainViewModel
             ? decision with { Choices = decision.Choices with { AddedFilesToDelete = files } } : null;
     }
 
+    /// <summary>The mods from before an import of which it is not known yet whether the new ones really cover them.</summary>
+    private IReadOnlySet<Guid>? _coveredLater;
+
     /// <summary>
     /// A new mod has the highest priority, so it may win against mods the player had put in order before. Says which ones, here and in a
     /// notice that stays until it is dismissed.

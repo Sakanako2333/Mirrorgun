@@ -50,6 +50,21 @@ public sealed class SortTests
         Assert.Equal([Id(2), Id(3), Id(1)], decision.Proposal.Order);
     }
 
+    [Fact(DisplayName = "坏了的话：排序窗口开着时比完了内容，有一对其实相同，再点别的一对窗口就出错")]
+    public void A_pair_that_turns_out_to_be_the_same_meanwhile_does_no_harm()
+    {
+        var compared = false;
+        var model = new SortViewModel(choices => Plan(choices) is var plan && compared ? plan with { Pairs = [.. plan.Pairs.Take(2)] } : plan, Name);
+        compared = true;
+        model.Pairs[0].SecondWins = true;
+        model.Pairs[2].SecondWins = true;
+        Assert.Equal(3, model.Pairs.Count);
+        SortDecision? decision = null;
+        model.CloseRequested += d => decision = d;
+        model.ConfirmCommand.Execute(null);
+        Assert.NotNull(decision);
+    }
+
     [Fact]
     public void Changing_an_answer_back_replaces_it()
     {

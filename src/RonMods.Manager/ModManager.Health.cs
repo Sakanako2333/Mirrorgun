@@ -10,6 +10,8 @@ public sealed partial class ModManager
     /// </summary>
     public async Task<HealthReport> CheckHealthAsync(CancellationToken ct)
     {
+        // What the shown state still wants to know is wanted here too.
+        await ComparingAsync().WaitAsync(ct).ConfigureAwait(false);
         var facts = await Enqueue(Tr("游戏体检"), ct, _ => Task.FromResult(TakeFacts(ct)), publish: false).ConfigureAwait(false);
         return await Outside(Tr("游戏体检"), ct, () =>
         {
@@ -39,16 +41,20 @@ public sealed partial class ModManager
     {
         // The game may have been updated since the start. Only this look needs to know; the state stays as it is.
         var before = _game;
+        // Of the state that is shown, which goes on being compared after this.
+        var again = _conflictsAgain;
         ManagerState state;
         try
         {
             if (before is not null) _game = locator.FromFolder(before.RootPath) ?? before;
             _stockNotCompared = StockNotCompared.Unreadable;
-            state = BuildState([], ct);
+            state = Compared(BuildState([], ct), ct);
         }
         finally
         {
             _game = before;
+            _conflictsAgain = again;
+            _contents.StartAsking();
         }
         ct.ThrowIfCancellationRequested();
 

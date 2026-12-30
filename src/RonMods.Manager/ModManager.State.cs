@@ -231,7 +231,13 @@ public sealed partial class ModManager
         var conflicts = Guard(notices, Tr("检查 Mod 之间的冲突"), () =>
             conflictDetector.Detect([.. plan.All.Where(f => f.Kind != FileKind.ReShadeShader)], pakPriority.Sort(paks), _contents)) ?? EmptyConflicts;
         if (ShaderConflicts(plan, byId) is { Count: > 0 } shaders) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. shaders] };
-        if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks).Select(c => WithSamePaks(c, plan.ReplacedPaks, path => ReadPak(path, used, ct)))] };
+        if (plan.ReplacedPaks.Count > 0)
+        {
+            var comparing = conflicts.Comparing;
+            List<ModConflict> patches = [];
+            foreach (var patch in PatchedPaks.Describe(plan.ReplacedPaks)) patches.Add(WithSamePaks(patch, plan.ReplacedPaks, path => ReadPak(path, used, ct), ref comparing));
+            conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. patches], Comparing = comparing };
+        }
         if (_pakCache.Count > used.Count * 2 + 512)
         {
             foreach (var stale in _pakCache.Keys.Where(k => !used.Contains(k)).ToArray()) _pakCache.Remove(stale);

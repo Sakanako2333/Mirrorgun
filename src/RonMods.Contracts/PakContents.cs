@@ -32,6 +32,9 @@ public interface IPakContents
     /// <param name="index">In <see cref="PakInfo.Entries"/>.</param>
     PakMark? MarkOf(PakInfo pak, int index);
 
-    /// <summary>Whether two paks are the same byte for byte. Null = not compared yet.</summary>
-    bool? AreSame(PakInfo a, PakInfo b);
+    /// <summary>Of the whole file; negative when it is not there.</summary>
+    long SizeOf(PakInfo pak);
+
+    /// <summary>Of everything in the file. Null = not read yet, empty = it cannot be read. Reads the whole file, so only for paks nothing else is known of.</summary>
+    string? HashOf(PakInfo pak);
 }

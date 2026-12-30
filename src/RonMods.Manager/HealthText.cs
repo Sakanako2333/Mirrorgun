@@ -99,7 +99,7 @@ internal static partial class HealthText
     private static string Describe(ModConflict conflict)
     {
         static string Name(ConflictParticipant p) => p.DisplayName;
-        var losers = string.Join(Tr("、"), conflict.Participants.SkipLast(1).Select(Name).Distinct());
+        var losers = string.Join(Tr("、"), conflict.Participants.SkipLast(1).Where((_, i) => !conflict.IsSameAsWinner(i)).Select(Name).Distinct());
         var winner = Name(conflict.Participants[^1]);
         var example = conflict.Items.Count == 0 ? string.Empty : conflict.Items[0];
         return conflict.Kind == ConflictKind.NotTogether ? Trf($"{winner} 和 {losers} 不能一起用，{losers} 没有装进游戏：{conflict.Items.Count} 处，例如 {example}")

@@ -176,6 +176,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncGroups(state);
         SyncTags(state);
         SyncRows(state);
+        if (_coveredLater is { } before && !state.Conflicts.Comparing)
+        {
+            _coveredLater = null;
+            DescribeCovered(before);
+        }
         // Last: the answer can come at once, and brings the next state with it.
         if (_dismissedChanges.Count > 0) _ = SaveDismissedAsync();
     }

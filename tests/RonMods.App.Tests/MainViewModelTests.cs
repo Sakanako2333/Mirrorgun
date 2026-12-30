@@ -280,6 +280,55 @@ public class MainViewModelTests
         Assert.Equal(12, conflict.Items.Count);
     });
 
+    [Theory(DisplayName = "坏了的话：导入后还没比完就说“盖过了”，比完发现一样，那条提示还留着；或导入一直等着比较")]
+    [InlineData(true), InlineData(false)]
+    public Task What_a_new_mod_covers_is_said_when_it_is_known(bool covers) => Headless.Run(async () =>
+    {
+        var (comparing, known) = (false, new HashSet<Guid>());
+        ManagerState New(ManagerState s) => known.Count == 0 ? s : s with
+        {
+            Conflicts = s.Conflicts with { Comparing = comparing },
+            Mods = [.. s.Mods.Select(m => known.Contains(m.Mod.Id) ? m : m with { Overrides = comparing || covers ? ["MK18"] : [] })],
+        };
+        var (model, manager) = await StartAsync(adjust: New);
+        known.UnionWith(model.State!.Mods.Select(m => m.Mod.Id));
+        (comparing, manager.Comparing) = (true, new TaskCompletionSource().Task);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await model.ImportPathsAsync([@"C:\下载\Something New-9999-1-0-1790000000.zip"]);
+        Assert.True(clock.Elapsed.TotalSeconds < 10);
+        Assert.Contains(model.State!.Mods, m => !known.Contains(m.Mod.Id));
+        Assert.StartsWith("已导入", model.ResultText);
+        Assert.DoesNotContain("盖过", model.ResultText);
+        Assert.DoesNotContain(model.Notices, n => n.Text.Contains("盖过了"));
+
+        comparing = false;
+        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(covers, model.Notices.Any(n => n.Text.Contains("盖过了“MK18”")));
+    });
+
+    [Fact(DisplayName = "坏了的话：三个 mod 里只有两个内容相同，详情却说三个都相同")]
+    public Task Only_those_that_are_the_same_are_called_so() => Headless.Run(async () =>
+    {
+        ManagerState Three(ManagerState state)
+        {
+            ConflictParticipant Of(string name) => state.Mods.First(m => m.Mod.Name.Contains(name)).Mod is var mod ? new(mod.Id, mod.Name, name) : null!;
+            var hand = new ConflictParticipant(null, "by-hand_P.pak", "ReadyOrNot/Content/Paks/by-hand_P.pak");
+            return state with { Conflicts = new([new(ConflictKind.SameAsset, [hand, Of("LSPD"), Of("MK18"), Of("FBI HRT")], ["Game/a.uasset"], false)
+                { Matches = [AssetMatch.Same, AssetMatch.Same, AssetMatch.Different, AssetMatch.Same], Copies = [3, 3, 2, 3] }], []) };
+        }
+        var (model, _) = await StartAsync(adjust: Three);
+        Select(model, "LSPD");
+        var conflict = Assert.Single(model.Detail!.Conflicts);
+        Assert.True(conflict.IsSame);
+        Assert.Contains("FBI HRT", conflict.Sentence);
+        Assert.DoesNotContain("MK18", conflict.Sentence);
+        // One of them was put there by hand and stays when this one is switched off.
+        Assert.Equal("不用处理。停用这个 Mod 后，手动放的那份仍会生效。", conflict.Advice);
+        Select(model, "MK18");
+        Assert.False(Assert.Single(model.Detail!.Conflicts).IsSame);
+        Assert.Equal("冲突（1）", model.Detail.ConflictsHeader);
+    });
+
     [Theory(DisplayName = "坏了的话：只有几个文件真的不同，详情里看不出来是哪几个")]
     [InlineData(3, 2, 7, "3 个不同，2 个不确定，7 个相同")]
     [InlineData(0, 12, 0, "12 个不确定")]

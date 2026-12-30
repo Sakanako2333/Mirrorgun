@@ -312,8 +312,12 @@ internal static class PakIndexParser
             if (offset < 0 || offset > fileLength - footer.Length - fixedPart || !ReadAt(file, offset, record)) continue;
             var method = footer.ByteCompressionIndex ? record[24] : BinaryPrimitives.ReadInt32LittleEndian(record[24..]);
             var hash = record[^HashLength..];
-            marks[offset] = new PakMark(BinaryPrimitives.ReadInt64LittleEndian(record[16..]), BinaryPrimitives.ReadInt64LittleEndian(record[8..]),
-                NameOfMethod(tail, footer, method) ?? string.Empty, NameOfMethod(tail, footer, method) is null || hash.IndexOfAnyExcept((byte)0) < 0 ? null : Convert.ToHexStringLower(hash));
+            var (packedSize, size) = (BinaryPrimitives.ReadInt64LittleEndian(record[8..]), BinaryPrimitives.ReadInt64LittleEndian(record[16..]));
+            var name = NameOfMethod(tail, footer, method);
+            // Whatever is no record of a file that can be there says nothing about one.
+            var isSound = name is not null && size >= 0 && packedSize >= 0 && packedSize <= fileLength - footer.Length - fixedPart - offset && (method != 0 || packedSize == size)
+                && hash.IndexOfAnyExcept((byte)0) >= 0;
+            marks[offset] = new PakMark(size, packedSize, name ?? string.Empty, isSound ? Convert.ToHexStringLower(hash) : null);
         }
 
         return marks;

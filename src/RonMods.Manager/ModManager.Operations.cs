@@ -35,6 +35,7 @@ public sealed partial class ModManager
     public Task<ManagerState> RefreshAsync(CancellationToken ct) => Enqueue(Tr("刷新"), ct, async op =>
     {
         _steamMayBeRepairing = false;
+        _contents.ForgetAll();
         LookForLibrary(op);
         if (_game is null) ResolveGame(op);
         else LookAgain(op, _game.RootPath);

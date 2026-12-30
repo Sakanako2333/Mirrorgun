@@ -29,7 +29,13 @@ public sealed class ContentTests : IDisposable
             return reader.ReadMarks(pak.FilePath, [offset], CancellationToken.None).TryGetValue(offset, out var mark) ? mark : default;
         }
 
-        public bool? AreSame(PakInfo a, PakInfo b) => NotYet ? null : File.ReadAllBytes(a.FilePath).AsSpan().SequenceEqual(File.ReadAllBytes(b.FilePath));
+        public int Hashed { get; private set; }
+        public long SizeOf(PakInfo pak) => new FileInfo(pak.FilePath) is { Exists: true } file ? file.Length : -1;
+        public string? HashOf(PakInfo pak)
+        {
+            Hashed++;
+            return NotYet ? null : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(pak.FilePath)));
+        }
     }
 
     private MountedPak Pak(int mod, string name, params PakFileSpec[] files) => Pak(mod, name, new PakBuilder(), files);
@@ -182,6 +188,60 @@ public sealed class ContentTests : IDisposable
         low = low with { GameRelativePath = Make.Mods + "0001-A/a_P.pak" };
         var winner = Pak(2, "c", File(One)) with { GameRelativePath = Make.Mods + "0002-B/c_P.pak" };
         Assert.True(Assert.Single(Detect(low, high, winner).Conflicts).IsSame);
+    }
+
+    [Theory(DisplayName = "坏了的话：一个 mod 把模型和贴图分在两个 pak 里，只比了其中一个，不一样也说内容相同")]
+    [InlineData(null, AssetMatch.Different), InlineData(false, AssetMatch.Different), InlineData(true, AssetMatch.Same)]
+    public void The_paks_of_a_mod_are_compared_together(bool? sameExport, AssetMatch expected)
+    {
+        MountedPak In(int mod, string name, PakFileSpec file) => Pak(mod, name, file) with { GameRelativePath = $"{Make.Mods}{mod:D4}-M/{name}.pak" };
+        var (header, export) = (new PakFileSpec(Gun + ".uasset", Data: One), new PakFileSpec(Gun + ".uexp", Data: One));
+        List<MountedPak> paks = [In(1, "a1_P", export), In(1, "a2_P", header), In(2, "b2_P", header)];
+        // The other mod has it in a lower pak of its own, or not at all.
+        if (sameExport is { } same) paks.Add(In(2, "b1_P", export with { Data = same ? One : Other }));
+        var conflicts = Detect([.. paks]).Conflicts;
+        Assert.All(conflicts, c => Assert.All(c.Participants.Index().Where(p => p.Item.ModId == Make.Id(1)), p => Assert.Equal(expected, c.Matches[p.Index])));
+        Assert.NotEmpty(conflicts);
+    }
+
+    [Fact]
+    public void One_file_that_is_different_is_enough_whatever_is_not_known_of_the_others()
+    {
+        PakFileSpec[] With(byte[] data) => [new(Gun + ".uasset", Data: data), new(Gun + ".uexp", Data: One, Encrypted: true)];
+        Assert.Equal(AssetMatch.Different, Assert.Single(Detect(Pak(1, "A", With(One)), Pak(2, "B", With(Other))).Conflicts).Matches[0]);
+        Assert.Equal(AssetMatch.Unsure, Assert.Single(Detect(Pak(1, "A", With(One)), Pak(2, "B", With(One))).Conflicts).Matches[0]);
+    }
+
+    [Fact(DisplayName = "坏了的话：很多 mod 改了同样的文件时，每点一下都要卡很久")]
+    public void Many_mods_with_the_same_files_are_compared_quickly()
+    {
+        // 200 mods that all have the same 300 files, each with its own content; and paks that cannot be read, all of one size.
+        var paths = Enumerable.Range(0, 300).Select(i => $"ReadyOrNot/Content/Shared/A{i}.uasset").ToArray();
+        MountedPak[] paks = [.. Enumerable.Range(1, 200).Select(n => Make.Pak($"{Make.Mods}{n:D4}-M/m.pak", Make.Id(n), paths)).Select((p, n) => p with { Info = p.Info with { FilePath = $"{n}", Entries = [.. paths.Select((_, i) => new PakEntry(i, 1000, false))] } })];
+        var contents = new Unlike();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var report = _detector.Detect([], paks, contents);
+        Assert.Equal(300, report.Conflicts.Sum(c => c.Items.Count));
+        Assert.All(report.Conflicts, c => Assert.Equal(200, c.Copies.Distinct().Count()));
+        Assert.True(clock.Elapsed.TotalSeconds < 3, $"{clock.Elapsed.TotalSeconds:0.0} s");
+        TestContext.Current.TestOutputHelper?.WriteLine($"200 mods with the same 300 files: {clock.ElapsedMilliseconds} ms");
+
+        paks = [.. Enumerable.Range(1, 300).Select(n => new MountedPak(Make.Id(n), $"M{n}", $"{Make.Mods}{n:D4}-M/m.pak", new PakInfo($"{n}", PakReadStatus.EncryptedIndex, 11, "", [], "")))];
+        contents = new Unlike();
+        Assert.Equal(299, _detector.Detect([], paks, contents).Conflicts.Count);
+        Assert.Equal(300, contents.Hashed);
+        // One alone is not read at all, also when it was put there by hand.
+        contents = new Unlike();
+        Assert.False(_detector.Detect([], [paks[0] with { ModId = null }], contents).Comparing);
+        Assert.Equal(0, contents.Hashed);
+    }
+
+    private sealed class Unlike : IPakContents
+    {
+        public int Hashed { get; private set; }
+        public PakMark? MarkOf(PakInfo pak, int index) => new PakMark(1000, 1000, "", $"{pak.FilePath}/{index}");
+        public long SizeOf(PakInfo pak) => 5;
+        public string? HashOf(PakInfo pak) { Hashed++; return "same"; }
     }
 
     [Fact]

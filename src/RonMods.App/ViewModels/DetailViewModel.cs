@@ -46,9 +46,20 @@ public sealed partial class ConflictViewModel : ObservableObject
         $"{conflict.Kind}|{string.Join('|', conflict.Participants.Select(p => p.ModId?.ToString() ?? p.FilePath).Order(StringComparer.Ordinal))}|{conflict.Participants[^1].ModId?.ToString() ?? conflict.Participants[^1].FilePath}|{ScriptFolder(conflict)}";
 
     /// <summary>One entry for everything that the same mods share and the same one wins; the report has one for each file, and for each way the files compare.</summary>
-    internal static List<(ModConflict Conflict, IReadOnlyDictionary<AssetMatch, List<string>> Items)> Merged(IEnumerable<ModConflict> conflicts, Guid self) =>
+    internal static List<(ModConflict Conflict, IReadOnlyDictionary<AssetMatch, List<string>> Items, IReadOnlyList<ConflictParticipant> Alike)> Merged(IEnumerable<ModConflict> conflicts, Guid self) =>
         [.. conflicts.GroupBy(KeyOf).Select(g => (g.First() with { Items = [.. g.SelectMany(c => c.Items).Distinct(StringComparer.OrdinalIgnoreCase)] },
-            (IReadOnlyDictionary<AssetMatch, List<string>>)g.GroupBy(c => MatchFor(c, self)).ToDictionary(m => m.Key, m => m.SelectMany(c => c.Items).Distinct(StringComparer.OrdinalIgnoreCase).ToList())))];
+            (IReadOnlyDictionary<AssetMatch, List<string>>)g.GroupBy(c => MatchFor(c, self)).ToDictionary(m => m.Key, m => m.SelectMany(c => c.Items).Distinct(StringComparer.OrdinalIgnoreCase).ToList()),
+            (IReadOnlyList<ConflictParticipant>)[.. g.First().Participants.Where(p => p.ModId != self && g.All(c => IsAlike(c, self, p)))]))];
+
+    /// <summary>With three mods the winner can be like this one and the third not.</summary>
+    private static bool IsAlike(ModConflict conflict, Guid self, ConflictParticipant other)
+    {
+        if (conflict.Copies.Count != conflict.Participants.Count) return false;
+        var all = conflict.Participants.ToList();
+        var mine = all.FindLastIndex(p => p.ModId == self);
+        var its = all.FindLastIndex(p => other.ModId is { } mod ? p.ModId == mod : p.ModId is null && p.FilePath == other.FilePath);
+        return mine >= 0 && its >= 0 && conflict.Copies[mine] == conflict.Copies[its];
+    }
 
     /// <summary>What a mod loses to the winner, or, when it is the winner, the most that somebody loses to it.</summary>
     private static AssetMatch MatchFor(ModConflict conflict, Guid self)
@@ -64,20 +75,21 @@ public sealed partial class ConflictViewModel : ObservableObject
     /// <param name="logicMods">A LogicMods pak takes part.</param>
     /// <param name="highestFirst">The list is shown with the winners at the top; "above" and "below" follow it.</param>
     /// <param name="byMatch">The items by how they compare.</param>
+    /// <param name="alike">Those that have the same as this mod in everything they share.</param>
     /// <param name="comparing">Not all of it is known yet, so nothing is said about it.</param>
-    internal void Update(ModConflict conflict, Guid self, IReadOnlyDictionary<AssetMatch, List<string>> byMatch, bool comparing, bool logicMods = false, bool highestFirst = false)
+    internal void Update(ModConflict conflict, Guid self, IReadOnlyDictionary<AssetMatch, List<string>> byMatch, IReadOnlyList<ConflictParticipant> alike, bool comparing, bool logicMods = false, bool highestFirst = false)
     {
         int Count(AssetMatch match) => byMatch.TryGetValue(match, out var items) ? items.Count : 0;
         IsSame = Count(AssetMatch.Different) + Count(AssetMatch.Unsure) == 0 && Count(AssetMatch.Same) > 0;
         var isMixed = !IsSame && !comparing && Count(AssetMatch.Unsure) + Count(AssetMatch.Same) > 0;
         var winner = conflict.Participants[^1];
         var selfWins = winner.ModId == self;
-        var others = conflict.Participants.Where(p => p.ModId != self).Select(p => p.DisplayName).Distinct().ToList();
+        var others = (IsSame && alike.Count > 0 ? alike : conflict.Participants).Where(p => p.ModId != self).Select(p => p.DisplayName).Distinct().ToList();
         var otherNames = Texts.Names(others);
         var winnerName = selfWins ? Tr("这个 Mod") : $" {winner.DisplayName}";
 
         // Paks that are not ours, put into the game by hand most of the time.
-        var onlyForeign = conflict.Participants.All(p => p.ModId is null || p.ModId == self);
+        var onlyForeign = IsSame && alike.Count > 0 && alike.All(p => p.ModId is null);
         var isPaks = conflict.Items.All(i => i.EndsWith(".pak", StringComparison.OrdinalIgnoreCase));
         var folder = ScriptFolder(conflict);
         CanShowItems = folder is null;
@@ -104,7 +116,7 @@ public sealed partial class ConflictViewModel : ObservableObject
             : Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件，现在生效的是{winnerName}。");
 
         var canMove = !IsSame && conflict.Kind != ConflictKind.Patch && !conflict.DecidedByFileName && !selfWins && winner.ModId is not null;
-        Advice = IsSame && onlyForeign ? Tr("不用处理。停用这个 Mod 后，手动放的那份仍会生效。")
+        Advice = IsSame && alike.Any(p => p.ModId is null) ? Tr("不用处理。停用这个 Mod 后，手动放的那份仍会生效。")
             : IsSame || folder is not null ? Tr("不用处理。")
             : conflict.Kind == ConflictKind.Patch
             ? Tr("这是正常的，不用处理。游戏里只有新的文件，停用补丁就换回原来的。")
@@ -424,11 +436,11 @@ public sealed partial class DetailViewModel : ObservableObject
         var wanted = ConflictViewModel.Merged(state.Conflicts.Conflicts.Where(c => c.Participants.Count > 1 && c.Participants.Any(p => p.ModId == self)), self);
         var existing = Conflicts.ToDictionary(c => c.Key);
         var target = new List<ConflictViewModel>(wanted.Count);
-        foreach (var (conflict, byMatch) in wanted)
+        foreach (var (conflict, byMatch, alike) in wanted)
         {
             var key = ConflictViewModel.KeyOf(conflict);
             if (!existing.TryGetValue(key, out var vm)) existing[key] = vm = new ConflictViewModel(key, winner => _moveBelow(self, winner));
-            vm.Update(conflict, self, byMatch, state.Conflicts.Comparing, highestFirst: highestFirst, logicMods: conflict.Participants.Any(p => p.FilePath.Replace('\\', '/').Contains("/LogicMods/", StringComparison.OrdinalIgnoreCase)
+            vm.Update(conflict, self, byMatch, alike, state.Conflicts.Comparing, highestFirst: highestFirst, logicMods: conflict.Participants.Any(p => p.FilePath.Replace('\\', '/').Contains("/LogicMods/", StringComparison.OrdinalIgnoreCase)
                 || state.Mods.Any(m => m.Mod.Id == p.ModId && m.Mod.InstallFiles.Any(f => f.Kind == FileKind.LogicModPak))));
             if (!target.Contains(vm)) target.Add(vm);
         }

@@ -25,6 +25,9 @@ internal sealed class HookedManager : IModManager
 
     public ManagerState? State => _inner.State is { } state ? Adjust(state) : null;
     public event EventHandler<ManagerState>? StateChanged;
+    /// <summary>The reading of paks that is under way.</summary>
+    public Task Comparing { get; set; } = Task.CompletedTask;
+    public Task ComparingAsync() => Comparing;
     public bool IsGameRunning { get; set; }
 
     private async Task Enter(string call, CancellationToken ct = default)

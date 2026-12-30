@@ -78,7 +78,8 @@ public sealed class SameContentScenarios
         Assert.Equal([name], world.Row(mod).SameAs);
 
         // As soon as it is another one it counts, without a start in between.
-        FileTools.Write(place, Pak("gun_P.pak", Files("y", "A", "B")).Data, DateTime.UtcNow.AddMinutes(1));
+        // Even when it is as long and has the time of the old one, as an archive tool leaves it: the player said "look again".
+        FileTools.Write(place, Pak("gun_P.pak", Files("y", "A", "B")).Data, File.GetLastWriteTimeUtc(place));
         await World.Within(world.Manager.RefreshAsync(World.Ct), "RefreshAsync");
         await ComparedAsync(world);
         Assert.Equal([name], wins ? world.Row(mod).OverriddenBy : world.Row(mod).Overrides);
@@ -94,10 +95,48 @@ public sealed class SameContentScenarios
         var mod = await world.ImportAsync(Archive("Gun", 7, pak, Pak("pakchunk99-Mods_More_P.pak", Files("x", "C"))));
         await world.EnableAsync(patch, mod);
         await world.OrderLastAsync(patch, mod);
+        await World.Within(world.Manager.RefreshAsync(World.Ct), "RefreshAsync");
         await ComparedAsync(world);
-        if (world.State.Conflicts.Conflicts.All(c => !c.PatchLost)) Assert.Skip("The two are not taken for a patch and its mod.");
+        Assert.Contains(world.State.Conflicts.Conflicts, c => c.PatchLost);
         Assert.Empty(world.Row(patch).CoveredByPatched);
         Assert.Equal([mod.Name], world.Row(patch).SameAs);
+        var plan = world.Manager.PlanOrder([]);
+        Assert.Empty(plan.Pairs);
+        Assert.Equal(plan.Before, plan.Order);
+    }
+
+    [Fact(DisplayName = "坏了的话：补丁只带了原来的一部分，也说整个 pak 内容相同")]
+    public async Task A_patch_with_only_a_part_of_the_pak_is_not_the_same()
+    {
+        await using var world = await World.CreateAsync();
+        var patch = await world.ImportAsync(Archive("Gun Patch", 7, Pak("pakchunk99-Mods_Gun_P.pak", Files("x", "A"))));
+        var mod = await world.ImportAsync(Archive("Gun", 7, Pak("pakchunk99-Mods_Gun_P.pak", Files("x", "A", "B")), Pak("pakchunk99-Mods_More_P.pak", Files("x", "C"))));
+        await world.EnableAsync(patch, mod);
+        await world.OrderLastAsync(patch, mod);
+        await ComparedAsync(world);
+        Assert.Contains(world.State.Conflicts.Conflicts, c => c.PatchLost && !c.IsSame);
+        Assert.Empty(world.Row(patch).SameAs);
+    }
+
+    [Fact(DisplayName = "坏了的话：正在比较时做体检，体检把相同的算成冲突，或列表换成了体检看到的内容")]
+    public async Task A_health_check_does_not_disturb_the_comparison()
+    {
+        await using var world = await World.CreateAsync();
+        var one = await world.ImportAsync(Archive("One", 1, Pak("one_P.pak", Files("x", "A"))));
+        var twin = await world.ImportAsync(Archive("Twin", 2, Pak("twin_P.pak", Files("x", "A"))));
+        await world.EnableAsync(one, twin);
+        // Put there behind the back of the program. Only the check sees it before the next refresh.
+        FileTools.Write(world.Sandbox.GameFile($"{GameFolders.Paks}/~mods/zz/other_P.pak"), Pak("other_P.pak", Files("y", "A")).Data);
+        var report = await World.Within(world.Manager.CheckHealthAsync(World.Ct), "CheckHealthAsync");
+        Assert.Contains(report.Items, i => i.Message.Contains("有 1 处冲突", StringComparison.Ordinal));
+        await ComparedAsync(world);
+        Assert.Equal([twin.Name], world.Row(one).SameAs);
+        Assert.Empty(world.Row(one).OverriddenBy);
+        Assert.Empty(world.State.Conflicts.Worthwhile());
+
+        File.Delete(world.Sandbox.GameFile($"{GameFolders.Paks}/~mods/zz/other_P.pak"));
+        report = await World.Within(world.Manager.CheckHealthAsync(World.Ct), "CheckHealthAsync");
+        Assert.DoesNotContain(report.Items, i => i.Message.Contains("处冲突", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "坏了的话：比较内容时 mod 被删掉或文件读不了，程序一直在后台重读，或列表不再更新")]

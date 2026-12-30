@@ -63,7 +63,7 @@ public static class OrderAdvisor
     private static Dictionary<(Guid One, Guid Other), Overlap> Overlaps(ConflictReport report, Dictionary<Guid, ModPackage> mods)
     {
         var result = new Dictionary<(Guid One, Guid Other), Overlap>();
-        foreach (var conflict in report.Conflicts.Where(c => c.Kind != ConflictKind.Patch && !c.DecidedByFileName))
+        foreach (var conflict in report.Conflicts.Where(c => c.Kind != ConflictKind.Patch && !c.DecidedByFileName && !c.IsSame))
         {
             var ids = conflict.Participants.Select(p => p.ModId).OfType<Guid>().Where(mods.ContainsKey).Distinct().ToList();
             for (var i = 0; i < ids.Count; i++)

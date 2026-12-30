@@ -7,7 +7,8 @@ namespace RonMods.Paks;
 
 /// <summary>
 /// Reads the footer and the index of a pak (format versions 1 to 12) and returns the file names.
-/// Layout knowledge comes from the public readers repak and CUE4Parse; nothing here touches file data.
+/// Layout knowledge comes from the public readers repak and CUE4Parse; nothing here touches file data. Where a file is and how big it is
+/// comes along; when that cannot be understood the names still count.
 /// </summary>
 internal static class PakIndexParser
 {
@@ -23,6 +24,9 @@ internal static class PakIndexParser
     internal const int MaxFiles = 1_000_000;
     internal const long MaxNameCharsTotal = 100_000_000;
     internal const long MaxIndexBytes = 256L * 1024 * 1024;
+
+    /// <summary>Of the packed records. A bigger list is skipped: then only the names are known.</summary>
+    private const int MaxPackedBytes = 64 * 1024 * 1024;
 
     private const int LastSupportedVersion = 12;
     private const int FirstPathHashVersion = 10;
@@ -87,11 +91,11 @@ internal static class PakIndexParser
         var names = new NameList(mountPoint, count);
         var outcome = footer.Version >= FirstPathHashVersion
             ? ReadDirectoryIndex(reader, footer, dataEnd, names, ct)
-            : ReadLegacyIndex(reader, footer, count, names, ct);
+            : ReadLegacyIndex(reader, footer, count, dataEnd, names, ct);
 
         return outcome switch
         {
-            Outcome.Ok => new PakInfo(filePath, PakReadStatus.Ok, footer.Version, mountPoint, names.Paths, null),
+            Outcome.Ok => new PakInfo(filePath, PakReadStatus.Ok, footer.Version, mountPoint, names.Paths, null) { Entries = names.Entries },
             Outcome.NoFileNames => Fail(filePath, PakReadStatus.UnsupportedVersion, footer.Version, PakMessages.NoFileNames),
             Outcome.TooLarge => Fail(filePath, PakReadStatus.UnsupportedVersion, footer.Version, PakMessages.TooLarge),
             _ => Fail(filePath, PakReadStatus.Damaged, footer.Version, PakMessages.Damaged),
@@ -144,8 +148,8 @@ internal static class PakIndexParser
         return FooterSearch.NotFound;
     }
 
-    /// <summary>Versions 1 to 9: one list of "name + entry record". The records are skipped, only their size matters.</summary>
-    private static Outcome ReadLegacyIndex(RegionReader reader, Footer footer, int count, NameList names, CancellationToken ct)
+    /// <summary>Versions 1 to 9: one list of "name + entry record".</summary>
+    private static Outcome ReadLegacyIndex(RegionReader reader, Footer footer, int count, long dataEnd, NameList names, CancellationToken ct)
     {
         // The smallest name plus the smallest record of any version is larger than this.
         const int minBytesPerFile = 50;
@@ -156,10 +160,10 @@ internal static class PakIndexParser
         {
             if ((i & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
             if (!reader.TryReadString(MaxNameLength, out var name) || name.Length == 0) return Outcome.Damaged;
-            if (!TrySkipEntry(reader, footer.Version, footer.ByteCompressionIndex, out var deleted)) return Outcome.Damaged;
+            if (!TryReadEntry(reader, footer.Version, footer.ByteCompressionIndex, dataEnd, out var deleted, out var entry)) return Outcome.Damaged;
             // A delete record hides the file in older paks of a patch chain; it is not a file of this pak.
             if (deleted) continue;
-            var added = names.Add(null, name);
+            var added = names.Add(null, name, entry);
             if (added != Outcome.Ok) return added;
         }
 
@@ -168,7 +172,7 @@ internal static class PakIndexParser
 
     /// <summary>
     /// Versions 10 and later: the primary index only points to a separate "full directory index" that lists
-    /// folders and file names. The packed entry records and the path-hash index are not needed.
+    /// folders and file names, and for each file the place of its packed record. The path-hash index is not needed.
     /// </summary>
     private static Outcome ReadDirectoryIndex(RegionReader reader, Footer footer, long dataEnd, NameList names, CancellationToken ct)
     {
@@ -179,17 +183,17 @@ internal static class PakIndexParser
         if (!hasDirectoryIndex) return Outcome.NoFileNames;
         if (!reader.TryReadInt64(out var offset) || !reader.TryReadInt64(out var size) || !reader.TrySkip(HashLength)) return Outcome.Damaged;
 
-        // The rest of the primary index: the packed records (skipped) and the few records that could not be
+        // The rest of the primary index: the packed records and the few records that could not be
         // packed. Delete records are always among the latter, and the directory refers to them by index.
-        if (!reader.TryReadInt32(out var packedSize) || !reader.TrySkip(packedSize)) return Outcome.Damaged;
+        if (!reader.TryReadInt32(out var packedSize) || packedSize < 0 || packedSize > reader.Remaining || !reader.TryReadAll(packedSize <= MaxPackedBytes ? packedSize : 0, out var packed) || !reader.TrySkip(packedSize - packed.Length)) return Outcome.Damaged;
         const int minBytesPerRecord = 53;
         if (!reader.TryReadInt32(out var recordCount) || recordCount < 0 || recordCount > reader.Remaining / minBytesPerRecord) return Outcome.Damaged;
         if (recordCount > MaxFiles) return Outcome.TooLarge;
-        var deletedRecords = recordCount == 0 ? [] : new bool[recordCount];
+        var records = recordCount == 0 ? [] : new (bool Deleted, PakEntry Entry)[recordCount];
         for (var i = 0; i < recordCount; i++)
         {
             if ((i & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
-            if (!TrySkipEntry(reader, footer.Version, false, out deletedRecords[i])) return Outcome.Damaged;
+            if (!TryReadEntry(reader, footer.Version, false, dataEnd, out records[i].Deleted, out records[i].Entry)) return Outcome.Damaged;
         }
 
         if (!IsInside(offset, size, dataEnd)) return Outcome.Damaged;
@@ -215,15 +219,18 @@ internal static class PakIndexParser
                 if (!reader.TryReadString(MaxNameLength, out var name) || name.Length == 0 || !reader.TryReadInt32(out var location)) return Outcome.Damaged;
                 // Negative: record number -(location + 1) in the unpacked list. int.MinValue means "no file".
                 if (location == int.MinValue) continue;
+                PakEntry entry;
                 if (location < 0)
                 {
                     var record = -(location + 1);
-                    if (record >= deletedRecords.Length) return Outcome.Damaged;
+                    if (record >= records.Length) return Outcome.Damaged;
                     // See ReadLegacyIndex.
-                    if (deletedRecords[record]) continue;
+                    if (records[record].Deleted) continue;
+                    entry = records[record].Entry;
                 }
+                else entry = Unpack(packed, location, dataEnd);
 
-                var added = names.Add(folder, name);
+                var added = names.Add(folder, name, entry);
                 if (added != Outcome.Ok) return added;
             }
         }
@@ -232,20 +239,109 @@ internal static class PakIndexParser
     }
 
     /// <summary>
-    /// Steps over one entry record: offset, sizes, compression method, (timestamp in version 1), hash, then since
+    /// Reads one entry record: offset, sizes, compression method, (timestamp in version 1), hash, then since
     /// version 3 the compression blocks, a flags byte and the block size.
     /// </summary>
-    private static bool TrySkipEntry(RegionReader reader, int version, bool byteCompressionIndex, out bool deleted)
+    private static bool TryReadEntry(RegionReader reader, int version, bool byteCompressionIndex, long dataEnd, out bool deleted, out PakEntry entry)
     {
-        deleted = false;
+        (deleted, entry) = (false, PakEntry.Unknown);
         var fixedPart = 8 + 8 + 8 + (byteCompressionIndex ? 1 : 4) + (version == 1 ? 8 : 0) + HashLength;
         if (!reader.TryRead(fixedPart, out var record)) return false;
+        entry = Entry(BinaryPrimitives.ReadInt64LittleEndian(record), BinaryPrimitives.ReadInt64LittleEndian(record[16..]), false, dataEnd);
         if (version < 3) return true;
 
         var compressed = byteCompressionIndex ? record[24] != 0 : BinaryPrimitives.ReadInt32LittleEndian(record[24..]) != 0;
         if (compressed && (!reader.TryReadInt32(out var blocks) || blocks < 0 || !reader.TrySkip(blocks * 16L))) return false;
         if (!reader.TryRead(1 + 4, out var flagsAndBlockSize)) return false;
         deleted = version >= 6 && (flagsAndBlockSize[0] & 0x02) != 0;
+        entry = entry with { Encrypted = (flagsAndBlockSize[0] & 0x01) != 0 };
+        return true;
+    }
+
+    /// <summary>
+    /// The packed form of a record: 32 bits that say how the rest is written, the block size when it is an odd one, offset and size with 4 or 8 bytes
+    /// each. What follows is not needed.
+    /// </summary>
+    private static PakEntry Unpack(ReadOnlySpan<byte> packed, int at, long dataEnd)
+    {
+        if (at > packed.Length - 4) return PakEntry.Unknown;
+        var bits = BinaryPrimitives.ReadUInt32LittleEndian(packed[at..]);
+        var rest = packed[(at + 4)..];
+        if ((bits & 0x3F) == 0x3F)
+        {
+            if (rest.Length < 4) return PakEntry.Unknown;
+            rest = rest[4..];
+        }
+
+        return TryTake(ref rest, (bits & 0x8000_0000) != 0, out var offset) && TryTake(ref rest, (bits & 0x4000_0000) != 0, out var size)
+            ? Entry(offset, size, (bits & 0x0040_0000) != 0, dataEnd) : PakEntry.Unknown;
+
+        static bool TryTake(ref ReadOnlySpan<byte> from, bool isShort, out long value)
+        {
+            var length = isShort ? 4 : 8;
+            value = 0;
+            if (from.Length < length) return false;
+            value = isShort ? BinaryPrimitives.ReadUInt32LittleEndian(from) : BinaryPrimitives.ReadInt64LittleEndian(from);
+            from = from[length..];
+            return true;
+        }
+    }
+
+    private static PakEntry Entry(long offset, long size, bool encrypted, long dataEnd) =>
+        offset >= 0 && offset < dataEnd && size >= 0 ? new PakEntry(offset, size, encrypted) : PakEntry.Unknown;
+
+    /// <summary>
+    /// The record in front of the data of a file: like the one in an index before version 10, only that the offset in it is 0. It has the hash
+    /// of the data, which newer indexes do not.
+    /// </summary>
+    public static Dictionary<long, PakMark> ReadMarks(SafeFileHandle file, IReadOnlyCollection<long> offsets, CancellationToken ct)
+    {
+        var marks = new Dictionary<long, PakMark>(offsets.Count);
+        var fileLength = RandomAccess.GetLength(file);
+        var tail = new byte[(int)Math.Min(fileLength, TailLength)];
+        if (!ReadAt(file, fileLength - tail.Length, tail)) return marks;
+        Span<byte> indexHash = stackalloc byte[HashLength];
+        if (FindFooter(tail, indexHash, out var footer) != FooterSearch.Found || footer.Version > LastSupportedVersion) return marks;
+
+        var fixedPart = 8 + 8 + 8 + (footer.ByteCompressionIndex ? 1 : 4) + (footer.Version == 1 ? 8 : 0) + HashLength;
+        Span<byte> record = stackalloc byte[fixedPart];
+        // In the order of the file: on a hard disk everything else takes many times as long.
+        foreach (var offset in offsets.Order())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (offset < 0 || offset > fileLength - footer.Length - fixedPart || !ReadAt(file, offset, record)) continue;
+            var method = footer.ByteCompressionIndex ? record[24] : BinaryPrimitives.ReadInt32LittleEndian(record[24..]);
+            var hash = record[^HashLength..];
+            marks[offset] = new PakMark(BinaryPrimitives.ReadInt64LittleEndian(record[16..]), BinaryPrimitives.ReadInt64LittleEndian(record[8..]),
+                NameOfMethod(tail, footer, method) ?? string.Empty, NameOfMethod(tail, footer, method) is null || hash.IndexOfAnyExcept((byte)0) < 0 ? null : Convert.ToHexStringLower(hash));
+        }
+
+        return marks;
+    }
+
+    /// <summary>Since version 8 the number is a place in the list of names at the end of the file. Null when there is no such place.</summary>
+    private static string? NameOfMethod(ReadOnlySpan<byte> tail, Footer footer, int method)
+    {
+        if (method == 0) return string.Empty;
+        if (footer.Version < 8) return method > 0 ? $"#{method}" : null;
+        const int nameLength = 32;
+        var count = footer.ByteCompressionIndex ? 4 : 5;
+        if (method < 0 || method > count) return null;
+        var name = tail.Slice(tail.Length - ((count - method + 1) * nameLength), nameLength);
+        var end = name.IndexOf((byte)0);
+        return end <= 0 ? null : System.Text.Encoding.ASCII.GetString(name[..end]).ToLowerInvariant();
+    }
+
+    private static bool ReadAt(SafeFileHandle file, long offset, Span<byte> into)
+    {
+        while (into.Length > 0)
+        {
+            var read = RandomAccess.Read(file, into, offset);
+            if (read <= 0) return false;
+            into = into[read..];
+            offset += read;
+        }
+
         return true;
     }
 
@@ -290,6 +386,7 @@ internal static class PakIndexParser
         private long _chars;
 
         public IReadOnlyList<string> Paths => _paths;
+        public List<PakEntry> Entries { get; } = new(Math.Clamp(expectedCount, 0, 65_536));
 
         public void EnterFolder(string folder)
         {
@@ -297,7 +394,7 @@ internal static class PakIndexParser
             _prefixFolder = folder;
         }
 
-        public Outcome Add(string? folder, string name)
+        public Outcome Add(string? folder, string name, PakEntry entry)
         {
             string path;
             if (PakPath.IsClean(name))
@@ -314,6 +411,7 @@ internal static class PakIndexParser
             _chars += path.Length;
             if (_paths.Count >= MaxFiles || _chars > MaxNameCharsTotal) return Outcome.TooLarge;
             _paths.Add(path);
+            Entries.Add(entry);
             return Outcome.Ok;
         }
     }

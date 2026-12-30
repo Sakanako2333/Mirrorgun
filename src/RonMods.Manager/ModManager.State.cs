@@ -61,6 +61,8 @@ public sealed partial class ModManager
         try
         {
             var file = new FileInfo(path);
+            if (file.Exists) _contents.Saw(path, file.Length, file.LastWriteTimeUtc);
+            else _contents.Lost(path);
             if (!file.Exists) return new PakInfo(path, PakReadStatus.Damaged, 0, string.Empty, [], Tr("找不到这个文件"));
             if (_pakCache.TryGetValue(path, out var hit) && hit.Size == file.Length && hit.Stamp == file.LastWriteTimeUtc) return hit.Info;
             var info = pakReader.Read(path, ct);
@@ -70,6 +72,7 @@ public sealed partial class ModManager
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
+            _contents.Lost(path);
             // Ends up in ConflictReport.Unreadable, which is how the user learns about it.
             return new PakInfo(path, PakReadStatus.Damaged, 0, string.Empty, [], ex.Message);
         }
@@ -153,34 +156,13 @@ public sealed partial class ModManager
         AddReShadeNotices(notices, reShade, wanted, preview);
         var stored = engine is null ? [] : Guard(notices, Tr("读取保管的文件"), () => WithoutLogs(engine.StoredPlayerFiles)) ?? [];
 
+        _conflictsAgain = null;
+        _contents.StartAsking();
         var conflicts = EmptyConflicts;
         if (plan is not null && !libraryMissing)
         {
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var paks = new List<MountedPak>();
-            // What a patch replaced is not in the game, so it cannot be in anybody's way.
-            var replaced = plan.ReplacedPaks.Select(r => r.Old.Target).ToHashSet();
-            foreach (var file in plan.All.Where(f => f.Kind is FileKind.Pak or FileKind.LogicModPak && f.Target.Root == TargetRoot.Game && !replaced.Contains(f.Target)))
-            {
-                ct.ThrowIfCancellationRequested();
-                // The content comes from the library copy, the path is where the game will see it.
-                paks.Add(new MountedPak(file.ModId, file.ModName, file.Target.RelativePath, ReadPak(file.SourcePath, used, ct)));
-            }
-            foreach (var foreign in environment?.ForeignPaks ?? [])
-            {
-                ct.ThrowIfCancellationRequested();
-                var relative = foreign.Replace('\\', '/');
-                var full = Path.Combine(game!.RootPath, relative.Replace('/', Path.DirectorySeparatorChar));
-                paks.Add(new MountedPak(null, Path.GetFileName(relative), relative, ReadPak(full, used, ct)));
-            }
-            if (_pakCache.Count > used.Count * 2 + 512)
-                foreach (var stale in _pakCache.Keys.Where(k => !used.Contains(k)).ToArray()) _pakCache.Remove(stale);
-
-            conflicts = Guard(notices, Tr("检查 Mod 之间的冲突"), () =>
-                conflictDetector.Detect([.. plan.All.Where(f => f.Kind != FileKind.ReShadeShader)], pakPriority.Sort(paks))) ?? EmptyConflicts;
-            if (ShaderConflicts(plan, byId) is { Count: > 0 } shaders) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. shaders] };
-            if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks)] };
-            conflicts = conflicts with { Conflicts = Describe(conflicts.Conflicts, wanted!.Clashes, wanted.Patches) };
+            conflicts = FindConflicts(plan, wanted!, byId, game, environment, notices, ct);
+            _conflictsAgain = () => FindConflicts(plan, wanted!, byId, game, environment, [], CancellationToken.None);
         }
 
         if (game is not null && settings.LastDeployedBuildId is { } lastBuild && game.BuildId is { } build && lastBuild != build
@@ -226,11 +208,42 @@ public sealed partial class ModManager
         };
     }
 
+    private ConflictReport FindConflicts(LoadOrderPlan plan, Wanted wanted, IReadOnlyDictionary<Guid, ModPackage> byId, GameInstall? game, EnvironmentReport? environment, List<string> notices, CancellationToken ct)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paks = new List<MountedPak>();
+        // What a patch replaced is not in the game, so it cannot be in anybody's way.
+        var replaced = plan.ReplacedPaks.Select(r => r.Old.Target).ToHashSet();
+        foreach (var file in plan.All.Where(f => f.Kind is FileKind.Pak or FileKind.LogicModPak && f.Target.Root == TargetRoot.Game && !replaced.Contains(f.Target)))
+        {
+            ct.ThrowIfCancellationRequested();
+            // The content comes from the library copy, the path is where the game will see it.
+            paks.Add(new MountedPak(file.ModId, file.ModName, file.Target.RelativePath, ReadPak(file.SourcePath, used, ct)));
+        }
+        foreach (var foreign in environment?.ForeignPaks ?? [])
+        {
+            ct.ThrowIfCancellationRequested();
+            var relative = foreign.Replace('\\', '/');
+            var full = Path.Combine(game!.RootPath, relative.Replace('/', Path.DirectorySeparatorChar));
+            paks.Add(new MountedPak(null, Path.GetFileName(relative), relative, ReadPak(full, used, ct)));
+        }
+
+        var conflicts = Guard(notices, Tr("检查 Mod 之间的冲突"), () =>
+            conflictDetector.Detect([.. plan.All.Where(f => f.Kind != FileKind.ReShadeShader)], pakPriority.Sort(paks), _contents)) ?? EmptyConflicts;
+        if (ShaderConflicts(plan, byId) is { Count: > 0 } shaders) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. shaders] };
+        if (plan.ReplacedPaks.Count > 0) conflicts = conflicts with { Conflicts = [.. conflicts.Conflicts, .. PatchedPaks.Describe(plan.ReplacedPaks).Select(c => WithSamePaks(c, plan.ReplacedPaks, path => ReadPak(path, used, ct)))] };
+        if (_pakCache.Count > used.Count * 2 + 512)
+        {
+            foreach (var stale in _pakCache.Keys.Where(k => !used.Contains(k)).ToArray()) _pakCache.Remove(stale);
+            _contents.Forget(used.Contains);
+        }
+        return conflicts with { Conflicts = Describe(conflicts.Conflicts, wanted.Clashes, wanted.Patches) };
+    }
+
     private static List<ModRow> BuildRows(ModPackage[] mods, Profile active, Wanted? wanted, DeploymentPreview? preview,
         IReadOnlyDictionary<InstallTarget, Guid>? owners, bool libraryMissing, ConflictReport conflicts)
     {
         var byId = mods.ToDictionary(m => m.Id);
-        var position = active.Order.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
 
         // ---- what the pending steps mean for each mod ----
         var winning = new Dictionary<Guid, HashSet<InstallTarget>>();
@@ -258,7 +271,24 @@ public sealed partial class ModManager
             return !touched.Contains(mod.Id) && !(winning.TryGetValue(mod.Id, out var mine) && mine.Overlaps(drifted));
         }
 
-        // ---- conflicts ----
+        return NameConflicts([.. active.Order.Select((id, index) =>
+        {
+            var mod = byId[id];
+            var enabled = active.Enabled.Contains(id);
+            var block = wanted?.Blocks.GetValueOrDefault(id);
+            return new ModRow(mod, enabled, index + 1, block is null && IsApplied(mod, enabled), [], [])
+            {
+                Blocked = block, Languages = wanted?.Plan.Languages.GetValueOrDefault(id),
+            };
+        })], conflicts);
+    }
+
+    /// <summary>The same rows, with the names of those that each has files in common with.</summary>
+    private static List<ModRow> NameConflicts(IReadOnlyList<ModRow> rows, ConflictReport conflicts)
+    {
+        var byId = rows.ToDictionary(r => r.Mod.Id, r => r.Mod);
+        var position = rows.Select((row, index) => (row.Mod.Id, index)).ToDictionary(x => x.Id, x => x.index);
+        var sameAs = new Dictionary<Guid, List<ConflictParticipant>>();
         var overriddenBy = new Dictionary<Guid, List<ConflictParticipant>>();
         var overrides = new Dictionary<Guid, List<ConflictParticipant>>();
         var patchedBy = new Dictionary<Guid, List<ConflictParticipant>>();
@@ -268,9 +298,16 @@ public sealed partial class ModManager
         {
             if (conflict.Participants.Count < 2) continue;
             var winner = conflict.Participants[^1];
-            foreach (var loser in conflict.Participants.Take(conflict.Participants.Count - 1))
+            foreach (var (at, loser) in conflict.Participants.Take(conflict.Participants.Count - 1).Index())
             {
                 if (loser.ModId is not null && loser.ModId == winner.ModId) continue;
+                // The game gets the same, whoever of them wins.
+                if (conflict.IsSameAsWinner(at))
+                {
+                    if (loser.ModId is { } one) Add(sameAs, one, winner);
+                    if (winner.ModId is { } other) Add(sameAs, other, loser);
+                    continue;
+                }
                 var isPatch = conflict.Kind == ConflictKind.Patch;
                 if (loser.ModId is { } loserId) Add(isPatch ? patchedBy : overriddenBy, loserId, winner);
                 if (conflict.Kind is ConflictKind.SameAsset or ConflictKind.SameTarget && !conflict.DecidedByFileName && loser.ModId is { } patch && winner.ModId is { } mod
@@ -291,15 +328,15 @@ public sealed partial class ModManager
                 .OrderBy(x => x.Rank).ThenBy(x => x.Name, StringComparer.CurrentCulture)
                 .Select(x => x.Name).Distinct().ToArray();
 
-        return active.Order.Select((id, index) =>
+        return [.. rows.Select(row =>
         {
-            var mod = byId[id];
-            var enabled = active.Enabled.Contains(id);
-            var block = wanted?.Blocks.GetValueOrDefault(id);
-            return new ModRow(mod, enabled, index + 1, block is null && IsApplied(mod, enabled), Names(overriddenBy, id), Names(overrides, id)) 
+            var id = row.Mod.Id;
+            var (above, below) = (Names(overriddenBy, id), Names(overrides, id));
+            return row with
             {
-                Blocked = block, PatchedBy = Names(patchedBy, id), Patches = Names(patches, id), CoveredByPatched = Names(coveredByPatched, id), Languages = wanted?.Plan.Languages.GetValueOrDefault(id),
+                OverriddenBy = above, Overrides = below, PatchedBy = Names(patchedBy, id), Patches = Names(patches, id), CoveredByPatched = Names(coveredByPatched, id),
+                SameAs = [.. Names(sameAs, id).Except(above).Except(below)],
             };
-        }).ToList();
+        })];
     }
 }

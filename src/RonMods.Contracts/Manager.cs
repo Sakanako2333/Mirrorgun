@@ -8,6 +8,11 @@ public sealed record ModRow(ModPackage Mod, bool Enabled, int Order, bool Applie
 {
     /// <summary>Set when the mod is enabled but no file of it is installed because a part cannot be. <see cref="Applied"/> is false then.</summary>
     public ModBlock? Blocked { get; init; }
+    /// <summary>
+    /// Enabled mods, and paks that are not ours, that have files in common with this one which are the same in both. It makes no difference who wins.
+    /// Not those that are in <see cref="OverriddenBy"/> or <see cref="Overrides"/> because of other files.
+    /// </summary>
+    public IReadOnlyList<string> SameAs { get; init; } = [];
     /// <summary>Enabled patches that replace paks of this mod.</summary>
     public IReadOnlyList<string> PatchedBy { get; init; } = [];
     /// <summary>Enabled mods whose paks this patch replaces.</summary>
@@ -255,6 +260,12 @@ public interface IModManager
     /// The documents of a mod that are in the library, the one to show first at the front, see <see cref="ModDocuments"/>. Empty when there are none
     /// or they cannot be read; never an error, and never held up by another operation. At the end come those that are not shown, see <see cref="ModDocument.Limit"/>.
     /// </summary>
+    /// <summary>
+    /// Done when the contents of the paks in <see cref="State"/> are compared. A state shows conflicts at once, as if everything were different, and
+    /// another one follows. See <see cref="ConflictReport.Comparing"/>.
+    /// </summary>
+    Task ComparingAsync() => Task.CompletedTask;
+
     Task<IReadOnlyList<ModDocument>> ReadDocumentsAsync(Guid modId, CancellationToken ct) => Task.FromResult<IReadOnlyList<ModDocument>>([]);
     /// <summary>The file of one of these documents, for another program to open. Null when it is none of them, is gone, or a link leads out of the folder of the mod.</summary>
     /// <param name="path"><see cref="ModDocument.Path"/>.</param>

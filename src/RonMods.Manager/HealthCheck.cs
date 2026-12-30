@@ -229,7 +229,7 @@ internal static partial class HealthCheck
             Add(row.Blocked!.Reason == BlockReason.NothingToInstall ? HealthLevel.Info : HealthLevel.Problem, Trf($"“{row.Mod.Name}”没有装进游戏。{row.Blocked.Message}"), mod: row.Mod.Id);
 
         // Paks the manager cannot read are not mentioned: many of them work in the game.
-        var conflicts = facts.State.Conflicts.Conflicts.Count(c => c.Kind != ConflictKind.Patch);
+        var conflicts = facts.State.Conflicts.Worthwhile().Count(c => c.Kind != ConflictKind.Patch);
         if (conflicts > 0)
             Add(HealthLevel.Info, Trf($"启用的 Mod 之间有 {conflicts} 处冲突。同一个内容只有一个 Mod 生效，不一定是问题。选中列表里的 Mod 可以看到是和谁冲突。"));
 

@@ -334,6 +334,9 @@ public sealed partial class MainViewModel
         if (failures.Count > 0)
             await _shell.ShowErrorAsync(groups.Count == 1 ? Tr("没有导入成功") : Trf($"有 {failures.Count} 个没有导入"), string.Join("\n\n", failures));
         await AskAfterImportAsync([.. imported.Select(m => m.Id)], toEnable);
+        // What is the same in two mods is not worth a word. Big paks that cannot be looked into take longer; that is not waited for.
+        try { await _manager.ComparingAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (TimeoutException) { }
         // Only now it is known which of them are on. It is about what the first sentence names, so it goes behind that.
         if (whatCame.Length > 0 && DescribeCovered(before) is { Length: > 0 } covered)
             ResultText = ResultText.StartsWith(whatCame, StringComparison.Ordinal) ? Append(Append(whatCame, covered), ResultText[whatCame.Length..].TrimStart()) : Append(ResultText, covered);

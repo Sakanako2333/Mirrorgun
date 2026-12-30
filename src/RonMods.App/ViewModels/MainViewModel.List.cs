@@ -132,8 +132,9 @@ public sealed partial class MainViewModel
         {
             if (conflict.Participants.Count < 2) continue;
             var winner = conflict.Participants[^1];
-            foreach (var participant in conflict.Participants)
+            foreach (var (at, participant) in conflict.Participants.Index())
             {
+                if (conflict.IsSameAsWinner(at)) continue;
                 if (winner.ModId is null && participant.ModId is { } loser) AddName(foreignWinners, loser, winner.DisplayName);
                 if (winner.ModId is { } winning && participant.ModId is null) AddName(foreignLosers, winning, participant.DisplayName);
             }
@@ -160,7 +161,7 @@ public sealed partial class MainViewModel
             if (!_rowsById.TryGetValue(id, out var vm)) _rowsById[id] = vm = new ModRowViewModel(row, RequestEnabled);
             var enabled = _enabledOverrides.TryGetValue(id, out var over) ? over.Enabled : row.Enabled;
             var (text, tip, conflict) = ConflictHint(
-                [.. row.OverriddenBy, .. foreignWinners.GetValueOrDefault(id) ?? []], [.. row.Overrides, .. foreignLosers.GetValueOrDefault(id) ?? []]);
+                [.. row.OverriddenBy.Union(foreignWinners.GetValueOrDefault(id) ?? [])], [.. row.Overrides.Union(foreignLosers.GetValueOrDefault(id) ?? [])], row.SameAs);
             if (row.CoveredByPatched.Count > 0) (text, tip) = (Trf($"补丁被 {Texts.Names(row.CoveredByPatched)} 盖住"), CoveredPatch(row));
             if (conflict == RowConflict.None && (row.PatchedBy.Count > 0 || row.Patches.Count > 0)) (text, tip) = PatchHint(row);
             var status = HasGame ? StatusOf(row, enabled, stepsByMod) : RowStatus.Unknown;
@@ -243,7 +244,7 @@ public sealed partial class MainViewModel
         if (!names.Contains(name)) names.Add(name);
     }
 
-    private static (string Text, string Tip, RowConflict Conflict) ConflictHint(IReadOnlyList<string> winners, IReadOnlyList<string> losers)
+    private static (string Text, string Tip, RowConflict Conflict) ConflictHint(IReadOnlyList<string> winners, IReadOnlyList<string> losers, IReadOnlyList<string> same)
     {
         if (winners.Count > 0)
         {
@@ -253,6 +254,9 @@ public sealed partial class MainViewModel
         }
         return losers.Count > 0
             ? (Trf($"覆盖了 {Texts.Names(losers)}"), Trf($"和 {Texts.Names(losers)} 改了同样的文件，现在生效的是这个 Mod。选中这一行可以看详情。"), RowConflict.Wins)
+            // No conflict, but how the player finds out that a mod is there twice.
+            : same.Count > 0
+            ? (Trf($"和 {Texts.Names(same)} 内容相同"), Trf($"和 {Texts.Names(same)} 有同样的文件，内容也一样，谁生效都没有区别，不用处理。选中这一行可以看详情。"), RowConflict.None)
             : (string.Empty, string.Empty, RowConflict.None);
     }
 

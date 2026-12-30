@@ -4,7 +4,10 @@ using System.Text;
 
 namespace RonMods.Paks.Tests;
 
-internal sealed record PakFileSpec(string Name, bool Deleted = false, bool Compressed = false, bool Packed = true);
+/// <param name="Data">What stands in the pak, so compressed when <paramref name="Compressed"/>. Null: the file has a name only, and its record is made up.</param>
+/// <param name="Size">Of the data without compression.</param>
+/// <param name="Wide">Offset and size are written with 8 bytes each, as for a pak of many GB, and the block size is an odd one.</param>
+internal sealed record PakFileSpec(string Name, bool Deleted = false, bool Compressed = false, bool Packed = true, byte[]? Data = null, long? Size = null, int Method = 1, bool Encrypted = false, bool NoHash = false, bool Wide = false);
 
 /// <summary>Where the interesting parts of a built pak are, so tests can damage them precisely.</summary>
 internal sealed record BuiltPak(byte[] Bytes, int IndexOffset, int IndexSize, int IndexHashOffset, int DirectoryOffset, int DirectorySize)
@@ -14,7 +17,7 @@ internal sealed record BuiltPak(byte[] Bytes, int IndexOffset, int IndexSize, in
 
 /// <summary>
 /// Writes paks the way the engine lays them out (versions 1 to 12; version 8 in both footer shapes). File data is
-/// only padding: the reader under test never looks at it.
+/// only padding, except for files that bring their own: those have a real record in front of it.
 /// </summary>
 internal sealed class PakBuilder
 {
@@ -34,6 +37,15 @@ internal sealed class PakBuilder
     /// <summary>Overrides the file count written to the primary index.</summary>
     public int? ClaimedFileCount { get; init; }
 
+    private readonly Dictionary<PakFileSpec, long> _offsets = new(ReferenceEqualityComparer.Instance);
+    public long OffsetOf(string name) => _offsets.Single(o => o.Key.Name == name).Value;
+
+    public PakBuilder Add(PakFileSpec file)
+    {
+        Files.Add(file);
+        return this;
+    }
+
     public PakBuilder Add(params string[] names)
     {
         foreach (var name in names) Files.Add(new PakFileSpec(name));
@@ -44,6 +56,15 @@ internal sealed class PakBuilder
     {
         var output = new MemoryStream();
         output.Write(new byte[DataBytes]);
+        _offsets.Clear();
+        foreach (var file in Files.Where(f => f.Data is not null))
+        {
+            _offsets[file] = output.Length;
+            var header = new BinaryWriter(output);
+            WriteEntry(header, file, inFront: true);
+            header.Write(file.Data!);
+            header.Flush();
+        }
         var dataEnd = (int)output.Length;
 
         byte[] index;
@@ -201,8 +222,8 @@ internal sealed class PakBuilder
         }
 
         var packed = Files.Count(IsPacked);
-        w.Write(packed * 12);
-        w.Write(new byte[packed * 12]);
+        w.Write(Files.Where(IsPacked).Sum(PackedLength));
+        foreach (var file in Files.Where(IsPacked)) WritePacked(w, file);
         w.Write(Files.Count - packed);
         foreach (var file in Files)
         {
@@ -226,7 +247,7 @@ internal sealed class PakBuilder
             if (IsPacked(file))
             {
                 location = packedOffset;
-                packedOffset += 12;
+                packedOffset += PackedLength(file);
             }
             else
             {
@@ -256,15 +277,40 @@ internal sealed class PakBuilder
     /// <summary>The engine can only pack records of files that are not deleted.</summary>
     private static bool IsPacked(PakFileSpec file) => file.Packed && !file.Deleted;
 
-    private void WriteEntry(BinaryWriter w, PakFileSpec file)
+    private static int PackedLength(PakFileSpec file) => file.Wide ? 24 : 12;
+
+    /// <summary>The reader needs no more than this of it; for compressed files more would follow.</summary>
+    private void WritePacked(BinaryWriter w, PakFileSpec file)
     {
-        w.Write(0L);
-        w.Write(16L);
-        w.Write(16L);
-        if (Version == 8 && EarlyVersion8) w.Write((byte)(file.Compressed ? 1 : 0));
-        else w.Write(file.Compressed ? 1 : 0);
+        if (file.Data is null)
+        {
+            w.Write(new byte[PackedLength(file)]);
+            return;
+        }
+
+        w.Write((file.Wide ? 0x3Fu : 0xE000_0000u) | (file.Compressed ? (uint)file.Method << 23 : 0) | (file.Encrypted ? 1u << 22 : 0));
+        if (file.Wide)
+        {
+            w.Write(12345);
+            w.Write(_offsets[file]);
+            w.Write(file.Size ?? file.Data.Length);
+        }
+        else
+        {
+            w.Write((uint)_offsets[file]);
+            w.Write((uint)(file.Size ?? file.Data.Length));
+        }
+    }
+
+    private void WriteEntry(BinaryWriter w, PakFileSpec file, bool inFront = false)
+    {
+        w.Write(inFront ? 0L : _offsets.GetValueOrDefault(file));
+        w.Write(file.Data?.LongLength ?? 16L);
+        w.Write(file.Size ?? file.Data?.LongLength ?? 16L);
+        if (Version == 8 && EarlyVersion8) w.Write((byte)(file.Compressed ? file.Method : 0));
+        else w.Write(file.Compressed ? file.Method : 0);
         if (Version == 1) w.Write(0L);
-        w.Write(new byte[20]);
+        w.Write(file.Data is null || file.NoHash ? new byte[20] : SHA1.HashData(file.Data));
         if (Version < 3) return;
         if (file.Compressed)
         {
@@ -272,7 +318,7 @@ internal sealed class PakBuilder
             w.Write(new byte[32]);
         }
 
-        w.Write((byte)(file.Deleted ? 0x02 : 0));
+        w.Write((byte)((file.Deleted ? 0x02 : 0) | (file.Encrypted ? 0x01 : 0)));
         w.Write(file.Compressed ? 65536 : 0);
     }
 }

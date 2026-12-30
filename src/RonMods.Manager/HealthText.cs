@@ -76,7 +76,7 @@ internal static partial class HealthText
         }.OfType<string>())), n => Trf($"（还有 {n} 个 Mod 没有写出来）"));
         Line(Trf($"停用的 Mod：{state.Mods.Count - enabled.Length} 个"));
 
-        var conflicts = state.Conflicts.Conflicts.Where(c => c.Participants.Count > 1).ToArray();
+        var conflicts = state.Conflicts.Worthwhile().Where(c => c.Participants.Count > 1).ToArray();
         Section(Trf($"冲突和补丁：{conflicts.Length} 处"));
         List(conflicts, limits.Conflicts, c => Line($"- {Describe(c)}"), n => Trf($"（还有 {n} 处没有写出来）"));
 

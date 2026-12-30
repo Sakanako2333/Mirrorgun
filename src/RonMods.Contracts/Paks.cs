@@ -6,12 +6,20 @@ public enum PakReadStatus { Ok, NotAPak, UnsupportedVersion, EncryptedIndex, Dam
 /// Full virtual paths (mount point + file name) normalised to start at the project, e.g.
 /// "ReadyOrNot/Content/ReadyOrNot/Assets/X.uasset". '/' separators, original case.
 /// </param>
-public sealed record PakInfo(string FilePath, PakReadStatus Status, int Version, string MountPoint, IReadOnlyList<string> AssetPaths, string? Error);
+public sealed record PakInfo(string FilePath, PakReadStatus Status, int Version, string MountPoint, IReadOnlyList<string> AssetPaths, string? Error)
+{
+    /// <summary>One for each of <see cref="AssetPaths"/>, or empty when nothing is known about them.</summary>
+    public IReadOnlyList<PakEntry> Entries { get; init; } = [];
+}
 
 public interface IPakReader
 {
     /// <summary>Reads only the footer and index. Never throws for bad content; reports it in the status.</summary>
     PakInfo Read(string filePath, CancellationToken ct);
+
+    /// <summary>Reads what stands in front of the data of some files; the data itself is not read. Never throws for bad content: what cannot be read is left out.</summary>
+    /// <param name="offsets">See <see cref="PakEntry.Offset"/>.</param>
+    IReadOnlyDictionary<long, PakMark> ReadMarks(string filePath, IReadOnlyCollection<long> offsets, CancellationToken ct) => new Dictionary<long, PakMark>();
 }
 
 /// <summary>A pak as the engine sees it.</summary>
@@ -41,6 +49,24 @@ public sealed record ModConflict(ConflictKind Kind, IReadOnlyList<ConflictPartic
 {
     /// <summary>The first one is a patch for the last, and does not count because of its lower priority.</summary>
     public bool PatchLost { get; init; }
+
+    /// <summary>
+    /// How the <see cref="Items"/> of each participant compare with those of the winner, one for each of <see cref="Participants"/>. Empty when
+    /// they were not compared. Conflicts between the same paks are split by it.
+    /// </summary>
+    public IReadOnlyList<AssetMatch> Matches { get; init; } = [];
+
+    /// <summary>
+    /// Which participants have the same <see cref="Items"/> among themselves: those with the same number. One for each of <see cref="Participants"/>,
+    /// or empty when they were not compared.
+    /// </summary>
+    public IReadOnlyList<int> Copies { get; init; } = [];
+
+    /// <summary>Whoever wins, the game gets the same. Nothing the player has to know about, let alone do.</summary>
+    public bool IsSame => Matches.Count > 0 && Matches.Count == Participants.Count && Matches.All(m => m == AssetMatch.Same);
+
+    /// <summary>Whether this participant loses nothing to the winner.</summary>
+    public bool IsSameAsWinner(int participant) => participant < Matches.Count && Matches[participant] == AssetMatch.Same;
 }
 
 public sealed record ConflictParticipant(Guid? ModId, string DisplayName, string FilePath);
@@ -53,12 +79,23 @@ public sealed record ConflictReport(IReadOnlyList<ModConflict> Conflicts, IReadO
     /// folder that several mods have once. A mod with a pak that could not be read is missing.
     /// </summary>
     public IReadOnlyDictionary<Guid, int> Contents { get; init; } = new Dictionary<Guid, int>();
+
+    /// <summary>Contents are still being read, so more of them may turn out to be the same.</summary>
+    public bool Comparing { get; init; }
+
+    /// <summary>What there is to tell in a count or a list: without what is the same anyway, and one entry for the same paks however they compare.</summary>
+    public IReadOnlyList<ModConflict> Worthwhile() =>
+        [.. Conflicts.Where(c => !c.IsSame).GroupBy(c => c.Kind != ConflictKind.SameAsset ? (object)c : string.Join('\n', c.Participants.Select(p => $"{p.ModId}|{p.FilePath}")))
+            .Select(g => g.Skip(1).Any() ? g.First() with { Items = [.. g.SelectMany(c => c.Items)], Matches = [], Copies = [] } : g.First())];
 }
 
 public interface IConflictDetector
 {
     /// <param name="desired">Everything the active profile wants to install, in load order.</param>
     ConflictReport Detect(IReadOnlyList<DesiredFile> desired, IReadOnlyList<MountedPak> paks);
+
+    /// <param name="contents">To tell what is only there twice from what is different.</param>
+    ConflictReport Detect(IReadOnlyList<DesiredFile> desired, IReadOnlyList<MountedPak> paks, IPakContents contents) => Detect(desired, paks);
 }
 
 /// <summary>Models which pak wins when several contain the same asset.</summary>

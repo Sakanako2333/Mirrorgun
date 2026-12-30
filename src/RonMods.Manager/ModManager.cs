@@ -132,10 +132,12 @@ public sealed partial class ModManager(
     private void Publish(ManagerState state, SynchronizationContext? context)
     {
         _state = state;
-        var handler = StateChanged;
-        if (handler is null) return;
-        if (context is null) handler(this, state);
-        else context.Post(_ => handler(this, state), null);
+        if (StateChanged is { } handler)
+        {
+            if (context is null) handler(this, state);
+            else context.Post(_ => handler(this, state), null);
+        }
+        CompareLater(context);
     }
 
     private string? _startError;

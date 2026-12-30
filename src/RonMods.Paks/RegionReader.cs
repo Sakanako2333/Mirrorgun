@@ -86,6 +86,17 @@ internal sealed class RegionReader(SafeFileHandle file, byte[] window)
         return true;
     }
 
+    /// <summary>More than fits the window. The caller limits how much; it is checked against the range before anything is allocated.</summary>
+    public bool TryReadAll(int count, out byte[] bytes)
+    {
+        bytes = [];
+        if (count < 0 || count > _end - _position) return false;
+        bytes = new byte[count];
+        if (ReadFully(_position, bytes) < count) return false;
+        _position += count;
+        return true;
+    }
+
     public bool TrySkip(long count)
     {
         if (count < 0 || count > _end - _position) return false;

@@ -69,6 +69,8 @@ public static class OrderAdvisor
             for (var i = 0; i < ids.Count; i++)
                 for (var j = i + 1; j < ids.Count; j++)
                 {
+                    // It makes no difference which of the two is above.
+                    if (AreSame(conflict, ids[i], ids[j])) continue;
                     var pair = ids[i].CompareTo(ids[j]) < 0 ? (ids[i], ids[j]) : (ids[j], ids[i]);
                     if (!result.TryGetValue(pair, out var overlap)) result[pair] = overlap = new Overlap();
                     overlap.Shared += conflict.Items.Count;
@@ -77,6 +79,13 @@ public static class OrderAdvisor
                 }
         }
         return result;
+    }
+
+    private static bool AreSame(ModConflict conflict, Guid one, Guid other)
+    {
+        if (conflict.Copies.Count != conflict.Participants.Count) return false;
+        int CopyOf(Guid mod) => conflict.Copies[conflict.Participants.Index().Last(p => p.Item.ModId == mod).Index];
+        return CopyOf(one) == CopyOf(other);
     }
 
     /// <summary>One answer per pair, null where nothing speaks for either.</summary>

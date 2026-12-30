@@ -13,9 +13,10 @@ public class MainViewModelTests
 {
     private readonly FakeShell _shell = new();
 
-    private async Task<(MainViewModel Model, HookedManager Manager)> StartAsync(DemoOptions? options = null)
+    private async Task<(MainViewModel Model, HookedManager Manager)> StartAsync(DemoOptions? options = null, Func<ManagerState, ManagerState>? adjust = null)
     {
         var manager = new HookedManager(options);
+        if (adjust is not null) manager.Adjust = adjust;
         var model = new MainViewModel(manager, _shell, isDirectory: _ => false);
         await model.StartAsync();
         return (model, manager);
@@ -231,6 +232,77 @@ public class MainViewModelTests
         var conflict = Assert.Single(model.Detail!.Conflicts);
         Assert.Contains("调整顺序不会改变结果", conflict.Advice);
         Assert.False(conflict.CanMoveBelowWinner);
+    });
+
+    /// <summary>The 12 files in which "LSPD" loses to "FBI HRT", split by how they compare.</summary>
+    /// <param name="foreign">It loses to a pak that was put into the game by hand instead.</param>
+    internal static ManagerState Compared(ManagerState state, int different, int unsure, int same, bool foreign = false)
+    {
+        var old = state.Conflicts.Conflicts.First(c => c.Participants[0].DisplayName.StartsWith("LSPD", StringComparison.Ordinal));
+        var (loser, rival) = (old.Participants[0], old.Participants[^1].ModId);
+        var winner = foreign ? new ConflictParticipant(null, "pakchunk99-LSPD_P.pak", "ReadyOrNot/Content/Paks/pakchunk99-LSPD_P.pak") : old.Participants[^1];
+        List<ModConflict> parts = [];
+        var at = 0;
+        foreach (var (match, count) in new[] { (AssetMatch.Different, different), (AssetMatch.Unsure, unsure), (AssetMatch.Same, same) })
+        {
+            if (count > 0) parts.Add(old with { Participants = [loser, winner], Items = [.. old.Items.Skip(at).Take(count)], Matches = [match, AssetMatch.Same], Copies = match == AssetMatch.Same ? [1, 1] : [0, 1] });
+            at += count;
+        }
+        string[] theirs = [winner.DisplayName], none = [];
+        var isSame = different + unsure == 0;
+        return state with
+        {
+            Conflicts = state.Conflicts with { Conflicts = [.. state.Conflicts.Conflicts.Where(c => c != old), .. parts] },
+            Mods = [.. state.Mods.Select(m => m.Mod.Id == loser.ModId ? m with { OverriddenBy = isSame ? none : theirs, SameAs = isSame ? theirs : none }
+                : m.Mod.Id == rival ? m with { Overrides = isSame || foreign ? none : [loser.DisplayName], SameAs = isSame && !foreign ? [loser.DisplayName] : none } : m)],
+        };
+    }
+
+    [Theory(DisplayName = "坏了的话：内容完全相同还标着警告、算进“有冲突”，或让玩家去调顺序")]
+    [InlineData(false), InlineData(true)]
+    public Task What_is_the_same_is_told_without_a_warning(bool foreign) => Headless.Run(async () =>
+    {
+        var (model, _) = await StartAsync(adjust: s => Compared(s, 0, 0, 12, foreign));
+        var other = foreign ? "pakchunk99-LSPD_P.pak" : "FBI HRT 装备包";
+        var row = Row(model, "LSPD");
+        Assert.Equal((true, false, false), (row.HasHint, row.HasConflict, row.IsOverridden));
+        Assert.Equal($"和 {other} 内容相同", row.ConflictText);
+        model.Filter = ModFilter.Conflicts;
+        Assert.DoesNotContain(row, model.Rows);
+        model.Filter = ModFilter.All;
+
+        Select(model, "LSPD");
+        var conflict = Assert.Single(model.Detail!.Conflicts);
+        Assert.Equal("内容相同", model.Detail.ConflictsHeader);
+        Assert.Equal((true, true, false), (conflict.IsSame, conflict.SelfWins, conflict.CanMoveBelowWinner));
+        Assert.Equal(foreign ? "游戏里手动放了一份内容相同的：pakchunk99-LSPD_P.pak。" : $"和 {other} 改了同样的 12 个文件，内容相同。", conflict.Sentence);
+        Assert.Equal(foreign ? "不用处理。停用这个 Mod 后，手动放的那份仍会生效。" : "不用处理。", conflict.Advice);
+        Assert.Equal(12, conflict.Items.Count);
+    });
+
+    [Theory(DisplayName = "坏了的话：只有几个文件真的不同，详情里看不出来是哪几个")]
+    [InlineData(3, 2, 7, "3 个不同，2 个不确定，7 个相同")]
+    [InlineData(0, 12, 0, "12 个不确定")]
+    [InlineData(5, 0, 7, "5 个不同，7 个相同")]
+    [InlineData(12, 0, 0, null)]
+    public Task The_details_say_how_many_are_really_different(int different, int unsure, int same, string? counts) => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync(adjust: s => Compared(s, different, unsure, same));
+        Assert.True(Row(model, "LSPD") is { HasConflict: true, IsOverridden: true });
+        Select(model, "LSPD");
+        var conflict = Assert.Single(model.Detail!.Conflicts);
+        Assert.Equal("冲突（1）", model.Detail.ConflictsHeader);
+        Assert.Contains(counts is null ? "改了同样的 12 个文件，现在生效的是" : $"改了同样的 12 个文件：{counts}。现在生效的是", conflict.Sentence);
+        Assert.True(conflict.CanMoveBelowWinner);
+        var headings = conflict.Items.Where(i => i.StartsWith('【')).ToArray();
+        Assert.Equal(counts is null ? [] : new[] { (different, "【不同】"), (unsure, "【不确定】"), (same, "【相同】") }.Where(h => h.Item1 > 0).Select(h => h.Item2), headings);
+        Assert.Equal(12, conflict.Items.Count - headings.Length);
+
+        // While it is being compared nothing is said that would change a moment later.
+        manager.Adjust = s => Compared(s, different, unsure, same) is var all ? all with { Conflicts = all.Conflicts with { Comparing = true } } : all;
+        await manager.RefreshAsync(TestContext.Current.CancellationToken);
+        await Headless.Settle();
+        Assert.Contains("改了同样的 12 个文件，现在生效的是", Assert.Single(model.Detail!.Conflicts).Sentence);
     });
 
     [Fact]

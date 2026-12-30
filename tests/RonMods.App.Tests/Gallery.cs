@@ -148,6 +148,10 @@ internal static class Gallery
             await Select(w, "FBI HRT");
             w.Model.Detail!.Conflicts[0].ShowItems = true;
         });
+        async Task ShowFiles(MainWindow w) { await Select(w, "LSPD SWAT"); w.Model.Detail!.Conflicts[0].ShowItems = true; await Headless.Settle(); }
+        yield return new("conflict-same-1440", Large, Both, instant, w => Select(w, "LSPD SWAT"), Adjust: s => MainViewModelTests.Compared(s, 0, 0, 12));
+        yield return new("conflict-same-by-hand-1000", Small, Both, instant, w => Select(w, "LSPD SWAT"), Adjust: s => MainViewModelTests.Compared(s, 0, 0, 12, foreign: true));
+        yield return new("conflict-mixed-1440", Large, Both, instant, ShowFiles, Adjust: s => MainViewModelTests.Compared(s, 3, 2, 7));
         yield return new("conflict-foreign-1440", Large, Light, instant, w => Select(w, "激光与"));
         yield return new("detail-map-1440", Large, Light, instant, w => Select(w, "Forest House"));
         yield return new("detail-voice-1440", Large, Light, instant, w => Select(w, "Judge 中文"));

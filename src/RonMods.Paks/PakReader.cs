@@ -29,4 +29,22 @@ public sealed class PakReader : IPakReader
             return PakIndexParser.Fail(filePath, PakReadStatus.Damaged, 0, PakMessages.CannotRead);
         }
     }
+
+    public IReadOnlyDictionary<long, PakMark> ReadMarks(string filePath, IReadOnlyCollection<long> offsets, CancellationToken ct)
+    {
+        try
+        {
+            using var file = File.OpenHandle(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+            return PakIndexParser.ReadMarks(file, offsets, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // As above. Without them it is not known whether two files are the same, and that is what is said then.
+            return new Dictionary<long, PakMark>();
+        }
+    }
 }

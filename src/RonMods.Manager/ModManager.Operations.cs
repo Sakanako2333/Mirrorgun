@@ -268,6 +268,7 @@ public sealed partial class ModManager
                 op.Mutated = true;
                 RememberDeployedBuild(op);
             }
+            if (applied) EndMigration(op);
             return applied;
         }
     }

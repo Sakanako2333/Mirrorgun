@@ -19,7 +19,7 @@ public sealed class TakeOverTests
         Pak("ExsaitX_Armory_V2_Assets", "pakchunk99-Mods_ExsaitX_Armory_V2_Assets_P.pak", 310_000_000), Pak("ExsaitX_Armory_V2_BluePrints", "pakchunk99-Mods_ExsaitX_Armory_V2_BluePrints_P.pak"),
         Pak("KFC_HUD", "pakchunk999-KFC_HUD_P.pak") with { SameAs = "KFC HUD" }, Pak("PlayerHealthHUD", "pakchunk99-Mod_PlayerHealthHUD_P.pak.disabled"),
         Script("WeaponsFree"), Script("KFCGamepadFix"), Script("OldTool", off: true),
-    ], ["ReadyOrNot/Binaries/Win64/ue4ss/", "ReadyOrNot/Binaries/Win64/dwmapi.dll", "ReadyOrNot/Content/VO_MOD/SWATJudge/"]);
+    ], [new("ReadyOrNot/Binaries/Win64/ue4ss/", 61, 24 << 20), new("ReadyOrNot/Binaries/Win64/dwmapi.dll", 1, 70_000), new("ReadyOrNot/Content/VO_MOD/SWATJudge/", 12, 300_000)]);
 
     internal static TakeOverPlan Many(int count) => new([.. Enumerable.Range(1, count).Select(i => Pak($"Some very long name of a mod that nobody can read at once, number {i:000}", $"pakchunk99-Mod{i:000}_P.pak"))], []);
 
@@ -53,10 +53,25 @@ public sealed class TakeOverTests
     {
         var (model, answers) = Open();
         model.Choices.Single(c => c.Name == "NoTraps").IsChosen = true;
-        model.Choices.Single(c => c.Name == "KFC_HUD").IsChosen = true;
         Assert.Equal("开始接管", model.PrimaryText);
         model.NextCommand.Execute(null);
-        Assert.Equal(["NoTraps", "KFC_HUD"], Assert.Single(answers)!.Select(m => m.Name));
+        Assert.Equal(["NoTraps"], Assert.Single(answers)!.Select(m => m.Name));
+    }
+
+    /// <summary>After this the game is restored, and what was not taken over is gone.</summary>
+    [Fact]
+    public void What_will_be_deleted_is_said_and_taking_over_none_is_an_answer()
+    {
+        var (model, answers) = Open();
+        Assert.Contains("找不回来", model.Remarks[0].Message);
+        var others = model.Remarks.Single(r => r.Label.StartsWith("不能接管", StringComparison.Ordinal));
+        Assert.Contains("74", others.PathsLabel);
+        Assert.Contains(others.PreviewPaths, p => p.EndsWith("（61 个文件）", StringComparison.Ordinal));
+        // What the library has already is not offered, but named.
+        Assert.DoesNotContain(model.Choices, c => c.Name == "KFC_HUD");
+        Assert.Equal(["KFC_HUD"], model.Remarks.Single(r => r.Label.StartsWith("已经有了", StringComparison.Ordinal)).PreviewPaths);
+        model.SkipCommand.Execute(null);
+        Assert.Empty(Assert.Single(answers)!);
     }
 
     [Fact]
@@ -66,10 +81,7 @@ public sealed class TakeOverTests
         model.SelectAllCommand.Execute(null);
         model.NextCommand.Execute(null);
         Assert.True(model.IsBinding);
-        // What the library has already is not offered.
         Assert.Equal(8, model.Rows.Count);
-        Assert.DoesNotContain(model.Rows, r => r.Name == "KFC_HUD");
-        Assert.Contains("另有 1 个", model.Summary);
 
         Row(model, "NoTraps").IsPicked = true;
         model.BindCommand.Execute(null);
@@ -99,7 +111,7 @@ public sealed class TakeOverTests
         var mods = Assert.Single(answers)!;
         Assert.Equal(4, mods.Single(m => m.Name == "My set").Parts.Count);
         // Every one of them exactly once.
-        Assert.Equal(Plan().Mods.Select(m => m.Place).Order(), mods.SelectMany(m => m.Parts).Select(p => p.Place).Order());
+        Assert.Equal(Plan().Mods.Where(m => m.SameAs is null).Select(m => m.Place).Order(), mods.SelectMany(m => m.Parts).Select(p => p.Place).Order());
 
         bound.UnbindCommand.Execute(null);
         Assert.Equal(8, model.Rows.Count);
@@ -175,24 +187,6 @@ public sealed class TakeOverTests
         model.Search = "nothing like it";
         Assert.True(model.FindsNothing);
         model.NextCommand.Execute(null);
-        Assert.Equal(9, Assert.Single(answers)!.Count);
-    }
-
-    [Fact]
-    public void The_parts_of_a_mod_in_the_library_are_ticked_together_and_two_copies_of_one_are_not()
-    {
-        var (tool, rifle) = (Guid.NewGuid(), Guid.NewGuid());
-        var (model, answers) = Open(new(
-        [
-            Script("Tool") with { SameAs = "Tool", SameAsId = tool, IsPartOfSame = true }, Pak("ToolData", "ToolData_P.pak") with { SameAs = "Tool", SameAsId = tool, IsPartOfSame = true },
-            Pak("Rifle", "Rifle_P.pak") with { SameAs = "Rifle", SameAsId = rifle }, Pak("Rifle", "~mods/Rifle_P.pak") with { SameAs = "Rifle", SameAsId = rifle },
-        ], []));
-        model.Choices.Single(c => c.Name == "ToolData").IsChosen = true;
-        Assert.Equal(["Tool", "ToolData"], model.Choices.Where(c => c.IsChosen).Select(c => c.Name).Order(StringComparer.Ordinal));
-        model.SelectAllCommand.Execute(null);
-        model.NextCommand.Execute(null);
-        Assert.Equal([1, 1, 2], Assert.Single(answers)!.Select(m => m.Parts.Count).Order());
-        model.Choices.Single(c => c.Name == "Tool").IsChosen = false;
-        Assert.Equal(2, model.Choices.Count(c => c.IsChosen));
+        Assert.Equal(8, Assert.Single(answers)!.Count);
     }
 }

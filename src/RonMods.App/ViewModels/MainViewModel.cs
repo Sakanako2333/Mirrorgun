@@ -170,6 +170,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncTheme(state.Settings.Theme);
         SyncView(state.Settings);
         SyncVortex(state);
+        SyncMigration(state);
         SyncNotices(state);
         SyncProfiles(state);
         UpdatePending(state);
@@ -283,6 +284,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ImportCommand.NotifyCanExecuteChanged();
         MigrateVortexCommand.NotifyCanExecuteChanged();
         TakeOverCommand.NotifyCanExecuteChanged();
+        ContinueMigrationCommand.NotifyCanExecuteChanged();
+        DeclineHandPlacedCommand.NotifyCanExecuteChanged();
         IgnoreVortexCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
         ReviewPendingCommand.NotifyCanExecuteChanged();

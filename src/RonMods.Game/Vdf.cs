@@ -31,6 +31,9 @@ internal sealed class VdfNode
         return null;
     }
 
+    /// <summary>The file ended inside of a block: somebody was still writing it.</summary>
+    public bool IsCut { get; set; }
+
     public string? TextOf(string key) => Child(key)?.Value;
 }
 
@@ -113,7 +116,7 @@ internal static class Vdf
             switch (kind)
             {
                 case Token.Open:
-                    if (open.Count >= MaxDepth) return root;
+                    if (open.Count >= MaxDepth) { root.IsCut = true; return root; }
                     var block = VdfNode.Block();
                     current.Add(key ?? string.Empty, block);
                     key = null;
@@ -147,6 +150,7 @@ internal static class Vdf
         }
 
         if (key is not null) current.Add(key, VdfNode.Text(string.Empty));
+        root.IsCut = open.Count > 0;
         return root;
     }
 

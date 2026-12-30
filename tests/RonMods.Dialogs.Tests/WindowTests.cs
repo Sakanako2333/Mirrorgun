@@ -585,13 +585,12 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
 
         await Use(open, async w =>
         {
-            await Click(w, w.GetVisualDescendants().OfType<ChoiceListBox>().Single().ContainerFromIndex(1)!);
             await Click(w, Named<Button>(w, "ResetButton"));
-            Assert.Equal("reset ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak|ReadyOrNot/Binaries/Win64/dxgi.dll|ReadyOrNot/Binaries/Win64/ue4ss/", manager.Calls[^1]);
+            Assert.Equal("reset " + string.Join('|', Samples.ResetPlan().ExtraFiles), manager.Calls[^1]);
             await Press(w, PhysicalKey.Escape);
             w.Close();
             Assert.True(w.IsVisible);
-            gate.SetResult(new FullResetResult(null, true, []));
+            gate.SetResult(new FullResetResult(0, true, []));
             await Gallery.Settle();
             Assert.Contains("Steam 开始验证", Named<TextBlock>(w, "ResultTitle").Text);
             await Press(w, PhysicalKey.Escape);

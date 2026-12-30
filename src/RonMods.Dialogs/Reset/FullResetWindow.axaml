@@ -2,7 +2,6 @@
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
                 xmlns:s="using:RonMods.Dialogs.Shell"
                 xmlns:vm="using:RonMods.Dialogs.Reset"
-                xmlns:i="using:RonMods.Dialogs.Import"
                 x:Class="RonMods.Dialogs.Reset.FullResetWindow"
                 x:DataType="vm:FullResetViewModel"
                 Title="{l:Tr '还原成原版'}"
@@ -11,7 +10,7 @@
     <DataTemplate x:Key="StepTemplate" x:DataType="vm:ResetStep">
       <Grid ColumnDefinitions="22,*" Margin="0,3">
         <TextBlock Classes="label" Text="{Binding Number}" LineHeight="21" />
-        <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" LineHeight="21" />
+        <s:AlarmText Grid.Column="1" Marked="{Binding Text}" TextWrapping="Wrap" LineHeight="21" />
       </Grid>
     </DataTemplate>
     <DataTemplate x:Key="NoticeTemplate" x:DataType="s:NoticeViewModel">
@@ -31,31 +30,52 @@
 
         <!-- what will happen -->
         <StackPanel Spacing="16" IsVisible="{Binding IsAsking}">
+          <Border Name="Alarm" IsVisible="{Binding HasExtra}" Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="2" CornerRadius="4" Padding="16,12">
+            <Grid ColumnDefinitions="Auto,*">
+              <s:ToneIcon Tone="Danger" Width="28" Height="28" Margin="0,2,14,0" VerticalAlignment="Top" />
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock Name="AlarmTitle" Text="{Binding AlarmTitle}" Foreground="{DynamicResource DangerBrush}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                <s:AlarmText Marked="{Binding AlarmText}" TextWrapping="Wrap" LineHeight="22" />
+              </StackPanel>
+            </Grid>
+          </Border>
           <StackPanel Spacing="4">
             <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr '如果游戏文件被覆盖过，或者手动放进过 Mod，用它可以回到原版。会依次做三件事：'}" />
             <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" />
           </StackPanel>
-          <StackPanel DataContext="{Binding Foreign}" x:DataType="i:MultiChoiceGroupViewModel" IsVisible="{Binding $parent[Window].((vm:FullResetViewModel)DataContext).HasForeign}" Spacing="4">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-              <TextBlock Classes="label" Text="{Binding Title}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CountText}" VerticalAlignment="Center" Margin="12,0" />
-              <Button Grid.Column="2" Classes="compact" Content="{l:Tr '全选'}" Command="{Binding SelectAllCommand}" />
-              <Button Grid.Column="3" Classes="compact" Content="{l:Tr '全不选'}" Command="{Binding SelectNoneCommand}" Margin="6,0,0,0" />
+          <StackPanel IsVisible="{Binding HasExtra}" Spacing="4">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Name="ExtraTitle" Classes="label" Foreground="{DynamicResource DangerBrush}" Text="{Binding ExtraTitle}" VerticalAlignment="Center" />
+              <CheckBox Name="ShowAllBox" Grid.Column="1" Content="{l:Tr '逐个列出文件'}" IsChecked="{Binding ShowsAll}" IsVisible="{Binding CanShowAll}" MinHeight="0" Padding="8,0,0,0" VerticalAlignment="Center" VerticalContentAlignment="Center" />
             </Grid>
-            <i:ChoiceListBox x:Name="ForeignList" Classes="rows" ItemsSource="{Binding Options}" MaxHeight="168" AutomationProperties.Name="{Binding Title}">
-              <i:ChoiceListBox.ItemTemplate>
-                <DataTemplate DataType="i:VariantOptionViewModel">
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" IsTabStop="False" MinHeight="0" MinWidth="0" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Classes="path" Text="{Binding Title}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Title}" VerticalAlignment="Center" Margin="2,0,12,0" />
-                    <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" />
-                  </Grid>
-                </DataTemplate>
-              </i:ChoiceListBox.ItemTemplate>
-            </i:ChoiceListBox>
+            <Border BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="4">
+              <ScrollViewer MaxHeight="150" HorizontalScrollBarVisibility="Disabled" Padding="10,4">
+                <ItemsControl Name="ExtraList" ItemsSource="{Binding Extra}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:ExtraRow">
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                        <TextBlock Classes="path" Text="{Binding Path}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}" />
+                        <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Detail}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
+          </StackPanel>
+          <StackPanel IsVisible="{Binding HasExtra}" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Name="CopyButton" Content="{l:Tr '先复制一份到临时文件夹'}" Command="{Binding CopyCommand}" ToolTip.Tip="{l:Tr '按原来的文件夹结构复制上面列出的全部文件，游戏里的不动'}" />
+              <Button Name="OpenCopyButton" Content="{l:Tr '打开文件夹'}" Command="{Binding OpenCopyCommand}" IsVisible="{Binding HasCopy}" />
+            </StackPanel>
+            <SelectableTextBlock Name="CopyFolderText" Classes="path" Text="{Binding CopyFolder}" IsVisible="{Binding HasCopy}" TextWrapping="Wrap" />
+            <s:AlarmText Name="CopyText" Marked="{Binding CopyText}" IsVisible="{Binding CopyText.Length}" TextWrapping="Wrap" LineHeight="21" AutomationProperties.LiveSetting="Polite" />
           </StackPanel>
           <ItemsControl ItemsSource="{Binding Remarks}" ItemTemplate="{StaticResource NoticeTemplate}" IsVisible="{Binding Remarks.Count}" Margin="0,0,0,-8" />
-          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{l:Tr 'Mod 库和分组都保留。之后会切换到空方案“原版”（名字被占用时叫“原版 2”），原来的方案不变，切回去就能重新启用。'}" />
+          <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{Binding VanillaText}" />
         </StackPanel>
 
         <!-- how it went -->
@@ -64,7 +84,7 @@
             <s:ToneIcon Tone="{Binding ResultTone}" Margin="0,4,8,0" />
             <TextBlock Name="ResultTitle" Grid.Column="1" Classes="section" Text="{Binding ResultTitle}" TextWrapping="Wrap" />
           </Grid>
-          <SelectableTextBlock Name="ResultText" Text="{Binding ResultText}" TextWrapping="Wrap" LineHeight="22" />
+          <s:AlarmText Name="ResultText" Marked="{Binding ResultText}" TextWrapping="Wrap" LineHeight="22" />
           <ItemsControl ItemsSource="{Binding ManualSteps}" ItemTemplate="{StaticResource StepTemplate}" IsVisible="{Binding ManualSteps.Count}" />
           <ItemsControl Name="WarningList" ItemsSource="{Binding Warnings}" ItemTemplate="{StaticResource NoticeTemplate}" IsVisible="{Binding Warnings.Count}" Margin="0,0,0,-8" />
           <TextBlock Classes="muted" Text="{Binding Afterwards}" IsVisible="{Binding Afterwards.Length}" TextWrapping="Wrap" LineHeight="22" />
@@ -73,8 +93,8 @@
     </ScrollViewer>
     <Border Grid.Row="1" Classes="footer">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Name="ResetButton" Classes="danger" Content="{l:Tr '还原成原版'}" Command="{Binding ResetCommand}" IsVisible="{Binding IsAsking}" />
-        <Button Name="StopButton" Content="{l:Tr '取消恢复'}" Command="{Binding CancelCommand}" IsVisible="{Binding IsWorking}" />
+        <Button Name="ResetButton" Classes.alarm="{Binding HasExtra}" Classes.danger="{Binding !HasExtra}" Content="{Binding ResetText}" Command="{Binding ResetCommand}" IsVisible="{Binding IsAsking}" />
+        <Button Name="StopButton" Content="{l:Tr '停止'}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
         <Button Name="CloseButton" Content="{Binding CloseText}" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" />
       </StackPanel>
     </Border>

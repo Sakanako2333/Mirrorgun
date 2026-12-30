@@ -2,8 +2,7 @@ namespace RonMods.Contracts;
 
 /// <summary>An archive in the download folder of Vortex.</summary>
 /// <param name="InUse">Files of the mod that was installed from it are in the game now.</param>
-/// <param name="MayBeInLibrary">A mod in the library came from a file of this name. Only its content tells whether it is the same.</param>
-public sealed record VortexArchive(string Path, long Size, bool InUse, bool MayBeInLibrary)
+public sealed record VortexArchive(string Path, long Size, bool InUse)
 {
     /// <summary>Of a kind that cannot be looked into here. It is kept as it is, and nothing of it can be installed.</summary>
     public bool IsClosed { get; init; }

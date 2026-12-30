@@ -80,13 +80,10 @@ public sealed class OverwriteScenarios(ITestOutputHelper output)
         Assert.Empty(world.State.Superseded);
         Assert.Equal(players, File.ReadAllBytes(pak));
 
-        // From now on it is a file of the player like any other. Set aside, it goes only when they say so.
-        await world.Manager.FullResetAsync([Path.GetRelativePath(world.Sandbox.GameFile(""), pak).Replace('\\', '/')], null, World.Ct);
-        var aside = Assert.Single(world.State.SetAside);
-        await world.RestartAppAsync();
-        world.AssertSurvives(players, "The player's pak before anybody asked to delete it");
-        await world.Manager.DeleteSetAsideAsync(aside.Id, await world.Manager.ListAddedToSetAsideAsync(aside.Id, World.Ct), World.Ct);
+        // From now on it is a file of the player like any other, and a full reset deletes it for good.
+        await world.Manager.FullResetAsync((await world.Manager.PlanFullResetAsync(World.Ct)).ExtraFiles, null, World.Ct);
         Assert.Empty(world.State.SetAside);
+        Assert.False(File.Exists(pak));
         Assert.Empty(world.SnapshotOwnData().WithContent(players));
     }
 

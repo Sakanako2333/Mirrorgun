@@ -345,10 +345,8 @@ public sealed class ReShadeScenarios
         FileTools.Write(InGame(world, ReShadePaths.Dll), isReShade ? Dll("9.9 by hand") : Content.Bytes("dxgi.dll", "frame generation tool", 4));
         FileTools.Write(InGame(world, ReShadePaths.Log), "log"u8.ToArray());
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
-        // A ReShade put in by hand is moved out as a whole, another tool and what lies beside it stay.
-        foreach (var path in new[] { ReShadePaths.Dll, ReShadePaths.Settings, ReShadePaths.Log }) Assert.Equal(!isReShade, File.Exists(InGame(world, path)));
-        Assert.False(Directory.Exists(InGame(world, Win64 + "reshade-presets")) || Directory.Exists(InGame(world, Win64 + "reshade-shaders")));
+        await world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct);
+        world.AssertOriginalGame();
     }
 
     [Theory(DisplayName = "坏了的话：补齐的着色器没有跟着预设装进游戏，停用后留在游戏里，重启后又说缺，或随 mod 传给了别人")]

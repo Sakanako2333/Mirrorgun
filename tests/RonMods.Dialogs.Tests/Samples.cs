@@ -353,7 +353,10 @@ internal static class Samples
     public static FullResetPlan ResetPlan() => new(37,
         ["ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", "ReadyOrNot/Content/Paks/~mods/some folder with a long name/", "ReadyOrNot/Binaries/Win64/dxgi.dll", "ReadyOrNot/Binaries/Win64/ue4ss/"],
         ["ReadyOrNot/Content/Paks/pakchunk0-WindowsNoEditor.pak", "ReadyOrNot/Content/FMOD/Desktop/SFX_Weapons.bank"],
-        ["游戏内置 mod.io 的 Mod 由游戏自己管理，要在游戏里取消订阅。"]);
+        ["游戏内置 mod.io 的 Mod 由游戏自己管理，要在游戏里取消订阅。"])
+    {
+        Entries = [new("ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", 1, 48 << 20), new("ReadyOrNot/Content/Paks/~mods/some folder with a long name/", 3, 310 << 20), new("ReadyOrNot/Binaries/Win64/dxgi.dll", 1, 5 << 20), new("ReadyOrNot/Binaries/Win64/ue4ss/", 61, 24 << 20)],
+    };
 
     // ---------- environment ----------
 

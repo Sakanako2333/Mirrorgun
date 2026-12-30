@@ -9,6 +9,8 @@ internal sealed record SandboxOptions
     public string BuildId { get; init; } = "16543210";
     /// <summary>False leaves the Downloads folder empty (scenarios that bring their own archives).</summary>
     public bool WriteArchives { get; init; } = true;
+    /// <summary>Steam's list of the original files. Without it nobody knows for certain what belongs to the game.</summary>
+    public bool WriteDepotList { get; init; } = true;
     /// <summary>Below the sandbox. Its first folder can play a drive that is unplugged.</summary>
     public string LibraryFolder { get; init; } = "ModLibrary";
 }
@@ -91,6 +93,7 @@ internal sealed class GameSandbox
             "Fake Ready or Not installation for testing Mirrorgun. Safe to delete.\n");
 
         sandbox.WriteSteamFiles(sandbox.Options.BuildId, InstalledAt);
+        if (sandbox.Options.WriteDepotList) FileTools.Write(sandbox.DepotList, DepotLists.Build(1144201, 7265411398120945561, sandbox.StockGameFiles().Select(f => (f.Key, (long)f.Value.Length))));
         var minute = 0;
         foreach (var (relative, bytes) in sandbox.StockGameFiles())
             FileTools.Write(sandbox.GameFile(relative), bytes, InstalledAt.AddMinutes(minute++));
@@ -116,6 +119,8 @@ internal sealed class GameSandbox
             WriteArchives = bool.Parse(values["archives"]),
         });
     }
+
+    public string DepotList => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(GameRoot)))!, "depotcache", "1144201_7265411398120945561.manifest");
 
     /// <summary>The files a fresh installation has, relative to the game root.</summary>
     public IReadOnlyDictionary<string, byte[]> StockGameFiles()

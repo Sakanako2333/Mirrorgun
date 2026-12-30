@@ -203,6 +203,7 @@ public sealed partial class ModManager
             ComparisonFailed = usable && !libraryMissing && preview is null,
             RestoreWarning = libraryMissing ? RestoreWithoutLibrary : null,
             InterruptedRunWaits = _recoveryWaitsForVortex is not null,
+            HandPlaced = (mods.Length == 0 || store.Settings.AsksForHandPlaced) && usable && managed is { } there ? new HandPlaced(game!, there).Mods.Count : 0,
             LibraryMove = store.MoveOffer,
             OtherLibraryFound = libraryMissing && store.IsOtherLibrary,
         };

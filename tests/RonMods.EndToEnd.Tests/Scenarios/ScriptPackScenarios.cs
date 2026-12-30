@@ -183,7 +183,7 @@ public sealed class ScriptPackScenarios(ITestOutputHelper output)
         Silent("after a restart");
         await world.RestoreAsync();
         Silent("after restore");
-        await world.Manager.FullResetAsync((await world.Manager.PlanFullResetAsync(World.Ct)).ForeignFiles, null, World.Ct);
+        await world.Manager.FullResetAsync((await world.Manager.PlanFullResetAsync(World.Ct)).ExtraFiles, null, World.Ct);
         Silent("after a full reset");
         await using (var session = await world.Manager.BeginImportAsync([world.Sandbox.ArchivePath("flashlight-v2")], World.Ct))
         {

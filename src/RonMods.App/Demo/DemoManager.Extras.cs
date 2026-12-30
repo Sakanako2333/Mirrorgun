@@ -135,23 +135,18 @@ public sealed partial class DemoManager
         _inGame.Count,
         _foreignAside ? [] : [DemoData.ForeignPak],
         _gameFilesChanged ? DemoData.ChangedGameFiles : [],
-        [Tr("游戏内置 mod.io 的 Mod 由游戏自己管理，不会改动。")]));
+        [Tr("游戏内置 mod.io 的 Mod 由游戏自己管理，不会改动。")]) { Entries = _foreignAside ? [] : [new(DemoData.ForeignPak, 1, 48L << 20)], KnowsOriginals = true });
 
-    public async Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct)
+    public async Task<FullResetResult> FullResetAsync(IReadOnlyList<string> shown, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
-        SetAsideEntry? entry = null;
         await WorkAsync(Tr("正在把 Mod 移出游戏"), progress, ct, () =>
         {
             _inGame.Clear();
-            if (setAside.Count > 0)
-            {
-                _foreignAside = true;
-                _setAside.Add(entry = new SetAsideEntry($"demo-{_setAside.Count + 1}", DateTimeOffset.Now, setAside, 48L * 1024 * 1024, @"D:\Mirrorgun\Library\set-aside\demo"));
-            }
+            _foreignAside = true;
             _gameFilesChanged = false;
             UseVanilla();
         });
-        return new FullResetResult(entry, true, []);
+        return new FullResetResult(shown.Count, true, []);
     }
 
     /// <summary>Otherwise the next launch would install everything again.</summary>

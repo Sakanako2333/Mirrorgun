@@ -343,7 +343,7 @@ public sealed partial class ModManager
     private void RequireNotVortex(EnvironmentReport report, IReadOnlySet<InstallTarget> managed, IReadOnlyList<string> paths)
     {
         if (report.Findings.All(f => f.Kind != EnvironmentFindingKind.VortexManaged)) return;
-        if (new ForeignFiles(_game!, report, managed, [], NothingManaged).HasVortexFiles(paths))
+        if (new ForeignFiles(_game!, report).HasVortexFiles(paths))
             throw new ManagerException(Tr("要移走的文件里有一部分由 Vortex 安装，管理器不会动它们，什么都没有改动。请先在 Vortex 里清除已部署的 Mod（Purge），再点“刷新”。"));
     }
 

@@ -18,7 +18,7 @@ internal sealed class WindowShell(Window owner, IModManager manager, IDialogs di
     public Task<NexusDecision?> ShowNexusModAsync(NexusLookup lookup, IReadOnlyList<ModPackage> linkable) => dialogs.ShowNexusModAsync(owner, lookup, linkable);
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) => dialogs.ShowApplyPreviewAsync(owner, preview);
     public Task ShowSettingsAsync() => dialogs.ShowSettingsAsync(owner, manager, OpenPageAsync, links, log);
-    public Task ShowFullResetAsync() => dialogs.ShowFullResetAsync(owner, manager);
+    public Task<bool> ShowFullResetAsync() => dialogs.ShowFullResetAsync(owner, manager);
     public Task<IReadOnlyList<string>?> ShowVortexAsync(VortexDownloads found, Func<string, Task<VortexDownloads>> look) => dialogs.ShowVortexAsync(owner, found, look);
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan) => dialogs.ShowTakeOverAsync(owner, plan);
     public Task ShowEnvironmentAsync(EnvironmentReport report) => dialogs.ShowEnvironmentAsync(owner, report);

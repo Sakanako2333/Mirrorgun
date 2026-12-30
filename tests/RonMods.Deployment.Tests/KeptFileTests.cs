@@ -198,50 +198,52 @@ public class KeptFileTests
 
     private static InstallTarget Of(string relative) => InstallTarget.Create(TargetRoot.Game, relative);
 
-    /// <summary>What was looked at and copied before is what leaves, or nothing does.</summary>
-    [Theory]
-    [InlineData("", false)]
-    [InlineData("", true)]
-    [InlineData("changed", false)]
-    [InlineData("added", false)]
-    [InlineData("gone", false)]
-    [InlineData("long", false)]
-    [InlineData("link", false)]
-    public async Task Files_that_were_looked_at_leave_only_as_they_were(string change, bool otherVolume)
+    /// <summary>Whatever the list says, neither our files nor what lies behind a link are deleted, and one that cannot go does not stop the others.</summary>
+    [Fact]
+    public async Task Files_of_others_are_deleted_and_nothing_else()
     {
-        if (change == "link" && OperatingSystem.IsWindows()) return; // needs a right that players do not have either
         using var box = new Sandbox();
-        if (otherVolume) box.SplitVolumes();
-        const string folder = GameFolders.Paks + "/Pack";
-        string[] files = [folder + "/a.pak", folder + "/sub/some_longer_name.pak"];
-        foreach (var file in files) Sandbox.Outside(box.G(file), "HAND " + file);
-        HandPlacedFile[] seen = [.. files.Select(f => new FileInfo(box.G(f))).Select((f, i) => new HandPlacedFile(files[i], f.Length, f.LastWriteTimeUtc.Ticks))];
-        switch (change)
+        var pak = box.Pak(1, "MapMod");
+        await box.Engine().ApplyAsync([pak], null, Ct);
+        const string hand = GameFolders.Paks + "/Pack/sub/a.pak", other = GameFolders.VoiceMod + "/SWATJudge/line.ogg";
+        foreach (var file in new[] { hand, other, GameFolders.Paks + "/stays.pak" }) Sandbox.Outside(box.G(file), "HAND " + file);
+        var elsewhere = Path.Combine(box.Root, "elsewhere");
+        Sandbox.Outside(Path.Combine(elsewhere, "precious.pak"), "precious");
+        List<string> files = [hand, other, PlayersPak, GameFolders.Paks + "/gone.pak", "../outside.txt", GameFolders.Paks + "/Pack/"];
+        var links = !OperatingSystem.IsWindows(); // needs a right that players do not have either
+        if (links)
         {
-            case "changed": Sandbox.Outside(box.G(files[0]), "HAND another"); break;
-            case "added": Sandbox.Outside(box.G(folder + "/new.txt"), "new"); break;
-            case "gone": File.Delete(box.G(files[1])); break;
-            // Long enough for the folder, not for the file in it.
-            case "long": box.MaxPath = box.G(files[1]).Length + 2; break;
-            case "link":
-                Directory.CreateDirectory(Path.Combine(box.Root, "elsewhere"));
-                Directory.CreateSymbolicLink(Path.Combine(box.Library, "set-aside"), Path.Combine(box.Root, "elsewhere"));
-                break;
+            Directory.CreateSymbolicLink(box.G(GameFolders.Paks + "/linked"), elsewhere);
+            files.InsertRange(0, [GameFolders.Paks + "/linked/precious.pak", GameFolders.Paks + "/linked/"]);
         }
-        var before = box.Snapshot();
-        var run = () => box.Engine().SetAsideAsync([Of(folder)], seen, null, Ct);
-        if (change.Length > 0)
-        {
-            Assert.Contains("没有做任何改动", (await Assert.ThrowsAsync<DeploymentException>(run)).Message);
-            Assert.Equal(before, box.Snapshot());
-            Assert.Empty(box.Engine().SetAside);
-            return;
-        }
-        var entry = await run();
-        Assert.Equal(files, entry.Files.Order(StringComparer.Ordinal));
-        Assert.False(Directory.Exists(box.G(folder)));
-        await box.Engine().PutBackAsync(entry.Id, null, Ct);
-        Assert.All(files, f => Assert.Equal("HAND " + f, File.ReadAllText(box.G(f))));
+        var result = await box.Engine().DeleteOthersAsync(files, null, Ct);
+        Assert.Equal(links ? 3 : 2, result.Count);
+        Assert.Equal(links ? 4 : 3, result.Left.Count);
+        Assert.False(File.Exists(box.G(hand)) || Directory.Exists(box.G(GameFolders.Paks + "/Pack")) || Directory.Exists(box.G(GameFolders.VoiceMod)));
+        Assert.True(File.Exists(box.G(PlayersPak)) && File.Exists(box.G(GameFolders.Paks + "/stays.pak")) && File.Exists(box.G("ReadyOrNot/Content/Paks/pakchunk0.pak")));
+        Assert.Equal("precious", File.ReadAllText(Path.Combine(elsewhere, "precious.pak")));
+        Assert.False(Directory.Exists(box.G(GameFolders.Paks + "/linked")) && links);
+        Assert.Empty(box.Engine().SetAside);
+    }
+
+    [Fact]
+    public async Task A_file_that_is_held_stays_and_the_others_go()
+    {
+        using var box = new Sandbox();
+        string[] files = [GameFolders.Paks + "/a.pak", GameFolders.Paks + "/b.pak"];
+        foreach (var file in files) Sandbox.Outside(box.G(file), "HAND");
+        var engine = box.Engine();
+        box.Fs.Fail = (what, path) => what == "delete" && path.EndsWith("a.pak", StringComparison.Ordinal) ? Errors.SharingViolation() : null;
+        var result = await engine.DeleteOthersAsync(files, null, Ct);
+        Assert.Equal(1, result.Count);
+        var why = Assert.Single(result.Left);
+        Assert.Contains(files[0], why, StringComparison.Ordinal);
+        Assert.Contains("正被别的程序占用", why, StringComparison.Ordinal);
+        Assert.True(File.Exists(box.G(files[0])));
+        using var cancel = new CancellationTokenSource();
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => box.Engine().DeleteOthersAsync(files, null, cancel.Token));
+        Assert.True(File.Exists(box.G(files[0])));
     }
 
     /// <summary>The folder of a whole entry was moved elsewhere and a link left in its place. Its files are not deleted and not moved through that.</summary>

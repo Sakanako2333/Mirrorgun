@@ -24,16 +24,18 @@ public sealed partial class TakeOverViewModel : ObservableObject
 
     public TakeOverViewModel(TakeOverPlan plan)
     {
-        Choices = [.. plan.Mods.OrderBy(m => m.Kind == HandPlacedKind.Script ? 0 : 1).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).Select(m => new ChoiceRow(m, Chose))];
+        Choices = [.. plan.Mods.Where(m => m.SameAs is null).OrderBy(m => m.Kind == HandPlacedKind.Script ? 0 : 1).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).Select(m => new ChoiceRow(m, Recount))];
         Filters = [new(Tr("全部"), null), new(Tr("只看脚本"), HandPlacedKind.Script), new(Tr("只看 pak"), HandPlacedKind.Pak)];
         _filter = Filters[0];
+        var there = plan.Mods.Where(m => m.SameAs is not null).ToList();
         var remarks = new List<NoticeViewModel>
         {
-            new(Tone.Warning, Tr("注意："), Tr("接管以后，这些 Mod 是停用的。在你重新启用并应用之前，游戏里没有它们，先后顺序也要重新排。一个 Mod 有几个文件时，可能会变成几行。"), []),
+            new(Tone.Warning, Tr("注意："), Tr("接下来会把游戏还原成原版：没有勾选的、不能接管的，都会从游戏里删掉，找不回来。删之前会再列出来让你确认。接管进来的 Mod 是停用的，先后顺序要重新排。"), []),
         };
         if (plan.Others.Count > 0)
-            remarks.Add(new(Tone.Info, Tr("不会动："), Tr("这些也是手动放的，但不接管，留在原处。存档、设置、被改过的声音和视频，还有认不出的 dll 也都不动。"), [.. plan.Others.Select(p => Format.TargetPath(TargetRoot.Game, p))], 100));
-        else remarks.Add(new(Tone.Info, Tr("不会动："), Tr("存档、设置、被改过的声音和视频，还有认不出的 dll。"), []));
+            remarks.Add(new ListOf(Tone.Warning, Tr("不能接管："), Tr("这些也不属于原版游戏，但分不清属于哪个 Mod，还原时会删掉。想留着的话，先自己复制到别的地方。"), [.. plan.Others.Select(e => Format.TargetPath(TargetRoot.Game, e.Path) + (e.Path.EndsWith('/') && e.Files > 1 ? Trf($"（{e.Files} 个文件）") : string.Empty))], Trf($"看是哪些（{plan.Others.Sum(e => e.Files)} 个文件）")));
+        if (there.Count > 0)
+            remarks.Add(new ListOf(Tone.Info, Tr("已经有了："), Tr("这些和 Mod 库里的内容完全相同，不用再选。"), [.. there.Select(m => m.Name)], Trf($"看是哪 {there.Count} 个")));
         if (plan.Unread.Count > 0)
             remarks.Add(new(Tone.Warning, Tr("没有看到："), Tr("这些打不开、太深，或者是指向别处的链接，所以没有列出来。"), [.. plan.Unread.Select(p => Format.TargetPath(TargetRoot.Game, p))], 100));
         Remarks = remarks;
@@ -61,14 +63,6 @@ public sealed partial class TakeOverViewModel : ObservableObject
         foreach (var choice in Choices) choice.IsChosen = chosen;
     }
 
-    /// <summary>The parts of one mod in the library go together: only all of them are the same as it.</summary>
-    private void Chose(ChoiceRow row)
-    {
-        if (row.Mod.IsPartOfSame)
-            foreach (var other in Choices.Where(c => c.Mod.IsPartOfSame && c.Mod.SameAsId == row.Mod.SameAsId)) other.IsChosen = row.IsChosen;
-        Recount();
-    }
-
     private void Recount()
     {
         if (Choices is null) return;
@@ -87,9 +81,6 @@ public sealed partial class TakeOverViewModel : ObservableObject
     public IReadOnlyList<LikelyRow> Likely { get; private set; } = [];
     public bool HasLikely => Likely.Count > 0;
     public string Summary { get; private set; } = string.Empty;
-
-    /// <summary>What the library has already only leaves the game, so it is nothing to bind.</summary>
-    private List<HandPlacedMod> OnlyMoved => [.. Chosen.Where(m => m.SameAs is not null)];
 
     partial void OnSearchChanged(string value) => Show();
     partial void OnFilterChanged(KindFilter value) => Show();
@@ -138,14 +129,13 @@ public sealed partial class TakeOverViewModel : ObservableObject
             && (r.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase) || r.Parts.Any(p => p.Place.Contains(text, StringComparison.CurrentCultureIgnoreCase))))];
         var single = _rows.Where(r => !r.IsBound).ToDictionary(r => r.Parts[0]);
         Likely = [.. LikelyPairs.Find([.. single.Keys]).Where(g => TakeOverMod.Clash(g) is null).Select(g => new LikelyRow([.. g.Select(m => single[m])], this))];
-        var moved = OnlyMoved.Count;
-        Summary = Trf($"接管后会多出 {_rows.Count} 个 Mod。") + (moved == 0 ? string.Empty : Trf($"另有 {moved} 个和 Mod 库里的内容相同，只移到一边。"));
+        Summary = Trf($"接管后会多出 {_rows.Count} 个 Mod。");
         foreach (var property in new[] { nameof(Rows), nameof(FindsNothing), nameof(Likely), nameof(HasLikely), nameof(Summary) }) OnPropertyChanged(property);
     }
 
     // ---- buttons ----
 
-    private bool AsksToBind => Chosen.Count(m => m.SameAs is null) > 1;
+    private bool AsksToBind => Chosen.Skip(1).Any();
     public string PrimaryText => IsBinding || (Chosen.Any() && !AsksToBind) ? Tr("开始接管") : Tr("下一步");
 
     [RelayCommand]
@@ -159,7 +149,7 @@ public sealed partial class TakeOverViewModel : ObservableObject
                 return;
             }
             // What was bound before a step back stays bound, as long as all of it is still chosen.
-            var chosen = Chosen.Where(m => m.SameAs is null).ToList();
+            var chosen = Chosen.ToList();
             var bound = _rows.Where(r => r.IsBound && r.Parts.All(chosen.Contains)).ToDictionary(r => r.Parts[0]);
             var inside = bound.Values.SelectMany(r => r.Parts).ToHashSet();
             _rows = [.. chosen.Where(m => bound.ContainsKey(m) || !inside.Contains(m)).Select(m => bound.GetValueOrDefault(m) ?? new BindRow([m], m.Name, this))];
@@ -175,7 +165,7 @@ public sealed partial class TakeOverViewModel : ObservableObject
             Hint = Tr("有 Mod 的名称是空的，请先填上。");
             return;
         }
-        CloseRequested?.Invoke([.. _rows.Select(r => new TakeOverMod(r.Name.Trim(), r.Parts)), .. OnlyMoved.GroupBy(m => m.IsPartOfSame ? m.SameAsId : null).SelectMany(g => g.Key is null ? g.Select(m => new TakeOverMod(m.Name, [m])) : [new TakeOverMod(g.First().SameAs!, [.. g])])]);
+        CloseRequested?.Invoke([.. _rows.Select(r => new TakeOverMod(r.Name.Trim(), r.Parts))]);
     }
 
     [RelayCommand]
@@ -186,6 +176,9 @@ public sealed partial class TakeOverViewModel : ObservableObject
     }
 
     [RelayCommand] private void Cancel() => CloseRequested?.Invoke(null);
+
+    /// <summary>None of them is wanted. The restore still asks before it deletes anything.</summary>
+    [RelayCommand] private void Skip() => CloseRequested?.Invoke([]);
 }
 
 public sealed record KindFilter(string Text, HandPlacedKind? Kind);
@@ -212,16 +205,16 @@ internal static class Describe
     };
 }
 
-public sealed partial class ChoiceRow(HandPlacedMod mod, Action<ChoiceRow> changed) : ObservableObject
+public sealed partial class ChoiceRow(HandPlacedMod mod, Action changed) : ObservableObject
 {
     [ObservableProperty] private bool _isChosen;
-    partial void OnIsChosenChanged(bool value) => changed(this);
+    partial void OnIsChosenChanged(bool value) => changed();
 
     public HandPlacedMod Mod => mod;
     public string Name => mod.Name;
     public string Place => Describe.Place(mod);
     public string Detail => $"{Describe.Kind(mod.Kind)} · {Format.Size(mod.Size)}";
-    public string Remark => string.Join(Tr("；"), new[] { mod.IsOff ? Tr("已停用") : string.Empty, mod.SameAs is { } same ? Trf($"Mod 库里的“{same}”内容相同，只移到一边") : string.Empty }.Where(t => t.Length > 0));
+    public string Remark => mod.IsOff ? Tr("已停用") : string.Empty;
     public string AllFiles => Describe.Files([mod]);
     public bool HasRemark => Remark.Length > 0;
 }

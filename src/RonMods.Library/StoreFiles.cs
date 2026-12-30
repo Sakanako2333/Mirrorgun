@@ -35,6 +35,9 @@ internal sealed class SettingsFile
     [JsonPropertyName("autoCheckMods")] public bool? AutoCheckMods { get; set; }
     [JsonPropertyName("patchesFollowOrder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PatchesFollowOrder { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
+    [JsonPropertyName("migratedMods"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<Guid>? MigratedMods { get; set; }
+    [JsonPropertyName("restoreAfterMigration"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool RestoreAfterMigration { get; set; }
+    [JsonPropertyName("asksForHandPlaced"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool AsksForHandPlaced { get; set; }
     [JsonPropertyName("ignoredVortexRecords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? IgnoredVortexRecords { get; set; }
     [JsonPropertyName("dismissedNotices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string?>? DismissedNotices { get; set; }
     /// <summary>Id from the marker file of the library at <see cref="LibraryRoot"/> (or at the default place).</summary>

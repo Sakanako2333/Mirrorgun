@@ -78,15 +78,13 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         await world.ApplyAsync();
 
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        output.WriteLine($"foreign: {string.Join(", ", plan.ForeignFiles)}; left alone: {string.Join(" | ", plan.LeftAlone)}");
-        Assert.DoesNotContain(plan.ForeignFiles, f => f.Contains("TacMenu"));
-        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
+        output.WriteLine($"foreign: {string.Join(", ", plan.ExtraFiles)}; left alone: {string.Join(" | ", plan.LeftAlone)}");
+        Assert.DoesNotContain(plan.ExtraFiles, f => f.Contains("TacMenu"));
+        world.AssertNothingElseWasTouched();
+        await world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct);
         world.Edits.Settle(ScriptPlan.Nothing);
         world.AssertEditsKept("a full reset");
-        if (vortex) Assert.True(world.Snapshot().Find($"game/{ScriptArchives.Win64}dwmapi.dll") is not null, "Files of Vortex were moved.");
-        if (world.State.SetAside.Count > 0) await world.Manager.PutBackAsync(Assert.Single(world.State.SetAside).Id, null, World.Ct);
-        world.AssertPristine("a full reset, and everything put back");
-        world.AssertNothingElseWasTouched();
+        world.AssertOriginalGame();
     }
 
     [Theory(DisplayName = "坏了的话：新旧两份 UE4SS 混在一起时，管理器往里面再装一份，或接管之后放不回去")]
@@ -228,9 +226,8 @@ public sealed class ForeignUe4ssScenarios(ITestOutputHelper output)
         await World.Within(world.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync");
         NothingLost("restore");
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
-        NothingLost("a full reset");
-        world.AssertPristine("a full reset");
+        await world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct);
+        world.AssertOriginalGame();
 
         void NothingLost(string after)
         {

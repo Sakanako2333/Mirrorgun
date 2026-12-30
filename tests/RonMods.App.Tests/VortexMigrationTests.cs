@@ -67,7 +67,7 @@ public sealed class VortexMigrationTests : IDisposable
         },
     }));
 
-    private VortexDownloads Look(string? picked = null, IEnumerable<ModPackage>? library = null, params string[] records) => VortexFolder.Look([Vortex, Path.Combine(Root, "ProgramData", "vortex")], picked, records, library ?? [], Ct);
+    private VortexDownloads Look(string? picked = null, params string[] records) => VortexFolder.Look([Vortex, Path.Combine(Root, "ProgramData", "vortex")], picked, records, Ct);
 
     private static string[] Names(VortexDownloads found) => [.. found.Archives.Select(a => Path.GetFileName(a.Path))];
 
@@ -85,7 +85,7 @@ public sealed class VortexMigrationTests : IDisposable
         var found = Look();
         Assert.Equal(Downloads, found.Folder);
         Assert.Equal(["a.7z", "B.zip", "c.RAR"], Names(found));
-        Assert.DoesNotContain(found.Archives, a => a.InUse || a.MayBeInLibrary);
+        Assert.DoesNotContain(found.Archives, a => a.InUse);
         Assert.False(found.MarksMayBeMissing);
     }
 
@@ -146,7 +146,7 @@ public sealed class VortexMigrationTests : IDisposable
         foreach (var name in new[] { "By settings.zip", "By name-1-0.7z", "Twice.zip", "Unused.zip" }) Zip(name, ("a.pak", "a"));
         Backup("hourly.json", null, ("Renamed by the player", "By settings.zip"), ("Deleted", "no longer there.zip"));
         var record = Record("Renamed by the player", "By name-1-0", "Twice+Red", "Deleted", "Nobody knows");
-        var found = Look(null, null, record);
+        var found = Look(null, record);
         Assert.Equal(["By name-1-0.7z", "By settings.zip", "Twice.zip"], found.Archives.Where(a => a.InUse).Select(a => Path.GetFileName(a.Path)));
         Assert.Equal("Unused.zip", Names(found)[^1]);
         Assert.Equal(["Deleted", "Nobody knows"], found.WithoutArchive);
@@ -154,12 +154,12 @@ public sealed class VortexMigrationTests : IDisposable
 
         // One record that cannot be read costs marks, not the import.
         var broken = InGame("sub/" + Manifest, "{ broken");
-        found = Look(null, null, record, broken, Path.Combine(GameRoot, "gone.json"));
+        found = Look(null, record, broken, Path.Combine(GameRoot, "gone.json"));
         Assert.True(found.MarksMayBeMissing);
         Assert.Equal(4, found.Archives.Count);
         Assert.Equal(3, found.Archives.Count(a => a.InUse));
         var other = InGame("other/" + Manifest, """{"gameId":"skyrim","files":[{"source":"Unused","relPath":"a"}]}""");
-        Assert.DoesNotContain(Look(null, null, other).Archives, a => a.InUse);
+        Assert.DoesNotContain(Look(null, other).Archives, a => a.InUse);
     }
 
     /// <summary>Somebody used Vortex alone before, and now with others on the same computer. The same name is another file there.</summary>
@@ -172,15 +172,15 @@ public sealed class VortexMigrationTests : IDisposable
         Write(Path.Combine(Vortex, "downloads", "__vortex_downloads_folder"), """{"instance":"alone"}""");
         Write(Path.Combine(shared, "__vortex_downloads_folder"), """{"instance":"shared"}""");
         string Of(string instance) => InGame(Manifest, $$"""{"gameId":"readyornot","instance":"{{instance}}","files":[{"source":"Rifle","relPath":"a.pak"}]}""");
-        Assert.Equal(Path.Combine(shared, "readyornot"), Look(null, null, Of("shared")).Folder);
-        var alone = Look(null, null, Of("alone"));
+        Assert.Equal(Path.Combine(shared, "readyornot"), Look(null, Of("shared")).Folder);
+        var alone = Look(null, Of("alone"));
         Assert.Equal(Downloads, alone.Folder);
         Assert.True(Assert.Single(alone.Archives).InUse);
         // Of an installation that is not here nothing is known, so nothing is marked.
-        var other = Look(null, null, Of("another computer"));
+        var other = Look(null, Of("another computer"));
         Assert.False(Assert.Single(other.Archives).InUse);
         Assert.Equal(["Rifle"], other.WithoutArchive);
-        Assert.False(Assert.Single(Look(Path.Combine(Vortex, "downloads"), null, Of("shared")).Archives).InUse);
+        Assert.False(Assert.Single(Look(Path.Combine(Vortex, "downloads"), Of("shared")).Archives).InUse);
     }
 
     [Fact]
@@ -188,13 +188,13 @@ public sealed class VortexMigrationTests : IDisposable
     {
         Zip("Rifle.zip", ("a.pak", "a"));
         Backup("hourly.json", null, ("Rifle", "Rifle-1234-v2.7z"));
-        var found = Look(null, null, Record("Rifle"));
+        var found = Look(null, Record("Rifle"));
         Assert.False(Assert.Single(found.Archives).InUse);
         Assert.Equal(["Rifle"], found.WithoutArchive);
         // Where only the name tells, all that have it are marked.
         File.Delete(Path.Combine(Vortex, "temp", "state_backups_full", "hourly.json"));
         Zip("Rifle.7z", ("a.pak", "a"));
-        Assert.Equal(2, Look(null, null, Record("Rifle")).Archives.Count(a => a.InUse));
+        Assert.Equal(2, Look(null, Record("Rifle")).Archives.Count(a => a.InUse));
     }
 
     [Fact]
@@ -218,10 +218,10 @@ public sealed class VortexMigrationTests : IDisposable
         Backup("hourly.json", real);
         Zip("made up.zip", ("a.pak", "a"));
         Assert.Equal(["real.zip"], Names(Look()));
-        var found = VortexFolder.Look([Vortex], null, [], [], Ct, onlyInside: Vortex);
+        var found = VortexFolder.Look([Vortex], null, [], Ct, onlyInside: Vortex);
         Assert.Equal(["made up.zip"], Names(found));
         Assert.Null(found.MissingFolder);
-        Assert.Null(VortexFolder.Look([Vortex], null, [], [], Ct, onlyInside: Path.Combine(Root, "Vor")).Folder);
+        Assert.Null(VortexFolder.Look([Vortex], null, [], Ct, onlyInside: Path.Combine(Root, "Vor")).Folder);
     }
 
     [Fact]
@@ -256,7 +256,8 @@ public sealed class VortexMigrationTests : IDisposable
     private static async Task<ModPackage> Import(IModManager manager, string path)
     {
         await using var session = await manager.BeginImportAsync([path], Ct);
-        return await manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), (Guid?)null, null, Ct);
+        // As if it had been brought over a moment ago: once the library has others, nothing can be brought over any more.
+        return await manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis) with { IsMigration = true }, (Guid?)null, null, Ct);
     }
 
     private static string[] Contents(MainViewModel model) => [.. model.State!.Mods.SelectMany(m => m.Mod.InstallFiles.Where(f => !f.Generated)
@@ -297,7 +298,8 @@ public sealed class VortexMigrationTests : IDisposable
         File.Delete(Path.Combine(GameRoot, Manifest));
         await model.LookForPurgeAsync();
         Assert.False(model.IsVortexLocked);
-        shell.Vortex = found => [.. found.Archives.Where(a => !a.MayBeInLibrary).Select(a => a.Path)];
+        shell.TakeOver = _ => [];
+        shell.Vortex = found => [.. found.Archives.Where(a => a.Path.Contains("Unused")).Select(a => a.Path)];
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);
         Assert.Equal(["pak", "unused"], Contents(model));
@@ -389,29 +391,11 @@ public sealed class VortexMigrationTests : IDisposable
         Assert.Equal(1, shell.ImportWindows);
         Assert.Equal(2, model.State!.Mods.Count);
         Assert.Contains("1 个没有完整导入", Assert.Single(shell.Errors).Title);
-        Assert.DoesNotContain("排好顺序", model.ResultText);
         // The very same archive again is the same all the same.
         shell.Errors.Clear();
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(2, model.State.Mods.Count);
         Assert.Contains("内容完全相同", Assert.Single(shell.Errors).Message);
-    });
-
-    [Fact]
-    public Task Who_stops_on_the_way_is_told_how_many_are_left_and_not_to_purge() => WithProgram(async (model, _, shell) =>
-    {
-        Record("A");
-        await model.RefreshCommand.ExecuteAsync(null);
-        foreach (var name in new[] { "A", "B", "C" }) Zip(name + ".zip", (name + "_P.pak", name), (name + "/Scripts/main.lua", "print(1)"));
-        shell.Import = session =>
-        {
-            if (shell.ImportWindows == 2) model.CancelCommand.Execute(null);
-            return new(ImportChoices.Defaults(session.Analysis), null);
-        };
-        await model.MigrateVortexCommand.ExecuteAsync(null);
-        Assert.Single(model.State!.Mods);
-        Assert.Contains("还有 2 个没有处理", model.ResultText);
-        Assert.DoesNotContain("Purge", model.ResultText);
     });
 
     /// <summary>What the player picked since then does not make it another mod.</summary>
@@ -469,7 +453,7 @@ public sealed class VortexMigrationTests : IDisposable
         shell.Import = _ => null;
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(2, model.State.Mods.Count);
-        Assert.Contains("没有导入", Assert.Single(shell.Errors).Message);
+        Assert.Contains("没有导入", Assert.Single(shell.Choices));
     });
 
     [Fact]
@@ -485,9 +469,8 @@ public sealed class VortexMigrationTests : IDisposable
         };
         await model.MigrateVortexCommand.ExecuteAsync(null);
         Assert.Equal(["good"], Contents(model));
-        var (title, message) = Assert.Single(shell.Errors);
-        Assert.Contains("2 个没有导入", title);
-        Assert.Contains("看一下是哪些", model.ResultText);
+        // What did not come in is asked about; by default it is left out.
+        var message = Assert.Single(shell.Choices);
         Assert.Contains("A broken.zip", message);
         Assert.Contains("B gone.zip", message);
     });

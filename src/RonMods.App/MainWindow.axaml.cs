@@ -92,7 +92,7 @@ public sealed partial class MainWindow : Window
         await _model.StartAsync();
         _nexus?.Inbox.Open(link => Dispatcher.UIThread.Post(() => OpenLink(link)));
         // Ready for the keyboard, without a focus frame nobody asked for.
-        if (!_model.IsVortexLocked && _model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
+        if (!_model.IsLocked && _model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -147,7 +147,7 @@ public sealed partial class MainWindow : Window
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         // These act on the page that is covered.
-        if (_model.IsVortexLocked) return;
+        if (_model.IsLocked) return;
         if (e is { Key: Key.F, KeyModifiers: KeyModifiers.Control })
         {
             _model.IsDetailFull = false;
@@ -250,7 +250,7 @@ public sealed partial class MainWindow : Window
     private void OnFilesDragged(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (_model.IsVortexLocked || !e.DataTransfer.Contains(DataFormat.File))
+        if (_model.IsLocked || !e.DataTransfer.Contains(DataFormat.File))
         {
             e.DragEffects = DragDropEffects.None;
             return;
@@ -269,7 +269,7 @@ public sealed partial class MainWindow : Window
     {
         DropOverlay.IsVisible = false;
         e.Handled = true;
-        if (!_model.CanEdit || _model.IsVortexLocked) return;
+        if (!_model.CanEdit || _model.IsLocked) return;
         var paths = (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         // Explorer waits until this handler returns, so the import starts afterwards.
         if (paths.Count > 0) Dispatcher.UIThread.Post(() => _ = _model.ImportPathsAsync(paths));

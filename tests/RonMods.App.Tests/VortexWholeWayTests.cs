@@ -197,6 +197,15 @@ public sealed class VortexWholeWayTests : IDisposable
         Assert.False(model.IsVortexLocked);
         // Nothing is written through a link.
         var links = method.StartsWith("symlink", StringComparison.Ordinal);
+        // The files of Vortex stayed, and nobody knows them any more: they are asked about like those put in by hand.
+        Assert.Equal(!links, model.AsksForHandPlaced);
+        if (!links)
+        {
+            Assert.False(model.ApplyCommand.CanExecute(null));
+            shell.ConfirmsReset = false;
+            await model.DeclineHandPlacedCommand.ExecuteAsync(null);
+            Assert.False(model.IsLocked);
+        }
         Assert.Equal(!links, model.ApplyCommand.CanExecute(null));
         await model.ApplyCommand.ExecuteAsync(null);
         Assert.Empty(shell.Errors);

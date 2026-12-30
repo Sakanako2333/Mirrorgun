@@ -239,14 +239,15 @@ internal static class Gallery
         });
         var foreign = Samples.ResetPlan();
         yield return new Scene("reset-ask", () => Reset(foreign));
+        yield return new Scene("reset-ask-copied", () => Reset(foreign), async w => { await ((FullResetViewModel)w.DataContext!).CopyCommand.ExecuteAsync(null); await Settle(); });
         yield return new Scene("reset-ask-small-screen", () => Reset(foreign), null, new Size(667, 427));
         yield return new Scene("reset-ask-files", () => Reset(foreign),
             async w => { ((FullResetViewModel)w.DataContext!).Remarks[0].IsExpanded = true; await Settle(); w.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd(); await Settle(); });
-        yield return new Scene("reset-ask-many", () => Reset(foreign with { ForeignFiles = Enumerable.Range(1, 900).Select(i => $"ReadyOrNot/Content/VO_MOD/line_{i:0000}.ogg").ToList() }));
+        yield return new Scene("reset-ask-many", () => Reset(foreign with { Entries = Enumerable.Range(1, 900).Select(i => new RonMods.Contracts.ExtraEntry($"ReadyOrNot/Content/VO_MOD/line_{i:0000}.ogg", 1, 4000)).ToList() }));
         yield return new Scene("reset-ask-nothing-foreign", () => Reset(new(0, [], [], [])));
         yield return new Scene("reset-working", () => Reset(foreign, (_, progress, ct) => Never(progress, ct)), async w => { _ = ((FullResetViewModel)w.DataContext!).ResetCommand.ExecuteAsync(null); await Task.Delay(50); await Settle(); });
-        yield return new Scene("reset-done", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(Samples.SetAside()[1], true, []))), StartReset);
-        yield return new Scene("reset-done-by-hand", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(Samples.SetAside()[1], false, ["有 1 个文件正被别的程序占用，没有移走：dxgi.dll。关掉那个程序后可以再做一次。"]))), StartReset);
+        yield return new Scene("reset-done", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(66, true, []))), StartReset);
+        yield return new Scene("reset-done-by-hand", () => Reset(foreign, (_, _, _) => Task.FromResult(new RonMods.Contracts.FullResetResult(66, false, ["有 1 个文件正被别的程序占用，没有移走：dxgi.dll。关掉那个程序后可以再做一次。"]))), StartReset);
         yield return new Scene("reset-failed", () => Reset(foreign, (_, _, _) => throw new RonMods.Contracts.ManagerException("游戏正在运行，现在不能改动它的文件。没有改动任何文件。")), StartReset);
         RonMods.Dialogs.TakeOver.TakeOverWindow TakeOver(RonMods.Contracts.TakeOverPlan plan) => new(new(plan));
         static RonMods.Dialogs.TakeOver.TakeOverViewModel Taking(DialogWindow w) => (RonMods.Dialogs.TakeOver.TakeOverViewModel)w.DataContext!;
@@ -326,7 +327,7 @@ internal static class Gallery
     {
         progress?.Report(new("正在移除 Mod 文件", 21, 37));
         await Task.Delay(Timeout.Infinite, ct);
-        return new(null, true, []);
+        return new(0, true, []);
     }
 
     private static async Task StartReset(DialogWindow window)

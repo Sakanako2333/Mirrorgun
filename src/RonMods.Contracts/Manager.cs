@@ -98,6 +98,15 @@ public sealed record ManagerState(
     /// </summary>
     public IReadOnlyList<Guid> KeptInGame { get; init; } = [];
 
+    /// <summary>
+    /// Mods can be brought over from Vortex or from the game folder. Only at the beginning: once the library has mods of its own, or one was applied,
+    /// nobody could tell any more what is there twice, and archives and paks can be imported like any others.
+    /// </summary>
+    public bool CanMigrate => Mods.All(m => Settings.MigratedMods.Contains(m.Mod.Id));
+
+    /// <summary>Paks and scripts in the game that were put there by hand. Only looked for while the library is empty.</summary>
+    public int HandPlaced { get; init; }
+
     /// <summary>An earlier run was interrupted, and it is settled only once the mods of Vortex are out of the game.</summary>
     public bool InterruptedRunWaits { get; init; }
 
@@ -111,13 +120,32 @@ public sealed record ManagerState(
     public IReadOnlyDictionary<Guid, UpdateInfo> Updates { get; init; } = new Dictionary<Guid, UpdateInfo>();
 }
 
-/// <param name="ForeignFiles">Mods put in by hand or by other tools, relative to the game folder; folders end with '/'.</param>
-/// <param name="LeftAlone">Chinese notes about things that are not touched, e.g. mods managed by Vortex or mod.io.</param>
-/// <param name="ModifiedGameFiles">Known changes to original files; Steam checks all of them anyway.</param>
-public sealed record FullResetPlan(int OurFiles, IReadOnlyList<string> ForeignFiles, IReadOnlyList<string> ModifiedGameFiles, IReadOnlyList<string> LeftAlone);
+/// <param name="Path">Relative to the game folder. A folder, or a link to one, ends with '/'.</param>
+/// <param name="Files">How many files go with it.</param>
+public sealed record ExtraEntry(string Path, int Files, long Size);
 
+/// <param name="ExtraFiles">Everything that does not belong to the original game, relative to its folder; links to folders end with '/'. It is deleted.</param>
+/// <param name="ModifiedGameFiles">Known changes to original files; Steam checks all of them anyway.</param>
+/// <param name="LeftAlone">Notes about what is not touched, or comes back.</param>
+public sealed record FullResetPlan(int OurFiles, IReadOnlyList<string> ExtraFiles, IReadOnlyList<string> ModifiedGameFiles, IReadOnlyList<string> LeftAlone)
+{
+    /// <summary><see cref="ExtraFiles"/> in as few entries as possible, for the window.</summary>
+    public IReadOnlyList<ExtraEntry> Entries { get; init; } = [];
+    /// <summary>Steam brings back what is missing. False: nobody does, so what may be original is kept.</summary>
+    public bool SteamRepairs { get; init; } = true;
+    /// <summary>The profile stays as it is, because no mod is on in it and a migration goes on with it.</summary>
+    public bool KeepsProfile { get; init; }
+    /// <summary>Steam's list of the original files could be read. Otherwise some of them are among the extra ones, and Steam has to download them again.</summary>
+    public bool KnowsOriginals { get; init; }
+}
+
+/// <param name="Folder">Full path.</param>
+/// <param name="Left">One text for each file that could not be copied, with the reason.</param>
+public sealed record CopiedFiles(string Folder, int Count, IReadOnlyList<string> Left);
+
+/// <param name="Deleted">How many files that did not belong to the game are gone.</param>
 /// <param name="SteamStarted">False = Steam could not be asked; the UI then explains the steps by hand.</param>
-public sealed record FullResetResult(SetAsideEntry? SetAside, bool SteamStarted, IReadOnlyList<string> Warnings);
+public sealed record FullResetResult(int Deleted, bool SteamStarted, IReadOnlyList<string> Warnings);
 
 /// <summary>What <see cref="IImportSession.ExistingMod"/> is to the files being imported.</summary>
 public enum ExistingRelation
@@ -228,15 +256,17 @@ public interface IModManager
     /// <summary>Which paks and script folders were put into the game by hand, and which of them the library has already. Changes nothing.</summary>
     Task<TakeOverPlan> PlanTakeOverAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Task.FromResult(new TakeOverPlan([], []));
     /// <summary>
-    /// Puts them into the library, switched off, and then moves the old files out of the game, from where <see cref="PutBackAsync"/> brings them
-    /// back. One that fails stays as it was and does not stop the others.
-    /// </summary>
-    Task<TakeOverResult> TakeOverAsync(IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>
     /// For an archive or a folder of another manager: whatever it looks like, it does not update a mod in the library.
     /// See <see cref="IImportSession.AddsOnly"/> and <see cref="IImportSession.SameContent"/>.
     /// </summary>
+    /// <summary>The same for what was put into the game by hand: it is installed where it worked, and nothing about it is guessed or asked.</summary>
+    Task<IImportSession> BeginTakeOverAsync(TakeOverMod mod, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Removes what a migration has just added; the player stopped it.</summary>
+    /// <param name="tools">UE4SS and its like that were not there before.</param>
+    /// <returns>The names of those that stay, because they were changed since.</returns>
+    Task<IReadOnlyList<string>> UndoMigrationAsync(IReadOnlyList<ModPackage> added, IReadOnlyList<ModPackage> tools) => throw new NotSupportedException();
+
     Task<IImportSession> BeginImportAsNewAsync(string path, CancellationToken ct) => BeginImportAsync([path], ct);
     /// <param name="replaceExisting">Update <see cref="IImportSession.ExistingMod"/> instead of adding a second mod.</param>
     /// <returns>The mod, or <see cref="IModStore.Loader"/> for an archive that is only UE4SS, <see cref="IModStore.BankLoader"/> for one that is only ronbank, <see cref="IModStore.ReShade"/> for ReShade.</returns>
@@ -362,10 +392,17 @@ public interface IModManager
     /// <summary>What a full reset would do, for the confirmation. Changes nothing.</summary>
     Task<FullResetPlan> PlanFullResetAsync(CancellationToken ct) => throw new NotSupportedException();
     /// <summary>
-    /// Takes our mods out, sets <paramref name="setAside"/> (a selection from the plan) aside and then asks Steam to
-    /// verify the game files. Library, profiles and groups stay.
+    /// Copies what a full reset would delete into a new folder among the temporary files, with the folders it has in the game. Only when the player asks
+    /// for it. The game is not changed. A folder that is only linked to stays where it is, so it is not copied.
     /// </summary>
-    Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    Task<CopiedFiles> CopyExtraFilesAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Takes our mods out, deletes everything that does not belong to the game, for good, and then asks Steam to verify the game files. Library,
+    /// profiles and groups stay.
+    /// </summary>
+    /// <param name="shown"><see cref="FullResetPlan.ExtraFiles"/> as the player saw them. Nothing else is deleted.</param>
+    Task<FullResetResult> FullResetAsync(IReadOnlyList<string> shown, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     Task PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>The same for one of <see cref="ManagerState.Superseded"/>. A file whose place is taken stays, with a notice.</summary>
     Task PutBackSupersededAsync(string id, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();

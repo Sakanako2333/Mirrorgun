@@ -43,6 +43,10 @@ public sealed partial class ModManager
         /// <summary>The mods.txt of the archive had to be read and could not be.</summary>
         public bool HasBrokenModsTxt { get; set; }
         public bool AddsOnly { get; init; }
+        /// <summary>From the game folder: the files there, by path in the package.</summary>
+        public IReadOnlyDictionary<string, PlacedFile>? Placed { get; set; }
+        /// <summary>A copy of these files that was made for the import.</summary>
+        public string? Staging { get; set; }
         public ModPackage? SameContent { get; init; }
         /// <summary>Which scripts run is not told by what lies beside them here: once the mod is on, all of them do.</summary>
         public bool RunsEveryScript { get; init; }
@@ -97,6 +101,7 @@ public sealed partial class ModManager
             Disposed = true;
             // Besides this nothing is on disk outside CommitImportAsync, which cleans up after itself.
             if (Temporary is not null) DeleteLeftovers(Temporary);
+            if (Staging is not null) DeleteLeftovers(Staging);
             await hashCancel.CancelAsync().ConfigureAwait(false);
             await ((Task)hash).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             hashCancel.Dispose();
@@ -247,6 +252,11 @@ public sealed partial class ModManager
                 throw new ManagerException(Tr("这次导入已经结束，库没有改动。请重新选择文件导入。"));
             RequireLibrary();
             RequireUnchanged(import);
+            if (choices.IsMigration)
+            {
+                RequireMigration();
+                choices = choices with { ImportDisabled = true };
+            }
             var analysis = import.Analysis;
             if (analysis.Issues.FirstOrDefault(i => i.Severity == IssueSeverity.Blocking) is { } blocking)
                 throw new ManagerException(blocking.Message);
@@ -262,6 +272,7 @@ public sealed partial class ModManager
                     _ => KeepReShade(op, import, analysis.ReShade!, choices.TrustReShade, loaderSource, progress, ct),
                 }).ConfigureAwait(false);
                 import.Committed = true;
+                if (choices.IsMigration && store.Settings is not { RestoreAfterMigration: true, AsksForHandPlaced: true }) store.SaveSettings(store.Settings with { RestoreAfterMigration = true, AsksForHandPlaced = true });
                 return kept;
             }
 
@@ -350,7 +361,9 @@ public sealed partial class ModManager
                     ? store.AddMod(staging, name, version, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport && !asWhole.AsksFirst && !(source.Untrusted && asWhole.HasGameDll), questions, voices)
                     : store.ReplaceMod(existing.Id, staging, version, source, files, questions, reset, voices);
                 handedOver = true;
+                if (import.Placed is { } placed) RequireSame(mod, placed, ct);
                 import.Committed = true;
+                if (choices.IsMigration) NoteMigrated(mod, import.Placed is not null);
                 var renamed = existing is null ? mod.Name : ImportMatch.NameAfterUpdate(existing, analysis, ReadName);
                 if (keepsAnswer || renamed != mod.Name)
                 {

@@ -100,6 +100,7 @@ public sealed partial class MainViewModel
         var title = Tr("关闭程序");
         var consequence = Trf($"{PendingText}。现在关闭的话，改动会留着，但游戏里还是原来的样子；从 Steam 启动游戏时，这些改动不会生效。");
         var obstacle = !HasGame ? Tr("现在不能应用：没有找到游戏。")
+            : AsksForHandPlaced ? Tr("现在不能应用：还没有决定要不要接管手动放的 Mod。")
             : IsVortexLocked ? Tr("现在不能应用：Vortex 装的 Mod 还在游戏里，要先在 Vortex 里清除部署（Purge）。")
             : await Task.Run(() => _manager.IsGameRunning) ? Tr("现在不能应用：游戏正在运行。")
             : null;
@@ -217,7 +218,7 @@ public sealed partial class MainViewModel
     private bool CanImport() => CanEdit;
 
     /// <summary>Its key works in the whole window, also while the button is covered.</summary>
-    private bool CanPickFiles() => CanImport() && !IsVortexLocked;
+    private bool CanPickFiles() => CanImport() && !IsLocked;
 
     [RelayCommand(CanExecute = nameof(CanPickFiles))]
     private Task ImportAsync() => ExclusiveAsync(async () => await ImportCoreAsync(await _shell.PickImportFilesAsync()));
@@ -235,13 +236,8 @@ public sealed partial class MainViewModel
         if (paths.Count == 0) return false;
         if (await TakeProgramPackageAsync(paths)) return false;
         IReadOnlyList<IReadOnlyList<string>> groups = [];
-        var imported = new List<ModPackage>();
-        var everythingKept = true;
-        var packs = new List<PackImportResult>();
-        var tools = new List<ModPackage>();
-        var failures = new List<string>();
         var before = State!.Mods.Select(m => m.Mod.Id).ToHashSet();
-        var toEnable = new HashSet<Guid>();
+        var run = new ImportRun(before);
         await RunBusyAsync(Tr("正在读取…"), Tr("没有导入成功"), cancellable: true, async (progress, ct) =>
         {
             groups = await ReadInBackgroundAsync(() => ImportGrouping.Group(paths, _isDirectory), ct);
@@ -258,57 +254,10 @@ public sealed partial class MainViewModel
                     groups = [.. groups.SelectMany(g => ReferenceEquals(g, loose) ? g.Select(p => (IReadOnlyList<string>)[p]) : [g])];
                 }
             }
-            for (var i = 0; i < groups.Count; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var name = ImportGrouping.DisplayName(groups[i]);
-                var position = groups.Count > 1 ? Trf($"（{i + 1}/{groups.Count}）") : string.Empty;
-                ReportBusy(Trf($"正在读取 {name}{position}"), 0, 0);
-                IImportSession? session = null;
-                try
-                {
-                    if (groups[i] is [var file] && await ReadInBackgroundAsync(() => _manager.IsPack(file), ct))
-                    {
-                        if (await ImportPackAsync(file, position, progress, ct) is { } pack) packs.Add(pack);
-                        continue;
-                    }
-                    session = await _manager.BeginImportAsync(groups[i], ct);
-                    ImportDecision? decision;
-                    Guid? seen;
-                    do
-                    {
-                        // The player just said what these are. A window for each of thirty would only be clicked away.
-                        var quiet = single.Contains(groups[i][0]) && NeedsNoLook(session);
-                        decision = quiet ? new ImportDecision(ImportChoices.Defaults(session.Analysis), null) : await _shell.ShowImportAsync(session);
-                        // The window asks again by itself when another mod was recognised while it was open.
-                        seen = quiet ? null : session.ExistingMod?.Id;
-                    }
-                    // Of a big archive it may only turn out now that it is in the library. Whether to update is never settled without the player.
-                    while (decision is not null && ToolIn(session.Analysis) is null && await session.FindExistingAsync(ct) is { } found && found.Id != seen);
-                    if (decision is not null) decision = await AgreeToUpdateAsync(decision, ct);
-                    if (decision is null) continue;
-                    ReportBusy(Trf($"正在导入 {ToolIn(session.Analysis) ?? decision.Choices.Name}{position}"), 0, 0);
-                    var result = await _manager.CommitImportAsync(session, decision.Choices, decision.ReplaceModId, progress, ct);
-                    // The tools are no mods: there is no row to show for them.
-                    if (result.Id == IModStore.LoaderId || result.Id == IModStore.BankLoaderId || result.Id == IModStore.ReShadeId) tools.Add(result);
-                    else
-                    {
-                        imported.Add(result);
-                        if (!before.Contains(result.Id) && !decision.Choices.ImportDisabled && State?.Settings.EnableAfterImport != false) toEnable.Add(result.Id);
-                    }
-                    everythingKept &= session.KeptEverything && !session.Analysis.Issues.Any(i => i.Code == IssueCode.UnsafePathRejected);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    failures.Add(Trf($"{name}：{Describe(ex)}"));
-                }
-                finally
-                {
-                    if (session is not null) await session.DisposeAsync();
-                }
-            }
+            await ImportEachAsync([.. groups.Select(g => new ImportJob(ImportGrouping.DisplayName(g), t => _manager.BeginImportAsync(g, t)) { Pack = g is [var file] ? file : null, IsQuiet = single.Contains(g[0]) })], run, progress, ct);
         });
 
+        var (imported, packs, tools, failures) = (run.Imported, run.Packs, run.Tools, run.Failures.Select(f => f.Text).ToList());
         var whatCame = string.Empty;
         if (imported.Count + packs.Count > 0)
         {
@@ -327,13 +276,13 @@ public sealed partial class MainViewModel
             ResultText = Append(ResultText, DescribeImport(imported));
             // Said only when it is true for everything that was dropped: one that was skipped or failed must not be deleted with the others.
             // One that was updated by the next in the same drop is not in the library any more either.
-            if (imported.Select(m => m.Id).Distinct().Count() == groups.Count && everythingKept) ResultText = Append(ResultText, Tr("压缩包里的文件都在 Mod 库里了，外面的可以删掉。"));
+            if (imported.Select(m => m.Id).Distinct().Count() == groups.Count && run.KeptEverything) ResultText = Append(ResultText, Tr("压缩包里的文件都在 Mod 库里了，外面的可以删掉。"));
             foreach (var pack in packs) KeepWarnings(pack);
         }
         foreach (var tool in tools) ResultText = Append(ResultText, DescribeTool(tool));
         if (failures.Count > 0)
             await _shell.ShowErrorAsync(groups.Count == 1 ? Tr("没有导入成功") : Trf($"有 {failures.Count} 个没有导入"), string.Join("\n\n", failures));
-        await AskAfterImportAsync([.. imported.Select(m => m.Id)], toEnable);
+        await AskAfterImportAsync([.. imported.Select(m => m.Id)], run.ToEnable);
         // What is the same in two mods is not worth a word. It is known in a moment most of the time; otherwise it is told when it is.
         if (whatCame.Length > 0 && State is { Conflicts.Comparing: true })
         {
@@ -475,7 +424,7 @@ public sealed partial class MainViewModel
 
     // ---- apply, launch, restore -----------------------------------------------------------------------------
 
-    private bool CanApply() => CanEdit && HasPending && !IsVortexLocked;
+    private bool CanApply() => CanEdit && HasPending && !IsLocked;
 
     /// <summary>
     /// Replacing a file that belongs to the game, or writing over a file that changed behind our back, is never done
@@ -495,6 +444,7 @@ public sealed partial class MainViewModel
     private async Task<bool> ApplyCoreAsync(bool alwaysReview)
     {
         var changed = false;
+        if (await GoesOnWithMigrationAsync()) return false;
         while (State is { Game: not null } state)
         {
             if (!state.Preview.NeedsApply)
@@ -555,6 +505,7 @@ public sealed partial class MainViewModel
     private Task LaunchAsync() => ExclusiveAsync(async () =>
     {
         var changed = false;
+        if (!IsVortexLocked && await GoesOnWithMigrationAsync()) return;
         while (State is { Game: not null } state)
         {
             if (IsVortexLocked && state.Preview.NeedsApply)

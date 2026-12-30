@@ -6,12 +6,12 @@ namespace RonMods.Dialogs.Tests;
 public sealed class VortexTests
 {
     private static readonly string Folder = Path.Combine(Path.GetTempPath(), "Vortex", "downloads", "readyornot");
-    private static VortexArchive Archive(string name, bool inUse = false, bool inLibrary = false, long size = 40_000_000) => new(Path.Combine(Folder, name), size, inUse, inLibrary);
+    private static VortexArchive Archive(string name, bool inUse = false, bool closed = false, long size = 40_000_000) => new(Path.Combine(Folder, name), size, inUse) { IsClosed = closed };
 
     internal static VortexDownloads Some() => new(Folder,
     [
-        Archive("Clean HUD-4410-1-2-1796000000.zip", inUse: true, inLibrary: true), Archive("HarborRifle 556-90001-1-3-2-1797000000.zip", inUse: true, size: 310_000_000),
-        Archive("Desert M4-90002-2-0-1797000900.7z"), Archive("Old HUD-4410-1-0-1790000000.rar", inLibrary: true),
+        Archive("Clean HUD-4410-1-2-1796000000.zip", inUse: true), Archive("HarborRifle 556-90001-1-3-2-1797000000.zip", inUse: true, size: 310_000_000),
+        Archive("Desert M4-90002-2-0-1797000900.7z"), Archive("Old HUD-4410-1-0-1790000000.tar", closed: true),
     ], ["Night Vision-7001-1-0-1795000000", "Better Suppressors"]);
     internal static VortexDownloads Nothing => new(null, [], []);
     internal static VortexDownloads Many(int count) => new(Folder, [.. Enumerable.Range(1, count).Select(i => Archive($"Some very long name of a mod that nobody can read at once, number {i:000}-{9000 + i}-1-0-1797000000.zip", i % 7 == 0))], []) { MarksMayBeMissing = true };
@@ -69,7 +69,7 @@ public sealed class VortexTests
     public void What_it_knows_of_each_is_said()
     {
         var (model, _) = Open();
-        Assert.Equal(["正在用；Mod 库里可能已经有了", "正在用", "", "Mod 库里可能已经有了"], model.Rows.Select(r => r.Remark));
+        Assert.Equal(["正在用", "正在用", "", "这种格式打不开，只能原样存进 Mod 库"], model.Rows.Select(r => r.Remark));
         Assert.Contains(model.Remarks, r => r.Message.Contains("没有找到它们的原压缩包", StringComparison.Ordinal));
         Assert.DoesNotContain(model.Remarks, r => r.Message.Contains("标得不全", StringComparison.Ordinal));
         Assert.Contains(Open(Many(3)).Model.Remarks, r => r.Message.Contains("标得不全", StringComparison.Ordinal));

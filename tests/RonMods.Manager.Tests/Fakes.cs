@@ -55,6 +55,11 @@ public sealed class FakeLocator(Probe probe) : IGameLocator
     public bool IsGameRunning() { probe.Hit("locator.IsGameRunning"); return Running; }
     public int Verified;
     public void VerifyFiles() { probe.Hit("locator.VerifyFiles"); Verified++; }
+    /// <summary>Null: Steam's list cannot be read.</summary>
+    public HashSet<string>? Originals;
+    public bool SteamKnows = true;
+    public IReadOnlySet<string>? OriginalFiles(GameInstall game) => Originals;
+    public bool IsKnownToSteam(GameInstall game) => SteamKnows;
     public void Launch() { probe.Hit("locator.Launch"); Launched++; }
 }
 
@@ -451,6 +456,16 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
         return Task.FromResult(entry);
     }
 
+    public string? GameRoot;
+    public Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct)
+    {
+        using var _ = probe.Exclusive();
+        probe.Hit("engine.DeleteOthers");
+        ct.ThrowIfCancellationRequested();
+        foreach (var file in files) File.Delete(Path.Combine(GameRoot!, file));
+        return Task.FromResult(new DeletedFiles(files.Count, []));
+    }
+
     public Task<DeploymentResult> PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         using var _ = probe.Exclusive();
@@ -551,7 +566,8 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
     public IReadOnlyList<ModPackage> Mods => _mods.ToArray();
     public IReadOnlyList<Profile> Profiles => _profiles.ToArray();
     public Profile ActiveProfile => _profiles.First(p => p.Id == Settings.ActiveProfileId);
-    public string LibraryRoot => Settings.LibraryRoot ?? Path.Combine(root, "library");
+    public string? OtherRoot;
+    public string LibraryRoot => OtherRoot ?? Settings.LibraryRoot ?? Path.Combine(root, "library");
     public IReadOnlyList<string> LoadWarnings { get; set; } = [];
     public string? LibraryRefusal;
     public IReadOnlyList<ModPackage>? FoundInNewLibrary;
@@ -897,6 +913,7 @@ public sealed class World : IDisposable
         Packs = new FakePacks(Probe);
         Watch = new FakeWatch(Probe);
         Game = new GameInstall(Path.Combine(Root, "game"), Path.Combine(Root, "localappdata"), "100", null);
+        Engine.GameRoot = Game.RootPath;
         Locator.Folders[Game.RootPath] = Game;
         if (withGame) Locator.Detected = Game;
         Manager = new ModManager(Locator, Inspector, Archives, Analyzer, Paks, new FakePriority(), Detector, Planner, Store, Engines, Groups, Packs, Nexus, Watch, new FakeDownload(this), new FakeRonbankDownload(this), Logs, new FakeReShadeSetup(this), Downloads)

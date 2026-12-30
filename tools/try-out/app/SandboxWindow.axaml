@@ -1,0 +1,91 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:RonMods.SandboxTool"
+        x:Class="RonMods.SandboxTool.SandboxWindow" x:DataType="vm:SandboxViewModel" x:ClassModifier="internal"
+        Title="Mirrorgun 沙箱" Width="980" Height="700" MinWidth="820" MinHeight="520" WindowStartupLocation="CenterScreen">
+  <Window.Styles>
+    <Style Selector="Border.current"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
+    <Style Selector="TextBlock.wrong"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  </Window.Styles>
+  <Grid ColumnDefinitions="370,*" RowDefinitions="Auto,*,Auto" Margin="20,16">
+    <StackPanel Grid.ColumnSpan="2" Spacing="4" Margin="0,0,0,14">
+      <TextBlock Classes="title" Text="Mirrorgun 沙箱" />
+      <TextBlock Classes="muted" TextWrapping="Wrap" Text="游戏、存档、Vortex 和 Mod 库都是模拟的，不会读写真实的。选场景 → 在 Mirrorgun 里操作 → 回来点“比对”。" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Margin="0,0,16,0">
+      <ItemsControl Name="PresetList" ItemsSource="{Binding Presets}" IsEnabled="{Binding CanWork}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:PresetRow">
+            <Border Classes="panel" Classes.current="{Binding IsCurrent}" Padding="12,8" Margin="0,0,0,8">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2" Margin="0,0,10,0">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Classes="caption" Text="{Binding About}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Panel Grid.Column="1" VerticalAlignment="Center">
+                  <Button Content="开始" Command="{Binding ChooseCommand}" IsVisible="{Binding !IsCurrent}" />
+                  <Button Content="重来" Command="{Binding ChooseCommand}" IsVisible="{Binding IsCurrent}" />
+                </Panel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,Auto,*">
+      <Border Classes="notice danger" IsVisible="{Binding Question, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Margin="0,0,0,10">
+        <StackPanel Spacing="8">
+          <TextBlock Name="QuestionText" Text="{Binding Question}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="ResetButton" Classes="danger" Content="清掉，从头开始" Command="{Binding ResetCommand}" />
+            <Button Content="取消" Command="{Binding KeepCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <WrapPanel Grid.Row="1" IsVisible="{Binding HasPreset}" IsEnabled="{Binding CanWork}" Margin="0,0,0,4">
+        <WrapPanel.Styles><Style Selector="Button"><Setter Property="Margin" Value="0,0,8,8" /></Style></WrapPanel.Styles>
+        <Button Name="CompareButton" Classes="primary" Content="比对" Command="{Binding CompareCommand}" MinWidth="88" HorizontalContentAlignment="Center" />
+        <Button Name="OpenButton" Content="打开 Mirrorgun" Command="{Binding OpenCommand}" IsEnabled="{Binding !IsRunning}" />
+        <Button Name="PurgeButton" Content="在 Vortex 里清除部署" Command="{Binding PurgeCommand}" IsVisible="{Binding HasVortex}" />
+        <Button Name="HoldButton" Content="{Binding HoldText}" Command="{Binding ToggleHoldCommand}" IsVisible="{Binding HoldText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <Button Content="看模拟的游戏文件夹" Click="OnOpenGame" />
+      </WrapPanel>
+      <ScrollViewer Grid.Row="2" Name="Body" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12" Margin="0,0,12,0">
+          <Border Name="ResultPanel" Classes="panel" Padding="16,12" IsVisible="{Binding HasResult}">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Name="ResultTitle" Classes="section" Classes.wrong="{Binding !Result.IsFine, FallbackValue=False}" Text="{Binding Result.Title, FallbackValue=''}" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="复制结果" Click="OnCopy" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Result.Findings, FallbackValue={x:Null}}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:Finding">
+                    <Grid ColumnDefinitions="22,*" Margin="0,3">
+                      <TextBlock Classes.wrong="{Binding IsWrong}" Text="{Binding Mark}" />
+                      <StackPanel Grid.Column="1" Spacing="3">
+                        <TextBlock Classes.wrong="{Binding IsWrong}" Text="{Binding Text}" TextWrapping="Wrap" />
+                        <SelectableTextBlock FontFamily="{StaticResource MonoFont}" FontSize="12" Text="{Binding FileText}" TextWrapping="Wrap" IsVisible="{Binding HasFiles}" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Classes="panel" Padding="16,12">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="section" Text="{Binding StepsTitle}" />
+              <SelectableTextBlock Name="StepsText" Text="{Binding Steps}" TextWrapping="Wrap" LineHeight="23" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+      <TextBlock Name="MessageText" Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <TextBlock Grid.Column="1" Classes="caption" Text="Mirrorgun 开着" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" />
+    </Grid>
+  </Grid>
+</Window>

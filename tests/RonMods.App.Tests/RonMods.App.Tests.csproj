@@ -11,6 +11,7 @@
     <Using Include="Xunit" />
     <Using Include="RonMods.Contracts" />
     <ProjectReference Include="../../src/RonMods.App/RonMods.App.csproj" />
+    <ProjectReference Include="../../tools/try-out/app/Mirrorgun.Sandbox.csproj" />
   </ItemGroup>
   <ItemGroup><Compile Include="../Shared/*.cs" /></ItemGroup>
   <!-- The fake game and the sample mods of the end-to-end tests. -->

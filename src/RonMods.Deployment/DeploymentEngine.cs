@@ -420,18 +420,64 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
 
     private string SetAsideRoot => Path.Combine(Path.GetFullPath(_libraryRoot), "set-aside");
 
-    public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) => MoveOut(targets, null, progress, ct);
-
-    public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IReadOnlyList<HandPlacedFile> asSeen, IProgress<OperationProgress>? progress, CancellationToken ct) => MoveOut(targets, asSeen, progress, ct);
-
-    private Task<SetAsideEntry> MoveOut(IReadOnlyList<InstallTarget> targets, IReadOnlyList<HandPlacedFile>? asSeen, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+    public Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) =>
         Task.Run(() => LockedWithLibrary(() =>
         {
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..20];
             SetAsideManifest? made = null;
-            Run(planner => { var plan = planner.BuildSetAside(targets, id, DateTimeOffset.Now, asSeen); made = plan.SetAside; return plan; }, progress, ct);
+            Run(planner => { var plan = planner.BuildSetAside(targets, id, DateTimeOffset.Now); made = plan.SetAside; return plan; }, progress, ct);
             return new SetAsideEntry(id, made!.CreatedAt, made.Files, made.TotalSize, Path.Combine(SetAsideRoot, id));
         }, ct));
+
+    public string? BackupOf(InstallTarget target)
+    {
+        var path = Path.Combine(Path.GetFullPath(_libraryRoot), "originals", _gameId, target.Root.ToString(), target.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        return _fs.Stat(path) is { IsDirectory: false, IsLink: false } ? path : null;
+    }
+
+    public Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => Task.Run(() => Locked(() =>
+    {
+        var root = Path.GetFullPath(_game.RootPath);
+        var managed = ReadRecords(fresh: true).Targets.Where(t => t.Root == TargetRoot.Game).Select(t => t.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var left = new List<string>();
+        var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var count = 0;
+        foreach (var (index, file) in files.Index())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (index % 50 == 0) progress?.Report(new(Tr("正在删除不属于原版的文件…"), index, files.Count));
+            var isLink = file.EndsWith('/');
+            if (!SafePath.TryNormalize(file.TrimEnd('/'), out var relative, out var reason))
+            {
+                left.Add(Trf($"{file}：{reason}"));
+                continue;
+            }
+            var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+            try
+            {
+                if (managed.Contains(relative) || LinkAbove(path, root) is not null) { left.Add(Trf($"{relative}：它是管理器装的，或者在一个链接后面，没有动。")); continue; }
+                if (_fs.Stat(path) is not { } stat) continue;
+                if (stat.IsDirectory != isLink || (isLink && !stat.IsLink)) { left.Add(Trf($"{relative}：它刚刚变过，没有动。")); continue; }
+                if (isLink) _fs.RemoveDirectory(path);
+                else _fs.Delete(path);
+                count++;
+                for (var above = Path.GetDirectoryName(path)!; above.Length > root.Length; above = Path.GetDirectoryName(above)!) emptied.Add(above);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { left.Add(Messages.Describe(ex, relative) + Tr("。")); }
+        }
+        foreach (var folder in emptied.OrderByDescending(f => f.Length))
+            try { if (_fs.Stat(folder) is { IsDirectory: true, IsLink: false } && _fs.IsDirectoryEmpty(folder)) _fs.RemoveDirectory(folder); }
+            // An empty folder does no harm.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return new DeletedFiles(count, left);
+    }, ct), ct);
+
+    private string? LinkAbove(string path, string root)
+    {
+        for (var above = Path.GetDirectoryName(path)!; above.Length > root.Length; above = Path.GetDirectoryName(above)!)
+            if (_fs.Stat(above) is { IsLink: true }) return above;
+        return null;
+    }
 
     public IReadOnlyList<SetAsideEntry> SetAside => Guarded(() =>
     {

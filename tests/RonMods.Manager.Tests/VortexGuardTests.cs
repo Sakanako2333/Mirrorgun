@@ -27,7 +27,9 @@ public class VortexGuardTests : TestBase
         Directory.CreateDirectory(Path.Combine(W.Game.RootPath, GameFolders.Paks));
         File.WriteAllText(Path.Combine(W.Game.RootPath, foreign), "x");
         W.Inspector.ForeignPaks.Add(foreign);
-        var aside = (await M.FullResetAsync([foreign], null, Ct)).SetAside!.Id;
+        await M.FullResetAsync([foreign], null, Ct);
+        const string aside = "one";
+        W.Engine.Aside.Add(new SetAsideEntry(aside, DateTimeOffset.UtcNow, [foreign], 1, "/aside"));
         W.Inspector.ForeignPaks.Clear();
         await M.SwitchProfileAsync(W.State.Profiles.First(p => p.Enabled.Contains(a.Id)).Id);
         await Apply();

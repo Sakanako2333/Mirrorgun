@@ -7,5 +7,6 @@
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/RonMods.Game/RonMods.Game.csproj" />
+    <Compile Include="../RonMods.EndToEnd.Tests/Sandbox/DepotLists.cs" />
   </ItemGroup>
 </Project>

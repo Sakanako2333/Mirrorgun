@@ -24,9 +24,7 @@ public sealed partial class ModManager
             }
         return new ModSettings([.. mods.Where(m => m.SettingsReset is not null).Select(m => new ResetTask(m.SettingsReset!.Id, m.Id, m.Name, m.SettingsReset.Folders,
             ModVersions.Questions(m).SelectMany(q => q.SelectMany(c => c.Options).Select(o => (Folder: q.Key, Version: o.Version!))).ToLookup(v => v.Folder, v => v.Version, StringComparer.OrdinalIgnoreCase),
-            folder => m.SettingsReset.PutsAway ? StoresOfTools.Contains(folder) : IsOfAnother(m.Id, folder)) { PutsAway = m.SettingsReset.PutsAway, Waits = wanted?.Blocks.ContainsKey(m.Id) == true || leftOut?.Contains(m.Id) == true
-            // Until it is really installed, what is kept is for the other mods with a folder of that name.
-            || (m.SettingsReset.PutsAway && wanted?.Files.Any(f => f.ModId == m.Id) != true) })], files);
+            folder => IsOfAnother(m.Id, folder)) { Waits = wanted?.Blocks.ContainsKey(m.Id) == true || leftOut?.Contains(m.Id) == true })], files);
     }
 
     /// <summary>A script folder is known by its name alone, so what is kept for it belongs to every mod that has one of that name.</summary>

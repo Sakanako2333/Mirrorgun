@@ -232,6 +232,9 @@ internal sealed class GuardedGameLocator(IGameLocator real, GameSandbox sandbox)
     public bool IsGameRunning() => GameRunning ?? real.IsGameRunning();
     public void Launch() => Interlocked.Increment(ref _launches);
     public void VerifyFiles() => Interlocked.Increment(ref _verifications);
+    public IReadOnlySet<string>? OriginalFiles(GameInstall game) => real.OriginalFiles(game);
+    public bool IsKnownToSteam(GameInstall game) => real.IsKnownToSteam(game);
+    public string TempFolder { get; } = Directory.CreateDirectory(Path.Combine(sandbox.Root, "Temp")).FullName;
 
     private GameInstall? InsideSandbox(GameInstall? install) =>
         install is not null && sandbox.Contains(TestRun.Canonical(install.RootPath)) && sandbox.Contains(TestRun.Canonical(install.LocalAppDataPath)) ? install : null;

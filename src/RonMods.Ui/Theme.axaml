@@ -156,6 +156,7 @@
           <SolidColorBrush x:Key="WarningSoftBrush" Color="#312919" />
           <SolidColorBrush x:Key="DangerBrush" Color="#FF6B8C" />
           <SolidColorBrush x:Key="DangerSoftBrush" Color="#311C22" />
+          <SolidColorBrush x:Key="OnDangerBrush" Color="#1B0A0F" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="WindowBrush" Color="#EAECEE" />
@@ -173,6 +174,7 @@
           <SolidColorBrush x:Key="WarningSoftBrush" Color="#F5ECD8" />
           <SolidColorBrush x:Key="DangerBrush" Color="#C21A45" />
           <SolidColorBrush x:Key="DangerSoftBrush" Color="#FAE4EA" />
+          <SolidColorBrush x:Key="OnDangerBrush" Color="#FFFFFF" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -226,6 +228,14 @@
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" /><Setter Property="Opacity" Value="0.88" /></Style>
   <!-- Fluent draws hovered and pressed buttons with neutral colours; these keep what the button means. -->
   <Style Selector="Button.primary:not(:disabled) /template/ ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></Style>
+  <!-- For what deletes files for good. Nothing else looks like this. -->
+  <Style Selector="Button.alarm /template/ ContentPresenter, Button.alarm:pointerover /template/ ContentPresenter, Button.alarm:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
+  </Style>
+  <Style Selector="Button.alarm"><Setter Property="FontWeight" Value="Bold" /></Style>
+  <Style Selector="Button.alarm:pointerover, Button.alarm:pressed"><Setter Property="Opacity" Value="0.88" /></Style>
   <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></Style>
   <Style Selector="Button.danger:pointerover /template/ ContentPresenter, Button.danger:pressed /template/ ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></Style>
 </Styles>

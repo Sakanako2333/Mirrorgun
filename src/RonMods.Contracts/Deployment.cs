@@ -152,6 +152,9 @@ public sealed record DeploymentResult(int Added, int Replaced, int Removed, int 
     public IReadOnlyList<string> ToolsLeftOut { get; init; } = [];
 }
 
+/// <param name="Left">One text each, with the reason.</param>
+public sealed record DeletedFiles(int Count, IReadOnlyList<string> Left);
+
 /// <summary>
 /// The only component that writes to the game or save folders. Guarantees:
 /// it never deletes or overwrites a file it did not install without first keeping a backup;
@@ -242,13 +245,17 @@ public interface IDeploymentEngine
     /// <param name="targets">Files or folders below the game folder. Files that ship with the game or are ours are refused.</param>
     Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>
-    /// The same for files that have been looked at before: when one of them has changed since, is gone, or cannot come back to its place, or when
-    /// there is another one in the folders, nothing is moved.
-    /// </summary>
-    Task<SetAsideEntry> SetAsideAsync(IReadOnlyList<InstallTarget> targets, IReadOnlyList<HandPlacedFile> asSeen, IProgress<OperationProgress>? progress, CancellationToken ct) => SetAsideAsync(targets, progress, ct);
-
     IReadOnlyList<SetAsideEntry> SetAside => [];
+
+    /// <summary>Full path of what was in this place before a file of ours, as it comes back when ours leaves. Null when nothing is kept.</summary>
+    string? BackupOf(InstallTarget target) => null;
+
+    /// <summary>
+    /// Deletes files of others from the game folder for good, and the folders that are empty then. What cannot be deleted stays and is named; that does
+    /// not stop the others. Never touches a file of ours, or anything behind a link.
+    /// </summary>
+    /// <param name="files">Relative to the game folder. A link to a folder ends with '/': only the link goes.</param>
+    Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Moves them back. A place that is taken by now is skipped with a warning and stays set aside.</summary>
     Task<DeploymentResult> PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();

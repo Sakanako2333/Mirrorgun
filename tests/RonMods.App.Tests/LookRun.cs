@@ -21,7 +21,7 @@ internal static class LookRun
         var manager = LogProxy<IModManager>.Wrap(Composition.CreateManager(paths), log);
         await manager.StartAsync(CancellationToken.None);
         var plan = await manager.PlanFullResetAsync(CancellationToken.None);
-        log.Write($"还原成原版会移走：{string.Join("\n  ", plan.ForeignFiles)}\n不会动：{string.Join("\n  ", plan.LeftAlone)}\n改过的游戏文件：{string.Join("、", plan.ModifiedGameFiles)}");
+        log.Write($"还原成原版会移走：{string.Join("\n  ", plan.ExtraFiles)}\n不会动：{string.Join("\n  ", plan.LeftAlone)}\n改过的游戏文件：{string.Join("、", plan.ModifiedGameFiles)}");
         Console.WriteLine(log.Folder);
         return 0;
     }

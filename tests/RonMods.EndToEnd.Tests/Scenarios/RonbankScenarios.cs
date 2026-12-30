@@ -101,12 +101,11 @@ public sealed class RonbankScenarios
         await world.RestoreAsync();
 
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        Assert.Equal(isRonbank, plan.ForeignFiles.Contains(RonbankPaths.Dll));
-        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
-        Assert.Equal(!isRonbank, File.Exists(InGame(world, RonbankPaths.Dll)));
-        if (world.State.SetAside.Count > 0) await world.Manager.PutBackAsync(Assert.Single(world.State.SetAside).Id, null, World.Ct);
-        world.AssertPristine("a full reset, and everything put back");
+        // Neither belongs to the game.
+        Assert.Contains(RonbankPaths.Dll, plan.ExtraFiles);
         world.AssertNothingElseWasTouched();
+        await world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct);
+        world.AssertOriginalGame();
     }
 
     [Theory(DisplayName = "坏了的话：别的程序盖掉我们那份 dsound.dll 之后，它被管理器删掉或换回去，或界面仍说 ronbank 已装好")]
@@ -134,7 +133,7 @@ public sealed class RonbankScenarios
         Assert.Equal(theirs, File.ReadAllBytes(dll));
 
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        Assert.Equal(isRonbank, plan.ForeignFiles.Contains(RonbankPaths.Dll));
+        Assert.Contains(RonbankPaths.Dll, plan.ExtraFiles);
         await world.Manager.RestoreAllAsync(null, World.Ct);
         Assert.Equal(theirs, File.ReadAllBytes(dll));
         // The settings beside it are its own now.
@@ -157,10 +156,8 @@ public sealed class RonbankScenarios
         FileTools.Write(dll, isRonbank ? Dll("by hand") : Content.Bytes("dsound.dll", "surround sound tool", 4));
         FileTools.Write(InGame(world, RonbankPaths.Log), "log"u8.ToArray());
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
-        Assert.Equal(!isRonbank, File.Exists(dll));
-        Assert.Equal(!isRonbank, File.Exists(InGame(world, RonbankPaths.Log)));
-        Assert.Equal(!isRonbank, File.Exists(InGame(world, RonbankPaths.Settings)));
+        await world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct);
+        world.AssertOriginalGame();
     }
 
     [Fact(DisplayName = "坏了的话：杀毒软件拿走 dsound.dll 后，界面说已装好，或点“应用”放不回去")]

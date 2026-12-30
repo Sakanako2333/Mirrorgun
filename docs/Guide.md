@@ -33,34 +33,41 @@ Unpack archives with a password first, for example with 7-Zip, and drag in the f
 
 The interface is in Chinese on a Chinese Windows and in English on every other. You can change it in the settings under “Language / 语言”.
 
-## Migrate from Vortex
+## Bring over the mods you had before
 
-1. Open the arrow beside Import in Mirrorgun and select “Migrate from Vortex”. No extension is needed. It is best to do this before you purge in Vortex, because then you can see which mods you are using. It also works after the purge.
+If you have used Vortex or put mods in by hand, you can bring them into the library first, then restore the original game and start clean. **This is only possible at the beginning**: once you have imported a mod yourself or applied mods, it is no longer offered. From then on, just drop archives or paks into the window.
+
+While the library is empty the main page offers it; it is also under the arrow beside Import. If you have both, bring over those from Vortex first.
+
+**Migrate from Vortex**
+
+1. Select “Migrate from Vortex”. It is best to do this before you purge in Vortex, because then you can see which mods you are using.
 2. Mirrorgun finds the download folder of Vortex and lists the archives in it. If it finds none or the wrong one, click “Choose folder”. Vortex shows where it is under Settings → Downloads.
-3. Tick the archives to import, or click “Only those in use”, then click “Import”. The whole archive goes into the library, just as if you had dropped it into the window. For scripts and for archives with several versions, the import window asks.
-4. Look at what was not imported, and why. Only a mod with exactly the same content as one in the library is skipped. One that merely has a similar name, or is another version, is imported as a new mod. Existing mods are never replaced.
-5. Purge in Vortex, go back to Mirrorgun, set the order, enable the mods you want, then click “Apply”.
+3. Tick the archives to import, or click “Only those in use”, then click “Import”. The whole archive goes into the library. For scripts and for archives with several versions, the import window asks.
+4. Purge in Vortex and go back to Mirrorgun.
+5. If the game still has mods put in by hand, the window stays locked until you choose “Take over mods put in by hand” or “I don't need the mods installed by hand”. Then it unlocks and goes on to restore the original game. If there are none, just click “Continue”.
 
-New mods stay disabled. The order, the enabled mods, profiles and conflict rules of Vortex are not brought over. Only original archives are used: download those again that were deleted from the download folder. No file of Vortex is touched.
+Only original archives are used: download those again that were deleted from the download folder. No file of Vortex is touched.
+
+**Take over mods put in by hand**
+
+1. Close the game and select “Take over mods put in by hand”. After Vortex, click it on the locked page.
+2. Tick what you want to take over. Every pak is one mod. Paks in a folder of their own are one mod together (`~mods`, `mods` and `LogicMods` are only places to put mods, so what is inside them counts). Every script folder is one mod.
+3. Some mods consist of several paks or scripts. Tick those of the same mod and click “Bind into one mod” to enable and disable them together. Similar names are pointed out but never bound by themselves. If you are not sure, leave them apart; they work all the same. This cannot be changed after the take-over.
+4. Click “Take over”. If something could not be stored in the library, the reason is shown, and you decide whether to try again or go on without it.
+
+UE4SS, ReShade, ronbank, voices, changed sounds and videos, ini files, dlls, `.asi` files and mods from the game's own mod menu (mod.io) cannot be taken over and are deleted in the next step. Copy what you want to keep to another place first.
+
+**Restore the original game**
+
+At the end the original game is restored, see “Restoring the game”. This deletes every file that does not belong to it, **without a backup**, after listing all of them. If you do not confirm, nothing is deleted, and you can click “Continue” later.
+
+The mods you brought over are disabled, and their old order is not kept. Wait until Steam has verified the files, set the order, enable the mods, then click “Apply”. If you cancel on the way, everything that came in this time is removed again, and no file in the game is touched.
+
+## Using Vortex as well
 
 While mods from Vortex are in the game, the whole window is locked, because two managers changing the same files spoil each other's backups and restores. Purge in Vortex, then come back to this window and it unlocks by itself; if not, click “Check again”. If Vortex is uninstalled and cannot purge any more, click “Vortex is uninstalled?”.
 If the last time changes were applied was interrupted and mods from Vortex are still there, no game files are touched until the window unlocks; then it is settled automatically.
-
-
-## Take over mods put in by hand
-
-Paks and scripts you once put into the game by hand can become mods of the library. You do not need their archives.
-
-1. Close the game, open the arrow beside Import and select “Take over mods put in by hand”.
-2. Tick what you want to take over. Every pak is one mod. Paks in a folder of their own are one mod together (`~mods`, `mods` and `LogicMods` are only places to put mods, so what is inside them counts). Every script folder is one mod. Those with exactly the same content as a mod in the library are marked; they are only moved out of the game.
-3. Some mods consist of several paks or scripts. Tick those of the same mod and click “Bind into one mod” to enable and disable them together. Similar names are pointed out but never bound by themselves. If you are not sure, leave them apart; they work all the same, and you can put them into a group later. This cannot be changed after the take-over. Two paks or script folders of the same name cannot be bound.
-4. Click “Take over”. The files are first stored in the library and checked. Only when all of that is done are the old files moved aside. What could not be stored stays in the game, and the reason is shown.
-
-Mods that were taken over are disabled: check the order, enable them, then click “Apply”. Paks with `.disabled` behind their name and scripts that were not switched on can be taken over as well, and work once you enable them.
-
-Not taken over and not touched: UE4SS and the scripts that come with it, `mods.txt`, ReShade, ronbank, voices, changed sounds and videos, ini files, dlls, `.asi` files, saves, and mods from the game's own mod menu (mod.io). While mods from Vortex are in the game nothing can be taken over; purge in Vortex first.
-
-To undo it, put the files back in Settings under the files moved out of the game, then remove the mods from the library.
 
 ## What can be installed
 
@@ -263,7 +270,7 @@ Drag the new archive into Mirrorgun instead. If you have already overwritten som
 ## Restoring the game
 
 - **Remove all mods**: takes out the files this tool installed and puts back the original game files it backed up.
-- **Restore the original game**: for when game files were overwritten or mods were put in by hand. Mods you put in by hand, including sounds in `ModBanks`, `.asi` files, `hid.dll` and `.disabled` paks, are moved to a separate folder and can be put back later. Then Steam verifies the game files and downloads changed ones again. Files such as `version.dll` and `winmm.dll`, where it is not clear which program put them there, sounds and videos that may belong to the game, ini files and saves are left alone and only mentioned in the window.
+- **Restore the original game**: makes the game what Steam installed. It takes out the files this tool installed, then **deletes** every file that does not belong to the original game: mods put in by hand, voices, UE4SS, ReShade, and files of other tools such as `version.dll`. Then Steam verifies the game and downloads what is missing or changed. **There is no backup.** Everything is listed for you to confirm first, and you can click “First copy them to a temporary folder”. The system may clean up that folder, so move what you want to keep. You need the internet, and the game may not start until Steam is done. Saves, personal settings, the mod library and files behind links are not touched. If Steam's list of the original files cannot be read, files that are not recognised are deleted too, and Steam may have to download sounds and videos of the game again.
 
 Afterwards a profile without enabled mods, called “Vanilla”, is active. If you already have a profile with that name that contains enabled mods, it is left as it is and “Vanilla 2” is made.
 Your earlier profile does not change. Switch back to it to use its mods again.

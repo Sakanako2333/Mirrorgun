@@ -16,6 +16,13 @@ public sealed partial class TakeOverWindow : DialogWindow
         model.CloseRequested += mods => Close(mods);
     }
 
+    /// <summary>On a small screen the list is what has to stay in sight.</summary>
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        RemarksScroll.MaxHeight = Math.Clamp(e.NewSize.Height - 360, 64, 260);
+    }
+
     protected override Control? InitialFocus => SelectAllButton;
 
     protected override void OnEscape() => Close(null);

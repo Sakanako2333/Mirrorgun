@@ -11,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RonMods.App.Tests" />
+    <!-- The same program on a made-up game, see tools/try-out. -->
+    <InternalsVisibleTo Include="Mirrorgun-sandbox" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Markdig" />

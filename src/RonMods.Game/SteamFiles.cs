@@ -4,7 +4,13 @@ using RonMods.Contracts;
 namespace RonMods.Game;
 
 /// <summary>What Steam's app manifest says about the game. Every field may be unknown.</summary>
-internal sealed record AppManifest(string? InstallDir, string? BuildId, DateTimeOffset? LastUpdated);
+internal sealed record AppManifest(string? InstallDir, string? BuildId, DateTimeOffset? LastUpdated)
+{
+    /// <summary>The parts the game is installed in, with the version of each.</summary>
+    public IReadOnlyList<(string Depot, string Manifest)> Depots { get; init; } = [];
+    /// <summary>Fully installed, at most with an update that has not begun, and the file was read to its end.</summary>
+    public bool IsSettled { get; init; }
+}
 
 /// <summary>Reads the two kinds of files Steam keeps about installed games.</summary>
 internal static class SteamFiles
@@ -50,7 +56,11 @@ internal static class SteamFiles
         var state = document?.Child("AppState") ?? (document is null ? null : FirstBlock(document));
         return state is null
             ? new AppManifest(null, null, null)
-            : new AppManifest(NonEmpty(state.TextOf("installdir")), BuildId(state.TextOf("buildid")), UnixTime(state.TextOf("LastUpdated")));
+            : new AppManifest(NonEmpty(state.TextOf("installdir")), BuildId(state.TextOf("buildid")), UnixTime(state.TextOf("LastUpdated")))
+            {
+                IsSettled = !document!.IsCut && NonEmpty(state.TextOf("StateFlags")) is ("4" or "6"),
+                Depots = [.. (state.Child("InstalledDepots")?.Children ?? []).Select(d => (d.Key, d.Value.TextOf("manifest") ?? string.Empty))],
+            };
     }
 
     private static VdfNode? FirstBlock(VdfNode node) => node.Children.Select(child => child.Value).FirstOrDefault(child => child.IsBlock);

@@ -16,7 +16,8 @@ public interface IShell
     Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview);
     Task ShowSettingsAsync();
     /// <summary>Plan, progress and result in one dialog; returns when it is closed.</summary>
-    Task ShowFullResetAsync();
+    /// <returns>True when it was done, and not only looked at.</returns>
+    Task<bool> ShowFullResetAsync();
     /// <summary>Null = cancelled.</summary>
     Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan);
     /// <summary>Which archives of Vortex to import. Null = cancelled.</summary>

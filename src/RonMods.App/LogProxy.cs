@@ -124,6 +124,9 @@ internal static class LogText
         PackPreview pack => $"{pack.FilePath}，分组“{pack.Contents.GroupName}”{Lines(pack.Mods.Select(m => $"{m.Mod.Name}：{m.Status}{(m.NeedsTrust ? "，要先信任" : "")}"))}",
         DeploymentPreview preview => Preview(preview),
         EnvironmentReport report => $"{report.Findings.Count} 条",
+        // What was offered and what was ticked: the sandbox reads it, too (tools/try-out/app/Story.cs).
+        TakeOverPlan plan => $"可以接管 {plan.Mods.Count} 个：{List(plan.Mods.Select(m => m.Place).ToList())}；不能接管：{List(plan.Others.Select(o => o.Path).ToList())}；没有看到：{List(plan.Unread)}",
+        TakeOverMod mod => $"“{mod.Name}”[{string.Join(" + ", mod.Parts.Select(p => p.Place))}]",
         HealthReport health => Health(health),
         IEnumerable<string> texts => List(texts.ToList()),
         IEnumerable many => List(many.Cast<object?>().Select(v => Value(v, state)).ToList()),

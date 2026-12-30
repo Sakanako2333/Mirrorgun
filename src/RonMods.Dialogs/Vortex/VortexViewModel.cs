@@ -54,8 +54,8 @@ public sealed partial class VortexViewModel : ObservableObject
         if (_found.MissingFolder is { } missing)
             remarks.Add(new(Tone.Warning, Tr("注意："), Trf($"Vortex 设置里的下载文件夹 {missing} 现在打不开，可能是硬盘没有接上，也可能是换过位置。这里列的是另一个文件夹里的。"), []));
         if (_found.WithoutArchive.Count > 0)
-            remarks.Add(new MissingArchives(Tone.Warning, Tr("没有找到压缩包："), Tr("这些 Mod 正在用，但没有找到它们的原压缩包，这里没法导入。请在 Vortex 里重新下载，再来一次。"), [.. _found.WithoutArchive], 100));
-        remarks.Add(new(Tone.Info, Tr("说明："), Tr("导入以后，这些 Mod 是停用的，先后顺序要重新排。里面有几个版本或者带脚本的，会再问你。Vortex 的文件都不会动；等你在 Vortex 里清除部署（Purge）以后，再回来启用。"), []));
+            remarks.Add(new ListOf(Tone.Warning, Tr("没有找到压缩包："), Tr("这些 Mod 正在用，但没有找到它们的原压缩包，这里没法导入。请在 Vortex 里重新下载，再来一次。"), [.. _found.WithoutArchive], Trf($"看是哪 {_found.WithoutArchive.Count} 个")));
+        remarks.Add(new(Tone.Info, Tr("说明："), Tr("导入以后，这些 Mod 是停用的，先后顺序要重新排。里面有几个版本或者带脚本的，会再问你。Vortex 的文件都不会动。导入以后，请在 Vortex 里清除部署（Purge），再回来继续，把游戏还原成原版。"), []));
         if (_found.MarksMayBeMissing)
             remarks.Add(new(Tone.Info, Tr("注意："), Tr("Vortex 的部署记录没有全部读出来，“正在用”可能标得不全。"), []));
         Remarks = remarks;
@@ -119,12 +119,6 @@ public sealed partial class VortexViewModel : ObservableObject
     [RelayCommand] private void Cancel() => CloseRequested?.Invoke(null);
 }
 
-/// <summary>Its list has mods in it, and no files.</summary>
-internal sealed class MissingArchives(Tone tone, string label, string message, IReadOnlyList<string> mods, int previewLimit) : NoticeViewModel(tone, label, message, mods, previewLimit)
-{
-    public override string PathsLabel => Trf($"是哪 {PathCount} 个");
-}
-
 public sealed partial class ArchiveRow(VortexArchive archive, Action changed) : ObservableObject
 {
     [ObservableProperty] private bool _isChosen;
@@ -133,7 +127,7 @@ public sealed partial class ArchiveRow(VortexArchive archive, Action changed) : 
     public string Name { get; } = Path.GetFileName(archive.Path);
     public string Detail { get; } = Format.Size(archive.Size);
     public bool IsInUse => archive.InUse;
-    public string Remark { get; } = string.Join(Tr("；"), new[] { archive.InUse ? Tr("正在用") : string.Empty, archive.MayBeInLibrary ? Tr("Mod 库里可能已经有了") : string.Empty, archive.IsClosed ? Tr("这种格式打不开，只能原样存进 Mod 库") : string.Empty }.Where(t => t.Length > 0));
+    public string Remark { get; } = string.Join(Tr("；"), new[] { archive.InUse ? Tr("正在用") : string.Empty, archive.IsClosed ? Tr("这种格式打不开，只能原样存进 Mod 库") : string.Empty }.Where(t => t.Length > 0));
     public bool HasRemark => Remark.Length > 0;
 
     partial void OnIsChosenChanged(bool value) => changed();

@@ -30,6 +30,18 @@ public interface IGameLocator
     /// Returns at once; there is no way to learn the result.
     /// </summary>
     void VerifyFiles() => throw new NotSupportedException();
+
+    /// <summary>
+    /// The files that belong to this version of the game, relative to its folder, '/' separators, any case. From the list Steam keeps for every
+    /// installed game. Null when there is none or it cannot be read.
+    /// </summary>
+    IReadOnlySet<string>? OriginalFiles(GameInstall game) => null;
+
+    /// <summary>For copies the player can take something out of. A sandbox has one of its own.</summary>
+    string TempFolder => Path.GetTempPath();
+
+    /// <summary>Steam has installed the game in this folder, so it can bring back what is missing there.</summary>
+    bool IsKnownToSteam(GameInstall game) => game.BuildId is not null;
 }
 
 public enum EnvironmentFindingKind

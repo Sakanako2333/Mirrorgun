@@ -38,10 +38,6 @@ internal sealed class HookedManager : IModManager
 
     public async Task<ManagerState> StartAsync(CancellationToken ct) { await Enter("Start", ct); return Adjust(await _inner.StartAsync(ct)); }
     public async Task<ManagerState> RefreshAsync(CancellationToken ct) { await Enter("Refresh", ct); return Adjust(await _inner.RefreshAsync(ct)); }
-    public TakeOverPlan TakeOverPlan { get; set; } = new([], []);
-    public Func<IReadOnlyList<TakeOverMod>, TakeOverResult> TakeOver { get; set; } = _ => new([], 0, [], []);
-    public Task<TakeOverPlan> PlanTakeOverAsync(IProgress<OperationProgress>? progress, CancellationToken ct) => Task.FromResult(TakeOverPlan);
-    public Task<TakeOverResult> TakeOverAsync(IReadOnlyList<TakeOverMod> mods, IProgress<OperationProgress>? progress, CancellationToken ct) => Task.FromResult(TakeOver(mods));
     public async Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) { await Enter("BeginImport", ct); return Recognised is null ? await _inner.BeginImportAsync(paths, ct) : new LateSession(await _inner.BeginImportAsync(paths, ct), Recognised); }
     /// <summary>The mod that an archive turns out to be, but only when it is waited for: like the hash of a big file.</summary>
     public Func<string, ModPackage?>? Recognised { get; set; }
@@ -208,7 +204,10 @@ internal sealed class FakeShell : IShell
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) { Previews++; return Task.FromResult(ApprovePreview); }
     public Task ShowSettingsAsync() => SettingsFailure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
     public Func<Task> FullReset { get; set; } = () => Task.CompletedTask;
-    public Task ShowFullResetAsync() => FullReset();
+    public int FullResets { get; private set; }
+    /// <summary>The player confirms it.</summary>
+    public bool ConfirmsReset { get; set; } = true;
+    public async Task<bool> ShowFullResetAsync() { FullResets++; if (ConfirmsReset) await FullReset(); return ConfirmsReset; }
     /// <summary>Answer to the window for what was put in by hand; null = cancelled.</summary>
     /// <summary>What the player ticks. By default everything.</summary>
     public Func<VortexDownloads, IReadOnlyList<string>?> Vortex { get; set; } = found => [.. found.Archives.Select(a => a.Path)];
@@ -243,8 +242,9 @@ internal sealed class FakeShell : IShell
     { Questions.Add(question); Confirms.Add(question.Message); return Task.FromResult(Confirm ? new RonMods.Ui.Answer(Ticked, question.Choices.Count == 0 ? -1 : Way) { Items = [.. question.Items.Index().Where(i => Picks(i.Item.Text)).Select(i => i.Index)] } : null); }
     /// <summary>Answer to a choice between two ways; null = cancelled.</summary>
     public bool? Choice { get; set; } = false;
+    public Func<string, bool?>? Choose { get; set; }
     public List<string> Choices { get; } = [];
-    public Task<bool?> ChooseAsync(string title, string message, string first, string second) { Choices.Add(message); return Task.FromResult(Choice); }
+    public Task<bool?> ChooseAsync(string title, string message, string first, string second) { Choices.Add(message); return Task.FromResult(Choose is null ? Choice : Choose(message)); }
     public int ImportWindows { get; private set; }
     public Task<string?> PromptAsync(string title, string label, string initial, string confirmText, Func<string, string?> validate)
     { PromptInitial = initial; PromptRule = validate; return Task.FromResult(PromptAnswer); }

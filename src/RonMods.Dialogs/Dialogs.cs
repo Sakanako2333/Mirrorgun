@@ -37,7 +37,12 @@ public sealed class Dialogs : IDialogs
     public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
         Show<object?>(owner, new SettingsWindow(manager, openPage, links, logs));
 
-    public Task ShowFullResetAsync(Window owner, IModManager manager) => Show<object?>(owner, new FullResetWindow(new FullResetViewModel(manager)));
+    public async Task<bool> ShowFullResetAsync(Window owner, IModManager manager)
+    {
+        var model = new FullResetViewModel(manager);
+        await Show<object?>(owner, new FullResetWindow(model));
+        return model.IsDone;
+    }
 
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) =>
         Show<IReadOnlyList<TakeOverMod>?>(owner, new TakeOverWindow(new TakeOverViewModel(plan)));

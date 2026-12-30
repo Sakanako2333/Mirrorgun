@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Mirrorgun-sandbox.exe: the program itself, a made-up game to use it on, and a window to choose the scene and to look afterwards whether all is
+       as it should be. Built by tools/try-out.sh; never a part of a release. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Mirrorgun-sandbox</AssemblyName>
+    <RootNamespace>RonMods.SandboxTool</RootNamespace>
+    <ApplicationManifest>../../../src/RonMods.App/app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../../src/RonMods.Ui/Assets/Mirrorgun.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RonMods.App.Tests" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <ProjectReference Include="../../../src/RonMods.App/RonMods.App.csproj" />
+    <EmbeddedResource Include="../步骤.txt" LogicalName="steps.txt" />
+    <EmbeddedResource Include="$(ScenesZip)" LogicalName="scenes.zip" Condition="'$(ScenesZip)' != ''" />
+  </ItemGroup>
+</Project>

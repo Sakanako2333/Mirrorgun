@@ -14,12 +14,13 @@ namespace RonMods.App;
 /// <summary>The one place that knows the concrete modules.</summary>
 internal static class Composition
 {
+    /// <param name="openWithShell">For tests: instead of asking Steam. Null = as ever.</param>
     /// <param name="logins">Null = nothing is downloaded from Nexus.</param>
-    public static IModManager CreateManager(IAppPaths paths, INexusLogins? logins = null, IModStore? store = null)
+    public static IModManager CreateManager(IAppPaths paths, INexusLogins? logins = null, IModStore? store = null, Action<string>? openWithShell = null)
     {
         var priority = new PakPriority();
         return new ModManager(
-            new GameLocator(paths),
+            new GameLocator(paths) { ShellOpen = openWithShell },
             new EnvironmentInspector(),
             new ArchiveService(),
             new PackageAnalyzer(),

@@ -127,17 +127,7 @@ public static class ModVersions
 /// </summary>
 /// <param name="Id">Different for every update; the engine notes what it has done.</param>
 /// <param name="Folders">Of the old and the new archive, as <see cref="ModVersions.FolderOf"/> has them.</param>
-public sealed record SettingsReset(string Id, IReadOnlyList<string> Folders)
-{
-    private const string TakenOver = "taken-over-";
-
-    /// <summary>
-    /// For a script that was taken over from the game: the settings it came with are the player's of today. What is kept from an earlier mod with
-    /// such a folder does not go over them, but is put away and not deleted.
-    /// </summary>
-    public static SettingsReset ForTakenOver(IReadOnlyList<string> folders) => new(TakenOver + Guid.NewGuid().ToString("N"), folders);
-    public bool PutsAway => Id.StartsWith(TakenOver, StringComparison.Ordinal);
-}
+public sealed record SettingsReset(string Id, IReadOnlyList<string> Folders);
 
 /// <summary>What the engine has to know about the settings of mods. See <see cref="IDeploymentEngine.Settings"/>.</summary>
 /// <param name="Files">Files that belong to one version of their folder, of all mods in the library.</param>
@@ -153,9 +143,6 @@ public sealed record ResetTask(string Id, Guid ModId, string ModName, IReadOnlyL
 {
     /// <summary>The updated mod is switched on but cannot be installed now. Until it is, what the player changed stays kept.</summary>
     public bool Waits { get; init; }
-
-    /// <summary>See <see cref="SettingsReset.PutsAway"/>.</summary>
-    public bool PutsAway { get; init; }
 
     /// <summary>Does the mod still have this version of the folder? Null = the folder has none.</summary>
     public bool Knows(string folder, string? version) => version is null ? !Versions.Contains(folder)

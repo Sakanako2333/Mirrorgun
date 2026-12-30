@@ -136,14 +136,12 @@ public sealed class GameConfigScenarios
         await world.EnableAsync(await DropAsync(world, Veteran()));
         await ApplyAsync(world);
         await ChangeAsync(world, Hard, "veteran=9");
+        FileTools.Write(world.Sandbox.DepotList, DepotLists.Build(1144201, 7265411398120945561, world.Sandbox.StockGameFiles().Keys.Append(Root + Hard).Select(f => (f, 1L))));
         var plan = await World.Within(world.Manager.PlanFullResetAsync(World.Ct), "PlanFullResetAsync");
-        Assert.DoesNotContain(plan.ForeignFiles, f => f.Contains("/Config/", StringComparison.Ordinal));
-        await World.Within(world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct), "FullResetAsync");
+        Assert.DoesNotContain(plan.ExtraFiles, f => f.Contains("/Config/", StringComparison.Ordinal));
+        await World.Within(world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct), "FullResetAsync");
         Assert.Equal(("the game's own", null), (Read(world, Hard), Read(world, Mine)));
         world.AssertSurvives(Text("veteran=9"), "what the player had changed");
-        // One that nobody can tell from the game's own is only mentioned.
-        plan = await World.Within(world.Manager.PlanFullResetAsync(World.Ct), "PlanFullResetAsync");
-        Assert.Contains(plan.LeftAlone, l => l.Contains(@"ReadyOrNot\Config", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "坏了的话：难度 mod 经过分组文件或导出的 zip 后少了 ini，或者装到了别处")]

@@ -43,7 +43,7 @@ public class MainWindowTests
     [Fact]
     public Task The_lock_of_Vortex_can_be_opened_with_the_mouse() => Headless.Run(async () =>
     {
-        var manager = new HookedManager { Adjust = s => s with { Environment = s.Environment with { Findings = [.. s.Environment.Findings, new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", ["vortex.deployment.json"])] } } };
+        var manager = new HookedManager { Adjust = s => s with { Settings = s.Settings with { MigratedMods = [.. s.Mods.Select(m => m.Mod.Id)] }, Environment = s.Environment with { Findings = [.. s.Environment.Findings, new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", ["vortex.deployment.json"])] } } };
         var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();
         await Headless.WaitFor(() => window.Model.State is not null, "start");

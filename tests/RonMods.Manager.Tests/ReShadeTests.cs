@@ -855,7 +855,7 @@ public class ReShadeTests : TestBase
     // ---- back to the original game ----
 
     [Fact]
-    public async Task Ours_is_not_foreign_and_one_put_in_by_hand_is_set_aside()
+    public async Task Ours_is_not_foreign_and_one_put_in_by_hand_is_extra()
     {
         W.Store.Seed("Pack", true, ("Shaders/a.fx", "a"));
         await Start();
@@ -863,16 +863,16 @@ public class ReShadeTests : TestBase
         await Apply();
         foreach (var path in new[] { ReShadePaths.Settings, ReShadePaths.Log, ReShadePaths.Shaders + "/a.fx" }) InGame(path);
         InGame(ReShadePaths.Dll, World.KnownReShade);
-        Assert.Empty((await M.PlanFullResetAsync(Ct)).ForeignFiles);
+        Assert.Empty((await M.PlanFullResetAsync(Ct)).ExtraFiles);
         // What the player put beside ours.
         InGame(ReShadePaths.Shaders + "/own.fx");
         InGame(ReShadePaths.Presets + "/own.ini");
-        Assert.Equal([ReShadePaths.Presets + "/", ReShadePaths.Shaders + "/own.fx"], (await M.PlanFullResetAsync(Ct)).ForeignFiles.Order(StringComparer.Ordinal));
+        Assert.Equal([ReShadePaths.Presets + "/own.ini", ReShadePaths.Shaders + "/own.fx"], (await M.PlanFullResetAsync(Ct)).ExtraFiles.Order(StringComparer.Ordinal));
 
         await M.RestoreAllAsync(null, Ct);
         W.Inspector.ReShadeByOthers = ReShadeFound.ByHand;
-        Assert.Equal(new[] { ReShadePaths.Dll, ReShadePaths.Settings, ReShadePaths.Log, ReShadePaths.Presets + "/", ReShadePaths.ShaderRoot + "/" }.Order(StringComparer.Ordinal),
-            (await M.PlanFullResetAsync(Ct)).ForeignFiles.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { ReShadePaths.Dll, ReShadePaths.Settings, ReShadePaths.Log, ReShadePaths.Presets + "/own.ini", ReShadePaths.Shaders + "/own.fx", ReShadePaths.Shaders + "/a.fx" }.Order(StringComparer.Ordinal),
+            (await M.PlanFullResetAsync(Ct)).ExtraFiles.Order(StringComparer.Ordinal));
     }
 
     [Fact]

@@ -41,10 +41,12 @@ internal sealed class FakeManager : IModManager
         return Task.FromResult(Plan);
     }
 
+    public Func<IReadOnlyList<string>, CancellationToken, Task<CopiedFiles>> Copy { get; set; } = (files, _) => Task.FromResult(new CopiedFiles("/tmp/Mirrorgun-copy", files.Count, []));
+    public Task<CopiedFiles> CopyExtraFilesAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => Copy(files, ct);
     public Task<FullResetResult> FullResetAsync(IReadOnlyList<string> setAside, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         Record("reset " + string.Join("|", setAside));
-        return Reset?.Invoke(setAside, progress, ct) ?? Task.FromResult(new FullResetResult(null, true, []));
+        return Reset?.Invoke(setAside, progress, ct) ?? Task.FromResult(new FullResetResult(0, true, []));
     }
 
     public Task PutBackSupersededAsync(string id, IProgress<OperationProgress>? progress, CancellationToken ct)

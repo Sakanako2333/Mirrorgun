@@ -388,6 +388,19 @@ public sealed record AppSettings
     /// <summary>Names the records of Vortex that the player no longer cares about, e.g. after uninstalling it without a purge. A new deployment has others.</summary>
     public string? IgnoredVortexRecords { get; init; }
 
+    /// <summary>
+    /// The mods that were brought over from Vortex or from the game folder. As long as the library has no others and none was applied, more can be
+    /// brought over, see <see cref="ManagerState.CanMigrate"/>.
+    /// </summary>
+    // Always the same empty list, so that two without one are equal.
+    public IReadOnlyList<Guid> MigratedMods { get; init => field = value.Count == 0 ? [] : value; } = [];
+
+    /// <summary>Mods were brought over, and the game has not been restored since. What they came from can still be in it.</summary>
+    public bool RestoreAfterMigration { get; init; }
+
+    /// <summary>Mods came over from Vortex, and the player has not said yet what becomes of those put into the game by hand. The restore deletes them.</summary>
+    public bool AsksForHandPlaced { get; init; }
+
     /// <summary>Names of notices above the main list that the player dismissed and that would still be shown otherwise. Null = none.</summary>
     public IReadOnlyList<string>? DismissedNotices { get; init; }
 

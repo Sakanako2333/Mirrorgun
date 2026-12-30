@@ -4,11 +4,13 @@ using RonMods.Contracts;
 
 namespace RonMods.App.ViewModels;
 
-// While mods deployed by Vortex are in the game a page lies over the whole window (LockPage in MainWindow.axaml), see VortexRecords.
+// While mods deployed by Vortex are in the game, and until the player has decided about those put in by hand, a page lies over the whole window (LockPage in MainWindow.axaml), see VortexRecords.
 // The manager looks again before it changes anything in the game.
 public sealed partial class MainViewModel
 {
-    [ObservableProperty] private bool _isVortexLocked;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsLocked))] private bool _isVortexLocked;
+    /// <summary>One of the two questions on the page that lies over the window has to be settled first.</summary>
+    public bool IsLocked => IsVortexLocked || AsksForHandPlaced;
     [ObservableProperty] private bool _interruptedRunWaits;
     [ObservableProperty] private string _pendingHint = string.Empty;
     private IReadOnlyList<string> _vortexRecords = [];

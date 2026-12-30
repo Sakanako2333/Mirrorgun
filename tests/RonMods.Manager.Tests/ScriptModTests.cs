@@ -428,7 +428,7 @@ public class ScriptModTests : TestBase
         InGame(GameFolders.Binaries + "/ue4ss/UE4SS.log", "log");
         InGame(GameFolders.Binaries + "/ue4ss/cache/a.bin", "c");
         InGame(New + "Theirs/Scripts/main.lua", "t");
-        Assert.Equal([New + "Theirs/Scripts/main.lua"], (await M.PlanFullResetAsync(Ct)).ForeignFiles);
+        Assert.Equal([New + "Theirs/Scripts/main.lua"], (await M.PlanFullResetAsync(Ct)).ExtraFiles);
 
         await M.RestoreAllAsync(null, Ct);
         Assert.Contains(W.State.Notices, n => n.Contains("Theirs"));

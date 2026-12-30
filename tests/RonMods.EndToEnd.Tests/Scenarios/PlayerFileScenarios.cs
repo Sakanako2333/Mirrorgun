@@ -137,7 +137,7 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
                 break;
             case "full-reset":
                 var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-                Assert.True(plan.ForeignFiles.Count == 0, "Files of our mods are listed as somebody else's: " + string.Join(", ", plan.ForeignFiles));
+                Assert.True(plan.ExtraFiles.Count == 0, "Files of our mods are listed as somebody else's: " + string.Join(", ", plan.ExtraFiles));
                 await world.Manager.FullResetAsync([], null, World.Ct);
                 world.Edits.Settle(ScriptPlan.Nothing);
                 world.AssertPristine("a full reset");
@@ -414,10 +414,10 @@ public sealed class PlayerFileScenarios(ITestOutputHelper output)
         var problems = world.Edits.Problems(onlyOnce: true);
         Assert.True(problems.Count == 0, TreeSnapshot.Format(problems) + Environment.NewLine + world.WhatThePlayerSees());
         var plan = await world.Manager.PlanFullResetAsync(World.Ct);
-        output.WriteLine("foreign: " + string.Join(", ", plan.ForeignFiles));
-        await world.Manager.FullResetAsync(plan.ForeignFiles, null, World.Ct);
-        problems = world.Edits.Problems(onlyOnce: true);
-        Assert.True(problems.Count == 0, "After the full reset:" + Environment.NewLine + TreeSnapshot.Format(problems));
+        output.WriteLine("foreign: " + string.Join(", ", plan.ExtraFiles));
+        await world.Manager.FullResetAsync(plan.ExtraFiles, null, World.Ct);
+        // Nobody knows any more that a mod of ours has brought these scripts. They are listed like all the others, and then they are gone.
+        if (edited) Assert.Contains(plan.ExtraFiles, f => f.EndsWith("TacMenu/state.txt", StringComparison.Ordinal));
         // Without records nobody knows which bank was the original one; Steam repairs that.
         // Nor who made these two folders; empty, they change nothing in the game.
         string[] empty = [$"extra folder: game/{GameFolders.ManagedPaks}", $"extra folder: game/{GameFolders.LogicMods}"];

@@ -1346,7 +1346,7 @@ internal sealed partial class Planner
     // ---------- set aside / put back ----------
 
     /// <summary>Moves files that are not ours out of the game folder into &lt;library&gt;/set-aside/&lt;id&gt;/files/, with a manifest next to them.</summary>
-    public Plan BuildSetAside(IReadOnlyList<InstallTarget> targets, string id, DateTimeOffset now, IReadOnlyList<HandPlacedFile>? asSeen = null)
+    public Plan BuildSetAside(IReadOnlyList<InstallTarget> targets, string id, DateTimeOffset now)
     {
         if (targets.Count == 0) throw new DeploymentException(Tr("没有选择要移走的文件。没有做任何改动。"));
         var root = RootDir(TargetRoot.Game);
@@ -1354,7 +1354,6 @@ internal sealed partial class Planner
         var files = new List<(string Path, string Relative, FileStat Seen)>();
         var dirs = new List<(string Path, string Relative)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var expected = asSeen?.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
 
         void Collect(string path)
         {
@@ -1371,13 +1370,6 @@ internal sealed partial class Planner
                 return;
             }
             if (WhyNotSetAside(relative, managed) is { } refusal) throw new DeploymentException(Trf($"不能移走 {path}：{refusal}。没有做任何改动。"));
-            if (expected is not null)
-            {
-                if (!expected.Remove(relative, out var before) || before.Size != stat.Size || before.Written != stat.MtimeTicks)
-                    throw new DeploymentException(Trf($"{path} 刚刚变过，或者是新放进去的，所以没有移走。没有做任何改动。"));
-                // Nothing goes where it could not come back from.
-                if (IsTooLong(path)) throw new DeploymentException(Trf($"{path} 的路径太长（{path.Length} 个字符），移走以后就放不回来了，所以没有移走。没有做任何改动。"));
-            }
             files.Add((path, relative, stat));
         }
 
@@ -1389,7 +1381,6 @@ internal sealed partial class Planner
             if (_fs.Stat(path) is null) throw new DeploymentException(Trf($"找不到要移走的文件：{path}。没有做任何改动。"));
             Collect(path);
         }
-        if (expected is { Count: > 0 }) throw new DeploymentException(Trf($"找不到要移走的文件：{expected.Values.First().Path}。没有做任何改动。"));
 
         _plan.SetAside = AddSetAside(id, now, files, dirs.Select(d => d.Relative).ToList());
         foreach (var dir in dirs.OrderByDescending(d => d.Path.Length)) _plan.Arrive.Add(new JournalOp { Kind = OpKind.RmDir, To = dir.Path });

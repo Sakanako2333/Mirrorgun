@@ -107,7 +107,7 @@ public class SafetyNetTests
         Assert.True(model.CanEdit);
         Assert.False(model.HasPending);
         Assert.Equal(IModManager.VanillaProfileName, model.SelectedProfile!.Name);
-        Assert.Single(model.State!.SetAside);
+        Assert.Empty(model.State!.SetAside);
         Assert.DoesNotContain(model.Notices, AboutGameFiles);
     });
 

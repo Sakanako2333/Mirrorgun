@@ -182,6 +182,9 @@ public sealed partial class ModStore : IModStore, IDisposable
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
                 PatchesFollowOrder = settingsFile.PatchesFollowOrder,
                 IgnoredVortexRecords = settingsFile.IgnoredVortexRecords,
+                MigratedMods = settingsFile.MigratedMods ?? [],
+                RestoreAfterMigration = settingsFile.RestoreAfterMigration,
+                AsksForHandPlaced = settingsFile.AsksForHandPlaced,
                 DismissedNotices = settingsFile.DismissedNotices?.OfType<string>().ToArray(),
             };
             if (settings.LibraryRoot is not null && !Path.IsPathFullyQualified(settings.LibraryRoot))
@@ -806,6 +809,9 @@ public sealed partial class ModStore : IModStore, IDisposable
             LibraryStaysAt = settings.LibraryStaysAt,
             PatchesFollowOrder = settings.PatchesFollowOrder,
             IgnoredVortexRecords = settings.IgnoredVortexRecords,
+            MigratedMods = settings.MigratedMods.Count == 0 ? null : [.. settings.MigratedMods],
+            RestoreAfterMigration = settings.RestoreAfterMigration,
+            AsksForHandPlaced = settings.AsksForHandPlaced,
             DismissedNotices = settings.DismissedNotices is { Count: > 0 } dismissed ? [.. dismissed] : null,
             LibraryId = _libraryId,
             Extra = _settingsExtra,

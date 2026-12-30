@@ -74,7 +74,8 @@ public interface IDialogs
     /// Back to the original game, also when files were overwritten or put in by hand. Shows the plan, does it through
     /// the manager and tells the result; returns when the player has closed it.
     /// </summary>
-    Task ShowFullResetAsync(Window owner, IModManager manager);
+    /// <returns>True when it was done, even if a file could not be deleted or Steam not be asked.</returns>
+    Task<bool> ShowFullResetAsync(Window owner, IModManager manager);
 
     /// <summary>Which of the paks and scripts that were put in by hand become mods, and which of them are one. Null = cancelled.</summary>
     Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => throw new NotSupportedException();

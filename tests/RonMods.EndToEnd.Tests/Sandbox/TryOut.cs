@@ -7,9 +7,8 @@ using Pack = RonMods.EndToEnd.Tests.ModArchiveCatalog.Builder;
 namespace RonMods.EndToEnd.Tests;
 
 /// <summary>
-/// "--try-out &lt;folder&gt;": the scenes for trying the program by hand without the real game. Each is a whole made-up installation that the menu in
-/// tools/try-out copies to the place where Mirrorgun-sandbox.exe looks, and a list of all its files, by which the menu tells afterwards whether one
-/// was lost or changed. Nothing in it belongs to a real mod or a real player.
+/// "--try-out &lt;folder&gt;": the scenes for trying the program by hand without the real game. Each is a whole made-up installation, with a
+/// list of all its files. "scenes.zip" beside them has all of it for Mirrorgun-sandbox.exe (tools/try-out/app), which compares afterwards. Nothing in it belongs to a real mod or a real player.
 /// </summary>
 internal static class TryOut
 {
@@ -81,8 +80,7 @@ internal static class TryOut
             Console.Error.WriteLine($"文件夹 {root} 不是空的，没有生成。");
             return 1;
         }
-        Scene(root, "1-手动放的", [.. ByHand(), .. Tools()], withArchives: false, null,
-            new ModArchive("same", "干净界面.zip", "", [new("pakchunk99-Mods_CleanHUD_P.pak", Pak(ModArchiveCatalog.HudAsset), null, Place.NotInstalled), new("readme.txt", Text("Clean HUD\r\n"), null, Place.NotInstalled)]));
+        Scene(root, "1-手动放的", [.. ByHand(), .. Tools()], withArchives: false);
         var time = new DateTime(2026, 12, 1, 9, 30, 0, DateTimeKind.Utc);
         var record = JsonSerializer.Serialize(new
         {
@@ -92,6 +90,7 @@ internal static class TryOut
         Scene(root, "2-Vortex和手动放的", [.. ByHand().Where(e => !e.Path.StartsWith(Paks + "~mods/", StringComparison.Ordinal)), .. Tools(),
             .. Vortex.Select(v => new Extra(Paks + "~mods/" + v.File, Pak(v.Asset, 3), "vortex")), new Extra(Paks + "~mods/vortex.deployment.ue4-sortable-modtype.json", Text(record), "vortex")], withArchives: false, more: WriteVortex);
         Scene(root, "3-干净的游戏和一批压缩包", [], withArchives: true);
+        Pack(root);
         return 0;
     }
 
@@ -111,13 +110,34 @@ internal static class TryOut
         FileTools.Write(Path.Combine(data, "temp", "state_backups_full", "hourly.json"), Text(JsonSerializer.Serialize(new { settings = new { downloads = new { path = $"../../{VortexDrive}/Vortex下载" } } })));
     }
 
-    private static void Scene(string root, string name, IReadOnlyList<Extra> extras, bool withArchives, Action<string>? more = null, params ModArchive[] downloads)
+    /// <summary>Every content once, named by its hash, and index.txt: scene, kind, hash, time and place of each file. Box.Reset reads it.</summary>
+    private static void Pack(string root)
+    {
+        using var zip = System.IO.Compression.ZipFile.Open(Path.Combine(root, "scenes.zip"), System.IO.Compression.ZipArchiveMode.Create);
+        var index = new StringBuilder();
+        var packed = new HashSet<string>();
+        foreach (var scene in Directory.GetDirectories(root).Order(StringComparer.Ordinal))
+        {
+            var kinds = File.ReadAllLines(scene + ".txt").Select(l => l.Split('\t')).ToDictionary(p => p[2].Replace('\\', '/'), p => p[0]);
+            string Name(string path) => Path.GetRelativePath(scene, path).Replace('\\', '/');
+            foreach (var folder in Directory.EnumerateDirectories(scene, "*", SearchOption.AllDirectories)) index.Append(CultureInfo.InvariantCulture, $"{Path.GetFileName(scene)}\tfolder\t\t0\t{Name(folder)}\n");
+            foreach (var file in Directory.EnumerateFiles(scene, "*", SearchOption.AllDirectories))
+            {
+                var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+                if (packed.Add(hash)) System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, file, hash);
+                index.Append(CultureInfo.InvariantCulture, $"{Path.GetFileName(scene)}\t{kinds.GetValueOrDefault(Name(file), "other")}\t{hash}\t{File.GetLastWriteTimeUtc(file).Ticks}\t{Name(file)}\n");
+            }
+        }
+        using var writer = new StreamWriter(zip.CreateEntry("index.txt").Open());
+        writer.Write(index);
+    }
+
+    private static void Scene(string root, string name, IReadOnlyList<Extra> extras, bool withArchives, Action<string>? more = null)
     {
         var folder = Path.Combine(root, name);
         var sandbox = GameSandbox.Create(folder, new SandboxOptions { WriteArchives = withArchives });
         // As Vortex notes it, to the second.
         foreach (var extra in extras) FileTools.Write(sandbox.GameFile(extra.Path), extra.Data, new DateTime(2026, 12, 1, 9, 30, 0, DateTimeKind.Utc));
-        foreach (var archive in downloads) FileTools.Write(Path.Combine(sandbox.Downloads, archive.FileName), archive.ToZip());
 
         more?.Invoke(folder);
         var kinds = extras.ToDictionary(e => Path.GetFullPath(sandbox.GameFile(e.Path)), e => e.Kind, StringComparer.OrdinalIgnoreCase);

@@ -115,6 +115,28 @@ public sealed class GameLocator : IGameLocator
         return string.Equals(InstallFolder(steamApps, manifest), root, StringComparison.OrdinalIgnoreCase) ? manifest : null;
     }
 
+    public string TempFolder => _paths.OnlyInside is { } only ? Path.Combine(only, "Temp") : _host.TempFolder;
+
+    public bool IsKnownToSteam(GameInstall game) => ManifestFor(game.RootPath) is not null;
+
+    public IReadOnlySet<string>? OriginalFiles(GameInstall game)
+    {
+        // While it is being updated some files are of the old version and some of the new one.
+        if (ManifestFor(game.RootPath) is not { Depots.Count: > 0, IsSettled: true } manifest) return null;
+        // Beside the program of Steam. Some keep it in the library with the game.
+        var library = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(game.RootPath)))!;
+        var caches = SteamRoots().Append(library).Where(f => _paths.OnlyInside is not { } only || IsSameOrInside(f, only)).Select(f => Path.Combine(f, "depotcache")).ToList();
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (depot, version) in manifest.Depots)
+        {
+            if (caches.Select(c => DepotManifest.ReadFiles(Path.Combine(c, $"{depot}_{version}.manifest"), depot, version)).FirstOrDefault(f => f is not null) is not { } part) return null;
+            files.UnionWith(part);
+        }
+        // Whatever else it is a list of, not this game: its paks and its program would be missing.
+        return files.Any(f => f.StartsWith(GameFolders.Paks + "/", StringComparison.OrdinalIgnoreCase) && StockNames.IsStockPak(Path.GetFileName(f)))
+            && files.Any(f => IsGameExecutable(Path.GetFileName(f))) ? files : null;
+    }
+
     private static string? InstallFolder(string steamApps, AppManifest manifest) =>
         PathText.Normalize(Path.Combine(steamApps, "common", manifest.InstallDir ?? SteamFiles.DefaultInstallDir));
 

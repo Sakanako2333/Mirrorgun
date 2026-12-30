@@ -24,11 +24,10 @@ public sealed class TryOutScenarios
     {
         var scene = Path.Combine(Scenes(), "1-手动放的");
         var manager = await OpenAsync(scene);
-        await using (var session = await manager.BeginImportAsync([Path.Combine(scene, "Downloads", "干净界面.zip")], World.Ct))
-            await manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis), (Guid?)null, null, World.Ct);
         var plan = await World.Within(manager.PlanTakeOverAsync(null, World.Ct), "PlanTakeOverAsync");
         Assert.Equal((11, 3), (plan.Mods.Count(m => m.Kind == HandPlacedKind.Pak), plan.Mods.Count(m => m.Kind == HandPlacedKind.Script)));
-        Assert.Equal(["CleanHUD"], plan.Mods.Where(m => m.SameAs is not null).Select(m => m.Name));
+        // Steam has its list here, so all that does not belong to the game is known for certain.
+        Assert.True((await manager.PlanFullResetAsync(World.Ct)).KnowsOriginals);
         Assert.Equal(["OldGamepadFix", "QuietSteps"], plan.Mods.Where(m => m.IsOff).Select(m => m.Name).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(plan.Mods, m => m.Place.Contains("mod.io") || m.Place.Contains("version") || m.Place.Contains("VO_MOD") || m.Place.Contains("notes"));
 

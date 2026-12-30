@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using RonMods.Dialogs.Shell;
 
 namespace RonMods.Dialogs.Reset;
@@ -14,6 +15,12 @@ public sealed partial class FullResetWindow : DialogWindow
         _model = model;
         DataContext = model;
         model.CloseRequested += Close;
+        model.OpenFolder = async folder =>
+        {
+            // The path is on screen as well.
+            try { if (Directory.Exists(folder)) await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder)); }
+            catch (Exception) { }
+        };
         model.PropertyChanged += (_, e) =>
         {
             // The button that had the focus is gone after every step.
@@ -30,7 +37,7 @@ public sealed partial class FullResetWindow : DialogWindow
         if (_model is not null) await _model.LoadAsync();
     }
 
-    // Moving other people's files is never what a stray Enter does.
+    // Deleting other people's files is never what a stray Enter does.
     protected override void OnEnter() => Close();
 
     protected override void OnClosing(WindowClosingEventArgs e)

@@ -361,21 +361,14 @@ public class RonbankTests : TestBase
     // ---- back to the original game ----
 
     [Fact]
-    public async Task One_put_in_by_hand_is_set_aside_with_its_settings_and_log()
+    public async Task One_put_in_by_hand_is_extra_with_its_settings_and_log()
     {
-        foreach (var path in new[] { RonbankPaths.Dll, RonbankPaths.Settings, RonbankPaths.Log }) InGame(path);
-        W.Inspector.RonbankByOthers = RonbankFound.OtherTool;
+        string[] files = [RonbankPaths.Dll, RonbankPaths.Settings, RonbankPaths.Log];
+        foreach (var path in files) InGame(path);
         await Start();
         var plan = await M.PlanFullResetAsync(Ct);
-        Assert.Empty(plan.ForeignFiles);
-        Assert.Contains("dsound.dll", Assert.Single(plan.LeftAlone));
-
-        W.Inspector.RonbankByOthers = RonbankFound.ByHand;
-        plan = await M.PlanFullResetAsync(Ct);
-        Assert.Equal(new[] { RonbankPaths.Dll, RonbankPaths.Settings, RonbankPaths.Log }.Order(StringComparer.Ordinal), plan.ForeignFiles.Order(StringComparer.Ordinal));
-        Assert.Empty(plan.LeftAlone);
-        await M.FullResetAsync(plan.ForeignFiles, null, Ct);
-        Assert.Equal(3, W.Engine.Aside.Single().Files.Count);
+        Assert.Equal(files.Order(StringComparer.Ordinal), plan.ExtraFiles.Order(StringComparer.Ordinal));
+        Assert.Equal(3, (await M.FullResetAsync(plan.ExtraFiles, null, Ct)).Deleted);
     }
 
     [Fact]
@@ -386,13 +379,13 @@ public class RonbankTests : TestBase
         await Import(Loader);
         await Apply();
         foreach (var path in new[] { RonbankPaths.Dll, RonbankPaths.Settings, RonbankPaths.Log }) InGame(path);
-        Assert.Empty((await M.PlanFullResetAsync(Ct)).ForeignFiles);
+        Assert.Empty((await M.PlanFullResetAsync(Ct)).ExtraFiles);
 
         // Settings that were there before ours would stay behind.
         W.Engine.StayingFiles = new HashSet<InstallTarget> { Target(RonbankPaths.Settings) };
         var plan = await M.PlanFullResetAsync(Ct);
-        Assert.Equal([RonbankPaths.Settings], plan.ForeignFiles);
-        await M.FullResetAsync(plan.ForeignFiles, null, Ct);
+        Assert.Equal([RonbankPaths.Settings], plan.ExtraFiles);
+        await M.FullResetAsync(plan.ExtraFiles, null, Ct);
         Assert.Empty(W.Engine.Installed);
         Assert.Equal(0, W.State.PendingChanges);
     }

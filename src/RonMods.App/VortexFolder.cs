@@ -38,7 +38,7 @@ internal static class VortexFolder
     /// <param name="picked">The folder the player has picked. Null: look for it.</param>
     /// <param name="records">See <see cref="VortexRecords"/>.</param>
     /// <param name="onlyInside">See <see cref="IAppPaths.OnlyInside"/>. What the player picks is no worse than what they drop into the window.</param>
-    public static VortexDownloads Look(IReadOnlyList<string> vortexFolders, string? picked, IReadOnlyList<string> records, IEnumerable<ModPackage> library, CancellationToken ct, string? onlyInside = null)
+    public static VortexDownloads Look(IReadOnlyList<string> vortexFolders, string? picked, IReadOnlyList<string> records, CancellationToken ct, string? onlyInside = null)
     {
         var used = InUse(records, ct);
         // Settings that are left from another installation say nothing about what is in the game now.
@@ -73,16 +73,22 @@ internal static class VortexFolder
             if (files.Count > 0) break;
         }
 
-        var known = new HashSet<string>(library.Select(m => m.Source.OriginalFileName).OfType<string>(), StringComparer.OrdinalIgnoreCase);
         var inUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var without = new List<string>();
         foreach (var source in used.Sources.Order(StringComparer.CurrentCultureIgnoreCase))
             if (chosen is not null && !IsOther(chosen.Instance) && ArchivesOf(source, settings, files) is { Count: > 0 } archives) inUse.UnionWith(archives);
             else without.Add(source);
         return new VortexDownloads(chosen?.Folder,
-            [.. files.Select(f => new VortexArchive(f.FullName, f.Length, inUse.Contains(f.Name), known.Contains(f.Name)) { IsClosed = Closed.Contains(f.Extension) })
+            [.. files.Select(f => new VortexArchive(f.FullName, f.Length, inUse.Contains(f.Name)) { IsClosed = Closed.Contains(f.Extension) })
                 .OrderByDescending(a => a.InUse).ThenBy(a => Path.GetFileName(a.Path), StringComparer.CurrentCultureIgnoreCase)],
             without) { MarksMayBeMissing = !used.Complete, Problem = problem, MissingFolder = missing == chosen?.Folder ? null : missing };
+    }
+
+    /// <summary>A quick look, to know whether to offer it.</summary>
+    public static bool MayHaveDownloads(string vortex)
+    {
+        try { return Directory.Exists(Path.Combine(vortex, "downloads", Game)) || Directory.Exists(Path.Combine(vortex, "temp", "state_backups_full")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
     private static bool IsInside(string folder, string parent) =>

@@ -62,13 +62,14 @@ public sealed class DemoDialogs : IDialogs
     public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
         AskAsync(owner, Tr("设置"), Trf($"游戏目录：{manager.State?.Game?.RootPath ?? Tr("没有找到")}\nMod 库：{manager.State?.LibraryRoot}\n演示模式里不能修改设置。"), Tr("关闭"), false, cancel: false);
 
-    public async Task ShowFullResetAsync(Window owner, IModManager manager)
+    public async Task<bool> ShowFullResetAsync(Window owner, IModManager manager)
     {
         var plan = await manager.PlanFullResetAsync(CancellationToken.None);
-        var text = Trf($"会移除本工具装进游戏的 {plan.OurFiles} 个文件，把别的 {plan.ForeignFiles.Count} 个文件移到单独的文件夹，再让 Steam 验证游戏文件。");
-        if (!await AskAsync(owner, Tr("还原成原版"), text, Tr("还原成原版"), true)) return;
-        await manager.FullResetAsync(plan.ForeignFiles, null, CancellationToken.None);
+        var text = Trf($"会移除本工具装进游戏的 {plan.OurFiles} 个文件，删掉不属于原版的 {plan.ExtraFiles.Count} 个文件，再让 Steam 验证游戏文件。");
+        if (!await AskAsync(owner, Tr("还原成原版"), text, Tr("还原成原版"), true)) return false;
+        await manager.FullResetAsync(plan.ExtraFiles, null, CancellationToken.None);
         await AskAsync(owner, Tr("还原成原版"), Tr("已经让 Steam 开始验证游戏文件（演示里没有真的启动 Steam）。"), Tr("关闭"), false, cancel: false);
+        return true;
     }
 
     public Task<IReadOnlyList<string>?> ShowVortexAsync(Window owner, VortexDownloads found, Func<string, Task<VortexDownloads>> look) => new RonMods.Dialogs.Dialogs().ShowVortexAsync(owner, found, look);

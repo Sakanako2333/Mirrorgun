@@ -265,6 +265,18 @@ internal sealed class World : IAsyncDisposable
             Assert.Fail($"The game and save folders are not what they were before modding ({when}):{Environment.NewLine}{TreeSnapshot.Format(differences)}");
     }
 
+    /// <summary>Every file Steam has installed and not one more, and the saves as they were.</summary>
+    public void AssertOriginalGame()
+    {
+        var now = Snapshot();
+        var stock = Sandbox.StockGameFiles().ToDictionary(f => Oracle.KeyOf(TargetRoot.Game, f.Key), f => f.Value);
+        static bool IsGame(string key) => key.StartsWith(Oracle.GameRoot + "/", StringComparison.Ordinal);
+        var problems = stock.Where(f => now.Find(f.Key) is not { } there || !there.SameBytes(f.Value)).Select(f => $"missing or changed: {f.Key}")
+            .Concat(now.Files.Keys.Where(k => IsGame(k) && !stock.ContainsKey(k)).Select(k => $"still there: {k}"))
+            .Concat(Baseline.Files.Where(f => !IsGame(f.Key) && (now.Find(f.Key) is not { } there || !there.SameBytes(f.Value.Bytes))).Select(f => $"not as it was: {f.Key}")).ToList();
+        if (problems.Count > 0) Assert.Fail($"This is not the original game:{Environment.NewLine}{TreeSnapshot.Format(problems)}{Environment.NewLine}{WhatThePlayerSees()}");
+    }
+
     public void AssertUnchangedSince(TreeSnapshot before, string when)
     {
         var differences = Snapshot().DifferencesFrom(before);

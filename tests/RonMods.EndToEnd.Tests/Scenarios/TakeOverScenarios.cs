@@ -23,17 +23,30 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
     }
 
     private static async Task<TakeOverPlan> PlanAsync(World world) => await World.Within(world.Manager.PlanTakeOverAsync(null, World.Ct), "PlanTakeOverAsync");
-    private static Task<TakeOverResult> TakeAsync(World world, params TakeOverMod[] mods) => World.Within(world.Manager.TakeOverAsync(mods, null, World.Ct), "TakeOverAsync");
+    internal sealed record Taken(List<ModPackage> Added, List<string> Failed, int There);
+
+    /// <summary>Like the program does it: one import after another.</summary>
+    internal static async Task<Taken> TakeAsync(World world, params TakeOverMod[] mods)
+    {
+        var taken = new Taken([], [], 0);
+        foreach (var mod in mods)
+            try
+            {
+                await using var session = await World.Within(world.Manager.BeginTakeOverAsync(mod, World.Ct), "BeginTakeOverAsync");
+                if (session.SameContent is not null) taken = taken with { There = taken.There + 1 };
+                else taken.Added.Add(await World.Within(world.Manager.CommitImportAsync(session, ImportChoices.Defaults(session.Analysis) with { Name = mod.Name, IsMigration = true, UseBundledLoader = false }, (Guid?)null, null, World.Ct), "CommitImportAsync"));
+            }
+            catch (ManagerException ex) { taken.Failed.Add($"{mod.Name}：{ex.Message}"); }
+        return taken;
+    }
+
+    private static async Task<FullResetResult> ResetAsync(World world) =>
+        await World.Within(world.Manager.FullResetAsync((await world.Manager.PlanFullResetAsync(World.Ct)).ExtraFiles, null, World.Ct), "FullResetAsync");
     private static TakeOverMod[] Each(TakeOverPlan plan) => [.. plan.Mods.Select(m => new TakeOverMod(m.Name, [m]))];
     private static HandPlacedMod At(TakeOverPlan plan, string place) => Assert.Single(plan.Mods, m => m.Place == place);
     private static Task Apply(World world) => World.Within(world.Manager.ApplyAsync(null, World.Ct), "ApplyAsync");
 
-    private static async Task PutAllBack(World world)
-    {
-        foreach (var entry in world.State.SetAside.ToList()) await World.Within(world.Manager.PutBackAsync(entry.Id, null, World.Ct), "PutBackAsync");
-    }
-
-    [Fact(DisplayName = "坏了的话：接管手动放的 pak 和脚本时漏掉、弄坏或丢了文件，动了不该动的，或者接管后用不了、放不回去")]
+    [Fact(DisplayName = "坏了的话：接管手动放的 pak 和脚本时漏掉、弄坏或丢了文件，或者还原以后不是原版、接管来的用不了")]
     public async Task The_whole_way()
     {
         await using var world = await StartAsync("whole", w =>
@@ -68,24 +81,31 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
         Assert.Equal(scripts, plan.Mods.Where(m => m.Kind == HandPlacedKind.Script).Select(m => m.Name).Order(StringComparer.Ordinal));
         Assert.Equal(["DOSH", "Sleeping"], plan.Mods.Where(m => m.IsOff).Select(m => m.Name).Order(StringComparer.Ordinal));
         Assert.Equal(3, At(plan, Paks + "Girl_V8").Files.Count);
-        Assert.Contains(GameFolders.VoiceMod + "/SWATJudge/", plan.Others);
-        Assert.Contains(plan.Others, o => o.EndsWith("/ue4ss/", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Others, o => o.Contains("NoTraps") || o.Contains("DOSH") || o.Contains("mod.io"));
+        // What will be gone after the restore without having been taken over.
+        foreach (var other in new[] { GameFolders.VoiceMod + "/", GameFolders.Binaries + "/version.dll", Paks + "mod.io/" }) Assert.Contains(plan.Others, o => o.Path == other);
+        Assert.DoesNotContain(plan.Others, o => o.Path.Contains("NoTraps") || o.Path.Contains("DOSH") || o.Path.Contains("WeaponsFree"));
         Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
 
         var bound = new[] { At(plan, Mods + "WeaponsFree"), At(plan, Mods + "WeaponsHelper"), At(plan, Paks + "pakchunk99-zz_WeaponsFree_Scoring_5_P.pak") };
         var result = await TakeAsync(world, [new("Weapons Free", bound), .. Each(plan).Where(m => !bound.Contains(m.Parts[0]))]);
-        Assert.Equal((8, 0, false), (result.Added.Count, result.OnlyMoved, result.Cancelled));
-        Assert.Empty(result.Failed);
-        Assert.Empty(result.NotMoved);
+        Assert.Equal((8, 0), (result.Added.Count, result.Failed.Count));
         Assert.DoesNotContain(world.State.Mods, m => m.Enabled);
-        // All of them left, together, and nothing else did.
-        var gone = plan.Mods.SelectMany(m => m.Files).Select(f => f.Path).ToHashSet();
-        Assert.Equal(gone.Order(StringComparer.Ordinal), Assert.Single(world.State.SetAside).Files.Order(StringComparer.Ordinal));
-        Assert.All(gone, f => Assert.False(InGame(world, f), f));
-        foreach (var stays in new[] { Mods + "notes/todo.txt", Mods + "mods.txt", GameFolders.Binaries + "/version.dll", GameFolders.VoiceMod + "/SWATJudge/a.ogg", Paks + "mod.io/3791/x/other.pak", GameFolders.Binaries + "/dwmapi.dll" })
-            Assert.True(InGame(world, stays), stays);
+        // Nothing has left the game yet, and more could be brought over.
+        Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
+        Assert.True(world.State is { CanMigrate: true, Settings.RestoreAfterMigration: true });
 
+        // The game is the original one again: no copy of anything is kept.
+        var profile = world.State.ActiveProfile;
+        await ResetAsync(world);
+        var stock = world.Sandbox.StockGameFiles();
+        Assert.Equal(stock.Keys.Order(StringComparer.Ordinal), Directory.GetFiles(world.Sandbox.GameRoot, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(world.Sandbox.GameRoot, f).Replace('\\', '/')).Order(StringComparer.Ordinal));
+        Assert.Empty(world.State.SetAside);
+        Assert.False(world.State.Settings.RestoreAfterMigration);
+        Assert.Equal(profile.Id, world.State.ActiveProfile.Id);
+        Assert.Equal(1, world.App.Locator.Verifications);
+
+        // UE4SS was the player's own and is gone as well. With one in the library the scripts run again.
+        await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
         await world.EnableAsync([.. world.State.Mods.Select(m => m.Mod)]);
         await Apply(world);
         Assert.All(world.State.Mods, m => Assert.True(m.Applied, $"{m.Mod.Name}: {m.Blocked}"));
@@ -104,35 +124,12 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
         Assert.Equal("changed by the player", File.ReadAllText(world.Sandbox.GameFile(Mods + "WeaponsFree/Scripts/config.lua")));
         Assert.Equal("made by the script", File.ReadAllText(world.Sandbox.GameFile(Mods + "WeaponsFree/state.txt")));
 
-        await World.Within(world.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync");
-        await PutAllBack(world);
-        world.AssertPristine("taking over, taking everything out and putting back");
-        world.AssertNothingElseWasTouched();
-        // And once more: all of it is known now.
-        Assert.All((await PlanAsync(world)).Mods.Where(m => !bound.Any(b => b.Place == m.Place)), m => Assert.NotNull(m.SameAs));
+        // From here on they are mods like any others.
+        Assert.False(world.State.CanMigrate);
+        Assert.Contains("刚开始用", (await Assert.ThrowsAsync<ManagerException>(() => PlanAsync(world))).Message);
     }
 
-    [Fact(DisplayName = "坏了的话：库里已经有的 mod 又存一份，或者只是名字一样就被当成同一个、没有存进库")]
-    public async Task What_the_library_has_only_leaves_the_game()
-    {
-        await using var world = await StartAsync("same", w =>
-        {
-            Put(w, Paks + "Rifle_P.pak", Pak("rifle"));
-            Put(w, Paks + "Hud_P.pak", Pak("hud 2"));
-        }, loader: false);
-        var known = await world.ImportAsync(new ModArchive("rifle", "Rifle-9100-1-0-1790000000.zip", "", [new("inner/Rifle_P.pak", Pak("rifle"), null, Place.NotInstalled), new("readme.txt", "x"u8.ToArray(), null, Place.NotInstalled)]));
-        await world.ImportAsync(new ModArchive("hud", "Hud-9101-1-0-1790000000.zip", "", [new("Hud_P.pak", Pak("hud 1"), null, Place.NotInstalled)]));
-        var plan = await PlanAsync(world);
-        Assert.Equal(known.Name, At(plan, Paks + "Rifle_P.pak").SameAs);
-        Assert.Null(At(plan, Paks + "Hud_P.pak").SameAs);
-        var result = await TakeAsync(world, Each(plan));
-        Assert.Equal((1, 1), (result.Added.Count, result.OnlyMoved));
-        Assert.Equal(3, world.State.Mods.Count);
-        Assert.False(InGame(world, Paks + "Rifle_P.pak") || InGame(world, Paks + "Hud_P.pak"));
-        Assert.Single(world.State.SetAside);
-    }
-
-    [Fact(DisplayName = "坏了的话：一个接管不了就全都停下，或者没存进库的文件也被移走")]
+    [Fact(DisplayName = "坏了的话：一个接管不了就全都停下，或者存进库的不完整")]
     public async Task One_that_fails_stays_where_it_is()
     {
         await using var world = await StartAsync("fails", w =>
@@ -155,30 +152,75 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
             // Bound to each other there is no room for both. Alone there is.
             new("Twins", [At(plan, Paks + "A"), At(plan, Paks + "~mods/A")]), new("Tools", [At(plan, Mods + "Tool"), At(plan, GameFolders.Binaries + "/Mods/Tool")]),
             new("Mixed", [At(plan, Paks + "B"), At(plan, Paks + "~mods/B")])]);
-        Assert.Equal(["Good_P", "Mixed"], result.Added.Select(id => world.State.Mods.Single(m => m.Mod.Id == id).Mod.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["Good_P", "Mixed"], result.Added.Select(m => m.Name).Order(StringComparer.Ordinal));
         Assert.Equal(["Changed_P", "Folder", "Gone_P", "Tools", "Twins"], result.Failed.Select(f => f.Split('：')[0]).Order(StringComparer.Ordinal));
         Assert.Equal(2, world.State.Mods.Count);
-        foreach (var stays in new[] { "Changed_P.pak", "Folder/In_P.pak", "Folder/More_P.pak", "A/Twin_P.pak", "~mods/A/Twin_P.pak" }) Assert.True(InGame(world, Paks + stays), stays);
-        foreach (var left in new[] { "Good_P.pak", "B/One_P.pak", "~mods/B/Two_P.pak" }) Assert.False(InGame(world, Paks + left), left);
+        // One that does not come in leaves nothing behind.
+        Assert.Equal(2, Directory.GetDirectories(Path.Combine(world.State.LibraryRoot, "mods")).Length);
     }
 
-    [Fact(DisplayName = "坏了的话：接管到一半取消，文件已经被移走，或者再来一次会多存一份")]
-    public async Task Cancelled_nothing_has_left_the_game()
+    [Fact(DisplayName = "坏了的话：取消迁移以后，已经搬进来的还留在库里")]
+    public async Task Undone_the_library_is_empty_again()
     {
-        await using var world = await StartAsync("cancel", w =>
+        await using var world = await StartAsync("undo", w =>
         {
-            foreach (var name in new[] { "One", "Two", "Three" }) Put(w, $"{Paks}{name}_P.pak", Pak(name));
+            foreach (var name in new[] { "One", "Two" }) Put(w, $"{Paks}{name}_P.pak", Pak(name));
+        }, loader: false);
+        Assert.Equal(2, world.State.HandPlaced);
+        var result = await TakeAsync(world, Each(await PlanAsync(world)));
+        await World.Within(world.Manager.UndoMigrationAsync([result.Added[0]], []), "UndoMigrationAsync");
+        Assert.True(world.State is { Mods.Count: 1, CanMigrate: true, Settings.RestoreAfterMigration: true });
+        await World.Within(world.Manager.UndoMigrationAsync([result.Added[1]], []), "UndoMigrationAsync");
+        Assert.True(world.State is { Mods.Count: 0, CanMigrate: true, Settings: { RestoreAfterMigration: false, MigratedMods.Count: 0 } });
+        Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(world.State.LibraryRoot, "mods")));
+    }
+
+    [Fact(DisplayName = "坏了的话：已经在用的人还能迁移，和库里的混在一起；或者搬了一半就不能继续")]
+    public async Task Only_at_the_beginning()
+    {
+        await using var world = await StartAsync("beginning", w =>
+        {
+            foreach (var name in new[] { "One", "Two" }) Put(w, $"{Paks}{name}_P.pak", Pak(name));
         }, loader: false);
         var plan = await PlanAsync(world);
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(World.Ct);
-        var result = await World.Within(world.Manager.TakeOverAsync(Each(plan), new Stop("（2/3）", cancel), cancel.Token), "TakeOverAsync");
-        Assert.True(result.Cancelled);
-        Assert.Single(result.Added);
-        Assert.Empty(world.State.SetAside);
-        Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
-        var again = await TakeAsync(world, Each(await PlanAsync(world)));
-        Assert.Equal((2, 1), (again.Added.Count, again.OnlyMoved));
-        Assert.Equal(3, world.State.Mods.Count);
+        await TakeAsync(world, new TakeOverMod("One", [At(plan, Paks + "One_P.pak")]));
+        // The rest can still come, also after a restart. What is there already is known.
+        await world.RestartAppAsync();
+        Assert.True(world.State.CanMigrate);
+        plan = await PlanAsync(world);
+        Assert.Equal("One", At(plan, Paks + "One_P.pak").SameAs);
+        Assert.Equal(1, (await TakeAsync(world, Each(plan))).There);
+        Assert.Equal(2, world.State.Mods.Count);
+
+        // A mod that was imported like any other ends it, and so does applying.
+        var own = await world.ImportAsync("hud-a");
+        Assert.False(world.State.CanMigrate);
+        await world.Manager.RemoveModAsync(own.Id, World.Ct);
+        Assert.True(world.State.CanMigrate);
+        await world.EnableAsync(world.State.Mods[0].Mod);
+        await Apply(world);
+        Assert.True(world.State is { CanMigrate: false, Settings: { RestoreAfterMigration: false, MigratedMods.Count: 0 } });
+        await Assert.ThrowsAsync<ManagerException>(() => world.Manager.BeginTakeOverAsync(new("Two", [At(plan, Paks + "Two_P.pak")]), World.Ct));
+    }
+
+    /// <summary>After the restore the library has the only copy.</summary>
+    [Fact(DisplayName = "坏了的话：库里那份已经坏了或者没了，还是把游戏里的删掉")]
+    public async Task Nothing_is_deleted_when_the_library_has_lost_it()
+    {
+        await using var world = await StartAsync("lost", w => Put(w, Paks + "One_P.pak", Pak("one")), loader: false);
+        var taken = await TakeAsync(world, Each(await PlanAsync(world)));
+        var file = Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "mods"), "*.pak", SearchOption.AllDirectories).Single();
+        var bytes = File.ReadAllBytes(file);
+        File.WriteAllBytes(file, bytes[..^1]);
+        Assert.Contains("找不回来", (await Assert.ThrowsAsync<ManagerException>(() => ResetAsync(world))).Message);
+        File.Delete(file);
+        await Assert.ThrowsAsync<ManagerException>(() => ResetAsync(world));
+        Assert.True(InGame(world, Paks + "One_P.pak"));
+        File.WriteAllBytes(file, bytes);
+        await ResetAsync(world);
+        Assert.False(InGame(world, Paks + "One_P.pak"));
+        Assert.Single(taken.Added);
     }
 
     [Fact(DisplayName = "坏了的话：一个文件读不了，其他的也接管不了")]
@@ -190,48 +232,32 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
             Put(w, Mods + "Tool/Scripts/main.lua", "tool");
         });
         var plan = await PlanAsync(world);
-        TakeOverResult result;
+        Taken result;
         await using (new FileStream(world.Sandbox.GameFile(Paks + "Held_P.pak"), FileMode.Open, FileAccess.Read, FileShare.None))
             result = await TakeAsync(world, Each(plan));
-        Assert.Equal(3, result.Added.Count);
         Assert.StartsWith("Held_P：", Assert.Single(result.Failed));
-        Assert.Empty(result.NotMoved);
-        Assert.True(InGame(world, Paks + "Held_P.pak"));
-        Assert.False(InGame(world, Paks + "One_P.pak") || InGame(world, Paks + "Two_P.pak") || InGame(world, Mods + "Tool/Scripts/main.lua"));
-        // Nothing half done is left in the library, and the next time it works.
-        Assert.Equal(3, world.State.Mods.Count);
-        Assert.Single((await TakeAsync(world, Each(await PlanAsync(world)))).Added);
-        Assert.False(InGame(world, Paks + "Held_P.pak"));
-    }
-
-    [Fact(DisplayName = "坏了的话：一个文件移不走，其他的也都留在游戏里，或者说不清哪个没移走")]
-    public async Task One_that_cannot_be_moved_stays_and_is_named()
-    {
-        if (!OperatingSystem.IsWindows()) Assert.Skip("Only Windows keeps an open file in its place.");
-        await using var world = await StartAsync("cannot-move", w =>
-        {
-            foreach (var name in new[] { "One", "Held", "Two" }) Put(w, $"{Paks}{name}_P.pak", Pak(name));
-        }, loader: false);
-        var plan = await PlanAsync(world);
-        TakeOverResult result;
-        // Can be read, so it gets into the library, but not moved.
-        await using (new FileStream(world.Sandbox.GameFile(Paks + "Held_P.pak"), FileMode.Open, FileAccess.Read, FileShare.Read))
-            result = await TakeAsync(world, Each(plan));
         Assert.Equal(3, result.Added.Count);
-        Assert.Empty(result.Failed);
-        Assert.StartsWith("Held_P：", Assert.Single(result.NotMoved));
-        Assert.True(InGame(world, Paks + "Held_P.pak"));
-        Assert.False(InGame(world, Paks + "One_P.pak") || InGame(world, Paks + "Two_P.pak"));
-        // Once it is free it only leaves, and is not stored twice.
-        var again = await TakeAsync(world, Each(await PlanAsync(world)));
-        Assert.Equal((0, 1), (again.Added.Count, again.OnlyMoved));
         Assert.Equal(3, world.State.Mods.Count);
-        Assert.False(InGame(world, Paks + "Held_P.pak"));
-        await PutAllBack(world);
-        Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
     }
 
-    [Fact(DisplayName = "坏了的话：库和游戏在两个硬盘上时，接管丢文件，或者放不回去")]
+    [Fact(DisplayName = "坏了的话：还原时有个文件删不掉，其他的也不删，或者不说是哪个")]
+    public async Task One_that_cannot_be_deleted_is_named()
+    {
+        if (!OperatingSystem.IsWindows()) { Assert.Skip("Only Windows keeps an open file from being deleted."); return; }
+        await using var world = await StartAsync("held", w =>
+        {
+            foreach (var name in new[] { "One", "Held" }) Put(w, $"{Paks}{name}_P.pak", Pak(name));
+        }, loader: false);
+        await TakeAsync(world, Each(await PlanAsync(world)));
+        FullResetResult result;
+        await using (new FileStream(world.Sandbox.GameFile(Paks + "Held_P.pak"), FileMode.Open, FileAccess.Read, FileShare.Read)) result = await ResetAsync(world);
+        Assert.Equal(1, result.Deleted);
+        Assert.Contains(result.Warnings, w => w.Contains("Held_P.pak"));
+        Assert.True(InGame(world, Paks + "Held_P.pak"));
+        Assert.Equal(1, (await ResetAsync(world)).Deleted);
+    }
+
+    [Fact(DisplayName = "坏了的话：库和游戏在两个硬盘上时，接管丢文件")]
     public async Task The_library_is_on_another_drive()
     {
         // A folder on another drive than the temporary files, e.g. a virtual one. No such drive can be made up here.
@@ -247,12 +273,13 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
             });
             await World.Within(world.Manager.UpdateSettingsAsync(s => s with { LibraryRoot = library }), "UpdateSettingsAsync");
             Assert.True(TestRun.SamePath(world.State.LibraryRoot, library), world.State.LibraryRoot);
-            var plan = await PlanAsync(world);
-            var result = await TakeAsync(world, Each(plan));
-            Assert.Equal((3, 0, 0), (result.Added.Count, result.Failed.Count, result.NotMoved.Count));
-            Assert.All(plan.Mods.SelectMany(m => m.Files), f => Assert.False(InGame(world, f.Path), f.Path));
-            await PutAllBack(world);
-            Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
+            Assert.Equal(3, (await TakeAsync(world, Each(await PlanAsync(world)))).Added.Count);
+            await ResetAsync(world);
+            await world.EnableAsync([.. world.State.Mods.Where(m => m.Mod.Ue4ss is null).Select(m => m.Mod)]);
+            await Apply(world);
+            var paks = Directory.GetFiles(world.Sandbox.GameFile(GameFolders.ManagedPaks), "*.pak", SearchOption.AllDirectories).ToDictionary(f => Path.GetFileName(f)!, File.ReadAllBytes);
+            Assert.Equal(Pak("rifle"), paks["Rifle_P.pak"]);
+            Assert.Equal(Pak("girl"), paks["Girl_110_P.pak"]);
         }
         finally
         {
@@ -284,6 +311,8 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
         var result = await TakeAsync(world, Each(plan));
         Assert.Empty(result.Failed);
         Assert.Equal(3, result.Added.Count);
+        await ResetAsync(world);
+        await world.ImportAsync(ScriptArchives.Small(Ue4ssLayout.New));
         await world.EnableAsync([.. world.State.Mods.Select(m => m.Mod)]);
         await Apply(world);
         Assert.All(world.State.Mods, m => Assert.True(m.Applied, $"{m.Mod.Name}: {m.Blocked}"));
@@ -292,16 +321,12 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
         Assert.False(InGame(world, Mods + "Extra/Scripts/main.lua") || InGame(world, GameFolders.Binaries + "/version.dll"));
         Assert.Equal(Pak("data"), File.ReadAllBytes(world.Sandbox.GameFile(Mods + "Tool/Backups/Data.pak")));
         Assert.Equal(Pak("data off"), File.ReadAllBytes(world.Sandbox.GameFile(Mods + "Tool/Backups/Data.pak.disabled")));
-        world.AssertPlayerFilesUntouched("taking over");
         // The files that do nothing are in the library all the same.
         var library = Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "mods"), "*", SearchOption.AllDirectories).Select(f => Path.GetFileName(f)!).ToList();
         foreach (var name in new[] { "version.dll", "Test_WorldGen_1.sav" }) Assert.Contains(name, library);
-        await World.Within(world.Manager.RestoreAllAsync(null, World.Ct), "RestoreAllAsync");
-        await PutAllBack(world);
-        world.AssertPristine("taking over and putting back");
     }
 
-    [Fact(DisplayName = "坏了的话：装不回去的 pak 被移走，或者停用的 pak 和它的配套文件被拆散")]
+    [Fact(DisplayName = "坏了的话：装不回去的 pak 说成已经接管，或者停用的 pak 和它的配套文件被拆散")]
     public async Task Paks_with_files_of_their_own()
     {
         await using var world = await StartAsync("companions", w =>
@@ -321,209 +346,7 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
         var result = await TakeAsync(world, Each(plan));
         Assert.Equal(["Io_P", "Mixed", "Twice"], result.Failed.Select(f => f.Split('：')[0]).Order(StringComparer.Ordinal));
         Assert.Equal(2, result.Added.Count);
-        Assert.All(plan.Mods.Where(m => m.Name is "Io_P" or "Mixed" or "Twice").SelectMany(m => m.Files), f => Assert.True(InGame(world, f.Path), f.Path));
         Assert.Equal(2, world.State.Mods.Count);
-    }
-
-    [Theory(DisplayName = "坏了的话：别的窗口删了或改了刚存进库的 mod，或者游戏里的文件刚变过，原件还是被移走")]
-    [InlineData("deleted")]
-    [InlineData("changed")]
-    [InlineData("game")]
-    [InlineData("added")]
-    public async Task What_changes_at_the_last_moment_stays(string what)
-    {
-        await using var world = await StartAsync("last-" + what, w =>
-        {
-            Put(w, Mods + "First/Scripts/main.lua", "first");
-            Put(w, Paks + "Second_P.pak", Pak("second"));
-        });
-        var plan = await PlanAsync(world);
-        var mods = Each(plan).OrderBy(m => m.Name, StringComparer.Ordinal).ToArray();
-        var done = false;
-        void Change()
-        {
-            var folder = Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "mods"), "main.lua", SearchOption.AllDirectories).Single();
-            switch (what)
-            {
-                case "deleted": File.Delete(folder); break;
-                case "changed": File.WriteAllText(folder, "other"); break;
-                case "game": Put(world, Mods + "First/Scripts/main.lua", "FIRST, longer"); break;
-                case "added": Put(world, Mods + "First/Scripts/new.lua", "new"); break;
-            }
-        }
-        var result = await World.Within(world.Manager.TakeOverAsync(mods, new Immediate(p => { if (!done && p.Message.Contains("移到一边", StringComparison.Ordinal)) { done = true; Change(); } }), World.Ct), "TakeOverAsync");
-        Assert.StartsWith("First：", Assert.Single(result.NotMoved));
-        Assert.True(InGame(world, Mods + "First/Scripts/main.lua"));
-        Assert.False(InGame(world, Paks + "Second_P.pak"));
-        Assert.True(result.CanBePutBack);
-    }
-
-    [Theory(DisplayName = "坏了的话：移走到一半时有文件被改，改过的也被移走；或者这时点取消，已经移走的不放回来")]
-    [InlineData("go on")]
-    [InlineData("library")]
-    [InlineData("cancel")]
-    public async Task What_changes_while_the_others_are_moved_stays(string what)
-    {
-        await using var world = await StartAsync("while-" + what.Replace(' ', '-'), w =>
-        {
-            foreach (var name in new[] { "A", "B", "C" }) Put(w, Mods + name + "/Scripts/main.lua", "script " + name);
-        });
-        var plan = await PlanAsync(world);
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(World.Ct);
-        bool Gone(string name) => !InGame(world, Mods + name + "/Scripts/main.lua");
-        var (changed, alone) = (false, false);
-        void Look(OperationProgress p)
-        {
-            // Together at first. C is saved while A is moved already, so all come back and each is tried alone.
-            if (!changed && Gone("A")) { changed = true; Put(world, Mods + "C/Scripts/main.lua", "saved just now"); }
-            else if (changed && !alone && Gone("A") && !Gone("B") && world.State is not null && File.ReadAllText(world.Sandbox.GameFile(Mods + "C/Scripts/main.lua")) == "saved just now" && Alone(world))
-            {
-                alone = true;
-                if (what == "cancel") cancel.Cancel();
-                if (what == "library") File.Delete(Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "mods"), "main.lua", SearchOption.AllDirectories).Single(f => File.ReadAllText(f) == "script B"));
-            }
-        }
-        var result = await World.Within(world.Manager.TakeOverAsync([.. plan.Mods.OrderBy(m => m.Name, StringComparer.Ordinal).Select(m => new TakeOverMod(m.Name, [m]))], new Immediate(Look), cancel.Token), "TakeOverAsync");
-        Assert.True(changed, "nothing was changed on the way");
-        Assert.Equal(3, result.Added.Count);
-        Assert.Equal("saved just now", File.ReadAllText(world.Sandbox.GameFile(Mods + "C/Scripts/main.lua")));
-        Assert.Equal(what == "cancel", result.Cancelled);
-        string[] stay = what switch { "cancel" => ["A", "B", "C"], "library" => ["B", "C"], _ => ["C"] };
-        Assert.Equal(stay, new[] { "A", "B", "C" }.Where(n => !Gone(n)));
-        if (what != "cancel") Assert.Equal((stay.Length, stay.Length), (result.NotMoved.Count, result.StillInGame));
-        else Assert.Empty(world.State.SetAside);
-    }
-
-    /// <summary>Exactly one of them is aside: they are not moved together any more.</summary>
-    private static bool Alone(World world) => Directory.Exists(Path.Combine(world.State.LibraryRoot, "set-aside"))
-        && Directory.GetFiles(Path.Combine(world.State.LibraryRoot, "set-aside"), "manifest.json", SearchOption.AllDirectories) is [var only] && !File.ReadAllText(only).Contains("Mods/B/", StringComparison.Ordinal);
-
-    [Fact(DisplayName = "坏了的话：接管来的脚本还停用着，应用别的 Mod 时就把同名脚本以前的设置收走")]
-    public async Task What_is_kept_waits_until_the_script_is_installed()
-    {
-        await using var world = await StartAsync("waits", _ => { });
-        var script = await world.ImportAsync("scripts");
-        await world.EnableAsync(script);
-        await Apply(world);
-        var config = script.InstallFiles.First(f => f.Editable).Target!;
-        File.WriteAllText(world.Sandbox.GameFile(config.RelativePath), "my own settings");
-        await world.DisableAsync(script);
-        await Apply(world);
-        var folder = Ue4ssPaths.ModFolder(config)!;
-        Put(world, $"{Mods}{folder}/Scripts/main.lua", "by hand");
-        Put(world, $"{Mods}{folder}/{Ue4ssPaths.PathInModFolder(config)}", "other settings");
-        Assert.Single((await TakeAsync(world, Each(await PlanAsync(world)))).Added);
-        // Another mod, and then the old script again: it still has its settings.
-        await world.EnableAsync(await world.ImportAsync("hud-a"));
-        await Apply(world);
-        await world.EnableAsync(script);
-        await Apply(world);
-        Assert.Equal("my own settings", File.ReadAllText(world.Sandbox.GameFile(config.RelativePath)));
-    }
-
-    [Fact(DisplayName = "坏了的话：同一个 pak 在两个文件夹里各放了一份，库里也有，接管时一个都移不走")]
-    public async Task Two_copies_of_what_the_library_has_both_leave()
-    {
-        await using var world = await StartAsync("copies", w =>
-        {
-            Put(w, Paks + "Rifle_P.pak", Pak("rifle"));
-            Put(w, Paks + "~mods/Rifle_P.pak", Pak("rifle"));
-        }, loader: false);
-        await TakeAsync(world, new TakeOverMod("Rifle", [At(await PlanAsync(world), Paks + "Rifle_P.pak")]));
-        Put(world, Paks + "Rifle_P.pak", Pak("rifle"));
-        var plan = await PlanAsync(world);
-        Assert.All(plan.Mods, m => Assert.True(m.SameAsId is not null && !m.IsPartOfSame));
-        var result = await TakeAsync(world, Each(plan));
-        Assert.Equal((0, 2, 0), (result.Added.Count, result.OnlyMoved, result.Failed.Count));
-        Assert.Single(world.State.Mods);
-    }
-
-    [Fact(DisplayName = "坏了的话：移走之前点取消，文件还是被移走；绑在一起存好的 mod 再接管时又多存一份")]
-    public async Task Cancelled_at_the_end_and_taken_over_again()
-    {
-        await using var world = await StartAsync("cancel-late", w =>
-        {
-            Put(w, Mods + "Tool/Scripts/main.lua", "tool");
-            Put(w, Paks + "ToolData_P.pak", Pak("tool data"));
-            Put(w, Paks + "Other_P.pak", Pak("other"));
-        });
-        var plan = await PlanAsync(world);
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(World.Ct);
-        TakeOverMod[] mods = [new("Tool", [At(plan, Mods + "Tool"), At(plan, Paks + "ToolData_P.pak")]), new("Other", [At(plan, Paks + "Other_P.pak")])];
-        var result = await World.Within(world.Manager.TakeOverAsync(mods, new Stop("移到一边", cancel), cancel.Token), "TakeOverAsync");
-        Assert.True(result.Cancelled);
-        Assert.Equal(2, result.Added.Count);
-        Assert.Empty(world.State.SetAside);
-        Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
-
-        plan = await PlanAsync(world);
-        var tool = world.State.Mods.Single(m => m.Mod.Name == "Tool").Mod.Id;
-        Assert.Equal([tool, tool], plan.Mods.Where(m => m.Name != "Other_P").Select(m => m.SameAsId!.Value));
-        Assert.Equal(2, plan.Mods.Count(m => m.IsPartOfSame));
-        var again = await TakeAsync(world, new TakeOverMod("Tool", [.. plan.Mods.Where(m => m.SameAsId == tool)]), new TakeOverMod("Other", [At(plan, Paks + "Other_P.pak")]));
-        Assert.Equal((0, 2, 0), (again.Added.Count, again.OnlyMoved, again.Failed.Count));
-        Assert.Equal(2, world.State.Mods.Count);
-        Assert.All(plan.Mods.SelectMany(m => m.Files), f => Assert.False(InGame(world, f.Path), f.Path));
-    }
-
-    [Fact(DisplayName = "坏了的话：库里那个 mod 只装其中一部分，却当成一样，原件移走后有的 pak 装不回来")]
-    public async Task The_same_only_when_all_of_it_is_installed()
-    {
-        await using var world = await StartAsync("part", w =>
-        {
-            Put(w, Paks + "Pack/Red_P.pak", Pak("red"));
-            Put(w, Paks + "Pack/Red_1_P.pak", Pak("one"));
-        }, loader: false);
-        await using (var session = await world.Manager.BeginImportAsync([world.Sandbox.GameFile(Paks + "Pack")], World.Ct))
-        {
-            var choices = ImportChoices.Defaults(session.Analysis);
-            Assert.NotEmpty(session.Analysis.Variants);
-            choices = choices with { SelectedOptions = session.Analysis.Variants.ToDictionary(v => v.Id, IReadOnlySet<string> (v) => new HashSet<string> { v.Options[0].Id }) };
-            await world.Manager.CommitImportAsync(session, choices, (Guid?)null, null, World.Ct);
-        }
-        Assert.Single(world.State.Mods.Single().Mod.InstallFiles);
-        var plan = await PlanAsync(world);
-        Assert.Null(plan.Mods.Single().SameAs);
-        var result = await TakeAsync(world, Each(plan));
-        Assert.Equal(2, world.State.Mods.Single(m => m.Mod.Id == Assert.Single(result.Added)).Mod.InstallFiles.Count());
-    }
-
-    [Fact(DisplayName = "坏了的话：接管失败时，把以前替同名脚本保管的设置删掉")]
-    public async Task What_is_kept_for_a_script_of_the_same_name_survives_a_failure()
-    {
-        await using var world = await StartAsync("kept", _ => { });
-        var script = await world.ImportAsync("scripts");
-        await world.EnableAsync(script);
-        await Apply(world);
-        var config = script.InstallFiles.First(f => f.Editable).Target!;
-        File.WriteAllText(world.Sandbox.GameFile(config.RelativePath), "my own settings");
-        await world.DisableAsync(script);
-        await Apply(world);
-        var kept = Path.Combine(world.Sandbox.DataRoot, "deploy", "player-files");
-        string[] Kept() => [.. Directory.GetFiles(kept, "*", SearchOption.AllDirectories).Where(f => File.ReadAllText(f) == "my own settings")];
-        Assert.NotEmpty(Kept());
-        // Out of the library behind the back of the manager, so that nobody has a claim on the folder any more.
-        var folder = Ue4ssPaths.ModFolder(config)!;
-        Put(world, $"{Mods}{folder}/Scripts/main.lua", "by hand");
-        Put(world, $"{Mods}{folder}/{Ue4ssPaths.PathInModFolder(config)}", "other settings");
-        var plan = await PlanAsync(world);
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(World.Ct);
-        await World.Within(world.Manager.TakeOverAsync(Each(plan), new Stop("（1/1）", cancel), cancel.Token), "TakeOverAsync");
-        Assert.NotEmpty(Kept());
-
-        // Taken over, the settings in the game now are the ones to go on with, not those of long ago.
-        var result = await TakeAsync(world, Each(await PlanAsync(world)));
-        await world.EnableAsync(world.State.Mods.Single(m => m.Mod.Id == Assert.Single(result.Added)).Mod);
-        await Apply(world);
-        Assert.Equal("other settings", File.ReadAllText(world.Sandbox.GameFile(config.RelativePath)));
-        // Off and on again they are still the same, and the old ones are not lost.
-        var mod = world.State.Mods.Single(m => m.Mod.Id == result.Added[0]).Mod;
-        await world.DisableAsync(mod);
-        await Apply(world);
-        await world.EnableAsync(mod);
-        await Apply(world);
-        Assert.Equal("other settings", File.ReadAllText(world.Sandbox.GameFile(config.RelativePath)));
-        Assert.Contains(Directory.GetFiles(world.Sandbox.Root, "*", SearchOption.AllDirectories), f => new FileInfo(f).Length == 15 && File.ReadAllText(f) == "my own settings");
     }
 
     [Fact(DisplayName = "坏了的话：Paks 是指向别处的链接时，把别处的文件当成手动放的")]
@@ -557,42 +380,15 @@ public sealed class TakeOverScenarios(ITestOutputHelper output)
         Assert.NotEmpty(plan.Unread);
     }
 
-    [Fact(DisplayName = "坏了的话：游戏开着的时候把它正在用的文件移走")]
+    [Fact(DisplayName = "坏了的话：游戏开着的时候也接管")]
     public async Task Not_while_the_game_runs()
     {
         await using var world = await StartAsync("running", w => Put(w, Paks + "Rifle_P.pak", Pak("rifle")), loader: false);
         var plan = await PlanAsync(world);
         world.App.Locator.GameRunning = true;
-        Assert.Contains("游戏正在运行", (await Assert.ThrowsAsync<ManagerException>(() => TakeAsync(world, Each(plan)))).Message);
+        Assert.Contains("游戏正在运行", Assert.Single((await TakeAsync(world, Each(plan))).Failed));
         Assert.Empty(world.State.Mods);
         Assert.Empty(world.Snapshot().DifferencesFrom(world.Baseline, compareTimes: true));
-    }
-
-    private sealed class Immediate(Action<OperationProgress> action) : IProgress<OperationProgress>
-    {
-        public void Report(OperationProgress value) => action(value);
-    }
-
-    private sealed class Stop(string at, CancellationTokenSource cancel) : IProgress<OperationProgress>
-    {
-        public void Report(OperationProgress value) { if (value.Message.Contains(at, StringComparison.Ordinal)) cancel.Cancel(); }
-    }
-
-    [Fact(DisplayName = "坏了的话：把管理器自己装的 mod 当成手动放的，或者漏掉放进它文件夹里的 pak")]
-    public async Task What_the_manager_installed_is_not_listed()
-    {
-        await using var world = await StartAsync("ours", _ => { });
-        var (pak, script) = (await world.ImportAsync("flashlight"), await world.ImportAsync("scripts"));
-        await world.EnableAsync(pak, script);
-        await Apply(world);
-        Assert.Empty((await PlanAsync(world)).Mods);
-        var folder = Path.GetFileName(Path.GetDirectoryName(Directory.GetFiles(world.Sandbox.GameFile(GameFolders.ManagedPaks), "*.pak", SearchOption.AllDirectories)[0])!);
-        Put(world, $"{Paks}~mods/{folder}/Mine_P.pak", Pak("mine"));
-        var plan = await PlanAsync(world);
-        Assert.Equal($"{Paks}~mods/{folder}/Mine_P.pak", Assert.Single(plan.Mods).Place);
-        var result = await TakeAsync(world, Each(plan));
-        Assert.Single(result.Added);
-        Assert.All(new[] { pak, script }, m => Assert.True(world.Row(m).Applied));
     }
 
     [Fact(DisplayName = "坏了的话：Vortex 装的 mod 被当成手动放的移走")]

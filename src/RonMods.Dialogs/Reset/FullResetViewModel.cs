@@ -1,14 +1,15 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RonMods.Contracts;
-using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Shell;
 
 namespace RonMods.Dialogs.Reset;
 
-public enum ResetPhase { Looking, Asking, Working, Finished }
+public enum ResetPhase { Looking, Asking, Copying, Working, Finished }
 
 public sealed record ResetStep(string Number, string Text);
+
+public sealed record ExtraRow(string Path, string Detail);
 
 /// <summary>Back to the original game after files were overwritten or put in by hand: explain, do, tell what is left to do.</summary>
 public sealed partial class FullResetViewModel(IModManager manager) : ObservableObject
@@ -16,28 +17,45 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
     private CancellationTokenSource? _cancel;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLooking), nameof(IsAsking), nameof(IsWorking), nameof(IsFinished), nameof(IsRunning), nameof(CanClose), nameof(CloseText))]
-    [NotifyCanExecuteChangedFor(nameof(ResetCommand), nameof(CloseCommand), nameof(CancelCommand))]
+    [NotifyPropertyChangedFor(nameof(IsLooking), nameof(IsAsking), nameof(IsCopying), nameof(IsBusy), nameof(IsWorking), nameof(IsFinished), nameof(IsRunning), nameof(CanClose), nameof(CloseText))]
+    [NotifyCanExecuteChangedFor(nameof(ResetCommand), nameof(CopyCommand), nameof(CloseCommand), nameof(CancelCommand))]
     private ResetPhase _phase = ResetPhase.Looking;
 
     public bool IsLooking => Phase == ResetPhase.Looking;
     public bool IsAsking => Phase == ResetPhase.Asking;
+    public bool IsCopying => Phase == ResetPhase.Copying;
     public bool IsWorking => Phase == ResetPhase.Working;
     public bool IsFinished => Phase == ResetPhase.Finished;
-    public bool IsRunning => IsLooking || IsWorking;
+    /// <summary>The game was restored; perhaps something is left to do by hand.</summary>
+    public bool IsDone { get; private set; }
+    public bool IsRunning => IsLooking || IsBusy;
+    /// <summary>What can be cancelled.</summary>
+    public bool IsBusy => IsCopying || IsWorking;
 
-    /// <summary>Files are being moved: the window stays until that has ended.</summary>
-    public bool CanClose => !IsWorking;
+    /// <summary>Files are being deleted: the window stays until that has ended.</summary>
+    public bool CanClose => !IsBusy;
     public string CloseText => IsFinished ? Tr("关闭") : Tr("取消");
 
     // ---- the question ----
 
     [ObservableProperty] private IReadOnlyList<ResetStep> _steps = [];
 
-    /// <summary>Files that are not ours; all ticked, because the point is an untouched game.</summary>
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasForeign))] private MultiChoiceGroupViewModel? _foreign;
+    /// <summary>What is deleted, for good.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasExtra))] private IReadOnlyList<ExtraRow> _extra = [];
+    [ObservableProperty] private string _extraTitle = string.Empty;
+    /// <summary>Above everything else, with "**" around what is red. Empty when nothing is deleted.</summary>
+    [ObservableProperty] private string _alarmTitle = string.Empty;
+    [ObservableProperty] private string _alarmText = string.Empty;
+    [ObservableProperty] private string _resetText = Tr("还原成原版");
     [ObservableProperty] private IReadOnlyList<NoticeViewModel> _remarks = [];
-    public bool HasForeign => Foreign is not null;
+    public bool HasExtra => Extra.Count > 0;
+    private IReadOnlyList<ExtraRow> _few = [], _all = [];
+    /// <summary>A folder that goes as a whole is one line at first. Everybody can see every file.</summary>
+    [ObservableProperty] private bool _canShowAll;
+    [ObservableProperty] private bool _showsAll;
+    partial void OnShowsAllChanged(bool value) => Extra = value ? _all : _few;
+    [ObservableProperty] private string _vanillaText = string.Empty;
+    private IReadOnlyList<string> _shown = [];
 
     // ---- progress ----
 
@@ -72,37 +90,76 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
 
     private void Show(FullResetPlan plan)
     {
-        var foreign = plan.ForeignFiles.Count;
+        var files = plan.Entries.Sum(e => e.Files);
+        _shown = plan.ExtraFiles;
+        VanillaText = plan.KeepsProfile ? Tr("Mod 库、分组和现在的方案都保留。") : Tr("Mod 库和分组都保留。之后会切换到空方案“原版”（名字被占用时叫“原版 2”），原来的方案不变，切回去就能重新启用。");
         Steps =
         [
             new("1", plan.OurFiles > 0
                 ? Trf($"移除本工具装进游戏的 {Format.Files(plan.OurFiles)}，放回备份的游戏原文件。")
                 : Tr("移除本工具装进游戏的文件。现在没有，这一步会跳过。")),
-            new("2", foreign > 0
-                ? Tr("把下面勾选的、不是本工具放进去的文件移到单独的文件夹。不会删除，以后可以在设置里放回游戏。")
-                : Tr("把别的 Mod 文件移到单独的文件夹。现在没有发现，这一步会跳过。")),
-            new("3", Tr("让 Steam 验证游戏文件。被改过或缺少的文件，Steam 会重新下载，可能要等一会儿。")),
+            new("2", files > 0
+                ? Tr("把下面列出的、不属于原版游戏的文件**直接删掉**，**不会备份**。")
+                : Tr("删掉不属于原版游戏的文件。现在没有发现，这一步会跳过。")),
+            new("3", !plan.SteamRepairs ? Tr("让 Steam 验证游戏文件。这份游戏不是 Steam 装在这里的，**这一步补不回缺少的文件**。") : Tr("让 Steam 验证游戏文件。被改过或缺少的文件，Steam 会重新下载，要联网，可能要等一会儿。**验证完之前，游戏可能打不开**。")),
         ];
-        // The paths are the option ids, so the selection is exactly what the manager is given back.
-        Foreign = foreign == 0 ? null : new MultiChoiceGroupViewModel(
-            new VariantGroup("foreign", Tr("不是本工具放进去的文件"), SelectionMode.AnyNumber,
-                plan.ForeignFiles.Distinct(StringComparer.Ordinal).Select(p => new VariantOption(p, Format.TargetPath(TargetRoot.Game, p), [p], true)).ToList()),
-            option => option.Id.EndsWith('/') ? Tr("整个文件夹") : string.Empty);
+        _all = [.. plan.ExtraFiles.Select(f => new ExtraRow(Format.TargetPath(TargetRoot.Game, f), string.Empty))];
+        CanShowAll = plan.Entries.Any(e => e.Path.EndsWith('/') && e.Files > 1);
+        Extra = _few = [.. plan.Entries.Select(e => new ExtraRow(Format.TargetPath(TargetRoot.Game, e.Path), e.Path.EndsWith('/') && e.Size > 0 ? $"{Format.Files(e.Files)} · {Format.Size(e.Size)}" : e.Size > 0 ? Format.Size(e.Size) : string.Empty))];
+        ExtraTitle = Trf($"会永久删除的（{Format.Files(files)}，{Format.Size(plan.Entries.Sum(e => e.Size))}）");
+        AlarmTitle = files > 0 ? Trf($"{Format.Files(files)}会被永久删除") : string.Empty;
+        AlarmText = files > 0 ? Tr("**没有备份**，也不进回收站，删了就**再也找不回来**。包括手动放的 Mod、语音、UE4SS、ReShade，还有别的工具放的文件（例如 version.dll）。想留着的，**现在就先复制出来**。") : string.Empty;
+        ResetText = files > 0 ? Trf($"永久删除 {Format.Files(files)}并还原") : Tr("还原成原版");
         var remarks = new List<NoticeViewModel>();
+        if (files > 0 && plan is { KnowsOriginals: false, SteamRepairs: true }) remarks.Add(new NoticeViewModel(Tone.Warning, Tr("注意："), Tr("这次读不到 Steam 的原版文件清单，所以认不出的也会删，里面可能有游戏自带的声音和视频。Steam 会重新下载它们，可能比较大。"), []));
         if (plan.ModifiedGameFiles.Count > 0)
         {
             remarks.Add(new NoticeViewModel(Tone.Info, Tr("说明："), Trf($"已经知道有 {Format.Count(plan.ModifiedGameFiles.Count)} 个游戏自带的文件被改过。Steam 会检查所有文件，不只是这些。"),
                 plan.ModifiedGameFiles.Select(p => Format.TargetPath(TargetRoot.Game, p)).ToList(), 100));
         }
         if (manager.State?.RestoreWarning is { } warning) remarks.Add(new NoticeViewModel(Tone.Warning, Tr("注意："), warning, []));
-        remarks.AddRange(plan.LeftAlone.Select(text => new NoticeViewModel(Tone.Info, Tr("不会动："), text, [])));
+        remarks.AddRange(plan.LeftAlone.Select(text => new NoticeViewModel(Tone.Info, Tr("说明："), text, [])));
         Remarks = remarks;
     }
+
+    // ---- a copy, for those who want one ----
+
+    /// <summary>Opens a folder in the file manager.</summary>
+    public Func<string, Task> OpenFolder { get; set; } = _ => Task.CompletedTask;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasCopy))] private string _copyFolder = string.Empty;
+    [ObservableProperty] private string _copyText = string.Empty;
+    public bool HasCopy => CopyFolder.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(IsAsking))]
+    private async Task CopyAsync()
+    {
+        using var cancel = _cancel = new CancellationTokenSource();
+        ProgressText = Tr("正在准备…");
+        IsProgressUnknown = true;
+        Phase = ResetPhase.Copying;
+        try
+        {
+            var copy = await manager.CopyExtraFilesAsync(_shown, new Progress<OperationProgress>(Report), cancel.Token);
+            CopyFolder = copy.Folder;
+            CopyText = Trf($"已经复制 {Format.Files(copy.Count)}。这是临时文件夹，**系统可能会自动清理**，想长期留着的请自己挪走。")
+                + (copy.Left.Count == 0 ? string.Empty : "\n" + Trf($"**有 {copy.Left.Count} 个没有复制成功**，还原以后就没有了：") + "\n" + string.Join('\n', copy.Left.Take(10)) + (copy.Left.Count > 10 ? "\n…" : string.Empty));
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { CopyText = Tr("已取消，没有复制完。"); }
+        // Nothing has been deleted yet, so the question stays open.
+        catch (Exception e) { CopyText = Trf($"**没有复制成功**：{e.Message}"); }
+        finally
+        {
+            _cancel = null;
+            Phase = ResetPhase.Asking;
+        }
+    }
+
+    [RelayCommand] private Task OpenCopyAsync() => OpenFolder(CopyFolder);
 
     [RelayCommand(CanExecute = nameof(IsAsking))]
     private async Task ResetAsync()
     {
-        var chosen = Foreign?.SelectedIds.ToList() ?? [];
         using var cancel = _cancel = new CancellationTokenSource();
         ProgressText = Tr("正在准备…");
         ProgressValue = 0;
@@ -110,15 +167,15 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
         Phase = ResetPhase.Working;
         try
         {
-            Finish(await manager.FullResetAsync(chosen, new Progress<OperationProgress>(Report), cancel.Token));
+            Finish(await manager.FullResetAsync(_shown, new Progress<OperationProgress>(Report), cancel.Token));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            SetResult(Tone.Warning, Tr("已取消"), Tr("没有全部完成，也没有让 Steam 验证游戏文件。需要时可以再做一次。"));
+            SetResult(Tone.Warning, Tr("已取消"), Tr("没有全部完成，不属于原版的文件**可能已经删掉一部分**，也还没有让 Steam 验证游戏文件。请再做一次，做完才是原版。"));
         }
         catch (Exception e)
         {
-            Fail(Tr("没有全部完成"), e, Tr("需要时可以再做一次。"));
+            Fail(Tr("没有全部完成"), e, Tr("解决以后请再做一次，做完才是原版。"));
         }
         finally
         {
@@ -128,6 +185,7 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
 
     private void Finish(FullResetResult result)
     {
+        IsDone = true;
         if (result.SteamStarted)
         {
             SetResult(manager.State is { KeptInGame.Count: > 0 } ? Tone.Warning : Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 Mod。"));
@@ -143,8 +201,8 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
             ];
         }
         var notes = new List<string>();
-        if (result.SetAside is { Files.Count: > 0 } aside)
-            notes.Add(Trf($"移出来的 {Format.Files(aside.Files.Count)}没有删除，可以在设置里放回游戏。"));
+        if (result.Deleted > 0) notes.Add(Trf($"已经删掉 {Format.Files(result.Deleted)}。"));
+        if (HasCopy) notes.Add(Trf($"你复制出来的在 {CopyFolder}。"));
         notes.Add(Tr("Mod 库、方案和分组都还在。"));
         if (manager.State?.ActiveProfile.Name is { } profile && profile.StartsWith(IModManager.VanillaProfileName, StringComparison.Ordinal))
             notes.Add(Trf($"现在用的是方案“{profile}”，原来的方案没有变。想再用 Mod，切回原来的方案，再点“应用”。"));
@@ -174,7 +232,7 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
         ProgressValue = progress.Total > 0 ? Math.Clamp(100d * progress.Done / progress.Total, 0, 100) : 0;
     }
 
-    [RelayCommand(CanExecute = nameof(IsWorking))]
+    [RelayCommand(CanExecute = nameof(IsBusy))]
     private void Cancel()
     {
         _cancel?.Cancel();

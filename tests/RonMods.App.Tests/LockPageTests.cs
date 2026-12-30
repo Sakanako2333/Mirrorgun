@@ -12,6 +12,8 @@ namespace RonMods.App.Tests;
 /// <summary>The page over the whole window while mods from Vortex are in the game.</summary>
 public class LockPageTests
 {
+    /// <summary>All there is in the library has come from there.</summary>
+    private bool _mayMigrate = true;
     private static readonly string[] Buttons = ["CheckVortexButton", "MigrateButton", "IgnoreVortexButton", "LockSettingsButton"];
 
     private bool _deployed = true;
@@ -20,7 +22,7 @@ public class LockPageTests
     {
         var manager = new HookedManager
         {
-            Adjust = s => _deployed ? s with { Environment = s.Environment with { Findings = [.. s.Environment.Findings, new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", ["vortex.deployment.json"])] } } : s,
+            Adjust = s => _deployed ? s with { Settings = _mayMigrate ? s.Settings with { MigratedMods = [.. s.Mods.Select(m => m.Mod.Id)] } : s.Settings, Environment = s.Environment with { Findings = [.. s.Environment.Findings, new(EnvironmentFindingKind.VortexManaged, IssueSeverity.Warning, "", ["vortex.deployment.json"])] } } : s,
         };
         var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
         window.Show();
@@ -51,6 +53,18 @@ public class LockPageTests
                 Assert.True(window.GetVisualAt(new Point(x, y)) is { } hit && (hit == page || page.IsVisualAncestorOf(hit)), $"{x}, {y}");
         foreach (var name in Buttons) Assert.True(window.Find<Button>(name) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, name);
         foreach (var name in new[] { "SettingsButton", "ImportButton", "LaunchButton", "MoreButton", "ApplyButton" }) Assert.False(window.Find<Button>(name)!.IsEffectivelyEnabled, name);
+        window.Model.Dispose();
+        window.Hide();
+    });
+
+    /// <summary>Somebody who has mods here already cannot bring over more, so nothing on the page sends them there.</summary>
+    [Fact]
+    public Task Without_a_migration_there_is_no_button_for_it() => Headless.Run(async () =>
+    {
+        _mayMigrate = false;
+        var (window, _) = await OpenAsync();
+        Assert.False(window.Find<Button>("MigrateButton")!.IsEffectivelyVisible);
+        Assert.True(window.Find<Button>("CheckVortexButton")!.IsEffectivelyVisible);
         window.Model.Dispose();
         window.Hide();
     });
@@ -160,6 +174,32 @@ public class LockPageTests
         Assert.True(cancel is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
         cancel.Command!.Execute(null);
         await Headless.WaitFor(() => !window.Model.IsBusy, "the end");
+        window.Model.Dispose();
+        window.Hide();
+    });
+
+    /// <summary>The second reason for the lock: the mods of Vortex are here, and others lie in the game.</summary>
+    [Fact]
+    public Task What_was_put_in_by_hand_has_its_own_page() => Headless.Run(async () =>
+    {
+        var asked = true;
+        var manager = new HookedManager { Adjust = s => s with { HandPlaced = 3, Settings = s.Settings with { MigratedMods = [.. s.Mods.Select(m => m.Mod.Id)], RestoreAfterMigration = true, AsksForHandPlaced = asked } } };
+        var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        window.Show();
+        await Headless.WaitFor(() => window.Model.State is not null, "start");
+        await Headless.Settle();
+        Assert.True(window.Find<Border>("LockPage")!.IsEffectivelyVisible && window.Find<Control>("HandPlacedPage")!.IsEffectivelyVisible);
+        Assert.Contains("3 个", window.Model.HandPlacedText);
+        foreach (var name in Buttons.Append("ImportButton").Append("LaunchButton")) Assert.False(window.Find<Button>(name) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, name);
+        Assert.Equal("TakeOverHereButton", Focused(window)?.Name);
+        await Press(window, PhysicalKey.Tab);
+        Assert.Equal("DeclineHandPlacedButton", Focused(window)?.Name);
+        await Press(window, PhysicalKey.V, RawInputModifiers.Control);
+        Assert.DoesNotContain("BeginImport", manager.Calls);
+        asked = false;
+        await window.Model.RefreshCommand.ExecuteAsync(null);
+        await Headless.Settle();
+        Assert.False(window.Find<Border>("LockPage")!.IsVisible);
         window.Model.Dispose();
         window.Hide();
     });

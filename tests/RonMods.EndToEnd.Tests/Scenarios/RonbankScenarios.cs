@@ -229,14 +229,16 @@ public sealed class RonbankScenarios
         await world.RestoreAsync();
     }
 
-    [Fact(DisplayName = "真实的 ronbank 压缩包能导入和安装（没有提供文件时跳过）")]
+    [Fact(DisplayName = "真实的 ronbank 压缩包能导入和安装（没有提供文件夹时跳过，文件夹里没有 zip 时失败）")]
     public async Task The_real_archives_are_known()
     {
         var folder = Environment.GetEnvironmentVariable("RONMODS_RONBANK");
         Assert.SkipWhen(folder is null, "RONMODS_RONBANK is not set");
+        var zips = Directory.GetFiles(folder!, "*.zip");
+        Assert.True(zips.Length > 0, $"There is no .zip in RONMODS_RONBANK ({folder}), so nothing would be tested.");
         await using var world = await World.CreateAsync();
         await world.EnableAsync(await world.ImportAsync("modbanks"));
-        foreach (var zip in Directory.GetFiles(folder!, "*.zip"))
+        foreach (var zip in zips)
         {
             await using var session = await world.Manager.BeginImportAsync([zip], World.Ct);
             Assert.True(session.Analysis.IsBankLoaderOnly && session.Ronbank!.IsKnown, zip);

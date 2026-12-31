@@ -183,6 +183,16 @@ internal sealed class PakBuilder
         return buffer.ToArray();
     }
 
+    /// <summary>As Unreal 5.7 and later write the names of files, but not those of folders: no terminator, and the length does not count one.</summary>
+    private static byte[] Utf8Bytes(string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var all = new byte[4 + bytes.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(all, bytes.Length);
+        bytes.CopyTo(all, 4);
+        return all;
+    }
+
     private byte[] LegacyIndex()
     {
         var buffer = new MemoryStream();
@@ -266,7 +276,7 @@ internal sealed class PakBuilder
             w.Write(list.Count);
             foreach (var (name, location) in list)
             {
-                w.Write(StringBytes(name));
+                w.Write(Version >= 12 ? Utf8Bytes(name) : StringBytes(name));
                 w.Write(location);
             }
         }

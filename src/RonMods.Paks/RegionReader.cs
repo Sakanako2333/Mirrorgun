@@ -154,13 +154,8 @@ internal sealed class RegionReader(SafeFileHandle file, byte[] window)
         if (length > 0)
         {
             if (length - 1 > maxChars || !TryRead(length, out var bytes) || bytes[^1] != 0) return false;
-            bytes = bytes[..^1];
-            if (bytes.ContainsAnyInRange((byte)0, (byte)31)) return false;
-            // The engine writes this form for ASCII only; version 12 and some third-party tools store UTF-8.
-            value = Ascii.IsValid(bytes) ? Encoding.ASCII.GetString(bytes)
-                : Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes)
-                : Encoding.Latin1.GetString(bytes);
-            return true;
+            // The engine writes this form for ASCII only; some third-party tools store UTF-8.
+            return TryDecode(bytes[..^1], out value);
         }
 
         var units = -length;
@@ -185,6 +180,23 @@ internal sealed class RegionReader(SafeFileHandle file, byte[] window)
             value = new string(chars);
         }
 
+        return true;
+    }
+
+    /// <summary>The other form of a string, since pak version 12: int32 number of bytes, then UTF-8 without a terminator.</summary>
+    public bool TryReadUtf8(int maxBytes, out string value)
+    {
+        value = string.Empty;
+        return TryReadInt32(out var length) && length >= 0 && length <= maxBytes && TryRead(length, out var bytes) && TryDecode(bytes, out value);
+    }
+
+    private static bool TryDecode(ReadOnlySpan<byte> bytes, out string value)
+    {
+        value = string.Empty;
+        if (bytes.ContainsAnyInRange((byte)0, (byte)31)) return false;
+        value = Ascii.IsValid(bytes) ? Encoding.ASCII.GetString(bytes)
+            : Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes)
+            : Encoding.Latin1.GetString(bytes);
         return true;
     }
 

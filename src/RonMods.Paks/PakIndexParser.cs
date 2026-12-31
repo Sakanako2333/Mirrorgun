@@ -30,6 +30,8 @@ internal static class PakIndexParser
 
     private const int LastSupportedVersion = 12;
     private const int FirstPathHashVersion = 10;
+    /// <summary>Written by Unreal 5.7 and later. The names of files are stored in another way, those of folders and everything else as before.</summary>
+    private const int FirstUtf8NamesVersion = 12;
 
     /// <summary>Where the magic number sits, counted from the end of the file, for each footer shape.</summary>
     private static readonly FooterLayout[] Layouts =
@@ -205,7 +207,9 @@ internal static class PakIndexParser
         reader.SetRegion(offset, size);
 
         const int minBytesPerFolder = 8;
-        const int minBytesPerFile = 10;
+        var isUtf8 = footer.Version >= FirstUtf8NamesVersion;
+        // The length, one letter with its terminator if there is one, and the location.
+        var minBytesPerFile = isUtf8 ? 9 : 10;
         if (!reader.TryReadInt32(out var folderCount) || folderCount < 0 || folderCount > reader.Remaining / minBytesPerFolder) return Outcome.Damaged;
         for (var f = 0; f < folderCount; f++)
         {
@@ -216,7 +220,7 @@ internal static class PakIndexParser
             names.EnterFolder(folder);
             for (var i = 0; i < fileCount; i++)
             {
-                if (!reader.TryReadString(MaxNameLength, out var name) || name.Length == 0 || !reader.TryReadInt32(out var location)) return Outcome.Damaged;
+                if (!(isUtf8 ? reader.TryReadUtf8(MaxNameLength, out var name) : reader.TryReadString(MaxNameLength, out name)) || name.Length == 0 || !reader.TryReadInt32(out var location)) return Outcome.Damaged;
                 // Negative: record number -(location + 1) in the unpacked list. int.MinValue means "no file".
                 if (location == int.MinValue) continue;
                 PakEntry entry;

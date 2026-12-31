@@ -423,4 +423,56 @@ public sealed class MigrationTests : IDisposable
         Assert.Equal((2, 2), (shell.TakeOverWindows, shell.FullResets));
         Assert.Empty(LeftInGame());
     });
+
+    private sealed class Published(GameSandbox sandbox, string folder) : IAppPaths
+    {
+        public string DataRoot => sandbox.DataRoot;
+        public string GameLocalAppData => sandbox.LocalAppData;
+        public string? ProgramFolder => folder;
+        public string DefaultLibraryRoot(string? gameRoot) => Path.Combine(folder, IAppPaths.LibraryFolderName);
+    }
+
+    /// <summary>As the author did with a draft: the new version in a folder of its own, "no" to moving the library, and Vortex has deployed again.</summary>
+    [Theory(DisplayName = "坏了的话：库里是自己导入的 mod，从另一个文件夹打开新版、选不搬库以后，锁定页还叫人从 Vortex 迁移")]
+    [InlineData(false, false), InlineData(false, true), InlineData(true, false), InlineData(true, true)]
+    public Task Own_mods_in_the_library_of_another_folder_end_the_migration(bool enabled, bool placeIsInTheSettings) => Headless.Run(async () =>
+    {
+        string Folder(string name)
+        {
+            var folder = Path.Combine(_sandbox.Root, name);
+            FileTools.Write(Path.Combine(folder, "Mirrorgun.exe"), "x"u8.ToArray());
+            return folder;
+        }
+        async Task<(MainViewModel, FakeShell)> Open(string folder)
+        {
+            _store?.Dispose();
+            var paths = new Published(_sandbox, folder);
+            var manager = Composition.CreateManager(paths, store: _store = new ModStore(paths), openWithShell: _ => _verified++);
+            var shell = new FakeShell { Confirm = false };
+            var model = new MainViewModel(manager, shell) { VortexFolders = [Vortex] };
+            await model.StartAsync();
+            return (model, shell);
+        }
+        var (old, draft) = (Folder("old"), Folder("draft"));
+        using (var store = new ModStore(new Published(_sandbox, old)))
+        {
+            store.Load();
+            store.SaveSettings(store.Settings with { GameRoot = _sandbox.GameRoot, EnableAfterImport = enabled, LibraryRoot = placeIsInTheSettings ? store.LibraryRoot : null });
+        }
+        Download("Own.zip", ("Own_P.pak", "own"));
+        var (model, shell) = await Open(old);
+        await model.ImportPathsAsync([Path.Combine(Vortex, "downloads", "readyornot", "Own.zip")]);
+        Assert.Single(model.State!.Mods);
+        model.Dispose();
+
+        Put(GameFolders.ManagedPaks + "/vortex.deployment.json", """{"files":[]}""");
+        for (var start = 0; start < 2; start++)
+        {
+            (model, shell) = await Open(draft);
+            Assert.Equal(start == 0 ? 1 : 0, shell.Confirms.Count);
+            Assert.Equal((1, true, false), (model.State!.Mods.Count, model.IsVortexLocked, model.CanMigrate));
+            Assert.False(model.MigrateVortexCommand.CanExecute(null));
+            model.Dispose();
+        }
+    });
 }

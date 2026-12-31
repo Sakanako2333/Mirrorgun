@@ -96,6 +96,7 @@ public sealed class PakReaderTests : IDisposable
     [Theory]
     [InlineData(3, false)]
     [InlineData(11, false)]
+    [InlineData(12, false)]
     [InlineData(12, true)]
     public void Reads_names_that_are_not_ascii(int version, bool utf8)
     {
@@ -109,6 +110,7 @@ public sealed class PakReaderTests : IDisposable
     [InlineData(6)]
     [InlineData(9)]
     [InlineData(11)]
+    [InlineData(12)]
     public void Delete_records_are_not_files_of_the_pak(int version)
     {
         var builder = new PakBuilder { Version = version };
@@ -122,10 +124,39 @@ public sealed class PakReaderTests : IDisposable
         Assert.Equal(["Game/AlsoKept.uasset", "Game/Kept.uasset"], info.AssetPaths.Order());
     }
 
+    /// <summary>Byte by byte, so that the reader is not only checked against what the builder makes of it.</summary>
+    [Theory(DisplayName = "坏了的话：游戏升级到虚幻 5.7 以后，新 mod 的 pak 全都说已损坏，也不检查冲突")]
+    [InlineData(5, "a.pak", true)]
+    [InlineData(6, "a.pak\0", false)]
+    [InlineData(0, "", false)]
+    [InlineData(-5, "a.pak", false)]
+    [InlineData(int.MaxValue, "a.pak", false)]
+    public void In_version_12_the_length_of_a_file_name_counts_no_terminator(int length, string name, bool isGood)
+    {
+        var built = new PakBuilder { Version = 12 }.Add("F/a.pak").Build();
+        byte[] expected = [1, 0, 0, 0, 3, 0, 0, 0, (byte)'F', (byte)'/', 0, 1, 0, 0, 0, 5, 0, 0, 0, .. "a.pak"u8, 0, 0, 0, 0];
+        Assert.Equal(expected, built.Bytes.AsSpan(built.DirectoryOffset, built.DirectorySize).ToArray());
+        BinaryPrimitives.WriteInt32LittleEndian(built.Bytes.AsSpan(built.DirectoryOffset + 15), length);
+        // The terminator takes the first byte of what follows, which is 0 here anyway.
+        System.Text.Encoding.ASCII.GetBytes(name).CopyTo(built.Bytes, built.DirectoryOffset + 19);
+
+        var info = Read(built.Bytes);
+
+        Assert.Equal(isGood ? PakReadStatus.Ok : PakReadStatus.Damaged, info.Status);
+        Assert.Equal(isGood ? ["F/a.pak"] : [], info.AssetPaths);
+    }
+
+    [Fact]
+    public void Many_names_of_one_letter_are_not_too_many_for_the_block()
+    {
+        string[] names = [.. "0123456789abcdefghijklmnopqrstuvwxyz".Select(c => c.ToString())];
+        foreach (var version in new[] { 11, 12 }) Assert.Equal(names, Read(new PakBuilder { Version = version }.Add(names)).AssetPaths.Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void Empty_pak_is_ok_and_has_no_files()
     {
-        foreach (var version in new[] { 3, 11 })
+        foreach (var version in new[] { 3, 11, 12 })
         {
             var info = Read(new PakBuilder { Version = version });
             Assert.Equal(PakReadStatus.Ok, info.Status);
@@ -265,6 +296,7 @@ public sealed class PakReaderTests : IDisposable
     [InlineData(3)]
     [InlineData(8)]
     [InlineData(11)]
+    [InlineData(12)]
     public void Giant_counts_are_damage_and_cost_no_memory(int version)
     {
         var path = Path.Combine(_temp.Path, "giant.pak");

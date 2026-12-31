@@ -10,6 +10,15 @@ public sealed record PakInfo(string FilePath, PakReadStatus Status, int Version,
 {
     /// <summary>One for each of <see cref="AssetPaths"/>, or empty when nothing is known about them.</summary>
     public IReadOnlyList<PakEntry> Entries { get; init; } = [];
+
+    /// <summary>Set when the pak does not say how all of its files are called. <see cref="AssetPaths"/> is empty then; what it shares with others can be found all the same.</summary>
+    public PakHashes? Hashes { get; init; }
+}
+
+/// <summary>The files of a pak without their names. Only what has read it can do something with it.</summary>
+public abstract class PakHashes
+{
+    public abstract int Count { get; }
 }
 
 public interface IPakReader
@@ -79,6 +88,12 @@ public sealed record ConflictReport(IReadOnlyList<ModConflict> Conflicts, IReadO
     /// folder that several mods have once. A mod with a pak that could not be read is missing.
     /// </summary>
     public IReadOnlyDictionary<Guid, int> Contents { get; init; } = new Dictionary<Guid, int>();
+
+    /// <summary>
+    /// Paks without all of their names (<see cref="PakInfo.Hashes"/>), in use together with another one like that. They were compared with everything
+    /// else, but what only these two share may not be known.
+    /// </summary>
+    public IReadOnlyList<PakInfo> PartlyKnown { get; init; } = [];
 
     /// <summary>Contents are still being read, so more of them may turn out to be the same.</summary>
     public bool Comparing { get; init; }

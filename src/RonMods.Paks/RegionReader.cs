@@ -20,6 +20,8 @@ internal sealed class RegionReader(SafeFileHandle file, byte[] window)
     private int _windowLength;
 
     public long Remaining => _end - _position;
+    /// <summary>In the file.</summary>
+    public long Position => _position;
 
     public void SetRegion(long start, long length)
     {

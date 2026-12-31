@@ -107,6 +107,31 @@ public sealed class SandboxToolTests : IDisposable
         Assert.Contains("链接", Assert.Throws<IOException>(() => Reset("hand")).Message);
     }
 
+    [Fact(DisplayName = "坏了的话：把一个文件夹的压缩包拖进来、启用、应用，走不到底，或者没保存文件名的 pak 查不出冲突")]
+    public Task A_folder_of_archives_the_whole_way() => Headless.Run(async () =>
+    {
+        Reset("clean");
+        var (model, manager, shell) = await OpenAsync();
+        using var _ = model;
+        await model.ImportPathsAsync([_box.At("Downloads/" + TryOut.BatchFolder)]);
+        Assert.Equal(3, Assert.Single(shell.FolderWindows).Parts.Count);
+        Assert.Empty(shell.Errors);
+        Assert.Equal(["HarborHUD", "NightHUD", "NightVoices"], manager.State!.Mods.Select(m => m.Mod.Name).Order(StringComparer.Ordinal));
+        await manager.SetEnabledAsync([.. manager.State.Mods.Select(m => m.Mod.Id)], true);
+        await manager.ComparingAsync();
+        var conflict = Assert.Single(manager.State.Conflicts.Worthwhile());
+        Assert.Equal(["HarborHUD", "NightHUD"], conflict.Participants.Select(p => p.DisplayName).Order(StringComparer.Ordinal));
+        Assert.Equal([ModArchiveCatalog.HudAsset], conflict.Items);
+        Assert.Empty(manager.State.Conflicts.Unreadable);
+        // All three are selected after the import.
+        model.Selection.Clear();
+        model.Selection.Select(model.Rows.IndexOf(model.Rows.Single(r => r.Name == "NightHUD")));
+        Assert.Contains("NightVoices", model.Detail!.UncheckedText);
+        await manager.ApplyAsync(null, Ct);
+        var result = Comparison.Of(_box);
+        Assert.True(result.IsFine, result.ToString());
+    });
+
     /// <summary>The first time somebody tried it, the check called this wrong: two mods were not ticked, and UE4SS came back after the restore.</summary>
     [Fact]
     public Task What_was_not_ticked_and_what_came_back_later_is_not_wrong() => Headless.Run(async () =>

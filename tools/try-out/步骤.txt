@@ -40,3 +40,6 @@
 == 干净的游戏 ==
 1. 主页面不应该有迁移的按钮。
 2. 点“看模拟的游戏文件夹”，往上找到 sandbox\Downloads，里面有一批各种各样的压缩包。随便拖进 Mirrorgun，启用、应用、停用，然后比对。
+3. 重来一次，把 sandbox\Downloads 里的“一批下载”整个文件夹拖进 Mirrorgun。应该列出 3 个压缩包，导入后是 3 个 Mod。
+4. 全部启用。HarborHUD 和 NightHUD 应该提示冲突，虽然 NightHUD 的 pak 里没有保存文件名。选中 NightHUD，详情里应该说明和 NightVoices 之间可能还有没查出来的。
+5. “更多”里点“占用的空间…”，应该列出这 3 个 Mod。应用，再比对。

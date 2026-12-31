@@ -10,7 +10,7 @@ internal sealed record PakAsset(string Path, byte[] Data, bool Compress = false)
 /// <summary>
 /// Writes Unreal Engine pak files of version 11 (the version UE 4.26 to 5.x produce), following the public
 /// descriptions of the format: per-file records, primary index, path hash index, full directory index, footer.
-/// No encryption. Files are stored as they are or as one zlib block.
+/// No encryption. Files are stored as they are or as one zlib block. Without names only the hashes of the paths are in it, as some authors pack them.
 /// </summary>
 internal static class PakWriter
 {
@@ -18,7 +18,7 @@ internal static class PakWriter
     public const int Version = 11;
     public const int FooterSize = 16 + 1 + 4 + 4 + 8 + 8 + 20 + 5 * 32;
 
-    public static byte[] Build(string mountPoint, IReadOnlyList<PakAsset> assets, ulong pathHashSeed = 0x52_6F_4E_31)
+    public static byte[] Build(string mountPoint, IReadOnlyList<PakAsset> assets, ulong pathHashSeed = 0x52_6F_4E_31, bool withNames = true)
     {
         if (!mountPoint.EndsWith('/')) throw new ArgumentException("A mount point ends with '/'.", nameof(mountPoint));
 
@@ -78,8 +78,8 @@ internal static class PakWriter
         var indexOffset = file.Position;
         var encodedBytes = encodedEntries.ToArray();
         var pathHashIndex = PathHashIndex(locations, pathHashSeed);
-        var fullDirectoryIndex = FullDirectoryIndex(locations);
-        var primarySize = FStringSize(mountPoint) + 4 + 8 + 2 * (4 + 8 + 8 + 20) + 4 + encodedBytes.Length + 4;
+        var fullDirectoryIndex = withNames ? FullDirectoryIndex(locations) : [];
+        var primarySize = FStringSize(mountPoint) + 4 + 8 + 2 * 4 + (withNames ? 2 : 1) * (8 + 8 + 20) + 4 + encodedBytes.Length + 4;
         var pathHashIndexOffset = indexOffset + primarySize;
         var fullDirectoryIndexOffset = pathHashIndexOffset + pathHashIndex.Length;
 
@@ -93,10 +93,13 @@ internal static class PakWriter
             primary.Write(pathHashIndexOffset);
             primary.Write((long)pathHashIndex.Length);
             primary.Write(SHA1.HashData(pathHashIndex));
-            primary.Write(1);
-            primary.Write(fullDirectoryIndexOffset);
-            primary.Write((long)fullDirectoryIndex.Length);
-            primary.Write(SHA1.HashData(fullDirectoryIndex));
+            primary.Write(withNames ? 1 : 0);
+            if (withNames)
+            {
+                primary.Write(fullDirectoryIndexOffset);
+                primary.Write((long)fullDirectoryIndex.Length);
+                primary.Write(SHA1.HashData(fullDirectoryIndex));
+            }
             primary.Write(encodedBytes.Length);
             primary.Write(encodedBytes);
             primary.Write(0);

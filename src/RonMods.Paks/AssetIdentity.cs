@@ -11,10 +11,10 @@ internal static class AssetIdentity
     /// .ufont with the font file of a font asset); a mod that replaces one of them replaces the asset.
     /// </summary>
     /// <param name="isHeader">The file is the .uasset or .umap, the name users know the asset by.</param>
-    public static ReadOnlySpan<char> KeyOf(string path, out bool isHeader)
+    public static ReadOnlySpan<char> KeyOf(ReadOnlySpan<char> path, out bool isHeader)
     {
         isHeader = false;
-        var name = path.AsSpan();
+        var name = path;
         var dot = name.LastIndexOf('.');
         if (dot < 0 || name[dot..].Contains('/')) return name;
 

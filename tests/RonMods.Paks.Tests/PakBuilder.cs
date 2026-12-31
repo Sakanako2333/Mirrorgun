@@ -32,6 +32,11 @@ internal sealed class PakBuilder
     public bool FrozenIndex { get; init; }
     public bool WithDirectoryIndex { get; init; } = true;
     public bool WithPathHashIndex { get; init; } = true;
+    /// <summary>Whose names are kept behind the hashes. Null = none, as in a pak that has the full list.</summary>
+    public Func<string, bool>? KeepsName { get; init; }
+    /// <summary>Hashes that are made in another way than the engine does it.</summary>
+    public bool WrongHashes { get; init; }
+    private const ulong Seed = 0x1122334455667788UL;
     public bool Utf8Names { get; init; }
     public int DataBytes { get; init; } = 64;
     /// <summary>Overrides the file count written to the primary index.</summary>
@@ -72,8 +77,7 @@ internal sealed class PakBuilder
         var directory = Array.Empty<byte>();
         if (Version >= 10)
         {
-            var pathHashIndex = new byte[WithPathHashIndex ? 4 + 12 * Files.Count + 4 : 0];
-            if (WithPathHashIndex) BinaryPrimitives.WriteInt32LittleEndian(pathHashIndex, Files.Count);
+            var pathHashIndex = WithPathHashIndex ? PathHashIndex() : [];
             directory = WithDirectoryIndex ? DirectoryIndex() : [];
 
             // The primary index has the same size whatever the offsets are, so build it twice.
@@ -214,7 +218,7 @@ internal sealed class PakBuilder
         var w = new BinaryWriter(buffer);
         w.Write(StringBytes(MountPoint));
         w.Write(ClaimedFileCount ?? Files.Count);
-        w.Write(0x1122334455667788UL);
+        w.Write(Seed);
         w.Write(WithPathHashIndex ? 1 : 0);
         if (WithPathHashIndex)
         {
@@ -243,27 +247,51 @@ internal sealed class PakBuilder
         return buffer.ToArray();
     }
 
-    private byte[] DirectoryIndex()
+    /// <summary>Where the record of each file is, as both indexes say it.</summary>
+    private List<(PakFileSpec File, int Location)> Locations()
     {
-        var folders = new Dictionary<string, List<(string Name, int Location)>>(StringComparer.Ordinal);
         var packedOffset = 0;
         var unpacked = 0;
+        var all = new List<(PakFileSpec, int)>();
         foreach (var file in Files)
         {
+            all.Add((file, IsPacked(file) ? packedOffset : -(++unpacked)));
+            if (IsPacked(file)) packedOffset += PackedLength(file);
+        }
+        return all;
+    }
+
+    /// <summary>FNV-1a over the path in small letters as UTF-16, starting with the seed. Byte by byte, as it is written down everywhere.</summary>
+    private ulong HashOf(string name)
+    {
+        var hash = unchecked(0xCBF29CE484222325 + Seed + (WrongHashes ? 1UL : 0));
+        foreach (var b in Encoding.Unicode.GetBytes(name.ToLowerInvariant())) hash = unchecked((hash ^ b) * 0x100000001B3);
+        return hash;
+    }
+
+    private byte[] PathHashIndex()
+    {
+        var buffer = new MemoryStream();
+        var w = new BinaryWriter(buffer);
+        w.Write(Files.Count);
+        foreach (var (file, location) in Locations())
+        {
+            w.Write(HashOf(file.Name));
+            w.Write(location);
+        }
+        w.Write(DirectoryIndex(KeepsName ?? (_ => false)));
+        return buffer.ToArray();
+    }
+
+    private byte[] DirectoryIndex(Func<string, bool>? keeps = null)
+    {
+        var folders = new Dictionary<string, List<(string Name, int Location)>>(StringComparer.Ordinal);
+        foreach (var (file, location) in Locations())
+        {
+            if (keeps?.Invoke(file.Name) == false) continue;
             var slash = file.Name.LastIndexOf('/');
             var folder = slash < 0 ? "/" : file.Name[..(slash + 1)];
             if (!folders.TryGetValue(folder, out var list)) folders.Add(folder, list = []);
-            int location;
-            if (IsPacked(file))
-            {
-                location = packedOffset;
-                packedOffset += PackedLength(file);
-            }
-            else
-            {
-                location = -(++unpacked);
-            }
-
             list.Add((file.Name[(slash + 1)..], location));
         }
 

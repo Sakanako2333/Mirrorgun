@@ -14,7 +14,7 @@ internal static class PakIndexParser
 {
     private const uint Magic = 0x5A6F12E1;
     private const int HashLength = 20;
-    private const int WindowLength = 128 * 1024;
+    internal const int WindowLength = 128 * 1024;
 
     /// <summary>Enough for every known footer, with room to recognise a longer one from a newer engine.</summary>
     private const int TailLength = 512;
@@ -22,6 +22,8 @@ internal static class PakIndexParser
     // Limits that no real pak comes near. They keep a crafted file from costing much time or memory.
     internal const int MaxNameLength = 4096;
     internal const int MaxFiles = 1_000_000;
+    /// <summary>Of files without names. They take a tenth of the memory.</summary>
+    internal const int MaxHashes = 8_000_000;
     internal const long MaxNameCharsTotal = 100_000_000;
     internal const long MaxIndexBytes = 256L * 1024 * 1024;
 
@@ -30,6 +32,8 @@ internal static class PakIndexParser
 
     private const int LastSupportedVersion = 12;
     private const int FirstPathHashVersion = 10;
+    /// <summary>Unreal 5.3, and so the game. Version 10 hashes paths in another way.</summary>
+    private const int PathHashFixedVersion = 11;
     /// <summary>Written by Unreal 5.7 and later. The names of files are stored in another way, those of folders and everything else as before.</summary>
     private const int FirstUtf8NamesVersion = 12;
 
@@ -98,6 +102,8 @@ internal static class PakIndexParser
         return outcome switch
         {
             Outcome.Ok => new PakInfo(filePath, PakReadStatus.Ok, footer.Version, mountPoint, names.Paths, null) { Entries = names.Entries },
+            Outcome.NoFileNames when ReadHashes(filePath, reader, footer, dataEnd, mountPoint, fileLength, ct) is { } hashes =>
+                new PakInfo(filePath, PakReadStatus.Ok, footer.Version, mountPoint, [], null) { Hashes = hashes },
             Outcome.NoFileNames => Fail(filePath, PakReadStatus.UnsupportedVersion, footer.Version, PakMessages.NoFileNames),
             Outcome.TooLarge => Fail(filePath, PakReadStatus.UnsupportedVersion, footer.Version, PakMessages.TooLarge),
             _ => Fail(filePath, PakReadStatus.Damaged, footer.Version, PakMessages.Damaged),
@@ -243,6 +249,63 @@ internal static class PakIndexParser
     }
 
     /// <summary>
+    /// Of a pak without the directory index: the path-hash index, which is a list of hashes with their locations, and behind it the names of those
+    /// files that are kept for the game to list them. Null when that is not there either, or cannot be understood.
+    /// </summary>
+    private static HashedPak? ReadHashes(string filePath, RegionReader reader, Footer footer, long dataEnd, string mountPoint, long fileLength, CancellationToken ct)
+    {
+        // Before, another hash was used, and nobody has seen how later ones do it.
+        if (footer.Version != PathHashFixedVersion) return null;
+        reader.SetRegion(footer.IndexOffset, footer.IndexSize);
+        if (!reader.TryReadString(MaxNameLength, out _) || !reader.TrySkip(4) || !reader.TryReadInt64(out var seed) || !TryReadFlag(reader, out var hasHashes) || !hasHashes) return null;
+        if (!reader.TryReadInt64(out var offset) || !reader.TryReadInt64(out var size) || !reader.TrySkip(HashLength) || !TryReadFlag(reader, out var hasDirectoryIndex) || hasDirectoryIndex) return null;
+        if (!reader.TryReadInt32(out var packedLength) || packedLength < 0 || packedLength > reader.Remaining) return null;
+        var packedStart = reader.Position;
+        if (!reader.TrySkip(packedLength) || !TryReadRecords(reader, footer, dataEnd, out var records, ct) || !IsInside(offset, size, dataEnd) || size > MaxIndexBytes) return null;
+
+        const int bytesPerHash = 12;
+        reader.SetRegion(offset, size);
+        if (!reader.TryReadInt32(out var count) || count < 0 || count > MaxHashes || count > reader.Remaining / bytesPerHash) return null;
+        var hashes = new ulong[count];
+        var locations = new int[count];
+        var used = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
+            if (!reader.TryRead(bytesPerHash, out var pair)) return null;
+            var location = BinaryPrimitives.ReadInt32LittleEndian(pair[8..]);
+            // As in ReadDirectoryIndex.
+            if (location == int.MinValue || (location < 0 && (-(location + 1) >= records.Length || records[-(location + 1)].Deleted))) continue;
+            (hashes[used], locations[used++]) = (BinaryPrimitives.ReadUInt64LittleEndian(pair), location);
+        }
+        if (used < count)
+        {
+            Array.Resize(ref hashes, used);
+            Array.Resize(ref locations, used);
+        }
+        var pak = new HashedPak(filePath, fileLength, unchecked((ulong)seed), PakPath.NormalizeFolder(mountPoint), hashes, locations)
+        {
+            PackedStart = packedStart, PackedLength = packedLength, Records = records, DataEnd = dataEnd, NamesStart = reader.Position, NamesLength = reader.Remaining,
+        };
+        return pak.IsUnderstood(reader) ? pak : null;
+    }
+
+    /// <summary>The records that could not be packed.</summary>
+    private static bool TryReadRecords(RegionReader reader, Footer footer, long dataEnd, out (bool Deleted, PakEntry Entry)[] records, CancellationToken ct)
+    {
+        records = [];
+        const int minBytesPerRecord = 53;
+        if (!reader.TryReadInt32(out var count) || count < 0 || count > reader.Remaining / minBytesPerRecord || count > MaxFiles) return false;
+        records = count == 0 ? [] : new (bool Deleted, PakEntry Entry)[count];
+        for (var i = 0; i < count; i++)
+        {
+            if ((i & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
+            if (!TryReadEntry(reader, footer.Version, false, dataEnd, out records[i].Deleted, out records[i].Entry)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Reads one entry record: offset, sizes, compression method, (timestamp in version 1), hash, then since
     /// version 3 the compression blocks, a flags byte and the block size.
     /// </summary>
@@ -266,7 +329,7 @@ internal static class PakIndexParser
     /// The packed form of a record: 32 bits that say how the rest is written, the block size when it is an odd one, offset and size with 4 or 8 bytes
     /// each. What follows is not needed.
     /// </summary>
-    private static PakEntry Unpack(ReadOnlySpan<byte> packed, int at, long dataEnd)
+    internal static PakEntry Unpack(ReadOnlySpan<byte> packed, int at, long dataEnd)
     {
         if (at > packed.Length - 4) return PakEntry.Unknown;
         var bits = BinaryPrimitives.ReadUInt32LittleEndian(packed[at..]);

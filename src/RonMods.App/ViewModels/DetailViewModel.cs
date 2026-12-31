@@ -391,9 +391,9 @@ public sealed partial class DetailViewModel : ObservableObject
         }
 
         UpdateConflicts(state, mod.Id, highestFirst);
-        var unread = UnreadPak.In(state).Where(p => p.Mod?.Id == mod.Id).ToList();
+        var unread = UnreadPak.About(state, mod.Id);
         HasUnchecked = unread.Count > 0;
-        UncheckedText = unread.Count == 0 ? string.Empty : Tr("有没有冲突没能全部查出来：") + "\n" + string.Join('\n', unread.Select(p => Trf($"{p.File}：{p.Reason}")));
+        UncheckedText = unread.Count == 0 ? string.Empty : Tr("有没有冲突没能全部查出来：") + "\n" + string.Join('\n', unread);
         UpdateDocuments(mod);
     }
 

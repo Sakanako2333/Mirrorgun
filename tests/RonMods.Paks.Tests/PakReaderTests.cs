@@ -204,7 +204,7 @@ public sealed class PakReaderTests : IDisposable
     public void Frozen_index_and_missing_directory_index_are_unsupported()
     {
         var frozen = Read(new PakBuilder { Version = 9, FrozenIndex = true }.Add(SampleFiles));
-        var noNames = Read(new PakBuilder { Version = 11, WithDirectoryIndex = false }.Add(SampleFiles));
+        var noNames = Read(new PakBuilder { Version = 11, WithDirectoryIndex = false, WithPathHashIndex = false }.Add(SampleFiles));
 
         Assert.Equal(PakReadStatus.UnsupportedVersion, frozen.Status);
         Assert.Equal(PakReadStatus.UnsupportedVersion, noNames.Status);

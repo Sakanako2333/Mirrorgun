@@ -21,7 +21,7 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
         var conflicts = new List<ModConflict>();
         var contents = new Dictionary<Guid, int>();
         AddSameTargetConflicts(desired, conflicts, contents);
-        paks = WithoutReplacedPaks(desired, paks);
+        paks = WithNames(WithoutReplacedPaks(desired, paks), out var partly);
         var lowestFirst = _priority.Sort(paks);
         var pending = AddSameAssetConflicts(lowestFirst, conflicts, contents, known);
         if (known is not null) pending |= AddSamePaks(lowestFirst, conflicts, known);
@@ -34,7 +34,52 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
             if (pak.ModId is { } id) contents.Remove(id);
         }
 
-        return new ConflictReport(conflicts, unreadable) { Contents = contents, Comparing = pending };
+        return new ConflictReport(conflicts, unreadable) { Contents = contents, Comparing = pending, PartlyKnown = partly };
+    }
+
+    /// <summary>
+    /// Paks without a list of names get those of the files they share with others, found by the hashes of their paths. From there on they are like any
+    /// other pak that has nothing else in it.
+    /// </summary>
+    /// <param name="partly">See <see cref="ConflictReport.PartlyKnown"/>.</param>
+    private static IReadOnlyList<MountedPak> WithNames(IReadOnlyList<MountedPak> paks, out IReadOnlyList<PakInfo> partly)
+    {
+        partly = [];
+        if (!paks.Any(p => p.Info.Hashes is HashedPak)) return paks;
+        var pairs = new List<(int Hashed, int Other)>();
+        for (var i = 0; i < paks.Count; i++)
+        {
+            if (paks[i].Info.Hashes is not HashedPak hashed) continue;
+            for (var j = 0; j < paks.Count; j++)
+            {
+                // What the paks of one mod share is no conflict.
+                if (i == j || paks[j].Info.Status != PakReadStatus.Ok || (paks[i].ModId is { } mod && mod == paks[j].ModId)) continue;
+                // Of two without names the smaller one is gone through, and each two only once.
+                if (paks[j].Info.Hashes is { } other && (hashed.Count, i).CompareTo((other.Count, j)) > 0) continue;
+                pairs.Add((i, j));
+            }
+        }
+
+        // It takes a moment the first time and is remembered after that.
+        var shared = new HashedPak.SharedFiles[pairs.Count];
+        Parallel.For(0, pairs.Count, n => shared[n] = ((HashedPak)paks[pairs[n].Hashed].Info.Hashes!).With(paks[pairs[n].Other].Info));
+
+        var found = new Dictionary<int, Dictionary<string, PakEntry>>();
+        var half = new SortedSet<int>();
+        void Add(int pak, IReadOnlyList<(string Path, PakEntry Entry)> files)
+        {
+            if (files.Count == 0) return;
+            if (!found.TryGetValue(pak, out var names)) found.Add(pak, names = new(StringComparer.OrdinalIgnoreCase));
+            foreach (var (path, entry) in files) names.TryAdd(path, entry);
+        }
+        foreach (var ((hashed, other), files) in pairs.Zip(shared))
+        {
+            Add(hashed, files.Ours);
+            Add(other, files.Theirs);
+            if (files.IsPartly) half.UnionWith([hashed, other]);
+        }
+        partly = [.. half.Select(i => paks[i].Info)];
+        return [.. paks.Select((pak, i) => found.TryGetValue(i, out var names) ? pak with { Info = pak.Info with { AssetPaths = [.. names.Keys], Entries = [.. names.Values] } } : pak)];
     }
 
     /// <summary>
@@ -111,14 +156,15 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
     }
 
     /// <summary>
-    /// Of a pak that cannot be read nobody knows what it shares with others. Only when another one is the very same file it is clear.
+    /// Of a pak that cannot be read nobody knows what it shares with others, and of one without names not everything. Only when another one is the
+    /// very same file it is clear.
     /// </summary>
     /// <returns>True when something is not compared yet.</returns>
     private bool AddSamePaks(IReadOnlyList<MountedPak> lowestFirst, List<ModConflict> conflicts, IPakContents known)
     {
         var pending = false;
         // Each file is read once, however many of them have the same size.
-        foreach (var alike in lowestFirst.Where(p => p.Info.Status != PakReadStatus.Ok).GroupBy(p => known.SizeOf(p.Info)).Where(g => g.Key > 0))
+        foreach (var alike in lowestFirst.Where(p => p.Info.Status != PakReadStatus.Ok || p.Info.Hashes is not null).GroupBy(p => known.SizeOf(p.Info)).Where(g => g.Key > 0))
         {
             var paks = alike.ToArray();
             // Nothing to compare it with, and reading it takes long.
@@ -132,6 +178,8 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
                 while (winner > i && (hashes[winner] != hashes[i] || (paks[winner].ModId is { } mod && mod == paks[i].ModId))) winner--;
                 if (winner <= i) continue;
                 MountedPak[] both = [paks[i], paks[winner]];
+                // Said already of the files whose names are known. This says it of all.
+                conflicts.RemoveAll(c => c is { Kind: ConflictKind.SameAsset, IsSame: true, Participants.Count: 2 } && c.Participants.Select(p => p.FilePath).SequenceEqual(both.Select(p => p.GameRelativePath)));
                 conflicts.Add(new ModConflict(ConflictKind.SameAsset, Array.ConvertAll(both, Of), [both[1].GameRelativePath[(both[1].GameRelativePath.LastIndexOf('/') + 1)..]], WinnerSurvivesAnyOrder(both)) { Matches = [AssetMatch.Same, AssetMatch.Same], Copies = [1, 1] });
             }
         }
@@ -190,6 +238,8 @@ public sealed partial class ConflictDetector(IPakPriority priority) : IConflictD
                 if (ownSlots is not null) ownSlots[at] = slot;
             }
 
+            // The shared ones are only a part of it. An asset can be two files, so this is a little too much.
+            if (info.Hashes is { } all) count = all.Count;
             if (own is { } owner) contents[owner] = contents.GetValueOrDefault(owner) + count;
         }
 

@@ -808,6 +808,7 @@
  "占用的空间…": "Used space…",
  "每个压缩包、每个文件夹算一个 Mod。一起拖进来几个 pak，或者文件夹里有压缩包时，会先问你怎么导入。": "Each archive and each folder counts as one mod. For several paks dragged in together, or a folder with archives in it, you are asked first.",
  "有没有冲突没能全部查出来：": "Not everything could be checked for conflicts:",
+ "有 {0} 个 pak 没有保存全部文件名（{1}）。和其他 Mod 都比过了，只有和同样没保存的（{2}）之间，可能还有没查出来的。": "{0} {0|pak does|paks do} not name all of {0|its|their} files ({1}). Everything was compared with the other mods; only with those that lack names too ({2}) there may be more.",
  "{0}（{1}）：{2}": "{0} ({1}): {2}",
  "不是本工具安装的": "not installed by Mirrorgun",
  "能下载的着色器都下载了，还缺 {0} 个，要看 Mod 作者的说明自己装。": "Everything that can be downloaded is here. {0} {0|shader is|shaders are} still missing; see the instructions of the mod author.",

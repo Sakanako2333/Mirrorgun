@@ -89,10 +89,25 @@ internal static class TryOut
         }, new JsonSerializerOptions { WriteIndented = true });
         Scene(root, "2-Vortex和手动放的", [.. ByHand().Where(e => !e.Path.StartsWith(Paks + "~mods/", StringComparison.Ordinal)), .. Tools(),
             .. Vortex.Select(v => new Extra(Paks + "~mods/" + v.File, Pak(v.Asset, 3), "vortex")), new Extra(Paks + "~mods/vortex.deployment.ue4-sortable-modtype.json", Text(record), "vortex")], withArchives: false, more: WriteVortex);
-        Scene(root, "3-干净的游戏和一批压缩包", [], withArchives: true);
+        Scene(root, "3-干净的游戏和一批压缩包", [], withArchives: true, more: WriteBatch);
         Pack(root);
         return 0;
     }
+
+    /// <summary>A folder to drop as a whole. The paks of two of the mods do not say what is in them, and one of those changes the same file as a third.</summary>
+    private static void WriteBatch(string scene)
+    {
+        void Write(string name, bool withNames, params string[] assets)
+        {
+            var pak = PakWriter.Build(ModArchiveCatalog.RootMount, [.. assets.Select(a => new PakAsset(a, Content.Bytes(a, "try-out " + name, 12, 200 * 1024)))], withNames: withNames);
+            FileTools.Write(Path.Combine(scene, "Downloads", BatchFolder, name + ".zip"), new ModArchive(name, name + ".zip", "", [new($"pakchunk99-Mods_{name}_P.pak", pak, null, Place.NotInstalled)]).ToZip());
+        }
+        Write("HarborHUD", true, ModArchiveCatalog.HudAsset);
+        Write("NightHUD", false, ModArchiveCatalog.HudAsset, "ReadyOrNot/Content/Night/Stars.uasset");
+        Write("NightVoices", false, "ReadyOrNot/Content/Night/Voices.uasset");
+    }
+
+    public const string BatchFolder = "一批下载";
 
     /// <summary>The data of Vortex, at a place its settings name: the downloads of the three mods, and an old version that is not in use.</summary>
     private static void WriteVortex(string scene)

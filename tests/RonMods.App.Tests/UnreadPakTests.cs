@@ -35,4 +35,29 @@ public sealed class UnreadPakTests
         model.Selection.Select(model.Rows.IndexOf(model.Rows.First(r => r.Id != mod.Id)));
         Assert.False(model.Detail!.HasUnchecked);
     });
+
+    [Fact]
+    public Task Two_that_do_not_name_their_files_say_what_was_not_compared() => Headless.Run(async () =>
+    {
+        ModPackage[] mods = [];
+        var manager = new HookedManager
+        {
+            Adjust = s =>
+            {
+                mods = [.. s.Mods.Take(3).Select(m => m.Mod)];
+                return s with { Conflicts = s.Conflicts with { PartlyKnown = [.. mods.Take(2).Select(m => new PakInfo(Path.Combine(s.LibraryRoot, "mods", m.FolderName, "x_P.pak"), PakReadStatus.Ok, 11, "", [], null))] } };
+            },
+        };
+        var model = new MainViewModel(manager, new FakeShell());
+        await model.StartAsync();
+        // Everything else was compared, so there is nothing to warn about.
+        Assert.DoesNotContain(model.Notices, n => n.Text.Contains("读不出内容"));
+        void Select(ModPackage mod) { model.Selection.Clear(); model.Selection.Select(model.Rows.IndexOf(model.Rows.Single(r => r.Id == mod.Id))); }
+        Select(mods[0]);
+        Assert.Contains("x_P.pak", model.Detail!.UncheckedText);
+        Assert.Contains(mods[1].Name, model.Detail.UncheckedText);
+        Assert.DoesNotContain(mods[0].Name, model.Detail.UncheckedText);
+        Select(mods[2]);
+        Assert.False(model.Detail!.HasUnchecked);
+    });
 }

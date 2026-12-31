@@ -95,7 +95,9 @@ public sealed partial class ModManager
             var report = conflictDetector.Detect([], pakPriority.Sort(both), _contents);
             comparing |= report.Comparing;
             var shared = report.Conflicts.Where(c => c.IsSame).Sum(c => c.Items.Count);
-            same &= shared > 0 && report.Conflicts.All(c => c.IsSame) && shared >= Math.Max(report.Contents.GetValueOrDefault(patch), report.Contents.GetValueOrDefault(mod));
+            // Without names a pak is only known to be the same as a whole.
+            var isWhole = report.Conflicts is [{ IsSame: true, Items: [var only] }] && only.EndsWith(".pak", StringComparison.OrdinalIgnoreCase);
+            same &= isWhole || shared > 0 && report.Conflicts.All(c => c.IsSame) && shared >= Math.Max(report.Contents.GetValueOrDefault(patch), report.Contents.GetValueOrDefault(mod));
         }
         return same ? conflict with { Matches = [AssetMatch.Same, AssetMatch.Same], Copies = [1, 1] } : conflict;
     }

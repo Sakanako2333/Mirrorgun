@@ -52,6 +52,8 @@ public static class ImportGrouping
 {
     private static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar", MainViewModel.PackExtension];
 
+    public static bool IsArchive(string name) => ArchiveExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) || IsReShadeSetup(name);
+
     /// <summary>The installer of ReShade. It is read like an archive and never run; every other program stays a loose file that is refused.</summary>
     public const string ReShadeSetupPattern = "ReShade_Setup_*.exe";
 
@@ -69,7 +71,7 @@ public static class ImportGrouping
         foreach (var path in paths)
         {
             if (string.IsNullOrWhiteSpace(path) || !seen.Add(path)) continue;
-            if (isDirectory(path) || ArchiveExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) || IsReShadeSetup(path))
+            if (isDirectory(path) || IsArchive(path))
             {
                 groups.Add([path]);
                 continue;

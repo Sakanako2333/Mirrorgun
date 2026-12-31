@@ -96,7 +96,7 @@ public class SafetyNetTests
         _shell.FullReset = async () =>
         {
             await gate.Task;
-            await manager.FullResetAsync([DemoData.ForeignPak], null, TestContext.Current.CancellationToken);
+            return await manager.FullResetAsync([DemoData.ForeignPak], null, TestContext.Current.CancellationToken);
         };
         var reset = model.FullResetCommand.ExecuteAsync(null);
         Assert.False(model.CanEdit);

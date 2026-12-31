@@ -490,6 +490,13 @@ public class ScriptTests
             await Assert.ThrowsAsync<DeploymentException>(() => box.Box.Engine().DeletePlayerFilesAsync(bad, Ct));
         await box.Box.Engine().DeletePlayerFilesAsync("NoSuchFolder", Ct);
         Assert.Equal(before, box.Snapshot());
+        // Another window has put more here than this one shows.
+        var shown = box.Box.Engine().StoredPlayerFiles.Single(s => s.Folder == "Foo").Files;
+        Assert.Contains("没有清除任何文件", (await Assert.ThrowsAsync<DeploymentException>(() => box.Box.Engine().DeletePlayerFilesAsync("Foo", [.. shown.Skip(1)], Ct))).Message);
+        Assert.Equal(before, box.Snapshot());
+        ScriptBox.Write(Path.Combine(box.Stored("Foo"), "_日志", "Foo.log"), "nobody is shown this one");
+        await box.Box.Engine().DeletePlayerFilesAsync("Foo", shown, Ct);
+        Assert.Equal("UE4SS", Assert.Single(box.Box.Engine().StoredPlayerFiles).Folder);
         await box.Box.Engine().DeletePlayerFilesAsync("Foo", Ct);
         Assert.Equal("UE4SS", Assert.Single(box.Box.Engine().StoredPlayerFiles).Folder);
         Assert.Empty(box.Places("PLAYER main"));

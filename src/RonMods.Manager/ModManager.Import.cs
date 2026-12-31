@@ -358,21 +358,35 @@ public sealed partial class ModManager
                 if (existing is not null) RequireAgreed(existing, choices.AddedFilesToDelete, Tr("这次没有更新，什么都没有改动。请重新导入，看过之后再决定。"));
                 op.Mutated = true;
                 var version = ImportMatch.VersionOf(analysis);
-                var mod = existing is null
-                    ? store.AddMod(staging, name, version, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport && !asWhole.AsksFirst && !(source.Untrusted && asWhole.HasGameDll), questions, voices)
-                    : store.ReplaceMod(existing.Id, staging, version, source, files, questions, reset, voices);
-                handedOver = true;
-                if (import.Placed is { } placed) RequireSame(mod, placed, ct);
+                var id = existing?.Id ?? Guid.NewGuid();
+                // Before the mod is there: when the program ends right after it, the next start must not take it for one the player has imported.
+                var before = choices.IsMigration ? NoteMigrated(id, import.Placed is not null) : null;
+                ModPackage mod;
+                try
+                {
+                    mod = existing is null
+                        ? store.AddMod(staging, name, version, source, files, !choices.ImportDisabled && store.Settings.EnableAfterImport && !asWhole.AsksFirst && !(source.Untrusted && asWhole.HasGameDll), questions, voices, id)
+                        : store.ReplaceMod(existing.Id, staging, version, source, files, questions, reset, voices);
+                    handedOver = true;
+                    var checksums = import.Placed is { } placed ? RequireSame(mod, placed, ct)
+                        : choices.IsMigration ? analysis.Files.Where(f => f.Crc is not null).DistinctBy(f => f.SourcePath).ToDictionary(f => f.SourcePath, f => f.Crc!.Value, StringComparer.Ordinal) : [];
+                    if (choices.IsMigration) NoteContent(mod, checksums);
+                }
+                catch when (before is not null)
+                {
+                    ForgetMigrated(id, before);
+                    throw;
+                }
                 import.Committed = true;
-                if (choices.IsMigration) NoteMigrated(mod, import.Placed is not null);
                 var renamed = existing is null ? mod.Name : ImportMatch.NameAfterUpdate(existing, analysis, ReadName);
+                // First of all: nothing else can bring them back, and what follows can fail.
+                if (existing is not null) CarryChoices(op, existing, mod with { Name = renamed });
                 if (keepsAnswer || renamed != mod.Name)
                 {
                     name = renamed;
                     store.UpdateMod(mod with { Name = renamed, IsSettled = keepsAnswer || mod.IsSettled });
                     mod = store.Mods.First(m => m.Id == mod.Id);
                 }
-                if (existing is not null) CarryChoices(op, existing, mod);
                 // Off, so that switching it on asks. In other profiles it stays ticked and is blocked until then.
                 if (existing is not null && store.ActiveProfile.Enabled.Contains(mod.Id) && mod.With(store.ActiveProfile.Choices.GetValueOrDefault(mod.Id)).NeedsTrust)
                     store.SaveProfile(store.ActiveProfile with { Enabled = store.ActiveProfile.Enabled.Where(id => id != mod.Id).ToHashSet() });

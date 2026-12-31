@@ -221,7 +221,7 @@ public sealed partial class MainViewModel
         if (drifted.Count > 0)
             Add($"drift|{string.Join('|', drifted)}", Trf($"有 {Texts.Count(drifted.Count)} 个已经装进游戏的文件被改动或删除了，可能是 Steam 更新或验证了游戏。{(state.Preview.HasChanges ? Tr("应用后会重新写入。") : Tr("应用后会更新记录。"))}"), false, NoticeAction.Preview);
         if (state.Conflicts.Unreadable.Count > 0)
-            Add($"unreadable|{string.Join('|', state.Conflicts.Unreadable.Select(p => p.FilePath).Order(StringComparer.Ordinal))}", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 Mod 有没有冲突查不出来。"), false, NoticeAction.None);
+            Add($"unreadable|{string.Join('|', state.Conflicts.Unreadable.Select(p => p.FilePath).Order(StringComparer.Ordinal))}", Trf($"有 {Texts.Count(state.Conflicts.Unreadable.Count)} 个 pak 读不出内容，它们和别的 Mod 有没有冲突查不出来。"), false, NoticeAction.None, [.. UnreadPak.In(state).Select(p => p.Line)]);
 
         ForgetSettledNotices(state);
         var news = wanted.Any(n => n.Urgent && Notices.All(old => old.Key != n.Key));

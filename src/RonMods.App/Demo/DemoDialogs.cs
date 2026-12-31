@@ -62,18 +62,20 @@ public sealed class DemoDialogs : IDialogs
     public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
         AskAsync(owner, Tr("设置"), Trf($"游戏目录：{manager.State?.Game?.RootPath ?? Tr("没有找到")}\nMod 库：{manager.State?.LibraryRoot}\n演示模式里不能修改设置。"), Tr("关闭"), false, cancel: false);
 
-    public async Task<bool> ShowFullResetAsync(Window owner, IModManager manager)
+    public async Task<FullResetResult?> ShowFullResetAsync(Window owner, IModManager manager)
     {
         var plan = await manager.PlanFullResetAsync(CancellationToken.None);
         var text = Trf($"会移除本工具装进游戏的 {plan.OurFiles} 个文件，删掉不属于原版的 {plan.ExtraFiles.Count} 个文件，再让 Steam 验证游戏文件。");
-        if (!await AskAsync(owner, Tr("还原成原版"), text, Tr("还原成原版"), true)) return false;
-        await manager.FullResetAsync(plan.ExtraFiles, null, CancellationToken.None);
+        if (!await AskAsync(owner, Tr("还原成原版"), text, Tr("还原成原版"), true)) return null;
+        var result = await manager.FullResetAsync(plan.ExtraFiles, null, CancellationToken.None);
         await AskAsync(owner, Tr("还原成原版"), Tr("已经让 Steam 开始验证游戏文件（演示里没有真的启动 Steam）。"), Tr("关闭"), false, cancel: false);
-        return true;
+        return result;
     }
 
     public Task<IReadOnlyList<string>?> ShowVortexAsync(Window owner, VortexDownloads found, Func<string, Task<VortexDownloads>> look) => new RonMods.Dialogs.Dialogs().ShowVortexAsync(owner, found, look);
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => new RonMods.Dialogs.Dialogs().ShowTakeOverAsync(owner, plan);
+
+    public Task<FolderDecision?> ShowFolderAsync(Window owner, FolderParts found) => new RonMods.Dialogs.Dialogs().ShowFolderAsync(owner, found);
 
     public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>
         AskAsync(owner, Tr("检查游戏目录"), report.Findings.Count == 0 ? Tr("没有发现问题。") : string.Join("\n\n", report.Findings.Select(f => f.Message)), Tr("关闭"), false, cancel: false);

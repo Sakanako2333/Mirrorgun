@@ -295,6 +295,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OpenSettingsCommand.NotifyCanExecuteChanged();
         OpenEnvironmentCommand.NotifyCanExecuteChanged();
         OpenHealthCommand.NotifyCanExecuteChanged();
+        OpenSpaceCommand.NotifyCanExecuteChanged();
         RestoreAllCommand.NotifyCanExecuteChanged();
         PickGameFolderCommand.NotifyCanExecuteChanged();
         FullResetCommand.NotifyCanExecuteChanged();

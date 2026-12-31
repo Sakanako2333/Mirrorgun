@@ -258,7 +258,7 @@ public sealed partial class MainWindow : Window
         var ready = _model.CanEdit;
         e.DragEffects = ready ? DragDropEffects.Copy : DragDropEffects.None;
         (DropTitle.Text, DropHint.Text) = ready
-            ? (Tr("松开鼠标，导入这些文件"), Tr("每个压缩包算一个 Mod。一起拖进来的几个 pak 会合成一个 Mod，想分开就一个一个拖。"))
+            ? (Tr("松开鼠标，导入这些文件"), Tr("每个压缩包、每个文件夹算一个 Mod。一起拖进来几个 pak，或者文件夹里有压缩包时，会先问你怎么导入。"))
             : _model.State is not null && !_model.HasGame
                 ? (Tr("现在还不能导入"), _model.ShowUnreachable ? Tr("现在读不到游戏文件夹。能读到以后，再把文件拖进来。") : Tr("先选择游戏文件夹，再把文件拖进来。"))
                 : (Tr("现在还不能导入"), Tr("等当前的操作完成后，再把文件拖进来。"));

@@ -475,4 +475,20 @@ public sealed class MigrationTests : IDisposable
             model.Dispose();
         }
     });
+
+    [Theory(DisplayName = "坏了的话：Steam 没有开始验证，或者有文件没删掉，关掉窗口后却说迁移完成")]
+    [InlineData(true, 0, "迁移完成。等 Steam 验证完")]
+    [InlineData(false, 0, "没能让 Steam 开始验证")]
+    [InlineData(true, 1, "还不是原版")]
+    [InlineData(false, 1, "还不是原版")]
+    public Task What_is_left_to_do_is_said_after_the_window_is_closed(bool steam, int left, string said) => Headless.Run(async () =>
+    {
+        ByHand();
+        var (model, manager, shell) = await OpenAsync();
+        using var _ = model;
+        shell.FullReset = async () => await manager.FullResetAsync((await manager.PlanFullResetAsync(Ct)).ExtraFiles, null, Ct) with { SteamStarted = steam, Left = left };
+        await model.TakeOverCommand.ExecuteAsync(null);
+        Assert.Contains(said, model.ResultText);
+        Assert.Equal(steam && left == 0, model.ResultText.Contains("迁移完成"));
+    });
 }

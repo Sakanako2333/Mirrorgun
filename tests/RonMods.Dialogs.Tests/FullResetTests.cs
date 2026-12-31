@@ -40,9 +40,9 @@ public class FullResetViewModelTests
         Assert.True(model.CanShowAll);
         model.ShowsAll = true;
         Assert.Equal(Samples.ResetPlan().ExtraFiles.Count, model.Extra.Count);
-        Assert.False(model.IsDone);
+        Assert.Null(model.Result);
         await model.ResetCommand.ExecuteAsync(null);
-        Assert.True(model.IsDone);
+        Assert.NotNull(model.Result);
         // Exactly what was shown.
         Assert.Equal("reset " + string.Join('|', Samples.ResetPlan().ExtraFiles), manager.Calls[1]);
     }
@@ -190,5 +190,14 @@ public class FullResetViewModelTests
         Assert.Equal(canShow, model.CanShowAll);
         model.ShowsAll = true;
         Assert.EndsWith(canShow ? "b.pak" : "a", Assert.Single(model.Extra).Path.TrimEnd('\\', '/'));
+    }
+
+    [Fact]
+    public async Task With_files_left_it_does_not_look_finished()
+    {
+        var manager = new FakeManager { Reset = (_, _, _) => Task.FromResult(new FullResetResult(65, true, ["有 1 个文件没有删掉，还在游戏里："]) { Left = 1 }) };
+        var model = await OpenAsync(manager);
+        await model.ResetCommand.ExecuteAsync(null);
+        Assert.Equal((Tone.Warning, 1), (model.ResultTone, model.Result!.Left));
     }
 }

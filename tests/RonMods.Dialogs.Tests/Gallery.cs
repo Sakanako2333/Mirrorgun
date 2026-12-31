@@ -270,6 +270,11 @@ internal static class Gallery
         yield return new Scene("vortex-small-screen", () => Vortex(VortexTests.Some()), null, new Size(667, 427));
         yield return new Scene("vortex-nothing", () => Vortex(VortexTests.Nothing));
         yield return new Scene("vortex-many", () => Vortex(VortexTests.Many(400)));
+        yield return new Scene("folder", () => new RonMods.Dialogs.FolderImport.FolderWindow(new(FolderAndSpaceTests.Downloads())));
+        yield return new Scene("folder-small-screen", () => new RonMods.Dialogs.FolderImport.FolderWindow(new(FolderAndSpaceTests.Downloads())), null, new Size(667, 427));
+        yield return new Scene("space", () => new RonMods.Dialogs.Space.SpaceWindow(new(new FakeManager { Space = FolderAndSpaceTests.Use(40) })), async _ => await Settle());
+        yield return new Scene("space-small-screen", () => new RonMods.Dialogs.Space.SpaceWindow(new(new FakeManager { Space = FolderAndSpaceTests.Use(40) })), async w => { await Settle(); w.FindControl<ScrollViewer>("Body")!.Offset = new(0, 330); await Settle(); }, new Size(667, 427));
+        yield return new Scene("space-empty", () => new RonMods.Dialogs.Space.SpaceWindow(new(new FakeManager { Space = FolderAndSpaceTests.Use(0) })), async _ => await Settle());
         yield return new Scene("apply-unrecorded", () => new ApplyPreviewWindow(new ApplyPreviewViewModel(new([], []) { Unrecorded = 1204 })));
         yield return new Scene("restore-confirm", () => new ConfirmWindow(new ConfirmViewModel(SettingsViewModel.RestoreTitle, SettingsViewModel.RestoreMessage, "还原", true)));
         yield return new Scene("environment", () => new EnvironmentWindow(new EnvironmentViewModel(Samples.Environment())),

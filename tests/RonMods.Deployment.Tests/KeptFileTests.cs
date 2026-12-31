@@ -209,12 +209,12 @@ public class KeptFileTests
         foreach (var file in new[] { hand, other, GameFolders.Paks + "/stays.pak" }) Sandbox.Outside(box.G(file), "HAND " + file);
         var elsewhere = Path.Combine(box.Root, "elsewhere");
         Sandbox.Outside(Path.Combine(elsewhere, "precious.pak"), "precious");
-        List<string> files = [hand, other, PlayersPak, GameFolders.Paks + "/gone.pak", "../outside.txt", GameFolders.Paks + "/Pack/"];
+        List<AgreedFile> files = [.. new[] { hand, other, PlayersPak, GameFolders.Paks + "/gone.pak", "../outside.txt", GameFolders.Paks + "/Pack/" }.Select(f => new AgreedFile(f))];
         var links = !OperatingSystem.IsWindows(); // needs a right that players do not have either
         if (links)
         {
             Directory.CreateSymbolicLink(box.G(GameFolders.Paks + "/linked"), elsewhere);
-            files.InsertRange(0, [GameFolders.Paks + "/linked/precious.pak", GameFolders.Paks + "/linked/"]);
+            files.InsertRange(0, [new(GameFolders.Paks + "/linked/precious.pak"), new(GameFolders.Paks + "/linked/")]);
         }
         var result = await box.Engine().DeleteOthersAsync(files, null, Ct);
         Assert.Equal(links ? 3 : 2, result.Count);
@@ -234,7 +234,7 @@ public class KeptFileTests
         foreach (var file in files) Sandbox.Outside(box.G(file), "HAND");
         var engine = box.Engine();
         box.Fs.Fail = (what, path) => what == "delete" && path.EndsWith("a.pak", StringComparison.Ordinal) ? Errors.SharingViolation() : null;
-        var result = await engine.DeleteOthersAsync(files, null, Ct);
+        var result = await engine.DeleteOthersAsync([.. files.Select(f => new AgreedFile(f))], null, Ct);
         Assert.Equal(1, result.Count);
         var why = Assert.Single(result.Left);
         Assert.Contains(files[0], why, StringComparison.Ordinal);
@@ -242,7 +242,7 @@ public class KeptFileTests
         Assert.True(File.Exists(box.G(files[0])));
         using var cancel = new CancellationTokenSource();
         await cancel.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => box.Engine().DeleteOthersAsync(files, null, cancel.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => box.Engine().DeleteOthersAsync([.. files.Select(f => new AgreedFile(f))], null, cancel.Token));
         Assert.True(File.Exists(box.G(files[0])));
     }
 
@@ -293,5 +293,46 @@ public class KeptFileTests
         await box.Engine().DeleteSupersededAsync(now.Id, now.Files, Ct);
         Assert.Empty(box.Engine().Superseded);
         Assert.Empty(box.Everywhere("MY BACKUP"));
+    }
+
+    [Theory(DisplayName = "坏了的话：确认以后被换掉的文件照样删")]
+    [InlineData("bigger", 1, true)]
+    [InlineData("HAN2", 1, true)]
+    [InlineData("HAN2", 0, true)] // the time was put back
+    [InlineData(null, 0, false)]
+    public async Task One_that_is_not_as_agreed_stays(string? now, int minutes, bool changes)
+    {
+        using var box = new Sandbox();
+        string[] files = [GameFolders.Paks + "/a.pak", GameFolders.Paks + "/b.pak"];
+        foreach (var file in files) Sandbox.Outside(box.G(file), "HAND");
+        AgreedFile[] agreed = [.. files.Select(f => new AgreedFile(f, new FileInfo(box.G(f)).Length, File.GetLastWriteTimeUtc(box.G(f)).Ticks, ChangeTime.Of(box.G(f))))];
+        var engine = box.Engine();
+        // Right before its turn, when the first one is about to go.
+        box.Fs.Fail = (what, path) =>
+        {
+            if (what != "delete" || !path.EndsWith("a.pak", StringComparison.Ordinal)) return null;
+            // Looking at it, as a virus scanner does, is no change.
+            File.ReadAllText(box.G(files[1]));
+            if (now is null) return null;
+            File.WriteAllText(box.G(files[1]), now);
+            File.SetLastWriteTimeUtc(box.G(files[1]), new DateTime(agreed[1].MtimeTicks!.Value, DateTimeKind.Utc).AddMinutes(minutes));
+            return null;
+        };
+        var result = await engine.DeleteOthersAsync(agreed, null, Ct);
+        Assert.Equal(changes ? 1 : 2, result.Count);
+        Assert.Equal(changes, File.Exists(box.G(files[1])));
+        if (changes) Assert.Contains(files[1], Assert.Single(result.Left), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_setting_aside_had_to_say_is_not_lost()
+    {
+        using var box = new Sandbox();
+        Sandbox.Outside(box.G(GameFolders.Paks + "/a.pak"), "HAND");
+        await box.Engine().SetAsideAsync([Of(GameFolders.Paks + "/a.pak")], null, Ct);
+        Sandbox.Outside(box.G(GameFolders.Paks + "/b.pak"), "HAND");
+        File.WriteAllText(Directory.GetFiles(box.State, "manifest.json", SearchOption.AllDirectories).Single(), "{ damaged");
+        var entry = await box.Engine().SetAsideAsync([Of(GameFolders.Paks + "/b.pak")], null, Ct);
+        Assert.Contains(entry.Warnings, w => w.Contains("部署记录损坏"));
     }
 }

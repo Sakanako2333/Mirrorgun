@@ -674,6 +674,14 @@ public class MainViewModelTests
         _shell.Confirm = true;
         await model.RemoveSelectedCommand.ExecuteAsync(null);
         Assert.Equal(26, model.Rows.Count);
+
+        // Stopped after the first one: it is gone for good, so it is said.
+        Select(model, model.Rows[0].Name, model.Rows[1].Name);
+        var calls = 0;
+        manager.Before = (call, _) => call == "RemoveMod" && ++calls == 2 ? throw new OperationCanceledException() : Task.CompletedTask;
+        await model.RemoveSelectedCommand.ExecuteAsync(null);
+        Assert.Equal(25, model.Rows.Count);
+        Assert.Equal("已取消。在这之前已经移除了 1 个 Mod。", model.ResultText);
     });
 
     [Fact]

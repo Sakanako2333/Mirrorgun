@@ -48,6 +48,8 @@ public sealed partial class ModManager
                 throw new ManagerException(Trf($"游戏里有一些 Mod 文件没有安装记录，“{mod.Name}”可能就在其中，现在删除会把它的文件留在游戏里。什么都没有改动。请先点“应用”补上记录，再删除。"));
             }
         }
+        // Taking it out of the game can take minutes.
+        if (op.Mutated) RequireAgreed(mod, added, Tr("它已经从游戏里取出来了，Mod 库里的没有动。请再点一次“移除”，看过之后再决定。"));
         op.Mutated = true;
         store.RemoveMod(mod.Id);
         ForgetInGroups(mod.Id, op.Notices);

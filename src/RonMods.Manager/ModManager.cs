@@ -127,7 +127,7 @@ public sealed partial class ModManager(
         }
     }
 
-    private ManagerState StateAfter(Op op) => BuildState(op.Notices, CancellationToken.None) with { KeptInGame = [.. op.Kept.Distinct()] };
+    private ManagerState StateAfter(Op op) => BuildState(op.Notices, CancellationToken.None) with { KeptInGame = [.. op.Kept.Distinct()], OperationNotices = [.. op.Notices.Distinct()] };
 
     private void Publish(ManagerState state, SynchronizationContext? context)
     {

@@ -1,5 +1,6 @@
 {
  "比较 pak 的内容": "Compare the content of paks",
+ "查看占用的空间": "Look at the used space",
  "调整补丁的优先级": "Adjusting the priority of patches",
  "“{0}”（方案“{1}”）": "“{0}” (profile “{1}”)",
  "从这一版起，补丁和别的 Mod 一样看优先级。为了保持原来的效果，已经把这些补丁的优先级调到它们的原 Mod 之上：{0}。只调整这一次，以后按你排的顺序来。": "From this version on the priority decides for patches as for every other mod. To keep things as they were, these patches now have a higher priority than their mods: {0}. This was done once; from now on the order is up to you.",

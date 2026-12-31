@@ -63,7 +63,8 @@ public interface IModStore
     /// Moves the staged files into the library and adds the mod to the end of every profile's order; enabled only in
     /// the active profile and only when <paramref name="enable"/> is set.
     /// </summary>
-    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null);
+    /// <param name="id">A new one that something has been noted under already. Null = any.</param>
+    ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null, Guid? id = null);
 
     /// <summary>Same id, order and enabled state; new files. The old files are removed only after the new ones are in place.</summary>
     /// <param name="reset">Saved in the same step, see <see cref="ModPackage.SettingsReset"/>.</param>
@@ -97,6 +98,19 @@ public interface IModStore
     /// </summary>
     bool RemoveModIfUnchanged(ModPackage added) { RemoveMod(added.Id); return true; }
     string GetSourcePath(ModPackage mod, ModFile file);
+
+    /// <summary>
+    /// Notes what the files of a mod have in them now. What they came from is deleted later, and until then <see cref="HasNotedContent"/> tells
+    /// whether the library still has it.
+    /// </summary>
+    /// <param name="checksums">CRC-32 by <see cref="ModFile.LibraryPath"/>. A file without one is only known by its size.</param>
+    void NoteContent(ModPackage mod, IReadOnlyDictionary<string, uint> checksums) { }
+    /// <summary>
+    /// Whether the file is there, can be read and has the noted content. It is only read when something about it has changed since, or the drive
+    /// does not tell. Null when nothing was noted.
+    /// </summary>
+    bool? HasNotedContent(ModPackage mod, ModFile file, CancellationToken ct) => null;
+    void ForgetNotedContent() { }
 
     /// <summary>
     /// Our one copy of UE4SS, in &lt;LibraryRoot&gt;/ue4ss with its own ronmods-mod.json. Not in <see cref="Mods"/> and in no

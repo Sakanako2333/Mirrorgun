@@ -299,6 +299,26 @@ public class SettingsViewModelTests
         Assert.Equal(Tone.Success, model.RestoreResult.Tone);
     }
 
+    [Theory(DisplayName = "坏了的话：设置里再点一次“移除所有 Mod”，和上次一样没移走的，这次却说已完成")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_still_wrong_the_second_time_is_said_again(bool kept)
+    {
+        var manager = new FakeManager();
+        manager.Restore = (_, _) =>
+        {
+            manager.State = manager.State! with { Notices = ["游戏里的 a.pak 移不走。", "一直都在的提示"], OperationNotices = ["游戏里的 a.pak 移不走。"], KeptInGame = kept ? [Guid.NewGuid()] : [] };
+            return Task.CompletedTask;
+        };
+        var model = new SettingsViewModel(manager, new Host { Confirm = true });
+        await model.RestoreCommand.ExecuteAsync(null);
+        await model.RestoreCommand.ExecuteAsync(null);
+        Assert.Equal(Tone.Warning, model.RestoreResult.Tone);
+        Assert.Contains("a.pak 移不走", model.RestoreResult.Text);
+        // That one is no news.
+        Assert.DoesNotContain("一直都在", model.RestoreResult.Text);
+    }
+
     [Fact]
     public async Task Restore_reports_failure_cancellation_and_new_notices()
     {

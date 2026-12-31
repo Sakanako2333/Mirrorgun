@@ -83,6 +83,9 @@ public sealed record ManagerState(
     /// </summary>
     public string? UnreachableGameFolder { get; init; }
 
+    /// <summary>Those of the notices that are about the operation that led to this state, also when an earlier one had said the same.</summary>
+    public IReadOnlyList<string> OperationNotices { get; init; } = [];
+
     /// <summary>The game folder could not be compared with the profile; a notice says why. <see cref="Preview"/> is empty then, which does not mean that nothing is waiting to be applied.</summary>
     public bool ComparisonFailed { get; init; }
 
@@ -145,7 +148,11 @@ public sealed record CopiedFiles(string Folder, int Count, IReadOnlyList<string>
 
 /// <param name="Deleted">How many files that did not belong to the game are gone.</param>
 /// <param name="SteamStarted">False = Steam could not be asked; the UI then explains the steps by hand.</param>
-public sealed record FullResetResult(int Deleted, bool SteamStarted, IReadOnlyList<string> Warnings);
+public sealed record FullResetResult(int Deleted, bool SteamStarted, IReadOnlyList<string> Warnings)
+{
+    /// <summary>How many files that do not belong to the game are known to be still in it. The warnings name them.</summary>
+    public int Left { get; init; }
+}
 
 /// <summary>What <see cref="IImportSession.ExistingMod"/> is to the files being imported.</summary>
 public enum ExistingRelation
@@ -505,6 +512,9 @@ public interface IModManager
     // ---- health check ----
     /// <summary>Looks at the game folder, the library and the logs. Changes nothing, in the game or in the state.</summary>
     Task<HealthReport> CheckHealthAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>How much space the mods take, in the library and in the game. Looks at every file; changes nothing and publishes nothing.</summary>
+    Task<SpaceUse> MeasureSpaceAsync(CancellationToken ct) => throw new NotSupportedException();
 
     // ---- one mod as an ordinary zip ----
     /// <summary>For the confirmation before an export. Changes nothing.</summary>

@@ -176,13 +176,27 @@ public sealed partial class ModManager
     private static bool IsModIo(string path) => path[(GameFolders.Paks.Length + 1)..].Split('/')[0].Replace(".", "", StringComparison.Ordinal).Equals("modio", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What the files looked like when they were last shown. There is no way back, so a file that was replaced since has to be seen again.</summary>
-    private IReadOnlyDictionary<string, (long Size, long Written)?> _shownStamps = new Dictionary<string, (long Size, long Written)?>();
+    private IReadOnlyDictionary<string, ExtraStamp?> _shownStamps = new Dictionary<string, ExtraStamp?>();
+
+    /// <param name="Change">See <see cref="ChangeTime"/>. A program can put size and time back, but not this.</param>
+    /// <param name="Source">Where it was. Coming back into its place in the game is a change too, and says nothing about the content.</param>
+    private sealed record ExtraStamp(long Size, long Written, long? Change, string Source)
+    {
+        public bool IsSame(ExtraStamp? now) => now is not null && (Size, Written) == (now.Size, now.Written)
+            && (Change is null || now.Change is null || Change == now.Change || !Source.Equals(now.Source, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Of the file that would be deleted: under one of ours it is the one that comes back.</summary>
-    private (long Size, long Written)? StampOfExtra(IDeploymentEngine engine, string path) =>
-        SourceOfExtra(engine, path) is { } full && new FileInfo(full) is { Exists: true } file ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
+    private ExtraStamp? StampOfExtra(IDeploymentEngine engine, string path) => SourceOfExtra(engine, path) is { } full && new FileInfo(full) is { Exists: true } file
+        // Of a link it would be that of the file it leads to.
+        ? new(file.Length, file.LastWriteTimeUtc.Ticks, (file.Attributes & FileAttributes.ReparsePoint) == 0 ? ChangeTime.Of(full) : null, full) : null;
 
-    private bool WasReplaced(IDeploymentEngine engine, string path) => _shownStamps.TryGetValue(path, out var then) && then != StampOfExtra(engine, path);
+    /// <param name="now">What is there, for the last look right before it is deleted.</param>
+    private bool WasReplaced(IDeploymentEngine engine, string path, out ExtraStamp? now)
+    {
+        now = StampOfExtra(engine, path);
+        return _shownStamps.TryGetValue(path, out var then) && (then is null ? now is not null : !then.IsSame(now));
+    }
 
     private string? SourceOfExtra(IDeploymentEngine engine, string path)
     {
@@ -206,11 +220,12 @@ public sealed partial class ModManager
         RequireNotRunning(Tr("还原成原版"));
         RequireNoVortex(op, engine, Tr("还原成原版"));
         var game = _game!;
-        RequireMigrated();
+        var seen = new Dictionary<string, (long Size, long Written)>(StringComparer.Ordinal);
+        RequireMigrated(engine, seen, Tr("什么都没有改动"), progress, ct);
         var agreed = shown.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var plan = BuildResetPlan(game, engine);
         // The list was made for the confirmation, and there is no way back. What came in since then has not been agreed to.
-        if (plan.ExtraFiles.Any(f => !agreed.Contains(f) || WasReplaced(engine, f)))
+        if (plan.ExtraFiles.Any(f => !agreed.Contains(f) || WasReplaced(engine, f, out _)))
             throw new ManagerException(Tr("游戏文件夹里的内容和刚才列出来的不一样了，什么都没有改动。请重新打开“还原成原版”，看一下新的列表再确认。"));
         ct.ThrowIfCancellationRequested();
 
@@ -229,18 +244,26 @@ public sealed partial class ModManager
         if (op.Kept.Count == 0) ForgetDeployedBuild(op);
 
         // Looked at again: what our mods had covered is back in its place now. Only what the player has seen is deleted; whatever else came in stays and is told.
-        RequireMigrated();
-        var found = FindExtraFiles(game, engine.ManagedTargets).Files;
+        RequireMigrated(engine, seen, plan.OurFiles > 0 ? Tr("只取出了本管理器安装的文件，其他的都没有删") : Tr("什么都没有删"), progress, ct);
+        var again = FindExtraFiles(game, engine.ManagedTargets);
+        var found = again.Files;
         // Taking ours out can take minutes, and all that time others can write here.
-        var extra = found.Where(f => agreed.Contains(f) && !WasReplaced(engine, f)).ToList();
-        var unseen = found.Except(extra).ToList();
+        var toDelete = new List<AgreedFile>();
+        foreach (var file in found.Where(agreed.Contains))
+            if (!WasReplaced(engine, file, out var now)) toDelete.Add(new AgreedFile(file, now?.Size, now?.Written, now?.Change));
+        var extra = toDelete.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unseen = found.Where(f => !extra.Contains(f)).ToList();
         if (unseen.Count > 0)
             warnings.Add(Trf($"有 {unseen.Count} 个不属于原版的文件是刚刚出现或刚刚变过的，没有给你看过，所以没有删。想一起删掉，请再还原一次：") + "\n" + string.Join('\n', unseen.Take(20)));
+        // They were in the list, and in the meantime their folder cannot be opened any more. Nobody could tell from the result that they are still there.
+        var unreached = shown.Where(f => again.Unread.Any(u => u.Length == 0 || f.StartsWith(u + "/", StringComparison.OrdinalIgnoreCase)) && !extra.Contains(f)).ToList();
+        if (unreached.Count > 0)
+            warnings.Add(Trf($"有 {unreached.Count} 个列出来过的文件，所在的文件夹现在打不开，所以没有删：") + "\n" + string.Join('\n', unreached.Take(20)) + (unreached.Count > 20 ? "\n…" : string.Empty));
         DeletedFiles deleted;
         var done = op.Kept.Count > 0 ? Tr("本管理器安装的文件，能取出的已经从游戏里取出来了，Mod 库没有变") : plan.OurFiles > 0 ? Trf($"本管理器安装的 {plan.OurFiles} 个文件已经从游戏里取出来了，Mod 库没有变") : Tr("本管理器没有装在游戏里的文件");
         try
         {
-            deleted = extra.Count == 0 ? new(0, []) : await engine.DeleteOthersAsync(extra, progress, ct).ConfigureAwait(false);
+            deleted = toDelete.Count == 0 ? new(0, []) : await engine.DeleteOthersAsync(toDelete, progress, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -276,10 +299,11 @@ public sealed partial class ModManager
             if (WrittenForUser(ex)) warnings.Add(ex.Message);
         }
         SwitchToVanilla(op);
+        var stay = unseen.Count + unreached.Count + deleted.Left.Count;
         // With an old file still there the same mod would be in the game twice.
-        if (store.Settings.RestoreAfterMigration && unseen.Count + deleted.Left.Count + op.Kept.Count == 0) SaveMigration(op, store.Settings with { RestoreAfterMigration = false, AsksForHandPlaced = false });
+        if (store.Settings.RestoreAfterMigration && stay + op.Kept.Count == 0) SaveMigration(op, store.Settings with { RestoreAfterMigration = false, AsksForHandPlaced = false });
         Tick(op, op.Kept);
-        return new FullResetResult(deleted.Count, started, warnings);
+        return new FullResetResult(deleted.Count, started, warnings) { Left = stay };
     });
 
     public Task<CopiedFiles> CopyExtraFilesAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => Enqueue(Tr("复制要删掉的文件"), ct, async op =>

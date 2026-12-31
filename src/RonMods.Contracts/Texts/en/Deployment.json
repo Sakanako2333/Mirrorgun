@@ -25,6 +25,7 @@
  "上次改动 Mod 的操作中途中断了，之后 Mod 库（{0}）或其中的文件夹被删除了。": "The last change to the mods was interrupted, and afterwards the mod library ({0}) or folders in it were deleted.",
  "管理器把还在的文件放回了原处，没有删除任何文件。": "Mirrorgun put the files that still exist back in their original places. No files were deleted.",
  "请在 Steam 里右键游戏，选“属性 → 已安装文件 → 验证游戏文件的完整性”，让 Steam 补回游戏自己的文件。": "In Steam, right-click the game and choose “Properties → Installed Files → Verify integrity of game files”, so that Steam restores the game's own files.",
+ "刚刚又有别的文件收到这里保管（{0}），所以没有清除任何文件。请看一下新的列表，再点一次“清除”。": "More files have just been put here for safekeeping ({0}), so nothing was deleted. Look at the new list, then click “Clear” again.",
  "如果 Mod 库只是被移到了别处，把它放回 {0}，再用“移除所有 Mod”，里面保存的原文件会放回游戏。": "If the mod library was only moved somewhere else, put it back at {0}, then use “Remove all mods”. The original files kept in it will be put back into the game.",
  "找不到的文件（原来的位置，和上次操作把它移到的位置）：": "Files that cannot be found (original place, and where the last operation moved them):",
  "  {0}{1}    移到了 {2}": "  {0}{1}    moved to {2}",

@@ -149,13 +149,14 @@
           <Button Name="SettingsButton" Classes="icon foot" Command="{Binding OpenSettingsCommand}" AutomationProperties.Name="{l:Tr '设置'}" ToolTip.Tip="{l:Tr '设置'}">
             <Path Classes="icon" Data="{StaticResource IconSettings}" />
           </Button>
-          <Button Name="MoreButton" Classes="icon foot" AutomationProperties.Name="{l:Tr '更多'}" ToolTip.Tip="{l:Tr '更多：检查更新、刷新、还原游戏、深浅色'}">
+          <Button Name="MoreButton" Classes="icon foot" AutomationProperties.Name="{l:Tr '更多'}" ToolTip.Tip="{l:Tr '更多：检查更新、刷新、占用的空间、还原游戏、深浅色'}">
             <Path Classes="icon" Data="{StaticResource IconMore}" />
             <Button.Flyout>
               <MenuFlyout Placement="TopEdgeAlignedLeft">
                 <MenuItem Header="{l:Tr '检查 Mod 更新'}" Command="{Binding CheckUpdatesCommand}" IsVisible="{Binding !IsCheckingUpdates}" />
                 <MenuItem Header="{l:Tr '停止检查更新'}" Command="{Binding StopCheckingUpdatesCommand}" IsVisible="{Binding IsCheckingUpdates}" />
                 <MenuItem Header="{l:Tr '刷新'}" Command="{Binding RefreshCommand}" InputGesture="F5" />
+                <MenuItem Name="SpaceMenu" Header="{l:Tr '占用的空间…'}" Command="{Binding OpenSpaceCommand}" />
                 <Separator />
                 <MenuItem Header="{l:Tr '移除所有 Mod…'}" Command="{Binding RestoreAllCommand}" />
                 <MenuItem Header="{l:Tr '还原成原版…'}" Command="{Binding FullResetCommand}" />
@@ -826,6 +827,10 @@
                   <!-- Files that were left out on purpose -->
                   <Border Name="SkippedPanel" Classes="conflict" IsVisible="{Binding HasSkipped}">
                     <TextBlock Text="{Binding SkippedText}" TextWrapping="Wrap" />
+                  </Border>
+
+                  <Border Name="UncheckedPanel" Classes="conflict" IsVisible="{Binding HasUnchecked}">
+                    <TextBlock Text="{Binding UncheckedText}" TextWrapping="Wrap" />
                   </Border>
 
                   <StackPanel Spacing="10" IsVisible="{Binding HasConflicts}">

@@ -165,24 +165,36 @@ public sealed partial class ModManager
     /// Soon this is the only copy. So the library has to have every file with this content, and every pak and script has to go into the game from
     /// there; otherwise the import is undone and says why.
     /// </summary>
-    private void RequireSame(ModPackage added, IReadOnlyDictionary<string, PlacedFile> inside, CancellationToken ct)
+    /// <returns>The checksums by <see cref="ModFile.LibraryPath"/>.</returns>
+    private Dictionary<string, uint> RequireSame(ModPackage added, IReadOnlyDictionary<string, PlacedFile> inside, CancellationToken ct)
     {
         try
         {
             var installed = added.InstallFiles.Select(f => f.LibraryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var checksums = new Dictionary<string, uint>(StringComparer.Ordinal);
             foreach (var (path, file) in inside)
             {
                 ct.ThrowIfCancellationRequested();
                 var works = file.Part.Kind == HandPlacedKind.Pak ? HandPlaced.IsPak(path) : HandPlaced.IsEntry(file.Part, file.File.Path);
                 if (works && !installed.Contains(path)) throw new ManagerException(Trf($"管理器不知道 {Path.GetFileName(path)} 该怎么装，接管以后就用不了了，所以没有接管。"));
-                if (!SameContent(HandPlaced.Full(_game!, file.File.Path), store.GetSourcePath(added, new ModFile(path, FileKind.Unknown, null, file.File.Size, false))))
+                if (!SameContent(HandPlaced.Full(_game!, file.File.Path), store.GetSourcePath(added, new ModFile(path, FileKind.Unknown, null, file.File.Size, false)), crc => checksums[path] = crc, out _, out _))
                     throw new ManagerException(Trf($"存进 Mod 库的 {Path.GetFileName(path)} 和游戏里的不一样，没有接管。可以再试一次。"));
+                OnDisk(store.GetSourcePath(added, new ModFile(path, FileKind.Unknown, null, file.File.Size, false)));
             }
+            return checksums;
         }
         catch
         {
             store.RemoveModIfUnchanged(added);
             throw;
         }
+    }
+
+    /// <summary>What was compared may only be in the memory of the computer yet, and the original can be deleted a minute later.</summary>
+    private static void OnDisk(string path)
+    {
+        try { using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, 1); file.Flush(flushToDisk: true); }
+        // A file that is read-only cannot be opened for this. The system writes it soon by itself.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

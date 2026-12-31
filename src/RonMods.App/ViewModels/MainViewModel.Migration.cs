@@ -130,7 +130,7 @@ public sealed partial class MainViewModel
         IReadOnlyList<string> stay = [];
         if (!await GuardAsync(Tr("没有全部撤回"), async () => stay = await _manager.UndoMigrationAsync(run.Imported, [.. run.Tools, .. run.Bundled]))) return null;
         ResultText = stay.Count == 0 ? Tr("已取消，这次导入的都已经撤回，游戏里的文件没有动。")
-            : Trf($"已取消，游戏里的文件没有动。有 {stay.Count} 个刚刚被改过，还留在 Mod 库里：{string.Join(Tr("、"), stay)}。");
+            : Trf($"已取消，游戏里的文件没有动。有 {stay.Count} 个没能撤回（刚刚被改过，或者正被别的程序使用），还留在 Mod 库里：{string.Join(Tr("、"), stay)}。");
         return null;
     }
 
@@ -155,11 +155,13 @@ public sealed partial class MainViewModel
 
     private async Task RestoreAsync()
     {
-        var done = await _shell.ShowFullResetAsync();
+        var result = await _shell.ShowFullResetAsync();
         SyncFromManager();
-        ResultText = !done && !MigrationWaits ? Tr("游戏还没有还原。以后想还原，可以在设置里点“还原成原版”。")
-            : !done ? Tr("游戏还没有还原。可以随时点“继续迁移”。")
+        ResultText = result is null && !MigrationWaits ? Tr("游戏还没有还原。以后想还原，可以在设置里点“还原成原版”。")
+            : result is null ? Tr("游戏还没有还原。可以随时点“继续迁移”。")
             : MigrationWaits ? Tr("有文件没有删掉，游戏还不是原版。解决以后请点“继续迁移”再还原一次。")
+            : result.Left > 0 ? Tr("有文件没有删掉，游戏还不是原版。解决以后，请在设置里再点一次“还原成原版”。")
+            : !result.SteamStarted ? Tr("多余的文件都删掉了，但没能让 Steam 开始验证。请在 Steam 里右键游戏，选“属性”→“已安装文件”，点“验证游戏文件的完整性”。验证完，再排好顺序、启用需要的 Mod，然后点“应用”。")
             : Tr("迁移完成。等 Steam 验证完，再排好顺序、启用需要的 Mod，然后点“应用”。");
     }
 

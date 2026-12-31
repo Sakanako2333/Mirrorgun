@@ -91,7 +91,10 @@ public sealed partial class MainViewModel
         });
         if (error is not null) await _shell.ShowErrorAsync(Tr("着色器没有全部下载成功"), error);
         else if (done && State is { } state)
-            ResultText = Append(Tr("着色器已经补齐。"), state.Preview.HasChanges ? Tr("点“应用”后，缺的画面效果就会出现。") : string.Empty);
+            // Only the public packages can be fetched. An author's own shaders are still missing then.
+            ResultText = state.Mods.Where(m => m.Enabled).SelectMany(m => m.MissingShaders).Distinct(StringComparer.OrdinalIgnoreCase).Count() is > 0 and var missing
+                ? Trf($"能下载的着色器都下载了，还缺 {missing} 个，要看 Mod 作者的说明自己装。")
+                : Append(Tr("着色器已经补齐。"), state.Preview.HasChanges ? Tr("点“应用”后，缺的画面效果就会出现。") : string.Empty);
     });
 
     /// <summary>The player's click is the consent.</summary>

@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 using RonMods.Contracts;
 namespace RonMods.Library;
 
@@ -47,26 +45,6 @@ internal static class AtomicFile
         retry.File(() => File.Move(path, target));
         return target;
     }
-}
-
-/// <summary>When anything about a file last changed: content, times or attributes. Unlike the other times no ordinary program sets it.</summary>
-internal static class ChangeTime
-{
-    /// <summary>Null when the drive has none (FAT, exFAT), and off Windows.</summary>
-    public static long? Of(SafeFileHandle file) =>
-        OperatingSystem.IsWindows() && GetFileInformationByHandleEx(file, 0, out var info, Marshal.SizeOf<FileBasicInfo>()) && info.Change > 0 ? info.Change : null;
-
-    /// <summary>FILE_BASIC_INFO: 40 bytes with the padding at the end.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FileBasicInfo
-    {
-        public long Creation, LastAccess, LastWrite, Change;
-        public uint Attributes;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out FileBasicInfo info, int size);
 }
 
 internal static class SafeFolders

@@ -560,4 +560,48 @@ public class ResetTests : TestBase
         Assert.False(File.Exists(Path.Combine(W.Game.RootPath, Paks + name)));
         Assert.False(W.Store.Settings.RestoreAfterMigration);
     }
+
+    [Fact]
+    public async Task The_same_warning_twice_belongs_to_the_second_operation_too()
+    {
+        await Prepared();
+        W.Engine.RestoreWarnings.Add("一个提醒");
+        for (var n = 0; n < 2; n++)
+        {
+            await M.RestoreAllAsync(null, Ct);
+            Assert.Contains("一个提醒", W.State.OperationNotices);
+        }
+        await M.RefreshAsync(Ct);
+        Assert.DoesNotContain("一个提醒", W.State.OperationNotices);
+    }
+
+    [Fact(DisplayName = "坏了的话：撤回迁移时有一个撤不掉，其他的就都留着，也不说是哪个")]
+    public async Task One_that_cannot_be_taken_back_does_not_keep_the_others()
+    {
+        ModPackage[] mods = [.. new[] { "A", "B", "C" }.Select(n => W.Store.Seed(n, false, (n + ".pak", "X/" + n)))];
+        await Start();
+        W.Store.SaveSettings(W.Store.Settings with { RestoreAfterMigration = true, AsksForHandPlaced = true, MigratedMods = [.. mods.Select(m => m.Id)] });
+        var turn = 0;
+        W.Store.BeforeUndo = () => { if (++turn == 2) throw new IOException("正被别的程序使用"); };
+        Assert.Equal(["B"], await M.UndoMigrationAsync(mods, []));
+        Assert.Equal("B", Assert.Single(W.State.Mods).Mod.Name);
+        Assert.Equal([mods[1].Id], W.Store.Settings.MigratedMods);
+        Assert.True(W.Store.Settings.RestoreAfterMigration);
+        Assert.Empty(await M.UndoMigrationAsync([mods[1]], []));
+        Assert.True(W.Store.Settings is { RestoreAfterMigration: false, AsksForHandPlaced: false, MigratedMods.Count: 0 });
+    }
+
+    [Fact(DisplayName = "坏了的话：从游戏里取出 Mod 的时候才放进库里的文件，没问过就和 Mod 一起删了")]
+    public async Task A_file_put_into_the_library_while_the_mod_is_taken_out_is_asked_about()
+    {
+        var mod = W.Store.Seed("A", true, ("a.pak", "X/a"));
+        await Start();
+        await Apply();
+        W.Store.Added = () => W.Engine.Removals > 0 ? ["mine.txt"] : [];
+        Assert.Contains("mine.txt", (await Assert.ThrowsAsync<ManagerException>(() => M.RemoveModAsync(mod.Id, Ct))).Message);
+        Assert.Single(W.Store.Mods);
+        Assert.Empty(W.Engine.Installed);
+        await M.RemoveModAsync(mod.Id, ["mine.txt"], Ct);
+        Assert.Empty(W.Store.Mods);
+    }
 }

@@ -38,7 +38,9 @@ internal sealed class HookedManager : IModManager
 
     public async Task<ManagerState> StartAsync(CancellationToken ct) { await Enter("Start", ct); return Adjust(await _inner.StartAsync(ct)); }
     public async Task<ManagerState> RefreshAsync(CancellationToken ct) { await Enter("Refresh", ct); return Adjust(await _inner.RefreshAsync(ct)); }
-    public async Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) { await Enter("BeginImport", ct); return Recognised is null ? await _inner.BeginImportAsync(paths, ct) : new LateSession(await _inner.BeginImportAsync(paths, ct), Recognised); }
+    public async Task<IImportSession> BeginImportAsync(IReadOnlyList<string> paths, CancellationToken ct) { await Enter("BeginImport", ct); return Recognised is null && !LosesFiles ? await _inner.BeginImportAsync(paths, ct) : new LateSession(await _inner.BeginImportAsync(paths, ct), Recognised ?? (_ => null)) { KeptEverything = !LosesFiles }; }
+    /// <summary>Something in every archive is damaged and does not get into the library.</summary>
+    public bool LosesFiles { get; set; }
     /// <summary>The mod that an archive turns out to be, but only when it is waited for: like the hash of a big file.</summary>
     public Func<string, ModPackage?>? Recognised { get; set; }
     private sealed class LateSession(IImportSession inner, Func<string, ModPackage?> recognised) : IImportSession
@@ -47,6 +49,7 @@ internal sealed class HookedManager : IModManager
         public PackageAnalysis Analysis => inner.Analysis;
         public ModPackage? ExistingMod { get; private set; }
         public Task<ModPackage?> FindExistingAsync(CancellationToken ct) => Task.FromResult(ExistingMod = recognised(Path.GetFileName(inner.SourcePaths[0])));
+        public bool KeptEverything { get; init; } = true;
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
     public async Task<ModPackage> CommitImportAsync(IImportSession session, ImportChoices choices, bool replaceExisting, IProgress<OperationProgress>? progress, CancellationToken ct)
@@ -203,11 +206,11 @@ internal sealed class FakeShell : IShell
     public Task<bool> OpenPageAsync(Uri page) { Opened.Add(page); return Task.FromResult(BrowserWorks); }
     public Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview) { Previews++; return Task.FromResult(ApprovePreview); }
     public Task ShowSettingsAsync() => SettingsFailure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
-    public Func<Task> FullReset { get; set; } = () => Task.CompletedTask;
+    public Func<Task<FullResetResult>> FullReset { get; set; } = () => Task.FromResult(new FullResetResult(0, true, []));
     public int FullResets { get; private set; }
     /// <summary>The player confirms it.</summary>
     public bool ConfirmsReset { get; set; } = true;
-    public async Task<bool> ShowFullResetAsync() { FullResets++; if (ConfirmsReset) await FullReset(); return ConfirmsReset; }
+    public async Task<FullResetResult?> ShowFullResetAsync() { FullResets++; return ConfirmsReset ? await FullReset() : null; }
     /// <summary>Answer to the window for what was put in by hand; null = cancelled.</summary>
     /// <summary>What the player ticks. By default everything.</summary>
     public Func<VortexDownloads, IReadOnlyList<string>?> Vortex { get; set; } = found => [.. found.Archives.Select(a => a.Path)];
@@ -216,6 +219,13 @@ internal sealed class FakeShell : IShell
     public Func<TakeOverPlan, IReadOnlyList<TakeOverMod>?> TakeOver { get; set; } = plan => [.. plan.Mods.Select(m => new TakeOverMod(m.Name, [m]))];
     public int TakeOverWindows { get; private set; }
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan) { TakeOverWindows++; return Task.FromResult(TakeOver(plan)); }
+    /// <summary>What the player says about a folder with archives in it. By default what is ticked.</summary>
+    public Func<FolderParts, FolderDecision?> Folder { get; set; } = found => new(false, [.. found.Parts.Where(p => p.IsSuggested)]);
+    public List<FolderParts> FolderWindows { get; } = [];
+    public Task<FolderDecision?> ShowFolderAsync(FolderParts found) { FolderWindows.Add(found); return Task.FromResult(Folder(found)); }
+    /// <summary>The mod picked in the window about space.</summary>
+    public Guid? SpacePick { get; set; }
+    public Task<Guid?> ShowSpaceAsync() => Task.FromResult(SpacePick);
     public int EnvironmentWindows { get; private set; }
     public Task ShowEnvironmentAsync(EnvironmentReport report) { EnvironmentWindows++; return Task.CompletedTask; }
     /// <summary>The mod picked in the health window.</summary>

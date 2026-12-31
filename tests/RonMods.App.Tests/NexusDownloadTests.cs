@@ -232,4 +232,16 @@ public sealed class NexusDownloadTests : IDisposable, INexusLogins
         try { await Headless.WaitFor(() => Count(manager, "DownloadFromNexus") == 1, "the download"); }
         finally { window.Close(); }
     });
+
+    [Fact(DisplayName = "坏了的话：下载的压缩包里有文件没存进库，还是把它删了")]
+    public Task An_archive_of_which_something_is_missing_in_the_library_is_kept() => Headless.Run(async () =>
+    {
+        var (model, manager) = await StartAsync();
+        manager.LosesFiles = true;
+        _shell.Import = s => new ImportDecision(ImportChoices.Defaults(s.Analysis), null);
+        await model.OpenLinkAsync(Ours);
+        Assert.Equal(1, Count(manager, "CommitImport"));
+        Assert.Empty(manager.Discarded);
+        Assert.Contains("/downloads/Mod 2.zip", model.ResultText);
+    });
 }

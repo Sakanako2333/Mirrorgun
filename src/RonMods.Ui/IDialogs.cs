@@ -46,6 +46,21 @@ public enum NexusAction
 /// <param name="ModId">The library mod to link; only set for <see cref="NexusAction.Link"/>.</param>
 public sealed record NexusDecision(NexusAction Action, Guid? ModId);
 
+public enum FolderPartKind { Archive, Folder, Loose }
+
+/// <summary>What becomes one mod when a folder is taken apart.</summary>
+/// <param name="Name">Relative to the folder.</param>
+/// <param name="Paths">Full.</param>
+/// <param name="IsSuggested">Ticked at first. Not when nothing in it looks like a mod.</param>
+public sealed record FolderPart(FolderPartKind Kind, string Name, IReadOnlyList<string> Paths, long Size, int Files, bool IsSuggested);
+
+/// <param name="Unread">Links, and folders that cannot be opened: nobody looked into them.</param>
+public sealed record FolderParts(string Folder, IReadOnlyList<FolderPart> Parts, IReadOnlyList<string> Unread);
+
+/// <param name="IsOne">The whole folder is one mod after all.</param>
+/// <param name="Parts">Otherwise those that are imported, each on its own.</param>
+public sealed record FolderDecision(bool IsOne, IReadOnlyList<FolderPart> Parts);
+
 /// <summary>Modal windows, implemented by RonMods.Dialogs and used by the shell. Null / false = cancelled.</summary>
 public interface IDialogs
 {
@@ -74,11 +89,14 @@ public interface IDialogs
     /// Back to the original game, also when files were overwritten or put in by hand. Shows the plan, does it through
     /// the manager and tells the result; returns when the player has closed it.
     /// </summary>
-    /// <returns>True when it was done, even if a file could not be deleted or Steam not be asked.</returns>
-    Task<bool> ShowFullResetAsync(Window owner, IModManager manager);
+    /// <returns>Null when it was not done. Otherwise files can still be there, or Steam not have been asked.</returns>
+    Task<FullResetResult?> ShowFullResetAsync(Window owner, IModManager manager);
 
     /// <summary>Which of the paks and scripts that were put in by hand become mods, and which of them are one. Null = cancelled.</summary>
     Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) => throw new NotSupportedException();
+
+    /// <summary>A folder with archives in it: which of its contents are imported as mods of their own, or whether all of it is one. Null = cancelled.</summary>
+    Task<FolderDecision?> ShowFolderAsync(Window owner, FolderParts found) => throw new NotSupportedException();
 
     /// <summary>Which of the archives Vortex has downloaded are imported; the player can also say where they are. Null = cancelled.</summary>
     /// <param name="look">Looks into another folder.</param>

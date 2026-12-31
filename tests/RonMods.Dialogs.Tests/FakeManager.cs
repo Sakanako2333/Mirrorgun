@@ -132,6 +132,10 @@ internal sealed class FakeManager : IModManager
 
     public Func<CancellationToken, Task<HealthReport>>? Health { get; set; }
 
+    /// <summary>Null = the library cannot be read.</summary>
+    public SpaceUse? Space { get; set; }
+    public Task<SpaceUse> MeasureSpaceAsync(CancellationToken ct) => Space is { } use ? Task.FromResult(use) : Task.FromException<SpaceUse>(new ManagerException("读不到 Mod 库。"));
+
     public Task<HealthReport> CheckHealthAsync(CancellationToken ct)
     {
         Record("health");

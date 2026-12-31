@@ -93,6 +93,7 @@ internal sealed class FaultFs(IFileSystem inner) : IFileSystem
 
     public void RenameOver(string from, string to) { Before("replace", to); inner.RenameOver(from, to); }
     public void Delete(string path) { Before("delete", path); inner.Delete(path); _flushed.Remove(path); }
+    public bool DeleteUnchanged(string path, long size, long mtimeTicks, long? change) { Before("delete", path); return inner.DeleteUnchanged(path, size, mtimeTicks, change); }
 
     public void HardLink(string existing, string newPath)
     {

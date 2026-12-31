@@ -108,13 +108,13 @@ public sealed partial class SettingsViewModel
         }
         Load();
         var left = (row.IsSuperseded ? Superseded : SetAside).FirstOrDefault(r => r.Id == row.Id)?.Count ?? 0;
-        var news = _manager.State?.Notices.Where(n => !noticesBefore.Contains(n)).ToList() ?? [];
+        var news = NewsSince(noticesBefore);
         if (left == 0 && news.Count == 0)
         {
             message.Set(Tone.Success, Trf($"已放回 {Format.Files(row.Count)}。"));
             return;
         }
-        if (left > 0) news.Insert(0, Trf($"有 {Format.Files(left)}没有放回，原来的位置上已经有别的文件。它们还留在单独的文件夹里。"));
+        if (left > 0) news.Insert(0, Trf($"有 {Format.Files(left)}没有放回，还留在单独的文件夹里。"));
         message.Set(Tone.Warning, string.Join("\n", news));
     });
 

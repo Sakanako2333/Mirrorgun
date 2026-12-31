@@ -2,6 +2,7 @@ using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using RonMods.Contracts;
 
 namespace RonMods.Deployment;
 
@@ -60,6 +61,9 @@ internal interface IFileSystem
     /// <summary>Same folder only. Puts the file in the place of an existing one in one step: the target never disappears.</summary>
     void RenameOver(string from, string to);
     void Delete(string path);
+    /// <summary>Only when it is still exactly this file. Nobody can write to it between the look and the end of it.</summary>
+    /// <returns>False when it is not, and then it is still there.</returns>
+    bool DeleteUnchanged(string path, long size, long mtimeTicks, long? change);
     void HardLink(string existing, string newPath);
     /// <summary>Writes a new file (fails when it exists), flushes it to disk, gives it the source's time. Returns the SHA-256.</summary>
     /// <param name="progress">Called with the number of bytes written since the last call.</param>
@@ -269,6 +273,14 @@ internal sealed class RealFileSystem : IFileSystem
     }
 
     public void Delete(string path) => Retrying(() => DeleteOnce(path));
+
+    public bool DeleteUnchanged(string path, long size, long mtimeTicks, long? change) => Retrying(() =>
+    {
+        using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (RandomAccess.GetLength(file) != size || File.GetLastWriteTimeUtc(file).Ticks != mtimeTicks || (change is not null && ChangeTime.Of(path) != change)) return false;
+        DeleteOnce(path);
+        return true;
+    });
 
     private static void DeleteOnce(string path)
     {

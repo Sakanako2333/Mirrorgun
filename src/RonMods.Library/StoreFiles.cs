@@ -281,6 +281,7 @@ internal sealed class ProfileDto
 [JsonSerializable(typeof(LibraryFile))]
 [JsonSerializable(typeof(ModMetaFile))]
 [JsonSerializable(typeof(LibraryMoveFile))]
+[JsonSerializable(typeof(NotedMod))]
 [JsonSerializable(typeof(ProfilesFile))]
 [JsonSerializable(typeof(LibraryMarkerFile))]
 [JsonSerializable(typeof(LibraryPointerFile))]

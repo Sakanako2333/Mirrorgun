@@ -217,6 +217,34 @@ public sealed partial class MainViewModel
 
     private bool CanImport() => CanEdit;
 
+    /// <summary>A folder with archives in it is asked about, because as one mod nothing in them would be of any use.</summary>
+    /// <param name="single">Gets what the player has just said to be a mod of its own.</param>
+    /// <returns>Null when it was cancelled.</returns>
+    private async Task<IReadOnlyList<IReadOnlyList<string>>?> TakeFoldersApartAsync(IReadOnlyList<IReadOnlyList<string>> groups, HashSet<string> single, ImportRun run, CancellationToken ct)
+    {
+        var result = new List<IReadOnlyList<string>>();
+        foreach (var group in groups)
+        {
+            // A disk can hang on the first look already.
+            if (group is not [var path] || ImportGrouping.IsArchive(path) || await ReadInBackgroundAsync(() => _isDirectory(path) ? ImportFolder.Look(path, ct) : null, ct) is not { } found)
+            {
+                result.Add(group);
+                continue;
+            }
+            if (await _shell.ShowFolderAsync(found) is not { } decision) return null;
+            if (decision.IsOne)
+            {
+                result.Add(group);
+                continue;
+            }
+            result.AddRange(decision.Parts.Select(p => p.Paths));
+            single.UnionWith(decision.Parts.SelectMany(p => p.Paths));
+            // Then the folder must not be called superfluous afterwards.
+            run.KeptEverything &= found.Unread.Count == 0 && decision.Parts.Count == found.Parts.Count;
+        }
+        return result;
+    }
+
     /// <summary>Its key works in the whole window, also while the button is covered.</summary>
     private bool CanPickFiles() => CanImport() && !IsLocked;
 
@@ -242,6 +270,12 @@ public sealed partial class MainViewModel
         {
             groups = await ReadInBackgroundAsync(() => ImportGrouping.Group(paths, _isDirectory), ct);
             HashSet<string> single = [];
+            if (await TakeFoldersApartAsync(groups, single, run, ct) is not { } apart)
+            {
+                groups = [];
+                return;
+            }
+            groups = apart;
             if (groups.FirstOrDefault(ImportGrouping.MayBeSeveralMods) is { } loose)
             {
                 var separate = await _shell.ChooseAsync(Tr("这些 pak 怎么导入"),
@@ -250,7 +284,7 @@ public sealed partial class MainViewModel
                 if (separate is null) return;
                 if (separate == true)
                 {
-                    single = [.. loose];
+                    single.UnionWith(loose);
                     groups = [.. groups.SelectMany(g => ReferenceEquals(g, loose) ? g.Select(p => (IReadOnlyList<string>)[p]) : [g])];
                 }
             }
@@ -297,7 +331,7 @@ public sealed partial class MainViewModel
         // Only now it is known which of them are on. It is about what the first sentence names, so it goes behind that.
         if (whatCame.Length > 0 && DescribeCovered(before) is { Length: > 0 } covered)
             ResultText = ResultText.StartsWith(whatCame, StringComparison.Ordinal) ? Append(Append(whatCame, covered), ResultText[whatCame.Length..].TrimStart()) : Append(ResultText, covered);
-        return groups.Count > 0 && imported.Count + packs.Count + tools.Count == groups.Count;
+        return groups.Count > 0 && imported.Count + packs.Count + tools.Count == groups.Count && run.KeptEverything;
     }
 
     /// <summary>Name of the tool that an archive is, and nothing else; null for a mod.</summary>
@@ -387,6 +421,7 @@ public sealed partial class MainViewModel
             }
         });
 
+        if (!finished && removed > 0) ResultText = Trf($"已取消。在这之前已经移除了 {removed} 个 Mod。");
         if (finished && failures.Count == 0) ResultText = removed == 1 ? Trf($"已移除 {rows[0].Name}。") : Trf($"已移除 {removed} 个 Mod。");
         if (failures.Count > 0)
             await _shell.ShowErrorAsync(rows.Count == 1 ? Tr("没有移除成功") : Trf($"有 {failures.Count} 个没有移除"), string.Join("\n\n", failures));
@@ -610,12 +645,17 @@ public sealed partial class MainViewModel
 
     /// <summary>The window can lead to a mod it names; that one has to be in sight then.</summary>
     [RelayCommand(CanExecute = nameof(CanImport))]
-    private Task OpenHealthAsync() => ExclusiveAsync(async () =>
+    private Task OpenHealthAsync() => ExclusiveAsync(async () => ShowInList(await _shell.ShowHealthAsync()));
+
+    [RelayCommand(CanExecute = nameof(CanImport))]
+    private Task OpenSpaceAsync() => ExclusiveAsync(async () => ShowInList(await _shell.ShowSpaceAsync()));
+
+    private void ShowInList(Guid? named)
     {
-        if (await _shell.ShowHealthAsync() is not { } mod || !_rowsById.ContainsKey(mod)) return;
+        if (named is not { } mod || !_rowsById.ContainsKey(mod)) return;
         if (IndexOfRow(mod) < 0) ShowAll();
         SelectMods([mod]);
-    });
+    }
 
     [RelayCommand(CanExecute = nameof(CanUseWindow))]
     private Task PickGameFolderAsync() => ExclusiveAsync(async () =>

@@ -203,6 +203,9 @@ public sealed partial class DetailViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<DetailFile> _files = [];
     [ObservableProperty] private bool _hasConflicts;
     [ObservableProperty] private string _conflictsHeader = string.Empty;
+    /// <summary>Paks of this mod nobody could look into. Without a word about them, no conflicts would mean that there are none.</summary>
+    [ObservableProperty] private string _uncheckedText = string.Empty;
+    [ObservableProperty] private bool _hasUnchecked;
     [ObservableProperty] private string _notes = string.Empty;
     [ObservableProperty] private string _groupLine = string.Empty;
     [ObservableProperty] private bool _hasGroupLine;
@@ -388,6 +391,9 @@ public sealed partial class DetailViewModel : ObservableObject
         }
 
         UpdateConflicts(state, mod.Id, highestFirst);
+        var unread = UnreadPak.In(state).Where(p => p.Mod?.Id == mod.Id).ToList();
+        HasUnchecked = unread.Count > 0;
+        UncheckedText = unread.Count == 0 ? string.Empty : Tr("有没有冲突没能全部查出来：") + "\n" + string.Join('\n', unread.Select(p => Trf($"{p.File}：{p.Reason}")));
         UpdateDocuments(mod);
     }
 

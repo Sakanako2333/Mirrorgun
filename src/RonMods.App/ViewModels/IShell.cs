@@ -16,16 +16,20 @@ public interface IShell
     Task<bool> ShowApplyPreviewAsync(DeploymentPreview preview);
     Task ShowSettingsAsync();
     /// <summary>Plan, progress and result in one dialog; returns when it is closed.</summary>
-    /// <returns>True when it was done, and not only looked at.</returns>
-    Task<bool> ShowFullResetAsync();
+    /// <returns>Null when it was only looked at.</returns>
+    Task<FullResetResult?> ShowFullResetAsync();
     /// <summary>Null = cancelled.</summary>
     Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(TakeOverPlan plan);
     /// <summary>Which archives of Vortex to import. Null = cancelled.</summary>
     /// <param name="look">Looks into another folder.</param>
     Task<IReadOnlyList<string>?> ShowVortexAsync(VortexDownloads found, Func<string, Task<VortexDownloads>> look);
+    /// <summary>A folder with archives in it: what each of them is. Null = cancelled.</summary>
+    Task<FolderDecision?> ShowFolderAsync(FolderParts found);
     Task ShowEnvironmentAsync(EnvironmentReport report);
     /// <summary>Looks at everything and shows what was found. The mod the player wants to see in the list, or null.</summary>
     Task<Guid?> ShowHealthAsync();
+    /// <summary>How much space everything takes. The mod the player wants to see in the list, or null.</summary>
+    Task<Guid?> ShowSpaceAsync();
     Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive);
     /// <param name="notes">Markdown, below the message.</param>
     Task<bool> ConfirmWithNotesAsync(string title, string message, string notes, string confirmText) =>

@@ -27,6 +27,7 @@ Where people get stuck:
 2. It finds the game in your Steam libraries. If it does not, choose the `Ready Or Not` folder in the settings.
 3. Drag downloaded archives (zip, 7z, rar) or pak files into the window, several at once if you like.
    Every archive and every folder is one mod. When you drop several paks together, the program asks whether to import each on its own or all as one mod with one switch.
+   When a folder has archives in it, such as a folder of downloads, its archives, folders and paks are listed first. Tick what you want; each becomes a mod of its own. If it is one extracted mod after all, click “All of it is one mod”.
 4. Press “Apply”, or press “Launch game”. Only then are the mods put into the game. Before that, nothing in the game changes.
 
 Unpack archives with a password first, for example with 7-Zip, and drag in the folder.
@@ -282,6 +283,10 @@ If Steam does not start verifying: Steam library → right-click Ready or Not �
 ## Co-op
 
 When the host uses mods, friends without them have to switch on “Join Modded Servers” in the game to join. Some mods are only needed by the host, others by everybody; see the page of the mod.
+
+## How much space is used
+
+“More” at the bottom left has “Used space…”. It shows how much the library, the installed copies and the backups of original files take, and every mod, the biggest first. Click a name to select it in the list. Nothing is deleted here.
 
 ## Where files are kept
 

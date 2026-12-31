@@ -5,6 +5,7 @@ using RonMods.Dialogs.About;
 using RonMods.Dialogs.Apply;
 using RonMods.Dialogs.Common;
 using RonMods.Dialogs.Findings;
+using RonMods.Dialogs.FolderImport;
 using RonMods.Dialogs.Health;
 using RonMods.Dialogs.Import;
 using RonMods.Dialogs.Nexus;
@@ -13,6 +14,7 @@ using RonMods.Dialogs.Packs;
 using RonMods.Dialogs.Reset;
 using RonMods.Dialogs.Settings;
 using RonMods.Dialogs.Shell;
+using RonMods.Dialogs.Space;
 using RonMods.Dialogs.TakeOver;
 using RonMods.Dialogs.Vortex;
 using RonMods.Ui;
@@ -37,11 +39,11 @@ public sealed class Dialogs : IDialogs
     public Task ShowSettingsAsync(Window owner, IModManager manager, Func<Uri, Task<bool>>? openPage = null, INexusLinks? links = null, IProgramLogs? logs = null) =>
         Show<object?>(owner, new SettingsWindow(manager, openPage, links, logs));
 
-    public async Task<bool> ShowFullResetAsync(Window owner, IModManager manager)
+    public async Task<FullResetResult?> ShowFullResetAsync(Window owner, IModManager manager)
     {
         var model = new FullResetViewModel(manager);
         await Show<object?>(owner, new FullResetWindow(model));
-        return model.IsDone;
+        return model.Result;
     }
 
     public Task<IReadOnlyList<TakeOverMod>?> ShowTakeOverAsync(Window owner, TakeOverPlan plan) =>
@@ -49,6 +51,9 @@ public sealed class Dialogs : IDialogs
 
     public Task<IReadOnlyList<string>?> ShowVortexAsync(Window owner, VortexDownloads found, Func<string, Task<VortexDownloads>> look) =>
         Show<IReadOnlyList<string>?>(owner, new VortexWindow(new VortexViewModel(found, look)));
+
+    public Task<FolderDecision?> ShowFolderAsync(Window owner, FolderParts found) =>
+        Show<FolderDecision?>(owner, new FolderWindow(new FolderViewModel(found)));
 
     public Task ShowEnvironmentAsync(Window owner, EnvironmentReport report) =>
         Show<object?>(owner, new EnvironmentWindow(new EnvironmentViewModel(report)));
@@ -101,6 +106,10 @@ public sealed class Dialogs : IDialogs
         window = new HealthWindow(new HealthViewModel(manager, text => window?.Clipboard is { } clipboard ? clipboard.SetTextAsync(text) : Task.FromException(new InvalidOperationException("no clipboard"))));
         return Show<Guid?>(owner, window);
     }
+
+    /// <summary>Looks as soon as it is open.</summary>
+    /// <returns>The mod the player wants to see in the list; null when the window was just closed.</returns>
+    public static Task<Guid?> ShowSpaceAsync(Window owner, IModManager manager) => Show<Guid?>(owner, new SpaceWindow(new SpaceViewModel(manager)));
 
     private static Task<T> Show<T>(Window owner, DialogWindow window)
     {

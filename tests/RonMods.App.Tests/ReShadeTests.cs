@@ -97,7 +97,8 @@ public class ReShadeTests
         Assert.Contains("现在连不上 GitHub。", Assert.Single(_shell.Errors).ToString());
         manager.Before = null;
         await model.DownloadShadersCommand.ExecuteAsync(null);
-        Assert.StartsWith("着色器已经补齐。点“应用”后", model.ResultText);
+        // Those of the author are still missing, and nothing can download them.
+        Assert.Matches("能下载的着色器都下载了，还缺 [0-9]+ 个", model.ResultText);
         Assert.DoesNotContain(model.Notices, n => n.Text.Contains("着色器没有带齐"));
         info = Select(model, Gaps).ReShade!;
         Assert.True(info is { CanFetch: false, HasMissing: true });

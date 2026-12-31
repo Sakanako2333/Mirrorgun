@@ -331,4 +331,27 @@ public sealed class ConfigScenarios
         await world.RestoreAsync();
         world.AssertNothingElseWasTouched();
     }
+
+    [Fact(DisplayName = "坏了的话：更新 Mod 后保存新名字时出错，别的方案选的配置就丢了")]
+    public async Task The_choices_are_brought_along_before_anything_else_can_fail()
+    {
+        await using var world = await World.CreateAsync(scenario: "config-late-failure");
+        var mod = await DropAsync(world, Vest(), "With Bomb");
+        await world.EnableAsync(mod);
+        var first = world.State.ActiveProfile.Id;
+        await world.Manager.SwitchProfileAsync((await world.Manager.CreateProfileAsync("单人", true)).Id);
+        await ChooseAsync(world, mod, "Without Bomb");
+        // A name with the version in it is brought up to date by the update. That is a second write, and it fails.
+        await world.Manager.RenameModAsync(mod.Id, "Bomb Vest 1.0");
+        var store = world.App.Store;
+        var fault = store.GetType().GetProperty("Fault", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var writes = 0;
+        fault.SetValue(store, (Action<string>)(s => { if (s == "write:temp-written:library.json" && ++writes == 2) throw new IOException("disk full"); }));
+        await Record.ExceptionAsync(() => DropAsync(world, Vest("1-1", "With Bomb v1.1", "Without Bomb v1.1"), null));
+        fault.SetValue(store, null);
+        Assert.Equal(2, writes);
+        await world.RestartAppAsync();
+        await world.Manager.SwitchProfileAsync(first);
+        Assert.Equal("With Bomb v1.1", Picked(world, mod));
+    }
 }

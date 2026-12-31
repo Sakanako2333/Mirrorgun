@@ -26,7 +26,7 @@ public sealed partial class ModStore
         return Path.Combine(LoaderKind.Of(mod.Id) is { } kind ? LoaderFolder(kind) : ModFolder(mod.FolderName), relative.Replace('/', Path.DirectorySeparatorChar));
     }
 
-    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null)
+    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null, Guid? id = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(Tr("Mod 需要一个名字。没有导入。"), nameof(name)).ForPlayer();
@@ -35,9 +35,9 @@ public sealed partial class ModStore
         var staging = CheckStagingFolder(stagingFolder);
         var checkedFiles = CheckStagedFiles(staging, CheckNoLoaderFiles(files));
 
-        var id = Guid.NewGuid();
-        var folderName = FolderNames.Create(name, source, id, IsFolderNameTaken);
-        var stored = new StoredMod(new ModPackage(id, name.Trim(), folderName, version, source, DateTimeOffset.Now, checkedFiles, null) { Choices = ModChoices.Usable(choices ?? [], checkedFiles), Voices = VoiceGroups.Usable(voices ?? [], checkedFiles) }, Guid.NewGuid()) { Others = Unlisted(staging, checkedFiles) };
+        var newId = id ?? Guid.NewGuid();
+        var folderName = FolderNames.Create(name, source, newId, IsFolderNameTaken);
+        var stored = new StoredMod(new ModPackage(newId, name.Trim(), folderName, version, source, DateTimeOffset.Now, checkedFiles, null) { Choices = ModChoices.Usable(choices ?? [], checkedFiles), Voices = VoiceGroups.Usable(voices ?? [], checkedFiles) }, Guid.NewGuid()) { Others = Unlisted(staging, checkedFiles) };
         var target = ModFolder(folderName);
         var metaInStaging = Path.Combine(staging, StoreFormat.ModMetaFileName);
 
@@ -59,8 +59,8 @@ public sealed partial class ModStore
         var active = _settings.ActiveProfileId;
         var profiles = _profiles.Select(p => p with
         {
-            Order = [.. p.Order, id],
-            Enabled = enable && p.Id == active ? p.Enabled.Append(id).ToHashSet() : p.Enabled,
+            Order = [.. p.Order, newId],
+            Enabled = enable && p.Id == active ? p.Enabled.Append(newId).ToHashSet() : p.Enabled,
         }).ToList();
         var librarySaved = false;
         try
@@ -86,14 +86,15 @@ public sealed partial class ModStore
         }
         SetMods(mods);
         _profiles = profiles;
-        _added[id] = (stored.Revision, _libraryId);
+        _added[newId] = (stored.Revision, _libraryId);
         return stored.Package;
     }
 
     public ModPackage ReplaceMod(Guid id, string stagingFolder, string? version, ModSource source, IReadOnlyList<ModFile> files, IReadOnlyList<ModChoice>? choices = null, SettingsReset? reset = null, IReadOnlyList<VoiceGroup>? voices = null)
     {
         ArgumentNullException.ThrowIfNull(source);
-        using var storeLock = Begin(LibraryName);
+        // The profiles are not written here, but the caller brings their choices along next. With profiles that another window has changed that fails when the old version is gone.
+        using var storeLock = Begin(LibraryName, ProfilesName);
         RequireLibrary();
         var index = _mods.FindIndex(m => m.Package.Id == id);
         if (index < 0) throw new ArgumentException(Tr("找不到要更新的 Mod，可能已经被删除。没有改动任何文件。"), nameof(id)).ForPlayer();

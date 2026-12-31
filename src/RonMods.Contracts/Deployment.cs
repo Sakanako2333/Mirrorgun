@@ -152,6 +152,11 @@ public sealed record DeploymentResult(int Added, int Replaced, int Removed, int 
     public IReadOnlyList<string> ToolsLeftOut { get; init; } = [];
 }
 
+/// <param name="Path">Relative to the game folder. A link to a folder ends with '/': only the link goes.</param>
+/// <param name="Size">With the times, as it was when the player agreed. Null for a link.</param>
+/// <param name="Change">See <see cref="ChangeTime"/>. Null when the drive has none: then one of the same size and time cannot be told from another.</param>
+public sealed record AgreedFile(string Path, long? Size = null, long? MtimeTicks = null, long? Change = null);
+
 /// <param name="Left">One text each, with the reason.</param>
 public sealed record DeletedFiles(int Count, IReadOnlyList<string> Left);
 
@@ -252,10 +257,9 @@ public interface IDeploymentEngine
 
     /// <summary>
     /// Deletes files of others from the game folder for good, and the folders that are empty then. What cannot be deleted stays and is named; that does
-    /// not stop the others. Never touches a file of ours, or anything behind a link.
+    /// not stop the others. Never touches a file of ours, anything behind a link, or one that is not as it was: each is looked at right before.
     /// </summary>
-    /// <param name="files">Relative to the game folder. A link to a folder ends with '/': only the link goes.</param>
-    Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
+    Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<AgreedFile> files, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Moves them back. A place that is taken by now is skipped with a warning and stays set aside.</summary>
     Task<DeploymentResult> PutBackAsync(string setAsideId, IProgress<OperationProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
@@ -285,6 +289,8 @@ public interface IDeploymentEngine
 
     /// <summary>Deletes them for good, only on the player's explicit request. Files that are in the game are not touched.</summary>
     Task DeletePlayerFilesAsync(string folder, CancellationToken ct);
+    /// <param name="seen">What the player was shown, as in <see cref="Contracts.StoredPlayerFiles.Files"/>. When there are others by now, nothing is deleted.</param>
+    Task DeletePlayerFilesAsync(string folder, IReadOnlyCollection<string> seen, CancellationToken ct) => DeletePlayerFilesAsync(folder, ct);
 
     /// <summary>
     /// The same for a mod that is removed: files noted as having been in the game before it are spared. Those that an older version kept
@@ -314,7 +320,11 @@ public interface IDeploymentEngine
 
 /// <param name="Files">Relative to the game folder. In <see cref="IDeploymentEngine.Superseded"/> relative to <paramref name="Folder"/>: the name of a <see cref="TargetRoot"/>, then the path in it.</param>
 /// <param name="Folder">Absolute path, to show in the file manager.</param>
-public sealed record SetAsideEntry(string Id, DateTimeOffset CreatedAt, IReadOnlyList<string> Files, long TotalSize, string Folder);
+public sealed record SetAsideEntry(string Id, DateTimeOffset CreatedAt, IReadOnlyList<string> Files, long TotalSize, string Folder)
+{
+    /// <summary>What there is to say about the run that has just moved them.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 public sealed class DeploymentException(string message, Exception? inner = null) : Exception(message, inner)
 {

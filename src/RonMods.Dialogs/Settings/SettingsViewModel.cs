@@ -305,6 +305,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         Load();
     });
 
+    /// <summary>What the last operation had to say, and what it brought to light. The same text as the time before is news too: it was tried again, and it is still so.</summary>
+    private List<string> NewsSince(IReadOnlySet<string> before) => _manager.State is { } state ? [.. state.Notices.Where(n => !before.Contains(n) || state.OperationNotices.Contains(n))] : [];
+
     // ---- restore ----
 
     [RelayCommand(CanExecute = nameof(CanUseGame))]
@@ -322,7 +325,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             await _manager.RestoreAllAsync(new Progress<OperationProgress>(Report), cancel.Token);
             // That the profile was switched is part of the good news, not something to watch out for.
             var profile = _manager.State?.ActiveProfile.Name ?? string.Empty;
-            var news = _manager.State?.Notices.Where(n => !noticesBefore.Contains(n) && !n.Contains(Trf($"方案“{profile}”"))).ToList() ?? [];
+            var news = NewsSince(noticesBefore).Where(n => !n.Contains(Trf($"方案“{profile}”"))).ToList();
             var switched = profile.StartsWith(IModManager.VanillaProfileName, StringComparison.Ordinal)
                 ? Trf($"现在用的是方案“{profile}”，切回原来的方案就能重新启用 Mod。") : string.Empty;
             var done = Trf($"已完成：Mod 已经从游戏里移除，游戏原文件已经放回，Mod 库没有变化。{switched}");

@@ -457,12 +457,12 @@ public sealed class FakeEngine(Probe probe) : IDeploymentEngine
     }
 
     public string? GameRoot;
-    public Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<AgreedFile> files, IProgress<OperationProgress>? progress, CancellationToken ct)
     {
         using var _ = probe.Exclusive();
         probe.Hit("engine.DeleteOthers");
         ct.ThrowIfCancellationRequested();
-        foreach (var file in files) File.Delete(Path.Combine(GameRoot!, file));
+        foreach (var file in files) File.Delete(Path.Combine(GameRoot!, file.Path));
         return Task.FromResult(new DeletedFiles(files.Count, []));
     }
 
@@ -587,6 +587,9 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         LoadWarnings = ["已经改用现在的 Mod 库"];
         _ready = true;
     }
+    /// <summary>What the player has put into the folder of a mod.</summary>
+    public Func<IReadOnlyList<string>> Added = () => [];
+    public IReadOnlyList<string> AddedFiles(Guid id) => Added();
     /// <summary>Runs before an import is undone, like another window that was faster.</summary>
     public Action? BeforeUndo;
     public string StagingRoot => Path.Combine(root, "staging");
@@ -629,7 +632,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
 
     private string ModFolder(string folderName) => Path.Combine(LibraryRoot, "mods", folderName);
 
-    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null)
+    public ModPackage AddMod(string stagingFolder, string name, string? version, ModSource source, IReadOnlyList<ModFile> files, bool enable, IReadOnlyList<ModChoice>? choices = null, IReadOnlyList<VoiceGroup>? voices = null, Guid? id = null)
     {
         using var _ = probe.Exclusive();
         probe.Hit("store.AddMod");
@@ -637,7 +640,7 @@ public sealed class FakeStore(Probe probe, string root) : IModStore
         Directory.CreateDirectory(Path.Combine(LibraryRoot, "mods"));
         Directory.Move(stagingFolder, ModFolder(folderName));
         files = files.Select(f => WithHash(f, Path.Combine(ModFolder(folderName), f.LibraryPath))).ToArray();
-        var mod = new ModPackage(Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null) { Choices = choices ?? [], Voices = voices ?? [] };
+        var mod = new ModPackage(id ?? Guid.NewGuid(), name, folderName, version, source, DateTimeOffset.UtcNow, files, null) { Choices = choices ?? [], Voices = voices ?? [] };
         _mods.Add(mod);
         for (var i = 0; i < _profiles.Count; i++)
         {

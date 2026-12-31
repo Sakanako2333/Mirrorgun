@@ -1,0 +1,75 @@
+<s:DialogWindow xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="using:RonMods.Ui"
+                xmlns:s="using:RonMods.Dialogs.Shell"
+                xmlns:vm="using:RonMods.Dialogs.Space"
+                x:Class="RonMods.Dialogs.Space.SpaceWindow"
+                x:DataType="vm:SpaceViewModel"
+                Title="{l:Tr '占用的空间'}"
+                Width="700" Height="620" MinWidth="460" MinHeight="320">
+  <Grid RowDefinitions="*,Auto">
+    <!-- One scroll bar for all of it: on a small screen the sums alone fill the window. -->
+    <ScrollViewer Name="Body" HorizontalScrollBarVisibility="Disabled">
+    <Panel Margin="24,20,24,16">
+      <StackPanel Name="LookingPanel" Spacing="10" IsVisible="{Binding IsLooking}">
+        <TextBlock Text="{l:Tr '正在看每个 Mod 占多少…'}" />
+        <ProgressBar IsIndeterminate="True" AutomationProperties.Name="{l:Tr '统计进度'}" />
+      </StackPanel>
+      <Border Name="FailurePanel" Classes="notice danger" VerticalAlignment="Top" IsVisible="{Binding HasFailure}">
+        <Grid ColumnDefinitions="Auto,*">
+          <s:ToneIcon Tone="Danger" />
+          <TextBlock Grid.Column="1" Text="{Binding Failure}" TextWrapping="Wrap" LineHeight="21" />
+        </Grid>
+      </Border>
+      <Grid Name="ResultPanel" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding HasResult}">
+        <StackPanel Spacing="10">
+          <StackPanel Spacing="2">
+            <TextBlock Name="TotalLabel" Classes="section" Text="{Binding TotalText}" />
+            <TextBlock Classes="caption" Text="{Binding DrivesText}" TextWrapping="Wrap" />
+            <TextBlock Classes="caption" Text="{l:Tr '有的文件夹打不开，实际占用比这里多。'}" IsVisible="{Binding IsIncomplete}" TextWrapping="Wrap" />
+          </StackPanel>
+          <ItemsControl Name="FactList" ItemsSource="{Binding Facts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:SpaceFact">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" />
+                    <TextBlock Classes="caption" Text="{Binding Note}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Size}" FontWeight="SemiBold" Margin="16,0,0,0" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <TextBox Name="SearchBox" Grid.Row="1" Text="{Binding Search}" PlaceholderText="{l:Tr '搜索 Mod'}" MaxLength="100" Margin="0,12,0,8" />
+        <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4" Padding="10,4">
+          <Panel>
+            <TextBlock Classes="caption" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="2,8" />
+              <ItemsControl Name="ModList" ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:SpaceRow">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                      <StackPanel>
+                        <Button Classes="link" Command="{Binding SelectCommand}" HorizontalAlignment="Left" Margin="-4,0,0,0" ToolTip.Tip="{l:Tr '关掉这个窗口，在列表里选中它'}">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        </Button>
+                        <TextBlock Classes="caption" Text="{Binding Detail}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding Total}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+          </Panel>
+        </Border>
+      </Grid>
+    </Panel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Classes="footer">
+      <Button Name="CloseButton" Content="{l:Tr '关闭'}" Command="{Binding CloseCommand}" HorizontalAlignment="Right" />
+    </Border>
+  </Grid>
+</s:DialogWindow>

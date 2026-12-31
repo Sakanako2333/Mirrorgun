@@ -26,8 +26,8 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
     public bool IsCopying => Phase == ResetPhase.Copying;
     public bool IsWorking => Phase == ResetPhase.Working;
     public bool IsFinished => Phase == ResetPhase.Finished;
-    /// <summary>The game was restored; perhaps something is left to do by hand.</summary>
-    public bool IsDone { get; private set; }
+    /// <summary>Null until it was done; perhaps something is left to do by hand.</summary>
+    public FullResetResult? Result { get; private set; }
     public bool IsRunning => IsLooking || IsBusy;
     /// <summary>What can be cancelled.</summary>
     public bool IsBusy => IsCopying || IsWorking;
@@ -186,10 +186,10 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
 
     private void Finish(FullResetResult result)
     {
-        IsDone = true;
+        Result = result;
         if (result.SteamStarted)
         {
-            SetResult(manager.State is { KeptInGame.Count: > 0 } ? Tone.Warning : Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 Mod。"));
+            SetResult(result.Left > 0 || manager.State is { KeptInGame.Count: > 0 } ? Tone.Warning : Tone.Success, Tr("已经让 Steam 开始验证游戏文件"), Tr("进度在 Steam 里看，这个窗口可以关掉。验证完成之前，先不要启动游戏，也不要应用 Mod。"));
         }
         else
         {

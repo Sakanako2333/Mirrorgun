@@ -243,9 +243,12 @@ public sealed partial class ModManager
 
     private bool SameContent(string a, string b) => SameContent(a, b, out _, out _);
 
+    private bool SameContent(string a, string b, out bool held, out bool unread) => SameContent(a, b, null, out held, out unread);
+
+    /// <param name="checksum">Gets the CRC-32 when they are the same.</param>
     /// <param name="held">Another program has one of them open.</param>
     /// <param name="unread">One could not be read, so nobody knows.</param>
-    private bool SameContent(string a, string b, out bool held, out bool unread)
+    private bool SameContent(string a, string b, Action<uint>? checksum, out bool held, out bool unread)
     {
         (held, unread) = (false, false);
         var opening = a;
@@ -257,11 +260,15 @@ public sealed partial class ModManager
             if (first.Length != second.Length) return false;
             var left = new byte[81920];
             var right = new byte[81920];
+            var crc = new Crc32();
             while (true)
             {
                 var read = first.ReadAtLeast(left, left.Length, throwOnEndOfStream: false);
                 if (second.ReadAtLeast(right, right.Length, throwOnEndOfStream: false) != read || !left.AsSpan(0, read).SequenceEqual(right.AsSpan(0, read))) return false;
-                if (read < left.Length) return true;
+                if (checksum is not null) crc.Append(left.AsSpan(0, read));
+                if (read == left.Length) continue;
+                checksum?.Invoke(crc.Value);
+                return true;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -334,9 +341,10 @@ public sealed partial class ModManager
         var others = OtherScriptMods(files);
         ct.ThrowIfCancellationRequested();
         op.Mutated = true;
-        await engine.SetAsideAsync(files.Select(f => InstallTarget.Create(TargetRoot.Game, f)).ToArray(), progress, ct).ConfigureAwait(false);
+        var aside = await engine.SetAsideAsync(files.Select(f => InstallTarget.Create(TargetRoot.Game, f)).ToArray(), progress, ct).ConfigureAwait(false);
         op.Notices.Add(Tr("游戏里原来的 UE4SS 已经整套移到一边，没有删除，可以在设置里放回去。点“应用”后会装上 Mod 库里的那份。")
             + (others.Count == 0 ? string.Empty : Trf($"这些脚本 Mod 也一起移走了：{string.Join(Tr("、"), others)}。想继续用，请把它们的压缩包重新导入。")));
+        op.Notices.AddRange(aside.Warnings);
     });
 
     /// <summary>Vortex would put its files back with the next deployment, or complain about them.</summary>
@@ -382,6 +390,8 @@ public sealed partial class ModManager
     {
         var engine = await RequireEngine(op, ct).ConfigureAwait(false);
         op.Mutated = true;
-        await engine.DeletePlayerFilesAsync(folder, ct).ConfigureAwait(false);
+        // What the windows show is of the last state.
+        var seen = State?.StoredPlayerFiles.FirstOrDefault(s => s.Folder == folder)?.Files ?? [];
+        await engine.DeletePlayerFilesAsync(folder, seen, ct).ConfigureAwait(false);
     });
 }

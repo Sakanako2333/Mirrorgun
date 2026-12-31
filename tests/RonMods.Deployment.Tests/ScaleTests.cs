@@ -107,6 +107,7 @@ public class ScaleTests
         public void RemoveDirectory(string path) => inner.RemoveDirectory(path);
         public void Rename(string from, string to) => inner.Rename(from, to);
         public void Delete(string path) => inner.Delete(path);
+        public bool DeleteUnchanged(string path, long size, long mtimeTicks, long? change) => inner.DeleteUnchanged(path, size, mtimeTicks, change);
         public void HardLink(string existing, string newPath) => inner.HardLink(existing, newPath);
         public string Copy(string from, string to, CancellationToken ct, Action<long>? progress = null) => inner.Copy(from, to, ct, progress);
         public IReadOnlyList<string> ListChildren(string directory) => inner.ListChildren(directory);

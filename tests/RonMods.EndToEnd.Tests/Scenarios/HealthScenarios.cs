@@ -62,4 +62,21 @@ public sealed class HealthScenarios(ITestOutputHelper output)
         Assert.DoesNotContain(report.Items, i => i.Details.Any(d => d.Contains("Weapons.bank")) && i.Level == HealthLevel.Warning);
         await world.RestoreAsync();
     }
+
+    [Fact(DisplayName = "坏了的话：和游戏目录比较不了时，体检说启用的 Mod 都装进了游戏")]
+    public async Task What_could_not_be_compared_is_not_called_good()
+    {
+        if (OperatingSystem.IsWindows()) { Assert.Skip("Making a link needs a right that not every account has."); return; }
+        await using var world = await World.CreateAsync();
+        await world.EnableAsync(await world.ImportAsync("gunsounds-b"), await world.ImportAsync("hud-a"));
+        var elsewhere = Path.Combine(world.Sandbox.Root, "another drive");
+        Directory.CreateDirectory(elsewhere);
+        Directory.CreateSymbolicLink(world.Sandbox.GameFile(GameFolders.ManagedPaks), elsewhere);
+        await world.Manager.RefreshAsync(World.Ct);
+        Assert.True(world.State.ComparisonFailed);
+        var report = await world.Manager.CheckHealthAsync(World.Ct);
+        output.WriteLine(report.ForSharing);
+        Assert.DoesNotContain(report.Items, i => i.Message.Contains("都装进了游戏") || i.Message.Contains("文件都在"));
+        Assert.Contains(report.Items, i => i.Message.Contains("链接"));
+    }
 }

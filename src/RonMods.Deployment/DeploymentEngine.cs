@@ -425,8 +425,8 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         {
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..20];
             SetAsideManifest? made = null;
-            Run(planner => { var plan = planner.BuildSetAside(targets, id, DateTimeOffset.Now); made = plan.SetAside; return plan; }, progress, ct);
-            return new SetAsideEntry(id, made!.CreatedAt, made.Files, made.TotalSize, Path.Combine(SetAsideRoot, id));
+            var result = Run(planner => { var plan = planner.BuildSetAside(targets, id, DateTimeOffset.Now); made = plan.SetAside; return plan; }, progress, ct);
+            return new SetAsideEntry(id, made!.CreatedAt, made.Files, made.TotalSize, Path.Combine(SetAsideRoot, id)) { Warnings = result.Warnings };
         }, ct));
 
     public string? BackupOf(InstallTarget target)
@@ -435,15 +435,16 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         return _fs.Stat(path) is { IsDirectory: false, IsLink: false } ? path : null;
     }
 
-    public Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<string> files, IProgress<OperationProgress>? progress, CancellationToken ct) => Task.Run(() => Locked(() =>
+    public Task<DeletedFiles> DeleteOthersAsync(IReadOnlyList<AgreedFile> files, IProgress<OperationProgress>? progress, CancellationToken ct) => Task.Run(() => Locked(() =>
     {
         var root = Path.GetFullPath(_game.RootPath);
         var managed = ReadRecords(fresh: true).Targets.Where(t => t.Root == TargetRoot.Game).Select(t => t.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var left = new List<string>();
         var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var count = 0;
-        foreach (var (index, file) in files.Index())
+        foreach (var (index, agreed) in files.Index())
         {
+            var file = agreed.Path;
             ct.ThrowIfCancellationRequested();
             if (index % 50 == 0) progress?.Report(new(Tr("正在删除不属于原版的文件…"), index, files.Count));
             var isLink = file.EndsWith('/');
@@ -459,7 +460,10 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
                 if (_fs.Stat(path) is not { } stat) continue;
                 if (stat.IsDirectory != isLink || (isLink && !stat.IsLink)) { left.Add(Trf($"{relative}：它刚刚变过，没有动。")); continue; }
                 if (isLink) _fs.RemoveDirectory(path);
-                else _fs.Delete(path);
+                // Opening a link would open what it leads to.
+                else if (stat.IsLink || agreed is not { Size: { } size, MtimeTicks: { } time }) _fs.Delete(path);
+                // Thousands before it can take minutes, and nobody has seen what others write here meanwhile.
+                else if (!_fs.DeleteUnchanged(path, size, time, agreed.Change)) { left.Add(Trf($"{relative}：它刚刚变过，没有动。")); continue; }
                 count++;
                 for (var above = Path.GetDirectoryName(path)!; above.Length > root.Length; above = Path.GetDirectoryName(above)!) emptied.Add(above);
             }
@@ -520,11 +524,13 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
         return (IReadOnlyList<StoredPlayerFiles>)stores;
     });
 
-    public Task DeletePlayerFilesAsync(string folder, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: false, ct);
+    public Task DeletePlayerFilesAsync(string folder, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: false, null, ct);
 
-    public Task<IReadOnlyList<string>> DeletePlayerFilesOfModAsync(string folder, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: true, ct);
+    public Task DeletePlayerFilesAsync(string folder, IReadOnlyCollection<string> seen, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: false, seen, ct);
 
-    private Task<IReadOnlyList<string>> DeletePlayerFiles(string folder, bool spareFound, CancellationToken ct) => Task.Run(() => Locked<IReadOnlyList<string>>(() =>
+    public Task<IReadOnlyList<string>> DeletePlayerFilesOfModAsync(string folder, CancellationToken ct) => DeletePlayerFiles(folder, spareFound: true, null, ct);
+
+    private Task<IReadOnlyList<string>> DeletePlayerFiles(string folder, bool spareFound, IReadOnlyCollection<string>? seen, CancellationToken ct) => Task.Run(() => Locked<IReadOnlyList<string>>(() =>
     {
         if (!SafePath.TryNormalize(folder, out var name, out _) || name != folder || name.Contains('/'))
             throw new DeploymentException(Trf($"“{folder}”不是一个脚本文件夹的名字。没有删除任何文件。"));
@@ -542,6 +548,10 @@ internal sealed partial class DeploymentEngine : IDeploymentEngine
             if (links.Count > 0) throw new DeploymentException(Trf($"{links[0]} 是一个链接，或者不是文件夹，管理器不会顺着它删除文件。没有删除任何文件。"));
             var index = Path.Combine(path, PlayerStore.IndexFile);
             string Stored(string file) => Path.GetRelativePath(path, file).Replace(Path.DirectorySeparatorChar, '/');
+            // Another window may have switched the mod off since. Logs are not in what the player is shown.
+            if (seen is not null && files.Where(f => f.Path != index && f.Path != index + ".tmp" && !StateFiles.IsReserved(f.Path)).Select(f => Stored(f.Path))
+                .FirstOrDefault(f => !f.StartsWith(PlayerStore.LogFolder + "/", StringComparison.Ordinal) && !seen.Contains(f, StringComparer.OrdinalIgnoreCase)) is { } unseen)
+                throw new DeploymentException(Trf($"刚刚又有别的文件收到这里保管（{unseen}），所以没有清除任何文件。请看一下新的列表，再点一次“清除”。"));
             // A file has the line of its own name, one of another version the line of the place where it lies.
             // One that an older version put here without noting whether it was in the game before the mod goes: the player decided that.
             var notes = spareFound ? PlayerStore.LoadIndex(_fs, index) : new StoreIndex();

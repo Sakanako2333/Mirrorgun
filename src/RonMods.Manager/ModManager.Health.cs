@@ -69,6 +69,12 @@ public sealed partial class ModManager
         if (_needsRecovery) return facts with { NotLookedAt = RecoveryMessage };
 
         var problems = new List<string>();
+        // The preview in the state is empty then, which looks like "everything is installed".
+        if (state.ComparisonFailed)
+        {
+            Guard(problems, Tr("比较游戏目录和当前配置"), () => engine.Preview(Want(engine).Files));
+            return facts with { NotLookedAt = problems.FirstOrDefault() ?? Tr("没能准备好对游戏文件夹的读取，所以没有检查装进去的文件。") };
+        }
         var owners = Guard(problems, Tr("读取已安装的 Mod 文件记录"), () => engine.ManagedOwners);
         var drift = Guard(problems, Tr("比较游戏目录和当前配置"), engine.CheckDrift);
         // The preview of "take everything out" names every original that is kept for one of our files.

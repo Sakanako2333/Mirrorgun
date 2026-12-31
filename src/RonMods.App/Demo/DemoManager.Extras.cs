@@ -131,6 +131,11 @@ public sealed partial class DemoManager
     private bool _foreignAside;
     private string? _unreachable;
 
+    public Task<SpaceUse> MeasureSpaceAsync(CancellationToken ct) => Task.FromResult(new SpaceUse(State!.LibraryRoot, [.. State.Mods.Select(m => new ModSpace(m.Mod.Id, m.Mod.Name, m.Enabled, m.Mod.LibrarySize, m.Applied ? m.Mod.TotalSize : 0))])
+    {
+        ToolsInLibrary = 38_000_000, ToolsInGame = 38_000_000, Originals = 412_000_000, Drives = [new(@"D:\", 186_000_000_000)],
+    });
+
     public Task<FullResetPlan> PlanFullResetAsync(CancellationToken ct) => Task.FromResult(new FullResetPlan(
         _inGame.Count,
         _foreignAside ? [] : [DemoData.ForeignPak],

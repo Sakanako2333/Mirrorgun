@@ -574,6 +574,39 @@ public sealed class WindowTests : IClassFixture<WindowTests.UiThread>
         });
     }
 
+    [Theory(DisplayName = "坏了的话：小屏上能点永久删除，却要往下翻才看得到复制和风险")]
+    [InlineData(4, true)]
+    [InlineData(900, true)]
+    [InlineData(4, false)]
+    public async Task What_saves_the_files_is_in_sight_together_with_what_deletes_them(int entries, bool succeeds)
+    {
+        var plan = Samples.ResetPlan();
+        if (entries > 4) plan = plan with { Entries = [.. Enumerable.Range(1, entries).Select(i => new ExtraEntry($"ReadyOrNot/Content/VO_MOD/line_{i:0000}.ogg", 1, 4000))] };
+        var manager = new FakeManager { Plan = plan, Copy = (files, _) => succeeds ? Task.FromResult(new CopiedFiles("/tmp/copy", files.Count, [])) : throw new ManagerException("空间不够。") };
+        await Use(async owner => { await _dialogs.ShowFullResetAsync(owner, manager); return true; }, async w =>
+        {
+            w.LimitTo(new Size(667, 427));
+            await Gallery.Settle();
+            Assert.True(w.ClientSize.Height < 400);
+            var body = Named<ScrollViewer>(w, "Body");
+            Assert.True(body.Extent.Height > body.Viewport.Height);
+            bool InSight(Control c) => c.IsEffectivelyVisible && c.TranslatePoint(default, body) is { Y: >= 0 } p && p.Y + c.Bounds.Height <= body.Viewport.Height;
+            Assert.True(InSight(Named<Control>(w, "AlarmTitle")) && InSight(Named<Control>(w, "AlarmNote")) && InSight(Named<Button>(w, "CopyButton")));
+
+            // From "cancel", which has the focus, the keyboard gets there as well.
+            Assert.True(Named<Button>(w, "CloseButton").IsFocused);
+            for (var i = 0; i < 12 && !Named<Button>(w, "CopyButton").IsFocused; i++) await Press(w, PhysicalKey.Tab);
+            Assert.True(Named<Button>(w, "CopyButton").IsFocused);
+
+            await Click(w, Named<Button>(w, "CopyButton"));
+            Assert.Equal(succeeds, Named<Button>(w, "OpenCopyButton").IsEffectivelyVisible);
+            Assert.True(Named<Button>(w, "CopyButton") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+            Assert.Contains(succeeds ? "已经复制" : "没有复制成功", ((RonMods.Dialogs.Reset.FullResetViewModel)w.DataContext!).CopyText);
+            Assert.Equal(["plan"], manager.Calls);
+            await Press(w, PhysicalKey.Escape);
+        });
+    }
+
     [Fact]
     public async Task Full_reset_never_starts_by_enter_and_stays_open_while_it_works()
     {

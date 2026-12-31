@@ -1,5 +1,8 @@
 using System.IO.Compression;
 using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using RonMods.App.Demo;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
 using RonMods.EndToEnd.Tests;
@@ -15,6 +18,7 @@ public sealed class MigrationTests : IDisposable
         public string DataRoot => sandbox.DataRoot;
         public string GameLocalAppData => sandbox.LocalAppData;
         public string DefaultLibraryRoot(string? gameRoot) => sandbox.LibraryRoot;
+        public IReadOnlyList<string> VortexFolders { get; init; } = [];
     }
 
     private const string Paks = GameFolders.Paks + "/", Mods = GameFolders.Binaries + "/ue4ss/Mods/";
@@ -275,6 +279,35 @@ public sealed class MigrationTests : IDisposable
         // Whoever applies all the same is done with it.
         Assert.Equal((restore is null, restore == false), (model.MigrationWaits, Directory.Exists(_sandbox.GameFile(GameFolders.ManagedPaks))));
         Assert.Equal(restore != true, InGame(Paks + "Rifle_P.pak"));
+    });
+
+    /// <summary>After an import of their own it is too late, so the way that keeps the old mods comes first.</summary>
+    [Theory(DisplayName = "坏了的话：先看到导入，导入以后才知道旧的 Mod 不能再搬")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task What_is_there_already_comes_before_the_first_import(bool vortex, bool byHand) => Headless.Run(async () =>
+    {
+        if (vortex) Download("A.zip", ("A_P.pak", "A"));
+        if (byHand) ByHand();
+        var (model, manager, _) = await OpenAsync();
+        model.Dispose();
+        var window = new MainWindow(manager, new DemoDialogs(), new DemoPageOpener(), paths: new Paths(_sandbox) { VortexFolders = [Vortex] }) { Width = 1000, Height = 640 };
+        window.Show();
+        await Headless.WaitFor(() => window.Model.ShowNoMods, "start");
+        await Headless.Settle();
+        Button Named(string name) => window.FindControl<Button>(name)!;
+        double Top(Control c) => c.TranslatePoint(default, window)!.Value.Y;
+
+        Assert.Equal((vortex, byHand), (Named("OfferVortexButton").IsEffectivelyVisible, Named("OfferTakeOverButton").IsEffectivelyVisible));
+        var first = Named(vortex ? "OfferVortexButton" : byHand ? "OfferTakeOverButton" : "EmptyImportButton");
+        // One button is the coloured one: what to do first.
+        Assert.Equal([first], new[] { "OfferVortexButton", "OfferTakeOverButton", "EmptyImportButton" }.Select(Named).Where(b => b.IsEffectivelyVisible && b.Classes.Contains("primary")));
+        if (vortex || byHand) Assert.True(Top(first) < Top(Named("EmptyImportButton")));
+        Assert.True(Named("EmptyImportButton").IsEffectivelyEnabled);
+        window.Model.Dispose();
+        window.Hide();
     });
 
     [Fact]

@@ -175,7 +175,7 @@
         <Panel IsVisible="{Binding ShowWorkspace}">
           <StackPanel Name="RailButtons" Spacing="6" Margin="0,12,0,0" HorizontalAlignment="Center">
             <Button Name="FilterRailButton" Classes="icon rail" Classes.active="{Binding IsFilterChosen}" AutomationProperties.Name="{l:Tr '筛选'}" ToolTip.Tip="{Binding FilterButtonTip}">
-              <Path Classes="icon strong" Data="{StaticResource IconList}" />
+              <Path Classes="icon strong" Data="{StaticResource IconFilter}" />
               <Button.Flyout>
                 <Flyout Placement="RightEdgeAlignedTop" FlyoutPresenterClasses="navlist">
                   <ListBox Name="FilterList" Width="200" Tapped="OnFilterTapped" ItemsSource="{Binding Filters}" SelectedItem="{Binding MarkedFilter}" SelectionMode="Single"
@@ -419,17 +419,19 @@
       <!-- No mods yet -->
       <StackPanel IsVisible="{Binding ShowNoMods}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
         <TextBlock Classes="title" Text="{l:Tr '还没有 Mod'}" />
-        <TextBlock TextWrapping="Wrap" Classes="muted"
-                   Text="{l:Tr '把下载好的压缩包（zip、7z、rar）或 pak 文件拖进这个窗口，也可以点下面的按钮来选。'}" />
-        <Button Name="EmptyImportButton" Classes="primary" Content="{l:Tr '导入 Mod…'}" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
-        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '导入只是放进 Mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
-        <StackPanel Name="MigrationOffer" IsVisible="{Binding OffersMigration}" Spacing="8" Margin="0,8,0,0">
-          <TextBlock TextWrapping="Wrap" Classes="muted" Text="{l:Tr '以前装过 Mod 的，可以先搬过来。只有现在能搬：自己导入过或应用过 Mod 以后，就不能用了。'}" />
+        <!-- First, and with the coloured button: after an import of their own it is too late for this. -->
+        <StackPanel Name="MigrationOffer" IsVisible="{Binding OffersMigration}" Spacing="10" Margin="0,0,0,12">
+          <TextBlock TextWrapping="Wrap" Text="{l:Tr '你好像以前装过 Mod。想继续用它们，请先搬过来，再导入新的。自己导入过或应用过 Mod 以后，就不能再搬了。'}" />
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Name="OfferVortexButton" Content="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" IsVisible="{Binding OffersVortex}" />
-            <Button Name="OfferTakeOverButton" Content="{l:Tr '接管手动放的 Mod…'}" Command="{Binding TakeOverCommand}" IsVisible="{Binding OffersTakeOver}" />
+            <Button Name="OfferVortexButton" Classes="primary" Content="{l:Tr '从 Vortex 迁移…'}" Command="{Binding MigrateVortexCommand}" IsVisible="{Binding OffersVortex}" />
+            <!-- What Vortex has comes first -->
+            <Button Name="OfferTakeOverButton" Classes.primary="{Binding !OffersVortex}" Content="{l:Tr '接管手动放的 Mod…'}" Command="{Binding TakeOverCommand}" IsVisible="{Binding OffersTakeOver}" />
           </StackPanel>
         </StackPanel>
+        <TextBlock TextWrapping="Wrap" Classes="muted"
+                   Text="{l:Tr '把下载好的压缩包（zip、7z、rar）或 pak 文件拖进这个窗口，也可以点下面的按钮来选。'}" />
+        <Button Name="EmptyImportButton" Classes.primary="{Binding !OffersMigration}" Content="{l:Tr '导入 Mod…'}" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
+        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:Tr '导入只是放进 Mod 库。点“应用”或“启动游戏”之前，游戏目录不会有变化。'}" />
       </StackPanel>
 
       <!-- The game folder is known, but cannot be read. The list below stays, for looking only -->
@@ -563,10 +565,19 @@
                       <CheckBox Grid.Column="1" Theme="{StaticResource RowCheckBox}"
                                 IsChecked="{Binding IsEnabled}" IsEnabled="{Binding CanEdit}" Focusable="False"
                                 AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{l:Tr '启用或停用'}" />
-                      <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+                      <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto">
                         <TextBlock Classes="name" Classes.off="{Binding !IsEnabled}" Text="{Binding Name}" ToolTip.Tip="{Binding NameTip}" />
                         <Border Grid.Column="1" Classes="grouptag" IsVisible="{Binding ShowGroup}" ToolTip.Tip="{Binding GroupName, StringFormat={l:Tr '分组：{0}'}}">
-                          <TextBlock Text="{Binding GroupName}" />
+                          <Grid ColumnDefinitions="Auto,*">
+                            <Path Classes="icon" Data="{StaticResource IconFolder}" Width="12" Height="12" Margin="0,0,5,0" />
+                            <TextBlock Grid.Column="1" Text="{Binding GroupName}" />
+                          </Grid>
+                        </Border>
+                        <Border Grid.Column="2" Classes="newer" IsVisible="{Binding HasUpdate}" ToolTip.Tip="{l:Tr 'Nexus 上有新版。选中这一行可以看详情。'}">
+                          <TextBlock Text="{l:Tr '有更新'}" />
+                        </Border>
+                        <Border Grid.Column="2" Classes="newer maybe" IsVisible="{Binding MayHaveUpdate}" ToolTip.Tip="{l:Tr 'Nexus 页面上有更新的文件，但分不清是不是用来替换这个 Mod 的。选中这一行可以看详情。'}">
+                          <TextBlock Text="{l:Tr '可能有新版'}" />
                         </Border>
                       </Grid>
                       <TextBlock Grid.Column="3" Classes="cell" Text="{Binding KindsText}" Margin="12,0,0,0" ToolTip.Tip="{Binding KindsText}" />
@@ -579,25 +590,14 @@
                         <Path Classes="icon warn" Data="{StaticResource IconWarning}" Width="12" Height="12" HorizontalAlignment="Left" IsVisible="{Binding IsBlocked}" />
                         <TextBlock Grid.Column="1" Classes="cell" Classes.strong="{Binding IsPending}" Classes.warn="{Binding IsBlocked}" Text="{Binding StatusText}" />
                       </Grid>
-                      <Grid Grid.Column="6" ColumnDefinitions="Auto,Auto,Auto,*" Margin="8,0,0,0">
+                      <Grid Grid.Column="6" ColumnDefinitions="Auto,*" Margin="8,0,0,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding IsBlocked}" ToolTip.Tip="{Binding BlockTip}">
                           <TextBlock Classes="cell warn" Text="{Binding BlockText}" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding IsSilent}" ToolTip.Tip="{Binding SilentTip}">
                           <TextBlock Classes="cell warn" Text="{Binding SilentText}" />
                         </StackPanel>
-                        <!-- Beside a hint about other mods only the arrow: that text needs the room -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding HasUpdate}"
-                                    ToolTip.Tip="{l:Tr 'Nexus 上有新版。选中这一行可以看详情。'}">
-                          <Path Classes="icon accent" Data="{StaticResource IconUpdate}" Width="11" Height="11" />
-                          <TextBlock Classes="cell accent" Text="{l:Tr '有更新'}" IsVisible="{Binding !HasHint}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,10,0" Background="Transparent" IsVisible="{Binding MayHaveUpdate}"
-                                    ToolTip.Tip="{l:Tr 'Nexus 页面上有更新的文件，但分不清是不是用来替换这个 Mod 的。选中这一行可以看详情。'}">
-                          <Path Classes="icon" Data="{StaticResource IconUpdate}" Width="11" Height="11" IsVisible="{Binding HasHint}" />
-                          <TextBlock Classes="cell" Text="{l:Tr '可能有新版'}" IsVisible="{Binding !HasHint}" />
-                        </StackPanel>
-                        <Grid Grid.Column="3" ColumnDefinitions="Auto,*" Background="Transparent" IsVisible="{Binding HasHint}" ToolTip.Tip="{Binding ConflictTip}">
+                        <Grid Grid.Column="1" ColumnDefinitions="Auto,*" Background="Transparent" IsVisible="{Binding HasHint}" ToolTip.Tip="{Binding ConflictTip}">
                           <Path Classes="icon warn" Data="{StaticResource IconWarning}" Width="12" Height="12" Margin="0,0,5,0" IsVisible="{Binding IsOverridden}" />
                           <TextBlock Grid.Column="1" Classes="cell" Classes.warn="{Binding IsOverridden}" Text="{Binding ConflictText}" />
                         </Grid>
@@ -1020,12 +1020,12 @@
         </Grid>
 
         <!-- Pending changes: only there when something waits to be applied -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding ShowPendingBar}">
+        <StackPanel Grid.Column="1" Name="PendingPart" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding ShowPendingBar}">
           <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
             <TextBlock Name="PendingLabel" Text="{Binding PendingText}" FontWeight="SemiBold" HorizontalAlignment="Right" MaxWidth="480" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PendingText}" />
             <TextBlock Classes="caption" Text="{Binding PendingHint}" HorizontalAlignment="Right" />
           </StackPanel>
-          <Button Name="ReviewButton" Content="{l:Tr '查看'}" Command="{Binding ReviewPendingCommand}" ToolTip.Tip="{l:Tr '看看应用时会改动哪些文件'}" />
+          <Button Name="ReviewButton" Content="{l:Tr '预览改动'}" Command="{Binding ReviewPendingCommand}" ToolTip.Tip="{l:Tr '看看应用时会改动哪些文件'}" />
           <Button Name="ApplyButton" Content="{l:Tr '应用'}" Command="{Binding ApplyCommand}" ToolTip.Tip="{l:Tr '把改动写入游戏目录'}" />
         </StackPanel>
 

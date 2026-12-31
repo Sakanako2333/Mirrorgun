@@ -46,6 +46,8 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
     /// <summary>Above everything else, with "**" around what is red. Empty when nothing is deleted.</summary>
     [ObservableProperty] private string _alarmTitle = string.Empty;
     [ObservableProperty] private string _alarmText = string.Empty;
+    /// <summary>What makes this restore riskier than others.</summary>
+    [ObservableProperty] private string _alarmNote = string.Empty;
     [ObservableProperty] private string _resetText = Tr("还原成原版");
     [ObservableProperty] private IReadOnlyList<NoticeViewModel> _remarks = [];
     public bool HasExtra => Extra.Count > 0;
@@ -111,14 +113,20 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
         AlarmTitle = files > 0 ? Trf($"{Format.Files(files)}会被永久删除") : string.Empty;
         AlarmText = files > 0 ? Tr("**没有备份**，也不进回收站，删了就**再也找不回来**。包括手动放的 Mod、语音、UE4SS、ReShade，还有别的工具放的文件（例如 version.dll）。想留着的，**现在就先复制出来**。") : string.Empty;
         ResetText = files > 0 ? Trf($"永久删除 {Format.Files(files)}并还原") : Tr("还原成原版");
+        var risks = new List<string>();
+        if (files > 0 && plan is { KnowsOriginals: false, SteamRepairs: true }) risks.Add(Tr("**这次读不到 Steam 的原版文件清单，所以认不出的也会删**，里面可能有游戏自带的声音和视频。Steam 会重新下载它们，可能比较大。"));
         var remarks = new List<NoticeViewModel>();
-        if (files > 0 && plan is { KnowsOriginals: false, SteamRepairs: true }) remarks.Add(new NoticeViewModel(Tone.Warning, Tr("注意："), Tr("这次读不到 Steam 的原版文件清单，所以认不出的也会删，里面可能有游戏自带的声音和视频。Steam 会重新下载它们，可能比较大。"), []));
+        if (manager.State?.RestoreWarning is { } warning)
+        {
+            if (files > 0) risks.Add(warning);
+            else remarks.Add(new NoticeViewModel(Tone.Warning, Tr("注意："), warning, []));
+        }
+        AlarmNote = string.Join('\n', risks);
         if (plan.ModifiedGameFiles.Count > 0)
         {
             remarks.Add(new NoticeViewModel(Tone.Info, Tr("说明："), Trf($"已经知道有 {Format.Count(plan.ModifiedGameFiles.Count)} 个游戏自带的文件被改过。Steam 会检查所有文件，不只是这些。"),
                 plan.ModifiedGameFiles.Select(p => Format.TargetPath(TargetRoot.Game, p)).ToList(), 100));
         }
-        if (manager.State?.RestoreWarning is { } warning) remarks.Add(new NoticeViewModel(Tone.Warning, Tr("注意："), warning, []));
         remarks.AddRange(plan.LeftAlone.Select(text => new NoticeViewModel(Tone.Info, Tr("说明："), text, [])));
         Remarks = remarks;
     }

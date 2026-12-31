@@ -144,6 +144,8 @@
           <SolidColorBrush x:Key="PanelBrush" Color="#0F0F10" />
           <SolidColorBrush x:Key="RaisedBrush" Color="#1E1E21" />
           <SolidColorBrush x:Key="HoverBrush" Color="#29282D" />
+          <!-- Nothing to see, but a fade from here to the colour under the mouse stays in that colour: "Transparent" is white, and flashes. -->
+          <SolidColorBrush x:Key="ClearBrush" Color="#0029282D" />
           <SolidColorBrush x:Key="LineBrush" Color="#333238" />
           <!-- Edge of what is typed into or ticked: has to be found without its content, 3:1 on every ground -->
           <SolidColorBrush x:Key="FieldLineBrush" Color="#74727E" />
@@ -163,6 +165,7 @@
           <SolidColorBrush x:Key="PanelBrush" Color="#FDFEFE" />
           <SolidColorBrush x:Key="RaisedBrush" Color="#EFF4F4" />
           <SolidColorBrush x:Key="HoverBrush" Color="#DFE7E8" />
+          <SolidColorBrush x:Key="ClearBrush" Color="#00DFE7E8" />
           <SolidColorBrush x:Key="LineBrush" Color="#CDD6D7" />
           <SolidColorBrush x:Key="FieldLineBrush" Color="#737E82" />
           <SolidColorBrush x:Key="TextBrush" Color="#1F1C29" />

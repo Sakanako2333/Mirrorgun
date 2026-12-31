@@ -65,6 +65,7 @@ public sealed partial class MainWindow : Window
         InitializeTags();
         InitializeLayout();
         InitializeLock();
+        InitializeMotion();
     }
 
     internal MainViewModel Model => _model;

@@ -36,6 +36,16 @@
               <StackPanel Grid.Column="1" Spacing="6">
                 <TextBlock Name="AlarmTitle" Text="{Binding AlarmTitle}" Foreground="{DynamicResource DangerBrush}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                 <s:AlarmText Marked="{Binding AlarmText}" TextWrapping="Wrap" LineHeight="22" />
+                <s:AlarmText Name="AlarmNote" Marked="{Binding AlarmNote}" IsVisible="{Binding AlarmNote.Length}" TextWrapping="Wrap" LineHeight="22" />
+                <!-- Here and not below the list: on a small screen the button that deletes is always in sight, and this has to be as well. -->
+                <StackPanel Spacing="6" Margin="0,4,0,0">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Name="CopyButton" Content="{l:Tr '先复制一份到临时文件夹'}" Command="{Binding CopyCommand}" ToolTip.Tip="{l:Tr '按原来的文件夹结构复制下面列出的全部文件，游戏里的不动'}" />
+                    <Button Name="OpenCopyButton" Content="{l:Tr '打开文件夹'}" Command="{Binding OpenCopyCommand}" IsVisible="{Binding HasCopy}" />
+                  </StackPanel>
+                  <SelectableTextBlock Name="CopyFolderText" Classes="path" Text="{Binding CopyFolder}" IsVisible="{Binding HasCopy}" TextWrapping="Wrap" />
+                  <s:AlarmText Name="CopyText" Marked="{Binding CopyText}" IsVisible="{Binding CopyText.Length}" TextWrapping="Wrap" LineHeight="21" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
               </StackPanel>
             </Grid>
           </Border>
@@ -65,14 +75,6 @@
                 </ItemsControl>
               </ScrollViewer>
             </Border>
-          </StackPanel>
-          <StackPanel IsVisible="{Binding HasExtra}" Spacing="6">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Name="CopyButton" Content="{l:Tr '先复制一份到临时文件夹'}" Command="{Binding CopyCommand}" ToolTip.Tip="{l:Tr '按原来的文件夹结构复制上面列出的全部文件，游戏里的不动'}" />
-              <Button Name="OpenCopyButton" Content="{l:Tr '打开文件夹'}" Command="{Binding OpenCopyCommand}" IsVisible="{Binding HasCopy}" />
-            </StackPanel>
-            <SelectableTextBlock Name="CopyFolderText" Classes="path" Text="{Binding CopyFolder}" IsVisible="{Binding HasCopy}" TextWrapping="Wrap" />
-            <s:AlarmText Name="CopyText" Marked="{Binding CopyText}" IsVisible="{Binding CopyText.Length}" TextWrapping="Wrap" LineHeight="21" AutomationProperties.LiveSetting="Polite" />
           </StackPanel>
           <ItemsControl ItemsSource="{Binding Remarks}" ItemTemplate="{StaticResource NoticeTemplate}" IsVisible="{Binding Remarks.Count}" Margin="0,0,0,-8" />
           <TextBlock TextWrapping="Wrap" LineHeight="22" Text="{Binding VanillaText}" />

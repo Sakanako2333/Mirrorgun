@@ -471,7 +471,7 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanApply))]
     private Task ApplyAsync() => ExclusiveAsync(() => ApplyCoreAsync(alwaysReview: false));
 
-    /// <summary>"查看": shows what would change; the dialog's confirm button applies.</summary>
+    /// <summary>"预览改动": shows what would change; the dialog's confirm button applies.</summary>
     [RelayCommand(CanExecute = nameof(CanApply))]
     private Task ReviewPendingAsync() => ExclusiveAsync(() => ApplyCoreAsync(alwaysReview: true));
 

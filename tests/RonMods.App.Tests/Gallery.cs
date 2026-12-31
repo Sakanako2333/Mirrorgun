@@ -183,6 +183,7 @@ internal static class Gallery
             await Headless.WaitFor(() => w.Model is { IsBusy: true, BusyIndeterminate: false } && w.Model.BusyValue > 12, "progress");
         });
         yield return new("empty-1000", Small, Both, instant with { EmptyLibrary = true });
+        yield return new("empty-offer-1000", Small, Both, instant with { EmptyLibrary = true }, Adjust: s => s with { HandPlaced = 3 });
         yield return new("nogame-1000", Small, Both, instant with { GameFound = false, EmptyLibrary = true });
         yield return new("loading-1000", Small, Dark, instant with { StartDelay = TimeSpan.FromSeconds(1) }, WaitForStart: false);
         yield return new("dropfiles-1000", Small, Both, instant, w => { w.Find<Border>("DropOverlay")!.IsVisible = true; return Task.CompletedTask; });

@@ -250,10 +250,10 @@ public sealed partial class MainViewModel
         {
             var names = Texts.Names(winners);
             var also = losers.Count > 0 ? Trf($"它自己又覆盖了 {Texts.Names(losers)}。") : string.Empty;
-            return (Trf($"被 {names} 覆盖"), Trf($"改了同样的文件，现在生效的是 {names}。{also}选中这一行可以看详情。"), RowConflict.Loses);
+            return (Trf($"被 {names} 覆盖"), Trf($"改了同样的文件，生效的是 {names}。{also}选中这一行可以看详情。"), RowConflict.Loses);
         }
         return losers.Count > 0
-            ? (Trf($"覆盖了 {Texts.Names(losers)}"), Trf($"和 {Texts.Names(losers)} 改了同样的文件，现在生效的是这个 Mod。选中这一行可以看详情。"), RowConflict.Wins)
+            ? (Trf($"覆盖了 {Texts.Names(losers)}"), Trf($"和 {Texts.Names(losers)} 改了同样的文件，生效的是这个 Mod。选中这一行可以看详情。"), RowConflict.Wins)
             // No conflict, but how the player finds out that a mod is there twice.
             : same.Count > 0
             ? (Trf($"和 {Texts.Names(same)} 内容相同"), Trf($"和 {Texts.Names(same)} 有同样的文件，内容也一样，谁生效都没有区别，不用处理。选中这一行可以看详情。"), RowConflict.None)

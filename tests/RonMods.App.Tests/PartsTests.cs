@@ -63,13 +63,47 @@ public class PartsTests
     {
         var window = await OpenAsync();
         var crooked = new List<string>();
-        foreach (var name in new[] { "Search", "Warning", "Info", "Check", "Plus", "Minus", "Swap", "Close", "ChevronDown", "List", "Folder", "Tag", "Health", "Settings", "Update", "Play", "More", "Grip", "Import" })
+        foreach (var name in new[] { "Search", "Warning", "Info", "Check", "Plus", "Minus", "Swap", "Close", "ChevronDown", "Filter", "Folder", "Tag", "Health", "Settings", "Update", "Play", "More", "Grip", "Import" })
         {
             var bounds = ((Geometry)window.FindResource("Icon" + name)!).Bounds;
             if (Math.Abs(bounds.Width - bounds.Height) > 0.6) crooked.Add($"{name} {bounds.Width:0.0} x {bounds.Height:0.0}");
         }
         Assert.Empty(crooked);
         window.Close();
+    });
+
+    /// <summary>Halfway between the middle of the outline and the middle of what is drawn: where the eye looks for it.</summary>
+    [Theory(DisplayName = "坏了的话：单独放的图标看起来偏向一边")]
+    [InlineData("Filter")]
+    [InlineData("Folder")]
+    [InlineData("Tag")]
+    [InlineData("Health")]
+    [InlineData("Settings")]
+    [InlineData("More")]
+    [InlineData("Update")]
+    public Task Icons_that_stand_alone_look_centred(string name) => Headless.Run(async () =>
+    {
+        const int size = 200;
+        var main = await OpenAsync();
+        var path = new Path { Data = (Geometry)main.FindResource("Icon" + name)!, Stretch = Stretch.Uniform, Width = size, Height = size, Fill = Brushes.White };
+        var window = new Window { Width = size, Height = size, Background = Brushes.Black, Content = path };
+        window.Show();
+        await Headless.Settle();
+        double count = 0, sumX = 0, sumY = 0, left = size, top = size, right = 0, bottom = 0;
+        using (var frame = Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)!)
+        using (var data = frame.Lock())
+            for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    if (System.Runtime.InteropServices.Marshal.ReadByte(data.Address, y * data.RowBytes + x * 4 + 1) < 128) continue;
+                    (count, sumX, sumY) = (count + 1, sumX + x + 0.5, sumY + y + 0.5);
+                    (left, top, right, bottom) = (Math.Min(left, x), Math.Min(top, y), Math.Max(right, x + 1), Math.Max(bottom, y + 1));
+                }
+        window.Close();
+        main.Close();
+        Assert.True(count > 0);
+        Assert.InRange((sumX / count + (left + right) / 2) / 2 / size, 0.47, 0.53);
+        Assert.InRange((sumY / count + (top + bottom) / 2) / 2 / size, 0.47, 0.53);
     });
 
     [Fact]

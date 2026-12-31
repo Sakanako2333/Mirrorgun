@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         var index = _dropIndex;
         StopRowDrag();
         e.Handled = true;
-        if (dropped) _ = _model.MoveSelectionToAsync(index);
+        if (dropped) _ = DropRowsAsync(index);
     }
 
     private void StopRowDrag()

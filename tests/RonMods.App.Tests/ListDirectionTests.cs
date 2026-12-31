@@ -187,7 +187,7 @@ public class ListDirectionTests
         var order = Order(manager);
         Assert.Equal(order.IndexOf(winner.Id) + 1, order.IndexOf(loser.Id));
         Assert.True(highestFirst == model.Rows.IndexOf(loser) < model.Rows.IndexOf(winner));
-        Assert.Contains("现在生效的是这个 Mod", Assert.Single(model.Detail!.Conflicts).Sentence);
+        Assert.Contains("按列表顺序，生效的是这个 Mod", Assert.Single(model.Detail!.Conflicts).Sentence);
         Assert.Contains(highestFirst ? "靠上的生效" : "靠下的生效", model.Detail!.Conflicts[0].Advice);
     });
 

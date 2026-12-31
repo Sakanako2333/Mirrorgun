@@ -87,6 +87,10 @@ public sealed partial class ConflictViewModel : ObservableObject
         var others = (IsSame && alike.Count > 0 ? alike : conflict.Participants).Where(p => p.ModId != self).Select(p => p.DisplayName).Distinct().ToList();
         var otherNames = Texts.Names(others);
         var winnerName = selfWins ? Tr("这个 Mod") : $" {winner.DisplayName}";
+        // Follows from the list as it is on screen, which may not have been applied yet. So it says why, and not "now".
+        var outcome = conflict.DecidedByFileName && !logicMods ? Trf($"按 pak 的文件名，生效的是{winnerName}。")
+            : conflict.DecidedByFileName || conflict.Participants.Any(p => p.ModId is null) ? Trf($"生效的是{winnerName}。")
+            : Trf($"按列表顺序，生效的是{winnerName}。");
 
         // Paks that are not ours, put into the game by hand most of the time.
         var onlyForeign = IsSame && alike.Count > 0 && alike.All(p => p.ModId is null);
@@ -98,7 +102,7 @@ public sealed partial class ConflictViewModel : ObservableObject
                 : isPaks ? Trf($"和 {otherNames} 带着同样的 {Texts.Count(conflict.Items.Count)} 个 pak，内容相同。")
                 : Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件，内容相同。")
             : isMixed
-            ? Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件：{Compared(Count)}。现在生效的是{winnerName}。")
+            ? Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件：{Compared(Count)}。{outcome}")
             : folder is not null
             ? Trf($"和 {otherNames} 都带有脚本文件夹“{folder}”，内容一样，两个都能用。")
             : conflict.Kind == ConflictKind.NotTogether
@@ -110,10 +114,10 @@ public sealed partial class ConflictViewModel : ObservableObject
                 ? Trf($"这是 {otherNames} 的补丁，换掉了同名的 {Texts.Count(conflict.Items.Count)} 个文件。")
                 : Trf($"{otherNames} 是它的补丁，换掉了同名的 {Texts.Count(conflict.Items.Count)} 个文件。")
             : conflict is { Kind: ConflictKind.SameTarget, Items.Count: > 1 }
-            ? Trf($"和 {otherNames} 都要替换这 {Texts.Count(conflict.Items.Count)} 个文件：{Texts.Names([.. conflict.Items.Select(Texts.FileName)])}。每个文件游戏里只能留一份，现在生效的是{winnerName}。")
+            ? Trf($"和 {otherNames} 都要替换这 {Texts.Count(conflict.Items.Count)} 个文件：{Texts.Names([.. conflict.Items.Select(Texts.FileName)])}。每个文件游戏里只能留一份。{outcome}")
             : conflict.Kind == ConflictKind.SameTarget
-            ? Trf($"和 {otherNames} 都要替换 {Texts.FileName(conflict.Items.Count > 0 ? conflict.Items[0] : Tr("同一个文件"))}，游戏里只能留一个，现在生效的是{winnerName}。")
-            : Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件，现在生效的是{winnerName}。");
+            ? Trf($"和 {otherNames} 都要替换 {Texts.FileName(conflict.Items.Count > 0 ? conflict.Items[0] : Tr("同一个文件"))}，游戏里只能留一个。{outcome}")
+            : Trf($"和 {otherNames} 改了同样的 {Texts.Count(conflict.Items.Count)} 个文件。{outcome}");
 
         var canMove = !IsSame && conflict.Kind != ConflictKind.Patch && !conflict.DecidedByFileName && !selfWins && winner.ModId is not null;
         Advice = IsSame && alike.Any(p => p.ModId is null) ? Tr("不用处理。停用这个 Mod 后，手动放的那份仍会生效。")
@@ -121,13 +125,13 @@ public sealed partial class ConflictViewModel : ObservableObject
             : conflict.Kind == ConflictKind.Patch
             ? Tr("这是正常的，不用处理。游戏里只有新的文件，停用补丁就换回原来的。")
             : conflict.DecidedByFileName && logicMods
-            ? Tr("调整顺序不会改变结果。想用另一个，就停用现在生效的那个。")
+            ? Tr("调整顺序不会改变结果。想用另一个，就停用生效的那个。")
             : conflict.DecidedByFileName
-            ? Tr("谁生效由 pak 的文件名决定，调整顺序不会改变结果。想用另一个，就停用现在生效的那个。")
+            ? Tr("谁生效由 pak 的文件名决定，调整顺序不会改变结果。想用另一个，就停用生效的那个。")
             : selfWins && others.Count > 0 && conflict.Participants.All(p => p.ModId is null || p.ModId == self)
-                ? Trf($"{otherNames} 不是本工具安装的，在这里停用不了。现在用的是这个 Mod，不用处理。")
+                ? Trf($"{otherNames} 不是本工具安装的，在这里停用不了。用的是这个 Mod，不用处理。")
             : selfWins
-                ? highestFirst ? Tr("列表里靠上的生效，所以现在用的是这个 Mod。") : Tr("列表里靠下的生效，所以现在用的是这个 Mod。")
+                ? highestFirst ? Tr("列表里靠上的生效，所以用的是这个 Mod。") : Tr("列表里靠下的生效，所以用的是这个 Mod。")
                 : winner.ModId is null
                     ? Trf($"{winner.DisplayName} 不是本工具安装的，这里调整顺序管不到它。")
                     : highestFirst

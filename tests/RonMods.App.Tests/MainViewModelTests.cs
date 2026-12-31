@@ -216,11 +216,15 @@ public class MainViewModelTests
         var (model, _) = await StartAsync();
         Select(model, "LSPD");
         var conflict = Assert.Single(model.Detail!.Conflicts);
-        Assert.Equal("和 FBI HRT 装备包 改了同样的 12 个文件，现在生效的是 FBI HRT 装备包。", conflict.Sentence);
+        Assert.Equal("和 FBI HRT 装备包 改了同样的 12 个文件。按列表顺序，生效的是 FBI HRT 装备包。", conflict.Sentence);
         Assert.False(conflict.ShowItems);
 
         await conflict.MoveBelowWinnerCommand.ExecuteAsync(null);
-        Assert.Contains("现在生效的是这个 Mod", Assert.Single(model.Detail!.Conflicts).Sentence);
+        // Not applied yet, so the game still has the other one: the list is what this is about.
+        Assert.True(model.HasPending);
+        conflict = Assert.Single(model.Detail!.Conflicts);
+        Assert.EndsWith("按列表顺序，生效的是这个 Mod。", conflict.Sentence);
+        Assert.DoesNotContain("现在", conflict.Sentence + conflict.Advice);
         Assert.StartsWith("被 LSPD", Row(model, "FBI HRT").ConflictText);
     });
 
@@ -329,6 +333,26 @@ public class MainViewModelTests
         Assert.Equal("冲突（1）", model.Detail.ConflictsHeader);
     });
 
+    [Theory(DisplayName = "坏了的话：不由列表顺序决定的，也说成是按列表顺序")]
+    [InlineData(true, false, "。按 pak 的文件名，生效的是 FBI HRT 装备包。")]
+    [InlineData(false, true, "。生效的是 FBI HRT 装备包。")]
+    public Task The_reason_given_is_the_one_that_decides(bool byFileName, bool foreign, string end) => Headless.Run(async () =>
+    {
+        var (model, _) = await StartAsync(adjust: s => s with
+        {
+            Conflicts = s.Conflicts with
+            {
+                Conflicts = [.. s.Conflicts.Conflicts.Select(c => c with
+                {
+                    DecidedByFileName = byFileName,
+                    Participants = foreign ? [.. c.Participants.SkipLast(1), c.Participants[^1] with { ModId = null }] : c.Participants,
+                })],
+            },
+        });
+        Select(model, "LSPD");
+        Assert.EndsWith(end, Assert.Single(model.Detail!.Conflicts).Sentence);
+    });
+
     [Theory(DisplayName = "坏了的话：只有几个文件真的不同，详情里看不出来是哪几个")]
     [InlineData(3, 2, 7, "3 个不同，2 个不确定，7 个相同")]
     [InlineData(0, 12, 0, "12 个不确定")]
@@ -341,7 +365,7 @@ public class MainViewModelTests
         Select(model, "LSPD");
         var conflict = Assert.Single(model.Detail!.Conflicts);
         Assert.Equal("冲突（1）", model.Detail.ConflictsHeader);
-        Assert.Contains(counts is null ? "改了同样的 12 个文件，现在生效的是" : $"改了同样的 12 个文件：{counts}。现在生效的是", conflict.Sentence);
+        Assert.Contains(counts is null ? "改了同样的 12 个文件。按列表顺序，生效的是" : $"改了同样的 12 个文件：{counts}。按列表顺序，生效的是", conflict.Sentence);
         Assert.True(conflict.CanMoveBelowWinner);
         var headings = conflict.Items.Where(i => i.StartsWith('【')).ToArray();
         Assert.Equal(counts is null ? [] : new[] { (different, "【不同】"), (unsure, "【不确定】"), (same, "【相同】") }.Where(h => h.Item1 > 0).Select(h => h.Item2), headings);
@@ -351,7 +375,7 @@ public class MainViewModelTests
         manager.Adjust = s => Compared(s, different, unsure, same) is var all ? all with { Conflicts = all.Conflicts with { Comparing = true } } : all;
         await manager.RefreshAsync(TestContext.Current.CancellationToken);
         await Headless.Settle();
-        Assert.Contains("改了同样的 12 个文件，现在生效的是", Assert.Single(model.Detail!.Conflicts).Sentence);
+        Assert.Contains("改了同样的 12 个文件。按列表顺序，生效的是", Assert.Single(model.Detail!.Conflicts).Sentence);
     });
 
     [Fact]

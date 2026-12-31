@@ -1,0 +1,103 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- See Motion.cs. Short, and always towards the place where the thing stays. -->
+
+  <!-- ===== under the mouse ===== -->
+  <Style Selector="Window.motion Button /template/ ContentPresenter#PART_ContentPresenter, Window.motion ToggleButton /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Window.motion ListBoxItem">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Window.motion Border.navrow">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Window.motion Button Path.icon">
+    <Setter Property="RenderTransform" Value="none" />
+    <Setter Property="Transitions"><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Window.motion Button.rail:pointerover Path.icon, Window.motion Button.foot:pointerover Path.icon"><Setter Property="RenderTransform" Value="scale(1.12)" /></Style>
+  <!-- One tooth further -->
+  <Style Selector="Window.motion Button#SettingsButton Path.icon">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions"><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.28" Easing="CubicEaseOut" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Window.motion Button#SettingsButton:pointerover Path.icon"><Setter Property="RenderTransform" Value="rotate(45deg)" /></Style>
+  <Style Selector="Window.motion Button#LaunchButton:pointerover Path.icon"><Setter Property="RenderTransform" Value="translateX(2px)" /></Style>
+
+  <!-- ===== what was just chosen ===== -->
+  <!-- The tick is 13 long; dashes are counted in widths of the line, which is 2. -->
+  <Style Selector="Window.motion CheckBox.tapped /template/ Path#tick">
+    <Setter Property="StrokeDashArray" Value="7,7" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.2" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="StrokeDashOffset" Value="7" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="StrokeDashOffset" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Window.motion CheckBox.tapped /template/ Border#box, Window.motion RadioButton.tapped /template/ Ellipse#dot">
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.75" /><Setter Property="ScaleTransform.ScaleY" Value="0.75" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Window.motion ListBoxItem:selected /template/ Border#selectionBar">
+    <Style.Animations>
+      <Animation Duration="0:0:0.14" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleY" Value="0.2" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- ===== what comes up ===== -->
+  <Style Selector="Window.motion Border#DetailPanel[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.X" Value="18" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.X" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Window.motion StackPanel#PendingPart[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.2" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="14" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Window.motion Border.bottombar">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.2" /><BrushTransition Property="BorderBrush" Duration="0:0:0.2" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Window.motion Border#NoticesPanel[IsVisible=True], Window.motion Border#UpdateStrip[IsVisible=True], Window.motion Border.shown[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.16" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="-8" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Window.motion FlyoutPresenter, Window.motion MenuFlyoutPresenter, Window.motion ContextMenu">
+    <Style.Animations>
+      <Animation Duration="0:0:0.12" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="-5" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Window.motion.dialog /template/ ContentPresenter#PART_ContentPresenter">
+    <Style.Animations>
+      <Animation Duration="0:0:0.16" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="8" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+</Styles>

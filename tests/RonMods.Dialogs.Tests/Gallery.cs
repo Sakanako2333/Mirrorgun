@@ -241,6 +241,7 @@ internal static class Gallery
         yield return new Scene("reset-ask", () => Reset(foreign));
         yield return new Scene("reset-ask-copied", () => Reset(foreign), async w => { await ((FullResetViewModel)w.DataContext!).CopyCommand.ExecuteAsync(null); await Settle(); });
         yield return new Scene("reset-ask-small-screen", () => Reset(foreign), null, new Size(667, 427));
+        yield return new Scene("reset-ask-copied-small-screen", () => Reset(foreign), async w => { await ((FullResetViewModel)w.DataContext!).CopyCommand.ExecuteAsync(null); await Settle(); }, new Size(667, 427));
         yield return new Scene("reset-ask-files", () => Reset(foreign),
             async w => { ((FullResetViewModel)w.DataContext!).Remarks[0].IsExpanded = true; await Settle(); w.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd(); await Settle(); });
         yield return new Scene("reset-ask-many", () => Reset(foreign with { Entries = Enumerable.Range(1, 900).Select(i => new RonMods.Contracts.ExtraEntry($"ReadyOrNot/Content/VO_MOD/line_{i:0000}.ogg", 1, 4000)).ToList() }));

@@ -6,5 +6,6 @@
     <FluentTheme />
     <StyleInclude Source="avares://RonMods.Ui/Theme.axaml" />
     <StyleInclude Source="avares://Mirrorgun/Styles/AppStyles.axaml" />
+    <StyleInclude Source="avares://RonMods.Ui/Motion.axaml" />
   </Application.Styles>
 </Application>

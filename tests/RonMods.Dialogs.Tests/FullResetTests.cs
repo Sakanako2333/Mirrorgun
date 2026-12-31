@@ -33,8 +33,9 @@ public class FullResetViewModelTests
         Assert.Equal(4, model.Extra.Count);
         Assert.Contains("3 个文件", model.Extra[1].Detail);
         // Steam's list could not be read: more is deleted, and that is said.
-        Assert.Contains("原版文件清单", model.Remarks[0].Message);
-        Assert.DoesNotContain((await OpenAsync(new FakeManager { Plan = Samples.ResetPlan() with { KnowsOriginals = true } })).Remarks, r => r.Message.Contains("原版文件清单", StringComparison.Ordinal));
+        Assert.Contains("原版文件清单", model.AlarmNote);
+        Assert.Contains("认不出的也会删**", model.AlarmNote);
+        Assert.Equal("", (await OpenAsync(new FakeManager { Plan = Samples.ResetPlan() with { KnowsOriginals = true } })).AlarmNote);
 
         // Every single file can be looked at, too.
         Assert.True(model.CanShowAll);
@@ -121,6 +122,12 @@ public class FullResetViewModelTests
         manager.State = manager.State! with { RestoreWarning = "备份读不到。" };
         var remark = Assert.Single((await OpenAsync(manager)).Remarks);
         Assert.Equal((Tone.Warning, "备份读不到。"), (remark.Tone, remark.Message));
+
+        // Where something is deleted it stands with the alarm, and not a second time below the list.
+        manager.Plan = Samples.ResetPlan() with { KnowsOriginals = true };
+        var model = await OpenAsync(manager);
+        Assert.Equal("备份读不到。", model.AlarmNote);
+        Assert.DoesNotContain(model.Remarks, r => r.Tone == Tone.Warning);
     }
 
     [Fact]

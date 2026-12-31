@@ -5,6 +5,7 @@ using RonMods.Contracts;
 using RonMods.Game;
 using RonMods.Library;
 using RonMods.Nexus;
+using RonMods.Ui;
 using RonMods.Updates;
 
 namespace RonMods.App;
@@ -74,6 +75,7 @@ internal static class Program
 
     private static Window CreateMainWindow(bool demo)
     {
+        Motion.IsOn = Motion.IsWanted();
         if (demo) return new MainWindow(new DemoManager(), new DemoDialogs(), new DemoPageOpener());
         var paths = new AppPaths();
         ThemeChoice.Show(ModStore.ReadTheme(paths.DataRoot));

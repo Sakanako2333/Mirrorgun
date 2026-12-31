@@ -20,6 +20,8 @@ public sealed partial class MainViewModel
     [ObservableProperty] private bool _canMigrate;
     /// <summary>Mods were brought over, and the game is not restored yet.</summary>
     [ObservableProperty] private bool _migrationWaits;
+    /// <summary>What "continue" does. After an import of their own nothing can be taken over any more.</summary>
+    [ObservableProperty] private string _migrationText = string.Empty;
     // On the page without mods, for those who have something to bring over.
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(OffersMigration))] private bool _offersVortex;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(OffersMigration))] private bool _offersTakeOver;
@@ -37,6 +39,8 @@ public sealed partial class MainViewModel
         HandPlacedText = Trf($"从 Vortex 选的 Mod 已经存进 Mod 库。游戏里还有 {state.HandPlaced} 个不是 Mirrorgun 装的 pak 或脚本。");
         AsksForHandPlaced = CanMigrate && !IsVortexLocked && state.Settings.AsksForHandPlaced && state.HandPlaced > 0;
         MigrationWaits = HasGame && state.Settings.RestoreAfterMigration && !IsVortexLocked;
+        MigrationText = CanMigrate ? Tr("接下来接管手动放的 Mod（有的话），再把游戏还原成原版。做完以后，再排好顺序、启用、应用。")
+            : Tr("你自己导入过 Mod，所以不能再接管手动放的 Mod 了。接下来把游戏还原成原版，手动放的也会删掉，删之前会全部列出来。想留着的，请先把它们的 pak 或压缩包拖进来导入。");
         OffersVortex = CanMigrate && state.Mods.Count == 0 && VortexFolders.Any(VortexFolder.MayHaveDownloads);
         OffersTakeOver = CanMigrate && !IsVortexLocked && state.HandPlaced > 0 && state.Mods.Count == 0;
     }
@@ -99,6 +103,7 @@ public sealed partial class MainViewModel
             var finished = await RunBusyAsync(Tr("正在读取…"), Tr("没有导入成功"), true, (progress, ct) => ImportEachAsync(jobs, run, progress, ct));
             all.Imported.AddRange(run.Imported);
             all.Tools.AddRange(run.Tools);
+            all.Bundled.AddRange(run.Bundled);
             all.There.AddRange(run.There);
             all.Broken.AddRange(run.Broken);
             if (!finished) return await UndoAsync(all);
@@ -123,7 +128,7 @@ public sealed partial class MainViewModel
     {
         if (run.Imported.Count + run.Tools.Count == 0) return null;
         IReadOnlyList<string> stay = [];
-        if (!await GuardAsync(Tr("没有全部撤回"), async () => stay = await _manager.UndoMigrationAsync(run.Imported, run.Tools))) return null;
+        if (!await GuardAsync(Tr("没有全部撤回"), async () => stay = await _manager.UndoMigrationAsync(run.Imported, [.. run.Tools, .. run.Bundled]))) return null;
         ResultText = stay.Count == 0 ? Tr("已取消，这次导入的都已经撤回，游戏里的文件没有动。")
             : Trf($"已取消，游戏里的文件没有动。有 {stay.Count} 个刚刚被改过，还留在 Mod 库里：{string.Join(Tr("、"), stay)}。");
         return null;
@@ -152,7 +157,8 @@ public sealed partial class MainViewModel
     {
         var done = await _shell.ShowFullResetAsync();
         SyncFromManager();
-        ResultText = !done ? Tr("游戏还没有还原。可以随时点“继续迁移”。")
+        ResultText = !done && !MigrationWaits ? Tr("游戏还没有还原。以后想还原，可以在设置里点“还原成原版”。")
+            : !done ? Tr("游戏还没有还原。可以随时点“继续迁移”。")
             : MigrationWaits ? Tr("有文件没有删掉，游戏还不是原版。解决以后请点“继续迁移”再还原一次。")
             : Tr("迁移完成。等 Steam 验证完，再排好顺序、启用需要的 Mod，然后点“应用”。");
     }

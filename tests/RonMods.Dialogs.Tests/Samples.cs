@@ -351,7 +351,8 @@ internal static class Samples
     ];
 
     public static FullResetPlan ResetPlan() => new(37,
-        ["ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", "ReadyOrNot/Content/Paks/~mods/some folder with a long name/", "ReadyOrNot/Binaries/Win64/dxgi.dll", "ReadyOrNot/Binaries/Win64/ue4ss/"],
+        ["ReadyOrNot/Content/Paks/pakchunk99-Mods_OldRecoil_P.pak", .. Enumerable.Range(1, 3).Select(n => $"ReadyOrNot/Content/Paks/~mods/some folder with a long name/{n}_P.pak"),
+            "ReadyOrNot/Binaries/Win64/dxgi.dll", .. Enumerable.Range(1, 61).Select(n => $"ReadyOrNot/Binaries/Win64/ue4ss/{n}.lua")],
         ["ReadyOrNot/Content/Paks/pakchunk0-WindowsNoEditor.pak", "ReadyOrNot/Content/FMOD/Desktop/SFX_Weapons.bank"],
         ["游戏内置 mod.io 的 Mod 由游戏自己管理，要在游戏里取消订阅。"])
     {

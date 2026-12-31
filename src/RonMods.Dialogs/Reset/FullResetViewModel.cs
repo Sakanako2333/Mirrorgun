@@ -104,7 +104,8 @@ public sealed partial class FullResetViewModel(IModManager manager) : Observable
             new("3", !plan.SteamRepairs ? Tr("让 Steam 验证游戏文件。这份游戏不是 Steam 装在这里的，**这一步补不回缺少的文件**。") : Tr("让 Steam 验证游戏文件。被改过或缺少的文件，Steam 会重新下载，要联网，可能要等一会儿。**验证完之前，游戏可能打不开**。")),
         ];
         _all = [.. plan.ExtraFiles.Select(f => new ExtraRow(Format.TargetPath(TargetRoot.Game, f), string.Empty))];
-        CanShowAll = plan.Entries.Any(e => e.Path.EndsWith('/') && e.Files > 1);
+        // Also for a folder with a single file: its name is not in the list. A link is what it says.
+        CanShowAll = plan.Entries.Select(e => e.Path).Where(p => p.EndsWith('/')).Except(plan.ExtraFiles).Any();
         Extra = _few = [.. plan.Entries.Select(e => new ExtraRow(Format.TargetPath(TargetRoot.Game, e.Path), e.Path.EndsWith('/') && e.Size > 0 ? $"{Format.Files(e.Files)} · {Format.Size(e.Size)}" : e.Size > 0 ? Format.Size(e.Size) : string.Empty))];
         ExtraTitle = Trf($"会永久删除的（{Format.Files(files)}，{Format.Size(plan.Entries.Sum(e => e.Size))}）");
         AlarmTitle = files > 0 ? Trf($"{Format.Files(files)}会被永久删除") : string.Empty;

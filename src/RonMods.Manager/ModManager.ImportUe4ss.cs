@@ -221,7 +221,7 @@ public sealed partial class ModManager
         try
         {
             // The page the archive came from is the mod's, not that of UE4SS.
-            await KeepLoader(op, import, import.Analysis.Loader!, new ModSource(source.OriginalFileName, source.Sha256, null, null, null), progress, ct).ConfigureAwait(false);
+            import.KeptLoader = await KeepLoader(op, import, import.Analysis.Loader!, new ModSource(source.OriginalFileName, source.Sha256, null, null, null), progress, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

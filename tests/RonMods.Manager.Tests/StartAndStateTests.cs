@@ -225,7 +225,7 @@ public class StartAndStateTests : TestBase
     }
 
     [Fact]
-    public async Task Pak_indexes_are_read_once_and_again_only_when_the_file_changes()
+    public async Task Pak_indexes_are_read_once_and_again_when_the_file_changes_or_the_player_refreshes()
     {
         var a = W.Store.Seed("A", true, ("a.pak", "X/a"));
         var b = W.Store.Seed("B", true, ("b.pak", "X/b"));
@@ -235,13 +235,16 @@ public class StartAndStateTests : TestBase
 
         await M.SetEnabledAsync([c.Id], true);
         await M.SetOrderAsync([b.Id, a.Id, c.Id]);
-        await M.RefreshAsync(Ct);
         Assert.Equal(2, W.Probe.Count("pak.Read"));
 
         var path = W.Store.GetSourcePath(a, a.Files[0]);
         File.WriteAllText(path, "X/a\nX/more");
-        await M.RefreshAsync(Ct);
+        await M.SetEnabledAsync([c.Id], false);
         Assert.Equal(3, W.Probe.Count("pak.Read"));
+
+        // Size and time can be those of the old file, so "look again" does not go by them.
+        await M.RefreshAsync(Ct);
+        Assert.Equal(5, W.Probe.Count("pak.Read"));
     }
 
     [Fact]

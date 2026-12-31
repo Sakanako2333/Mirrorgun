@@ -36,6 +36,7 @@ public sealed partial class ModManager
     {
         _steamMayBeRepairing = false;
         _contents.ForgetAll();
+        _pakCache.Clear();
         LookForLibrary(op);
         if (_game is null) ResolveGame(op);
         else LookAgain(op, _game.RootPath);

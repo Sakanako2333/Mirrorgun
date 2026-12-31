@@ -718,4 +718,47 @@ public class LibraryMoveTests : Sandbox
     }
 
     private sealed class Direct(Action<OperationProgress> report) : IProgress<OperationProgress> { public void Report(OperationProgress value) => report(value); }
+
+    [Theory(DisplayName = "坏了的话：搬完正在清理旧库时断电，设置又坏了，完整的新库被当成没搬完的删掉，两边都不完整")]
+    [InlineData("missing", 1), InlineData("missing", 3), InlineData("damaged", 2)]
+    public void Older_settings_do_not_bring_back_an_old_library_that_is_half_gone(string settings, int deleted)
+    {
+        var (mod, time) = OldVersionWithAMod();
+        Published();
+        var store = Start(copy: true);
+        store.Fault = s => { if (s == "move:deleted" && --deleted == 0) throw new SimulatedCrash(); };
+        Assert.Throws<SimulatedCrash>(() => store.MoveLibrary(Beside, null, TestContext.Current.CancellationToken));
+        store.Dispose();
+        if (settings == "missing") File.Delete(Data("settings.json"));
+        else File.WriteAllText(Data("settings.json"), "damaged");
+
+        // The drive with the new library is away first. The rest of the old one does not take its place.
+        Directory.Move(Beside, Beside + " away");
+        var away = Start(copy: true);
+        Assert.Equal(Beside, away.LibraryRoot);
+        Assert.NotNull(away.LibraryProblem);
+        away.Dispose();
+        Directory.Move(Beside + " away", Beside);
+
+        var next = Start(copy: true);
+        Assert.Equal(Beside, next.LibraryRoot);
+        Assert.Null(next.LibraryProblem);
+        Assert.Equal(mod.Id, Assert.Single(next.Mods).Id);
+        Assert.True(IsComplete(next, next.Mods[0]));
+        Assert.Equal(time, File.GetLastWriteTimeUtc(Path.Combine(Beside, "mods", mod.FolderName, "a.pak")));
+        Assert.Equal("the game's", File.ReadAllText(Path.Combine(Beside, "originals", "1", "Game", "a.bank")));
+        Assert.False(next.MoveUnfinished);
+    }
+
+    [Fact(DisplayName = "坏了的话：搬到一半崩溃后清理新文件夹时，旧库里已经没有的文件也被删掉，一份都不剩")]
+    public void Going_back_keeps_what_only_the_copy_has()
+    {
+        CopyWithoutSettings();
+        File.Delete(Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank"));
+        var next = Start(copy: true);
+        Assert.Equal(LibraryDir, next.LibraryRoot);
+        Assert.Equal("the game's", File.ReadAllText(Path.Combine(Beside, "originals", "1", "Game", "a.bank")));
+        Assert.Single(Directory.GetFiles(Beside, "*", SearchOption.AllDirectories));
+        Assert.Contains("a.bank", Assert.Single(next.LoadWarnings));
+    }
 }

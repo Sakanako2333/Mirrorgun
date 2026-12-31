@@ -224,6 +224,9 @@ public interface IImportSession : IAsyncDisposable
 
     /// <summary>The bundled UE4SS may be offered: complete, and neither library nor game has one.</summary>
     bool CanUseBundledLoader => false;
+
+    /// <summary>After the commit: the bundled UE4SS, when it was stored together with the mod.</summary>
+    ModPackage? KeptLoader => null;
 }
 
 /// <summary>

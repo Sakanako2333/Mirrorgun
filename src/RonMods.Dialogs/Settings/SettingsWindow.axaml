@@ -175,14 +175,14 @@
           </StackPanel>
           <StackPanel Spacing="8">
             <TextBlock Classes="label" Text="{l:Tr '游戏文件被改乱了：还原成原版'}" />
-            <TextBlock Text="{l:Tr '直接覆盖过游戏文件，或者手动放进过 Mod 时用。会把别的 Mod 文件也移出来，再让 Steam 检查并重新下载被改过的文件。'}" TextWrapping="Wrap" LineHeight="21" />
+            <TextBlock Text="{l:Tr '直接覆盖过游戏文件，或者手动放进过 Mod 时用。不属于原版的文件会直接删掉，没有备份，删之前会全部列出来。然后让 Steam 检查并重新下载被改过的文件。'}" TextWrapping="Wrap" LineHeight="21" />
             <Button Name="FullResetButton" Classes="danger" Content="{l:Tr '还原成原版…'}" Command="{Binding FullResetCommand}" />
           </StackPanel>
         </StackPanel>
 
         <StackPanel Name="SetAsideSection" Spacing="8" IsVisible="{Binding HasSetAside}">
           <TextBlock Classes="section" Text="{l:Tr '从游戏里移出来的文件'}" />
-          <TextBlock Classes="caption" Text="{l:Tr '还原成原版、接管 UE4SS，或把同名脚本移到一边时移出来的，不是本工具放进去的文件。没有删除，也不会再影响游戏。'}" TextWrapping="Wrap" />
+          <TextBlock Classes="caption" Text="{l:Tr '接管 UE4SS、把同名脚本移到一边，或者用以前的版本还原成原版时移出来的，不是本工具放进去的文件。没有删除，也不会再影响游戏。'}" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding SetAside}" />
         </StackPanel>
         <ContentControl Name="SetAsideResult" Content="{Binding SetAsideMessage}" IsVisible="{Binding SetAsideMessage.HasText}" Margin="0,-12,0,0" />

@@ -182,6 +182,8 @@ public sealed partial class ModManager
     private (long Size, long Written)? StampOfExtra(IDeploymentEngine engine, string path) =>
         SourceOfExtra(engine, path) is { } full && new FileInfo(full) is { Exists: true } file ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
 
+    private bool WasReplaced(IDeploymentEngine engine, string path) => _shownStamps.TryGetValue(path, out var then) && then != StampOfExtra(engine, path);
+
     private string? SourceOfExtra(IDeploymentEngine engine, string path)
     {
         if (path.EndsWith('/')) return null;
@@ -208,7 +210,7 @@ public sealed partial class ModManager
         var agreed = shown.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var plan = BuildResetPlan(game, engine);
         // The list was made for the confirmation, and there is no way back. What came in since then has not been agreed to.
-        if (plan.ExtraFiles.Any(f => !agreed.Contains(f) || (_shownStamps.TryGetValue(f, out var then) && then != StampOfExtra(engine, f))))
+        if (plan.ExtraFiles.Any(f => !agreed.Contains(f) || WasReplaced(engine, f)))
             throw new ManagerException(Tr("游戏文件夹里的内容和刚才列出来的不一样了，什么都没有改动。请重新打开“还原成原版”，看一下新的列表再确认。"));
         ct.ThrowIfCancellationRequested();
 
@@ -229,9 +231,11 @@ public sealed partial class ModManager
         // Looked at again: what our mods had covered is back in its place now. Only what the player has seen is deleted; whatever else came in stays and is told.
         RequireMigrated();
         var found = FindExtraFiles(game, engine.ManagedTargets).Files;
-        var extra = found.Where(agreed.Contains).ToList();
-        if (found.Count > extra.Count)
-            warnings.Add(Trf($"有 {found.Count - extra.Count} 个不属于原版的文件是刚刚出现的，没有给你看过，所以没有删。想一起删掉，请再还原一次：") + "\n" + string.Join('\n', found.Where(f => !agreed.Contains(f)).Take(20)));
+        // Taking ours out can take minutes, and all that time others can write here.
+        var extra = found.Where(f => agreed.Contains(f) && !WasReplaced(engine, f)).ToList();
+        var unseen = found.Except(extra).ToList();
+        if (unseen.Count > 0)
+            warnings.Add(Trf($"有 {unseen.Count} 个不属于原版的文件是刚刚出现或刚刚变过的，没有给你看过，所以没有删。想一起删掉，请再还原一次：") + "\n" + string.Join('\n', unseen.Take(20)));
         DeletedFiles deleted;
         var done = op.Kept.Count > 0 ? Tr("本管理器安装的文件，能取出的已经从游戏里取出来了，Mod 库没有变") : plan.OurFiles > 0 ? Trf($"本管理器安装的 {plan.OurFiles} 个文件已经从游戏里取出来了，Mod 库没有变") : Tr("本管理器没有装在游戏里的文件");
         try
@@ -273,7 +277,7 @@ public sealed partial class ModManager
         }
         SwitchToVanilla(op);
         // With an old file still there the same mod would be in the game twice.
-        if (store.Settings.RestoreAfterMigration && deleted.Left.Count + op.Kept.Count == 0) SaveMigration(op, store.Settings with { RestoreAfterMigration = false, AsksForHandPlaced = false });
+        if (store.Settings.RestoreAfterMigration && unseen.Count + deleted.Left.Count + op.Kept.Count == 0) SaveMigration(op, store.Settings with { RestoreAfterMigration = false, AsksForHandPlaced = false });
         Tick(op, op.Kept);
         return new FullResetResult(deleted.Count, started, warnings);
     });

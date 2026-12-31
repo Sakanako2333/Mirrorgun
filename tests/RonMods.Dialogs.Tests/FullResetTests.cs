@@ -180,4 +180,15 @@ public class FullResetViewModelTests
         Assert.Equal(Tone.Danger, model.ResultTone);
         Assert.StartsWith("游戏正在运行。", model.ResultText);
     }
+
+    [Theory(DisplayName = "坏了的话：文件夹里只有一个文件时，永久删除之前看不到它叫什么")]
+    [InlineData("a/b.pak", true), InlineData("a/", false)]
+    public async Task The_only_file_of_a_folder_can_be_looked_at(string file, bool canShow)
+    {
+        // The second is a link to a folder: nothing else is deleted.
+        var model = await OpenAsync(new FakeManager { Plan = Samples.ResetPlan() with { ExtraFiles = [file], Entries = [new("a/", 1, 5)] } });
+        Assert.Equal(canShow, model.CanShowAll);
+        model.ShowsAll = true;
+        Assert.EndsWith(canShow ? "b.pak" : "a", Assert.Single(model.Extra).Path.TrimEnd('\\', '/'));
+    }
 }

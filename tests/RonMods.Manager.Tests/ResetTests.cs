@@ -540,4 +540,24 @@ public class ResetTests : TestBase
         Assert.Single(W.Engine.Installed);
         Assert.Single(W.Store.Mods);
     }
+
+    [Theory(DisplayName = "坏了的话：确认以后、取出 mod 的时候才换掉或放进来的文件照样被删，或者留下了却说迁移完成")]
+    [InlineData("old_P.pak"), InlineData("new_P.pak")]
+    public async Task What_changes_while_our_mods_are_taken_out_stays_and_the_migration_waits(string name)
+    {
+        var plan = await Prepared();
+        W.Store.SaveSettings(W.Store.Settings with { RestoreAfterMigration = true });
+        W.Engine.OnRestore = () => Put(Paks + name, "never shown to anybody");
+        var result = await M.FullResetAsync(plan.ExtraFiles, null, Ct);
+        Assert.Equal("never shown to anybody", File.ReadAllText(Path.Combine(W.Game.RootPath, Paks + name)));
+        Assert.Contains(result.Warnings, w => w.Contains(name) && w.Contains("没有删"));
+        Assert.True(W.Store.Settings.RestoreAfterMigration);
+        // The rest was agreed to.
+        Assert.False(File.Exists(Path.Combine(W.Game.RootPath, Win64 + "ue4ss/x.lua")));
+
+        W.Engine.OnRestore = null;
+        await M.FullResetAsync((await M.PlanFullResetAsync(Ct)).ExtraFiles, null, Ct);
+        Assert.False(File.Exists(Path.Combine(W.Game.RootPath, Paks + name)));
+        Assert.False(W.Store.Settings.RestoreAfterMigration);
+    }
 }

@@ -84,6 +84,12 @@ public sealed class SameContentScenarios
         await ComparedAsync(world);
         Assert.Equal([name], wins ? world.Row(mod).OverriddenBy : world.Row(mod).Overrides);
         Assert.Empty(world.Row(mod).SameAs);
+
+        // Also when it has other files in it: the list of them is read again, too.
+        FileTools.Write(place, Pak("gun_P.pak", Files("y", "C", "D")).Data, File.GetLastWriteTimeUtc(place));
+        await World.Within(world.Manager.RefreshAsync(World.Ct), "RefreshAsync");
+        await ComparedAsync(world);
+        Assert.True(world.Row(mod) is { OverriddenBy.Count: 0, Overrides.Count: 0, SameAs.Count: 0 });
     }
 
     [Fact(DisplayName = "坏了的话：补丁里的 pak 和原来的完全一样，排在下面时仍提醒“补丁被盖住”")]

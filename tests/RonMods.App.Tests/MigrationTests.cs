@@ -330,6 +330,61 @@ public sealed class MigrationTests : IDisposable
         Assert.Empty(model.State!.Mods);
     });
 
+    /// <summary>Not a download of its own, but in the archive of a mod.</summary>
+    [Theory(DisplayName = "坏了的话：取消迁移后说都撤回了，跟着 mod 存进来的 UE4SS 却还在库里")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task UE4SS_that_came_with_a_mod_goes_again_with_it(bool cancel) => Headless.Run(async () =>
+    {
+        var path = Path.Combine(Vortex, "downloads", "readyornot", "A.zip");
+        FileTools.Write(path, ScriptArchives.Small(Ue4ssLayout.New).ToZip());
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        using (var writer = new StreamWriter(zip.CreateEntry("ReadyOrNot/Binaries/Win64/ue4ss/Mods/OfTheAuthor/Scripts/main.lua").Open())) writer.Write("print(1)");
+        Download("B.zip", ("B_P.pak", "b"), ("B/Scripts/main.lua", "print(1)"));
+        var (model, _, shell) = await OpenAsync();
+        using var _1 = model;
+        var stored = false;
+        shell.Import = session =>
+        {
+            if (shell.ImportWindows == 2)
+            {
+                stored = _store!.Loader is not null;
+                if (cancel) model.CancelCommand.Execute(null);
+            }
+            return new(ImportChoices.Defaults(session.Analysis) with { UseBundledLoader = session.CanUseBundledLoader }, null);
+        };
+        await model.MigrateVortexCommand.ExecuteAsync(null);
+        Assert.True(stored);
+        Assert.Equal(cancel, model.ResultText.Contains("已经撤回", StringComparison.Ordinal));
+        Assert.Equal((cancel ? 0 : 2, !cancel), (model.State!.Mods.Count, _store!.Loader is not null));
+    });
+
+    [Fact(DisplayName = "坏了的话：什么都没接管、又取消了还原，却叫人去点一个不存在的“继续迁移”")]
+    public Task What_it_says_is_there_to_click_is_there() => Headless.Run(async () =>
+    {
+        ByHand();
+        var (model, _, shell) = await OpenAsync();
+        using var _ = model;
+        shell.ConfirmsReset = false;
+        shell.TakeOver = _ => [];
+        await model.TakeOverCommand.ExecuteAsync(null);
+        Assert.Equal((1, false), (shell.FullResets, model.MigrationWaits));
+        Assert.DoesNotContain("继续迁移", model.ResultText);
+        Assert.Contains("还没有还原", model.ResultText);
+
+        shell.TakeOver = plan => [.. plan.Mods.Where(m => m.Name == "Rifle_P").Select(m => new TakeOverMod(m.Name, [m]))];
+        await model.TakeOverCommand.ExecuteAsync(null);
+        Assert.True(model is { MigrationWaits: true, CanMigrate: true });
+        Assert.Contains("继续迁移", model.ResultText);
+        Assert.StartsWith("接下来接管", model.MigrationText);
+
+        // An import of their own ends it. Then nothing is promised any more that does not come.
+        Download("Own.zip", ("Own_P.pak", "own"));
+        await model.ImportPathsAsync([Path.Combine(Vortex, "downloads", "readyornot", "Own.zip")]);
+        Assert.True(model is { MigrationWaits: true, CanMigrate: false });
+        Assert.Contains("不能再接管", model.MigrationText);
+    });
+
     /// <summary>With the old file still there the mod would be in the game twice.</summary>
     [Fact]
     public Task It_is_not_finished_while_an_old_file_is_still_there() => Headless.Run(async () =>

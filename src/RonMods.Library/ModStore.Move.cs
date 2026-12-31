@@ -270,7 +270,15 @@ public sealed partial class ModStore
         if (ReadMove() is { } move)
         {
             if (openMove == OpenMove.Leave) return;
-            var named = settings.LibraryRoot ?? ReadPointer()?.Path;
+            var last = ReadPointer()?.Path;
+            // It is written after the settings. So they named the copy once, and these are older ones that were read because the current ones are lost.
+            // The old folder may be cleaned up half by now, and the copy is the library.
+            if (openMove == OpenMove.Settle && !move.Back && last is not null && SafeFolders.SamePath(last, move.To!) && settings.LibraryRoot is { } older && SafeFolders.SamePath(older, move.From!))
+            {
+                settings = settings with { LibraryRoot = LibraryLocation.Full(move.To!) };
+                settingsDirty = true;
+            }
+            var named = settings.LibraryRoot ?? last;
             // Once it is on the way back the marker of the copy may be gone already.
             if (openMove == OpenMove.Settle && (named is null || !SafeFolders.SamePath(named, move.To!))
                 && (move.Back ? MayBe(move.To!, move.LibraryId) || !LibraryLocation.ReadMarker(move.To!).Exists : move.Copied && MayBe(move.To!, move.LibraryId) && MayBe(move.From!, move.LibraryId)))
@@ -347,12 +355,13 @@ public sealed partial class ModStore
                 if (marker is { Exists: true, Id: null }) return;
                 // Without the marker it is done already, or this is another folder. Nothing in it is deleted then.
                 if (!marker.Exists) kept.AddRange(Directory.EnumerateFiles(copy, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(copy, f)));
-                else if (!DeleteCopied(copy, copy, old: false, CopiedBy(move), kept)) return;
+                // What the old folder does not have any more is not deleted here either: this may be the only one.
+                else if (!DeleteCopied(copy, copy, old: false, CopiedBy(move).Where(f => File.Exists(Path.Combine(move.From!, f.Key))).ToDictionary(StringComparer.Ordinal), kept)) return;
                 DeleteMarker(copy, "move:copy-marker-gone");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; /* something in it is open */ }
-        if (kept.Count > 0) warnings.Add(Trf($"上次搬 Mod 库没有搬完，Mod 库还在原来的位置 {move.From}。没搬完的文件夹 {copy} 里有 {kept.Count} 个文件不是搬过去的，或者后来改过，没有删除，例如：{Some(kept)}。"));
+        if (kept.Count > 0) warnings.Add(Trf($"上次搬 Mod 库没有搬完，Mod 库还在原来的位置 {move.From}。没搬完的文件夹 {copy} 里有 {kept.Count} 个文件不是搬过去的、后来改过，或者原来的位置里已经没有了，所以没有删除，例如：{Some(kept)}。"));
         ForgetMove(move);
     }
 

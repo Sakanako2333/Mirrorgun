@@ -23,6 +23,8 @@ public sealed partial class MainViewModel
     {
         public List<ModPackage> Imported { get; } = [];
         public List<ModPackage> Tools { get; } = [];
+        /// <summary>UE4SS that came in with a mod. Nobody is told about it, but it goes again with the mod.</summary>
+        public List<ModPackage> Bundled { get; } = [];
         public List<PackImportResult> Packs { get; } = [];
         public List<(ImportJob Job, string Text)> Failures { get; } = [];
         /// <summary>Of a migration: what the library has already.</summary>
@@ -72,6 +74,7 @@ public sealed partial class MainViewModel
                     run.Imported.Add(result);
                     if (!run.Before.Contains(result.Id) && !decision.Choices.ImportDisabled && State?.Settings.EnableAfterImport != false) run.ToEnable.Add(result.Id);
                 }
+                if (session.KeptLoader is { } loader) run.Bundled.Add(loader);
                 run.KeptEverything &= session.KeptEverything && !rejected;
                 if (job.IsMigration && (!session.KeptEverything || rejected)) run.Broken.Add(Trf($"{job.Name}：里面有文件坏了或者名字不能用，没有全部存进来。选中这个 Mod 能看到是哪些。"));
             }

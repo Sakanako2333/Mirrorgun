@@ -21,6 +21,7 @@ public sealed partial class ModManager
         public string? Temporary { get; init; }
         public ModPackage? CurrentLoader { get; init; }
         public bool CanUseBundledLoader { get; init; }
+        public ModPackage? KeptLoader { get; set; }
         /// <summary>Found in the archive, whatever the analysis makes of it.</summary>
         public FoundDll? RonbankDll { get; init; }
         public RonbankCheck? Ronbank { get; init; }

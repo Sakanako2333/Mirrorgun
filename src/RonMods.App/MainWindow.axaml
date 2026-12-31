@@ -438,7 +438,7 @@
           <Path Classes="icon warn" Data="{StaticResource IconWarning}" Margin="0,3,10,0" VerticalAlignment="Top" />
           <StackPanel Grid.Column="1" Spacing="4">
             <TextBlock Text="{l:Tr '迁移还没有做完'}" FontWeight="SemiBold" />
-            <TextBlock TextWrapping="Wrap" Text="{l:Tr '接下来接管手动放的 Mod（有的话），再把游戏还原成原版。做完以后，再排好顺序、启用、应用。'}" />
+            <TextBlock TextWrapping="Wrap" Text="{Binding MigrationText}" />
           </StackPanel>
           <Button Name="ContinueMigrationButton" Grid.Column="2" Classes="primary" Content="{l:Tr '继续迁移'}" Command="{Binding ContinueMigrationCommand}" VerticalAlignment="Center" Margin="16,0,0,0" />
         </Grid>

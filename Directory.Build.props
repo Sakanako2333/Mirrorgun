@@ -6,7 +6,10 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>1.8.0</Version>
+    <Version>1.8.1</Version>
+    <!-- Since .NET 9 programs ask Windows for shadow stacks (CET). On a Windows 11 that lacks updates (seen on 21H2, build 22000) the runtime then ends
+         every start with 0x80131506, and all the player sees is "Unknown Hard Error". tools/publish.sh checks the result. -->
+    <CETCompat>false</CETCompat>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Source Link does not know the SHA-256 commit ids of this repository and would stop the build. -->
     <EnableSourceLink>false</EnableSourceLink>

@@ -2,5 +2,6 @@ bin/
 obj/
 artifacts/
 dist/
+.local/
 *.user
 .DS_Store

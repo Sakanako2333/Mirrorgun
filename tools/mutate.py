@@ -9,6 +9,11 @@ import argparse, os, queue, random, re, shutil, subprocess, sys, tempfile, threa
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Projects that have no same-named *.Tests project are covered by these suites first.
+SUITE_MAP = {
+    'Contracts': ['Analysis', 'Deployment', 'Library', 'Manager'],
+    'Ui': ['Dialogs', 'App'],
+}
 SWAPS = [(' == ', ' != '), (' != ', ' == '), (' && ', ' || '), (' || ', ' && '), (' < ', ' <= '), (' > ', ' >= '), (' <= ', ' < '), (' >= ', ' > '),
          ('.Any(', '.All('), ('.First(', '.Last('), (' + 1', ' + 2'), (' - 1', ' - 2'), ('OrderBy(', 'OrderByDescending(')]
 WORDS = [('true', 'false'), ('false', 'true')]
@@ -34,15 +39,19 @@ def main():
     ask = argparse.ArgumentParser(); ask.add_argument('--per', type=int, default=3); ask.add_argument('--seed', type=int, default=int(time.time()))
     ask.add_argument('--jobs', type=int, default=4); ask.add_argument('parts', nargs='*')
     ask = ask.parse_args()
-    has_tests = [d[8:-6] for d in os.listdir(f'{ROOT}/tests') if re.match(r'RonMods\.\w+\.Tests$', d)]
-    parts = ask.parts or sorted(d[8:] for d in os.listdir(f'{ROOT}/src') if d[8:] in has_tests)
+    has_tests = set(d[8:-6] for d in os.listdir(f'{ROOT}/tests') if re.match(r'RonMods\.\w+\.Tests$', d) and os.path.isdir(f'{ROOT}/src/RonMods.{d[8:-6]}'))
+    parts = [p.replace('\\', '/') for p in ask.parts] if ask.parts else sorted(d[8:] for d in os.listdir(f'{ROOT}/src') if d[8:] in has_tests or d[8:] in SUITE_MAP)
+    for name in parts:
+        project = name.split('/')[0]
+        if project not in has_tests and project not in SUITE_MAP:
+            sys.exit(f'No test suite maps to {project}.')
     print(f'seed {ask.seed}', flush=True)
     work = tempfile.mkdtemp(prefix='mirrorgun-mutate-')
     lanes = queue.Queue()
     for lane in range(ask.jobs):
         subprocess.run(['git', 'clone', '-q', ROOT, f'{work}/{lane}'], check=True); lanes.put(lane)
     env = dict(os.environ, PATH=os.path.expanduser('~/.dotnet') + os.pathsep + os.environ['PATH'], DOTNET_NOLOGO='1', DOTNET_CLI_TELEMETRY_OPTOUT='1', MSBUILDDISABLENODEREUSE='1')
-    totals, lock = {}, threading.Lock()
+    totals, missing_in_head, lock = {}, [], threading.Lock()
 
     def suite(lane, name):
         run = lambda *a, limit: subprocess.run(['dotnet', *a], cwd=f'{work}/{lane}', env=env, capture_output=True, text=True, errors='replace', timeout=limit)
@@ -60,18 +69,25 @@ def main():
         found = [(os.path.relpath(f, ROOT), *c) for f in files for c in changes(f)]
         # Of its own, so that the same seed breaks the same lines whichever part is first.
         random.Random(f'{ask.seed} {name}').shuffle(found)
+        own = SUITE_MAP[project] if project in SUITE_MAP else [project]
+        extras = [s for s in ('Manager', 'EndToEnd') if s not in own and project not in ('App', 'Dialogs', 'Ui')]
+        chain = own + extras
         lane, done = lanes.get(), 0
         try:
             for file, number, old, new in found:
                 if done == ask.per: break
                 path = f'{work}/{lane}/{file}'
+                if not os.path.exists(path):
+                    with lock:
+                        if file not in missing_in_head: missing_in_head.append(file)
+                    continue
                 source = open(path, encoding='utf-8', newline='').read(); lines = source.split('\n')
-                if lines[number].lstrip('\ufeff') != old: continue
+                if number >= len(lines) or lines[number].lstrip('\ufeff') != old: continue
                 lines[number] = new
                 open(path, 'w', encoding='utf-8', newline='').write('\n'.join(lines))
                 try:
-                    # Its own suite first, then those that use it.
-                    for by in [project] + [s for s in ('Manager', 'EndToEnd') if s != project and project not in ('App', 'Dialogs')]:
+                    # Its own suite(s) first, then those that use it.
+                    for by in chain:
                         result, test = suite(lane, by)
                         if result != 'passed': break
                 finally: open(path, 'w', encoding='utf-8', newline='').write(source)
@@ -84,7 +100,10 @@ def main():
 
     try:
         with ThreadPoolExecutor(ask.jobs) as pool: list(pool.map(part, parts))
-        print(', '.join(f'{count} {result}' for result, count in sorted(totals.items())))
+        if missing_in_head:
+            print('skipped uncommitted file(s) not in HEAD: ' + ', '.join(sorted(missing_in_head)), file=sys.stderr)
+        print(', '.join(f'{count} {result}' for result, count in sorted(totals.items())) or '0 mutations run')
+        if sum(totals.values()) == 0: sys.exit(2)
     finally: shutil.rmtree(work, ignore_errors=True)
 
 

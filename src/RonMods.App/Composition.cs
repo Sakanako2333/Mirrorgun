@@ -21,7 +21,7 @@ internal static class Composition
         var priority = new PakPriority();
         return new ModManager(
             new GameLocator(paths) { ShellOpen = openWithShell },
-            new EnvironmentInspector(),
+            new EnvironmentInspector(paths),
             new ArchiveService(),
             new PackageAnalyzer(),
             new PakReader(),

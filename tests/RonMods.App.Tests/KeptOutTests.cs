@@ -14,6 +14,7 @@ public sealed class KeptOutTests : IDisposable
     {
         public string DataRoot => sandbox.DataRoot;
         public string GameLocalAppData => sandbox.LocalAppData;
+        public string OnlyInside => sandbox.Root;
         public string DefaultLibraryRoot(string? gameRoot) => sandbox.LibraryRoot;
     }
 

@@ -28,7 +28,8 @@ public class ScaleTests
         Assert.False(preview.HasChanges);
         Assert.Empty(drift);
         Assert.Equal(0, hashing.Hashes);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"took {watch.Elapsed}");
+        var patience = int.TryParse(Environment.GetEnvironmentVariable("RONMODS_PATIENCE"), out var times) ? Math.Clamp(times, 1, 100) : 1;
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3 * patience), $"took {watch.Elapsed}");
 
         var one = wanted[1234];
         Sandbox.Outside(box.Install.Resolve(one.Target), "y");

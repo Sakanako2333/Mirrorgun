@@ -119,4 +119,41 @@ public sealed class DepotManifestTests : IDisposable
         File.WriteAllText(file, text[..text.IndexOf("\"1144202\"", StringComparison.Ordinal)]);
         Assert.Null(Read(locator));
     }
+
+    [Fact]
+    public void A_sandboxed_run_never_reads_depotcache_from_the_hosts_steam_folder()
+    {
+        var steam = _temp.Folder("Steam");
+        _host.SetRegistry(RegistryRoot.CurrentUser, @"Software\Valve\Steam", "SteamPath", steam);
+        Write(1144201, 11, List(1144201, 11, Files), Path.Combine(steam, "depotcache"));
+
+        // Ensure Library + game manifest exist under _temp.Root/Library, while OnlyInside is scoped to Library.
+        Locator((1144201, 11));
+        var sandboxed = new GameLocator(new FakePaths(Library, Library, OnlyInside: Library), _host);
+
+        Assert.Null(Read(sandboxed));
+        Assert.Equal(0, _host.RegistryReads);
+
+        // Once the manifest is inside the sandbox library's own depotcache, it is read without touching host Steam.
+        Write(1144201, 11, List(1144201, 11, Files), Path.Combine(Library, "depotcache"));
+        Assert.Equal(3, Read(sandboxed)?.Count);
+        Assert.Equal(0, _host.RegistryReads);
+
+        // A game outside OnlyInside is refused before reading its manifest.
+        var narrow = new GameLocator(new FakePaths(_temp.Folder("other"), _temp.Folder("other"), OnlyInside: _temp.Folder("other")), _host);
+        Assert.Null(Read(narrow));
+        Assert.False(narrow.IsKnownToSteam(new GameInstall(Root, _temp.Root, "7", null)));
+        Assert.Equal(0, _host.RegistryReads);
+
+        // When OnlyInside is the game folder itself, ManifestFor/IsKnownToSteam must not climb above it to read steamapps.
+        var gameOnly = new GameLocator(new FakePaths(Root, Root, OnlyInside: Root), _host);
+        Assert.False(gameOnly.IsKnownToSteam(new GameInstall(Root, _temp.Root, "7", null)));
+        Assert.Null(Read(gameOnly));
+
+        // A trailing separator on game.RootPath and a drive-root OnlyInside still work.
+        var driveRoot = Path.GetPathRoot(Library)!;
+        var atDrive = new GameLocator(new FakePaths(Library, Library, OnlyInside: driveRoot), _host);
+        Assert.Equal(3, atDrive.OriginalFiles(new GameInstall(Root + Path.DirectorySeparatorChar, _temp.Root, "7", null))?.Count);
+        Assert.Equal(0, _host.RegistryReads);
+    }
 }

@@ -9,23 +9,30 @@ namespace RonMods.Game;
 public sealed class EnvironmentInspector : IEnvironmentInspector
 {
     private readonly HostSystem _host;
+    private readonly IAppPaths? _paths;
 
     public EnvironmentInspector()
-        : this(HostSystem.Current)
+        : this(HostSystem.Current, null)
     {
     }
 
-    internal EnvironmentInspector(HostSystem host) => _host = host;
+    public EnvironmentInspector(IAppPaths paths)
+        : this(HostSystem.Current, paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+    }
+
+    internal EnvironmentInspector(HostSystem host, IAppPaths? paths = null) => (_host, _paths) = (host, paths);
 
     public EnvironmentReport Inspect(GameInstall game, AppSettings settings, IReadOnlySet<InstallTarget> managed)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(managed);
-        return new Inspection(_host, game, managed).Run(settings);
+        return new Inspection(_host, _paths, game, managed).Run(settings);
     }
 
-    private sealed class Inspection(HostSystem host, GameInstall game, IReadOnlySet<InstallTarget> managed)
+    private sealed class Inspection(HostSystem host, IAppPaths? paths, GameInstall game, IReadOnlySet<InstallTarget> managed)
     {
         // The game id of Ready or Not on mod.io; its client stores downloads below %PUBLIC%\mod.io\<id>.
         private const string ModIoGameId = "3791";
@@ -229,7 +236,7 @@ public sealed class EnvironmentInspector : IEnvironmentInspector
 
         private void InspectModIoOutsideTheGame(bool hasLocal)
         {
-            if (host.PublicFolder is { } publicFolder)
+            if (paths?.OnlyInside is null && host.PublicFolder is { } publicFolder)
             {
                 var folder = Path.Combine(publicFolder, "mod.io", ModIoGameId);
                 if (Directory.Exists(folder))

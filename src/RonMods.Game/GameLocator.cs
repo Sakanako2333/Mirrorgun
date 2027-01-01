@@ -39,6 +39,8 @@ public sealed class GameLocator : IGameLocator
         // Read again at this point: a variable set after construction must still keep a test away from the real game.
         var forced = _forcedGameFolder ?? _host.OverridePath(HostSystem.GameVariable);
         if (forced is not null) return FromForcedFolder(forced);
+        // A sandboxed run must never scan the host's Steam registry or libraries.
+        if (_paths.OnlyInside is not null) return null;
 
         foreach (var steamRoot in SteamRoots())
         {
@@ -62,7 +64,8 @@ public sealed class GameLocator : IGameLocator
     {
         // What Detect returned for the variable must be accepted again when it comes back from the settings.
         var forced = _forcedGameFolder ?? _host.OverridePath(HostSystem.GameVariable);
-        if (forced is not null && IsSameOrInside(PathText.Normalize(folder), forced) && Directory.Exists(folder)) return FromForcedFolder(forced);
+        var normalized = PathText.Normalize(folder);
+        if (forced is not null && MayLook(normalized) && IsSameOrInside(normalized, forced) && Directory.Exists(normalized!)) return FromForcedFolder(forced);
 
         return FindGameRoot(folder) is { } root ? Describe(root, ManifestFor(root)) : null;
     }
@@ -88,7 +91,7 @@ public sealed class GameLocator : IGameLocator
     /// </summary>
     private GameInstall? FromForcedFolder(string folder)
     {
-        if (!Directory.Exists(folder)) return null;
+        if (!MayLook(PathText.Normalize(folder)) || !Directory.Exists(folder)) return null;
         var manifest = ManifestFor(folder);
         return new GameInstall(folder, _paths.GameLocalAppData, manifest?.BuildId, manifest?.LastUpdated);
     }
@@ -108,11 +111,13 @@ public sealed class GameLocator : IGameLocator
     /// <summary>Steam's manifest for a game folder below steamapps\common; null when there is none, or it is about another folder.</summary>
     private AppManifest? ManifestFor(string root)
     {
-        var common = Path.GetDirectoryName(root);
+        var normalized = PathText.Normalize(root);
+        if (!MayLook(normalized)) return null;
+        var common = Path.GetDirectoryName(normalized);
         if (!string.Equals(Path.GetFileName(common), "common", StringComparison.OrdinalIgnoreCase)) return null;
         var steamApps = Path.GetDirectoryName(common);
-        if (string.IsNullOrEmpty(steamApps) || SteamFiles.ReadManifest(steamApps, _host) is not { } manifest) return null;
-        return string.Equals(InstallFolder(steamApps, manifest), root, StringComparison.OrdinalIgnoreCase) ? manifest : null;
+        if (string.IsNullOrEmpty(steamApps) || !MayLook(PathText.Normalize(steamApps)) || SteamFiles.ReadManifest(steamApps, _host) is not { } manifest) return null;
+        return string.Equals(InstallFolder(steamApps, manifest), normalized, StringComparison.OrdinalIgnoreCase) ? manifest : null;
     }
 
     public string TempFolder => _paths.OnlyInside is { } only ? Path.Combine(only, "Temp") : _host.TempFolder;
@@ -121,11 +126,16 @@ public sealed class GameLocator : IGameLocator
 
     public IReadOnlySet<string>? OriginalFiles(GameInstall game)
     {
+        var root = PathText.Normalize(game.RootPath);
+        if (root is null || !MayLook(root)) return null;
         // While it is being updated some files are of the old version and some of the new one.
-        if (ManifestFor(game.RootPath) is not { Depots.Count: > 0, IsSettled: true } manifest) return null;
+        if (ManifestFor(root) is not { Depots.Count: > 0, IsSettled: true } manifest) return null;
         // Beside the program of Steam. Some keep it in the library with the game.
-        var library = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(game.RootPath)))!;
-        var caches = SteamRoots().Append(library).Where(f => _paths.OnlyInside is not { } only || IsSameOrInside(f, only)).Select(f => Path.Combine(f, "depotcache")).ToList();
+        var library = PathText.Normalize(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(root))));
+        var roots = _paths.OnlyInside is not null
+            ? (MayLook(library) ? [library!] : Array.Empty<string>())
+            : SteamRoots().Concat(library is not null ? [library] : []);
+        var caches = roots.Select(f => Path.Combine(f, "depotcache")).ToList();
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (depot, version) in manifest.Depots)
         {
@@ -144,8 +154,6 @@ public sealed class GameLocator : IGameLocator
     private string? FindGameRoot(string? folder)
     {
         var current = PathText.Normalize(folder);
-        // Asked before the disk is: a folder that is not to be used is not looked at either.
-        bool MayLook(string? path) => !string.IsNullOrEmpty(path) && (_paths.OnlyInside is not { } only || IsSameOrInside(path, only));
         if (!MayLook(current) || !Directory.Exists(current)) return null;
         for (; current is not null && MayLook(current); current = Path.GetDirectoryName(current))
         {
@@ -154,6 +162,9 @@ public sealed class GameLocator : IGameLocator
 
         return null;
     }
+
+    // Asked before the disk is: a folder that is not to be used is not looked at either.
+    private bool MayLook(string? path) => !string.IsNullOrEmpty(path) && (_paths.OnlyInside is not { } only || (PathText.Normalize(only) is { } root && IsSameOrInside(path, root)));
 
     private static bool LooksLikeGame(string folder) => Directory.Exists(Path.Combine(folder, PaksBelowRoot));
 
@@ -184,10 +195,13 @@ public sealed class GameLocator : IGameLocator
         }
     }
 
-    private static bool IsSameOrInside(string? path, string folder) =>
-        path is not null
-        && (string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    private static bool IsSameOrInside(string? path, string folder)
+    {
+        if (path is null) return false;
+        var prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+        return string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
 
     private IEnumerable<string> SteamRoots()
     {

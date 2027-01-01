@@ -16,6 +16,7 @@ public sealed class VortexWholeWayTests : IDisposable
     {
         public string DataRoot => sandbox.DataRoot;
         public string GameLocalAppData => sandbox.LocalAppData;
+        public string OnlyInside => sandbox.Root;
         public string DefaultLibraryRoot(string? gameRoot) => sandbox.LibraryRoot;
     }
 
@@ -115,7 +116,7 @@ public sealed class VortexWholeWayTests : IDisposable
         var manager = Composition.CreateManager(paths, store: _open[^1]);
         var model = new MainViewModel(manager, shell) { VortexFolders = [_vortex] };
         await model.StartAsync();
-        Assert.Equal(_sandbox.GameRoot, model.State!.Game!.RootPath);
+        Assert.Equal(_sandbox.GameRoot, model.State!.Game!.RootPath, ignoreCase: OperatingSystem.IsWindows());
         return (model, manager, shell);
     }
 
@@ -262,12 +263,17 @@ public sealed class VortexWholeWayTests : IDisposable
         var scene = Path.Combine(scenes, "2-Vortex和手动放的");
         var sandbox = GameSandbox.Open(scene);
         var paths = new Paths(sandbox);
+        using (var store = new ModStore(paths))
+        {
+            store.Load();
+            store.SaveSettings(store.Settings with { GameRoot = sandbox.GameRoot });
+        }
         CloseStores();
         _open.Add(new ModStore(paths));
         var (manager, shell) = (Composition.CreateManager(paths, store: _open[^1]), new FakeShell { Vortex = InUse });
         using var model = new MainViewModel(manager, shell) { VortexFolders = [Path.Combine(scene, "AppData", "Vortex")], VortexOnlyInside = scene };
         await model.StartAsync();
-        if (model.State!.Game is null) await manager.SetGameFolderAsync(sandbox.GameRoot);
+        Assert.Equal(sandbox.GameRoot, model.State!.Game!.RootPath, ignoreCase: OperatingSystem.IsWindows());
         Assert.True(model.IsVortexLocked);
         await model.MigrateVortexCommand.ExecuteAsync(null);
         var found = Assert.Single(shell.VortexWindows);

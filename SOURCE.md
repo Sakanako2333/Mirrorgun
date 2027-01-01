@@ -43,6 +43,7 @@ dotnet run --project tools/texts -- check
 | `RonMods.Deployment` | Installs and removes files, backs up originals, recovers after a crash |
 | `RonMods.Groups` | Groups and their export files |
 | `RonMods.Nexus` | Update checks and the downloads of UE4SS, ronbank and ReShade |
+| `RonMods.Updates` | Signed program update checks, download verification, and rollback swap |
 | `RonMods.Manager` | Connects the parts above |
 | `RonMods.Dialogs`, `RonMods.Ui`, `RonMods.App` | User interface |
 
@@ -66,7 +67,7 @@ GitHub runs them on Windows for every pull request (`.github/workflows/test.yml`
 
 `tools/try-out.sh` packs the program with a made-up game, to try it by hand: a menu starts over, and checks that no file was lost.
 
-The tests use temporary folders and do not need the game. Two sets of test data are left out here, because they list files of other authors' mods and a private game folder.
+The tests use temporary folders and do not need the game. On Windows, match CI by setting both `TEMP=C:\t` and `TMP=C:\t` together with `RONMODS_PATIENCE=3`; link-safety tests (which fail directly in `Library`, `Deployment`, and `App`, and skip in `Archives`, `Game`, and `EndToEnd`) also require symlink creation privileges (Developer Mode or an elevated shell). Two sets of test data are left out here, because they list files of other authors' mods and a private game folder.
 
 ## AI disclosure
 

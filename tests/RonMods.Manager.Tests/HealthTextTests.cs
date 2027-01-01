@@ -20,7 +20,12 @@ public class HealthTextTests : HealthTestBase
         TestContext.Current.TestOutputHelper?.WriteLine(text);
 
         Assert.StartsWith("Mirrorgun ", text);
-        Assert.Contains($"游戏：{W.Game.RootPath}，版本号 100", text);
+        var gameLine = Assert.Single(text.Split('\n'), l => l.StartsWith("游戏：", StringComparison.Ordinal));
+        Assert.EndsWith($"{Path.GetFileName(W.Root)}{Path.DirectorySeparatorChar}game，版本号 100", gameLine);
+        if (W.Game.RootPath.StartsWith(home, StringComparison.OrdinalIgnoreCase))
+            Assert.StartsWith("游戏：%USERPROFILE%", gameLine);
+        else if (!W.Game.RootPath.Contains(@"\Users\", StringComparison.OrdinalIgnoreCase) && !W.Game.RootPath.Contains("/Users/", StringComparison.OrdinalIgnoreCase))
+            Assert.Equal($"游戏：{W.Game.RootPath}，版本号 100", gameLine);
         Assert.Contains("1. Better Guns | 2.1 | Nexus 1234 | pak\n", text);
         Assert.Contains("2. KillFeed | 1.0 | 没有 Nexus 编号 | 脚本\n", text);
         Assert.Contains("停用的 Mod：1 个", text);

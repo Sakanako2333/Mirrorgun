@@ -761,4 +761,61 @@ public class LibraryMoveTests : Sandbox
         Assert.Single(Directory.GetFiles(Beside, "*", SearchOption.AllDirectories));
         Assert.Contains("a.bank", Assert.Single(next.LoadWarnings));
     }
+
+    [Theory(DisplayName = "坏了的话：搬到一半崩溃后清理新文件夹时，旧库里的文件已经损坏、被改写或无法读取，新文件夹里唯一完好的副本也被删掉了")]
+    [InlineData("changed"), InlineData("changed, same time"), InlineData("held")]
+    public void Going_back_keeps_the_copy_when_the_old_file_is_spoiled(string how)
+    {
+        CopyWithoutSettings();
+        var inOld = Path.Combine(LibraryDir, "originals", "1", "Game", "a.bank");
+        var time = File.GetLastWriteTimeUtc(inOld);
+        FileStream? held = null;
+        if (how == "held") held = Hold(inOld);
+        else
+        {
+            File.WriteAllText(inOld, "the GAME's");
+            if (how == "changed, same time") File.SetLastWriteTimeUtc(inOld, time);
+        }
+        ModStore next;
+        try { next = Start(copy: true); }
+        finally
+        {
+            held?.Dispose();
+            if (how == "held" && !OperatingSystem.IsWindows()) File.SetUnixFileMode(inOld, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        Assert.Equal(LibraryDir, next.LibraryRoot);
+        var kept = Assert.Single(Directory.GetFiles(Beside, "*", SearchOption.AllDirectories));
+        Assert.Equal(Path.Combine(Beside, "originals", "1", "Game", "a.bank"), kept);
+        Assert.Equal("the game's", File.ReadAllText(kept));
+        Assert.False(File.Exists(Path.Combine(Beside, LibraryLocation.MarkerFileName)));
+        Assert.Contains("a.bank", Assert.Single(next.LoadWarnings), StringComparison.Ordinal);
+        Assert.False(next.MoveUnfinished);
+    }
+
+    [Fact(DisplayName = "坏了的话：搬到一半崩溃后清理新文件夹中途，旧库里的文件损坏或消失，后面还没删的副本也被删掉了")]
+    public void Going_back_checks_the_old_file_right_before_each_copy_is_deleted()
+    {
+        CopyWithoutSettings();
+        string? spoiled = null;
+        byte[] good = [];
+        var next = Open(load: false);
+        next.AlwaysCopy = true;
+        next.LibraryMoved = (from, to, copied) => _followed.Add((from, to, copied));
+        next.Fault = s =>
+        {
+            if (s != "move:deleted" || spoiled is not null) return;
+            spoiled = Directory.GetFiles(Beside, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(Beside, f))
+                .First(f => f != LibraryLocation.MarkerFileName);
+            good = File.ReadAllBytes(Path.Combine(Beside, spoiled));
+            File.WriteAllBytes(Path.Combine(LibraryDir, spoiled), good.Select(b => (byte)(b ^ 0xFF)).ToArray());
+        };
+        next.Load();
+
+        Assert.Equal(LibraryDir, next.LibraryRoot);
+        Assert.Equal(good, File.ReadAllBytes(Path.Combine(Beside, spoiled!)));
+        Assert.Contains(next.LoadWarnings, w => w.Contains(Beside, StringComparison.Ordinal) && w.Contains(Path.GetFileName(spoiled!), StringComparison.Ordinal));
+        Assert.False(next.MoveUnfinished);
+    }
 }

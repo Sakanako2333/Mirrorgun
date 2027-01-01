@@ -191,6 +191,20 @@ public sealed class EnvironmentInspectorTests : IDisposable
     }
 
     [Fact]
+    public void The_shared_folder_of_the_machine_is_left_alone_in_a_sandbox()
+    {
+        var shared = _temp.Folder("Users", "Public");
+        TempFolder.Touch(shared, "mod.io", "3791", "mods", "55", "real_players_mod.pak");
+        _host.Windows = true;
+        _host.Variables["PUBLIC"] = shared;
+
+        var sandboxed = new EnvironmentInspector(_host, new FakePaths(_temp.Root, _local, OnlyInside: _temp.Root));
+        var report = sandboxed.Inspect(new GameInstall(_root, _local, _buildId, null), _settings, _managed);
+
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
     public void Ue4ss_in_its_current_layout_is_reported_with_its_mods_folder()
     {
         var proxy = TempFolder.Touch(_win64, "dwmapi.dll");

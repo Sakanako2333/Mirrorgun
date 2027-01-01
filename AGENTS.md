@@ -21,10 +21,10 @@
    - 压缩包解析前须经 `ZipPrecheck` / `HasSaneDirectory` 预检，遵守条目上限（`Plan.MaxEntries`）、按声明大小截断读流防解压炸弹、拒绝全部符号链接与硬链接条目；`.ronpack` 仅接受未压缩普通文件并校验全量 SHA-256。
 4. **原生代码与可执行载荷最小信任面**
    - 永不部署玩家存档、非授权可执行程序/脚本（`RunnableFiles`、`GameDllPaths.IsProgram`）、游戏自身/编辑器 DLL，以及 UE4SS 内置保留目录（含短名与带点伪装）。
-   - 官方工具与着色器包下载严格校验 `RonMods.Contracts` 中记录的 SHA-256；库内 `ronbank` / `ReShade` 在部署前复核内容完整性。
+   - 官方工具与着色器包下载严格校验完整性：已知版本工具核对 `RonMods.Contracts` 中记录的 SHA-256，最新官方 UE4SS / ronbank 核对 GitHub Release API 公布的 SHA-256 digest（并在已知版本号下与 `Contracts` 二次比对），ReShade 公共着色器与着色器包解压后逐文件校验 `Contracts` 清单中的大小与 SHA-256；库内 `ronbank` / `ReShade` 在部署前复核内容完整性。
    - 原生代码（`GameDll`、加载器、UE4SS 原生模块）的信任门槛变更属于高危项，不得静默放宽。
 5. **自更新加密验签与旧进程主导回滚**
-   - `update.json` 与压缩包内副本均须通过内置 ECDSA P-256 公钥验签（`RonMods.Updates/ReleaseInfo.cs`），解压与换包前双重校验 `Mirrorgun.exe` 大小与 SHA-256。
+   - `update.json` 与压缩包内副本均须通过内置 ECDSA P-256 公钥验签（`RonMods.Updates/ReleaseInfo.cs`）；解压 `Mirrorgun.exe` 时先核对条目长度、写完后校验文件大小与 SHA-256，换包前复制到 `Mirrorgun.new.exe` 后改名前再校验一次大小与 SHA-256（`UpdateFolder.cs`、`UpdateStart.cs`）。
    - 换包与 30 秒窗口健康握手始终由旧进程执行（`ProgramSwap.Install`），失败自动还原 `Mirrorgun.old.exe` 并标记失败版本。
 
 **作业纪律**
@@ -37,9 +37,9 @@
 
 | 级别 | 适用范围 | 必须执行的门禁 |
 |---|---|---|
-| **L0（轻量）** | 文档、注释、纯测试隔离/环境修复（不改生产代码） | 范围确认 → 修改 → 相关测试 + `tools/texts -- check` → 自审 diff（可选独立 Review） |
-| **L1（标准）** | 常规 UI、筛选、排序、展示文案、分析提示、非破坏性管理逻辑 | 需求分析 → 实现规划与验收标准 → 编码 + 回归测试 → 全量离线测试 + `tools/texts -- check` → 独立代码 Review（复杂改动推荐）→ PR CI 全绿 |
-| **L2（红线高危）** | 部署、还原、库移动、迁移、手动接管、归档安全、路径/链接校验、原生 DLL/脚本信任、自更新 | **全 8 阶段强制执行**：逐条对照 5 条不变量 → 风险/回滚方案由所有者明确确认 → 编码 + 故障注入/对抗测试 → 全量离线测试 + `tools/mutate.py` 针对性变异测试 + **无上下文污染只读子代理 Review（强推荐）** + PR CI 全绿 → **所有者真机验收** |
+| **L0（轻量）** | 文档、注释、纯测试隔离/环境修复（不改生产代码） | 范围确认 → 修改 → 相关测试 + `dotnet run --project tools/texts -- check` → 自审 diff（可选独立 Review） |
+| **L1（标准）** | 常规 UI、筛选、排序、展示文案、分析提示、非破坏性管理逻辑 | 需求分析 → 实现规划与验收标准 → 编码 + 回归测试 → 全量离线测试 + `dotnet run --project tools/texts -- check` → 独立只读子代理 Review（复杂改动推荐）→ PR CI 全绿 |
+| **L2（红线高危）** | 部署、还原、库移动、迁移、手动接管、归档安全、路径/链接校验、原生 DLL/脚本信任、自更新 | **全 8 阶段强制执行**：逐条对照 5 条不变量 → 风险/回滚方案由所有者明确确认 → 编码 + 故障注入/对抗测试 → 全量离线测试 + `tools/mutate.py` 针对性变异测试 + **无上下文污染只读子代理 Review（强制）** + PR CI 全绿 → **所有者真机验收** |
 
 ---
 
@@ -63,28 +63,31 @@
    - 必跑门禁：
      - 文案与翻译完整性：`dotnet run --project tools/texts -- check`
      - 按 CI 约定环境执行受影响套件及全量离线测试（见第 4 节）
-   - **可选独立代码审查（Independent Review，无上下文污染的第三方视角）**：
-     - 适用：`L0`/`L1` 按需可选，复杂 `L1` 与全部 `L2` 改动强烈推荐在提交/合入前执行，降低后期返工与上线风险。
+   - **独立代码审查（Independent Review，无上下文污染的第三方视角）**：
+     - 适用：`L0`/`L1` 按需可选（复杂 `L1` 推荐）；**全部 `L2` 改动在提交/合入前强制执行**，降低后期返工与上线风险。
      - 执行方式：默认派发一个**全新会话、无实现上下文污染的内置只读子代理**执行审查，消除主实现者的锚定偏差；关键节点或 `L2` 红线改动可由所有者按需额外结合外部模型评审（如 Claude 专项评估或 `github/weekly-reviews` 的 GPT 周报）做交叉复核。
      - 收口纪律：审查方严格只读不写，仅接收干净的改动 diff、涉及文件、风险级别与 5 条不变量，按严重度输出带文件行号与具体反例的问题清单；主维护方必须对照实际代码逐条核实真伪后再决定修复或反驳，不得盲改。
    - `L2` 加跑门禁：
-     - 对应 `RonMods.EndToEnd.Tests` 场景（含需要时的 `SizeScenario`）
-     - 针对改动模块的 `python3 tools/mutate.py ...` 变异抽检（**注意两项前置条件**：① `mutate.py` 克隆已提交的 `HEAD` 并跳过与 `HEAD` 不一致的工作区行，因此跑变异抽检前须先在本地短期分支做临时提交；② Windows 上对含符号链接测试的套件跑变异抽检须具备符号链接权限，否则基线套件返回非零会导致漏测变异误报为 `caught`）
+     - 存在对应 `RonMods.EndToEnd.Tests` 场景时加跑对应 E2E（含需要时的 `SizeScenario`）；自更新等无 E2E 场景的模块以对应核心测试套件（如 `RonMods.Updates.Tests`）与所有者真机验收为准
+     - 针对改动模块的 `python3 tools/mutate.py ...` 变异抽检（**注意两项前置条件**：① `mutate.py` 克隆已提交的 `HEAD`，未提交的新增或修改文件须先在本地短期分支做临时提交；② Windows 上对含符号链接测试的套件跑变异抽检须具备符号链接权限，否则基线套件返回非零会导致漏测变异误报为 `caught`）
      - 逐行对照 5 条不变量复审 `git diff`
-   - 涉及打包/窗口行为时加跑：`sh tools/publish.sh`（须确保 `python3` 可用并核对输出 `Not marked as CET compatible.`，无 `python3` 时该校验会被跳过）+ 先用 `tests/RonMods.EndToEnd.Tests -- --sandbox <目录>` 生成沙箱配置再运行 `tools/smoke.ps1 -Program <exe> -Settings <txt>` + 必要时 `tools/try-out.sh` 手动沙箱演练。
+   - 涉及打包/窗口行为时加跑：`sh tools/publish.sh`（确认 `NEXUS_TESTING` 未设置、`python3` 可用并核对输出 `Not marked as CET compatible.`，无 `python3` 时 CET 校验与说明书生成会被跳过）+ 先运行 `dotnet run --project tests/RonMods.EndToEnd.Tests -- --sandbox <目录> > <配置.txt>` 生成沙箱配置再运行 `tools/smoke.ps1 -Program <exe> -Settings <配置.txt>` + 必要时 `tools/try-out.sh` 手动沙箱演练。
 7. **阶段 6｜分支、推送与发布（Branch, Push & Release）**
-   - **分支习惯**：默认保持主分支干净，按任务开短期分支（`fix/*`、`feat/*`、`chore/*`），通过 GitHub PR 合并到 `main` 以自动触发 [.github/workflows/test.yml](.github/workflows/test.yml) 的全量 Windows CI（含符号链接测试、300 Mod 压力测试与实机打包冒烟）。
+   - **分支习惯**：默认保持主分支干净，按任务开短期分支（`fix/*`、`feat/*`、`chore/*`），在 GitHub 上发起面向 `main` 的 PR；开 PR / 更新 PR 时会自动触发 [.github/workflows/test.yml](.github/workflows/test.yml) 的全量 Windows CI（含符号链接测试、300 Mod 压力测试与实机打包冒烟；`test.yml` 不监听 `push`，合并到 `main` 本身不会再次重跑）。
    - **推送红线**：任何 `git push`、合入 `main` 或对外发布前均须经所有者确认（仅在本地短期分支做临时验证提交以配合 `tools/mutate.py` 时，也须事先征得同意并明确标记）。
    - **发版清单**：
-     1. 更新 [Directory.Build.props](Directory.Build.props) `<Version>`；
-     2. 补写 [docs/更新说明.json](docs/更新说明.json) 中英文说明；
+     1. 更新 [Directory.Build.props](Directory.Build.props) `<Version>`（`X.Y.Z`）；
+     2. 补写 [docs/更新说明.json](docs/更新说明.json) 中英文说明（`zh` / `en` 字段，对应发布元数据中的 `notesZh` / `notesEn`）；
      3. 若交互/功能有变，同步 [docs/使用说明.md](docs/使用说明.md) 与 [docs/Guide.md](docs/Guide.md)；
-     4. 运行 `sh tools/publish.sh` 生成 `dist/Mirrorgun-<version>-win-x64/`，确认 `python3` 已执行且输出 `Not marked as CET compatible.`；
-     5. 由所有者使用离线私钥签出 `update.json` 与 `update.json.sig`（私钥绝不入库）；
-     6. 上传前即可用 `RONMODS_RELEASE=<本地发布目录> tools/test.sh Updates` 核验签名与完整性；上传 Release 后亦可用 `gh release download` 拉回临时目录复验（与 `.github/workflows/weekly.yml` 一致）。
+     4. 确认未设置 `NEXUS_TESTING`，运行 `sh tools/publish.sh` 生成 `dist/Mirrorgun-<version>-win-x64/`（含 `Mirrorgun.exe`、`使用说明.txt`、`Guide.txt`），并核对 `python3` 已执行且输出 `Not marked as CET compatible.`；
+     5. 生成发布包与双份签名产物（私钥绝不入库，由所有者离线签名）：
+        - 先准备 `Mirrorgun.exe` 的精确 `size` 与 `sha256`、`notesZh` / `notesEn`，以及最终发布包 `Mirrorgun-<version>-win-x64.zip`（**zip 内文件须位于 `Mirrorgun/` 根目录前缀下**，包含 `Mirrorgun/Mirrorgun.exe`、`Mirrorgun/使用说明.txt`、`Mirrorgun/Guide.txt`，以及已签名的包内 `Mirrorgun/update.json` 与 `Mirrorgun/update.json.sig`）；
+        - 生成外层 `update.json`（含最终 `packageSize`，其余字段与包内一致）并用离线 ECDSA P-256 私钥签出 `update.json.sig`，与 `Mirrorgun-<version>-win-x64.zip` 同放于本地发布目录；
+     6. 上传前先在本地发布目录运行 `RONMODS_RELEASE=<本地发布目录> tools/test.sh Updates` 核验外层签名、`packageSize` 及包内解压验签全通过；
+     7. 在 GitHub 上创建 `v<version>` tag 与 Release，上传 `Mirrorgun-<version>-win-x64.zip`、`update.json`、`update.json.sig` 三个资产；上传后可用 `gh release download` 拉回临时目录再次运行 `RONMODS_RELEASE=<临时目录> tools/test.sh Updates` 复验（与 `.github/workflows/weekly.yml` 一致）。
 8. **阶段 7｜状态跟踪与跨对话交接（Status Tracking & Continuity）**
    - 每次完成里程碑、合入 PR 或消化新一期周报后，更新状态记录（当前基线 `HEAD`、进行中任务、待决决策、已核实但暂缓条目）。
-   - **公开与私密分离**：本文件（静态工作流）随公开仓库版本化；未修复的安全审计细节、过程草稿与内部评审记录统一保存在本机忽略目录（`.local/STATUS.md`，经 `.git/info/exclude` 忽略），不在修复发布前暴露到公开提交历史。
+   - **公开与私密分离**：本文件（静态工作流）随公开仓库版本化；尚未修复的安全审计细节、过程草稿与内部评审记录统一保存在 `.gitignore` 排除的本地私密目录（`.local/`，严禁纳入版本控制），不在修复发布前暴露到公开提交历史。
 
 ---
 

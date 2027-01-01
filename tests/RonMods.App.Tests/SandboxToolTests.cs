@@ -13,6 +13,7 @@ public sealed class SandboxToolTests : IDisposable
     {
         public string DataRoot => box.At("LocalAppData/Mirrorgun");
         public string GameLocalAppData => box.At("LocalAppData/ReadyOrNot");
+        public string OnlyInside => box.Root;
         public string DefaultLibraryRoot(string? gameRoot) => box.At("ModLibrary");
     }
 

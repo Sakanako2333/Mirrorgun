@@ -81,7 +81,7 @@ internal static class Composition
 #endif
         paths ??= New<IAppPaths>("RonMods.Game", "AppPaths");
         var locator = new GuardedGameLocator(New<IGameLocator>("RonMods.Game", "GameLocator", paths), sandbox);
-        var inspector = New<IEnvironmentInspector>("RonMods.Game", "EnvironmentInspector");
+        var inspector = New<IEnvironmentInspector>("RonMods.Game", "EnvironmentInspector", paths);
         var archives = New<IArchiveService>("RonMods.Archives", "ArchiveService");
         var analyzer = New<IPackageAnalyzer>("RonMods.Analysis", "PackageAnalyzer");
         var pakReader = New<IPakReader>("RonMods.Paks", "PakReader");

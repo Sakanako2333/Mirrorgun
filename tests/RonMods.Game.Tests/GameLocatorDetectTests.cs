@@ -383,4 +383,37 @@ public sealed class GameLocatorDetectTests : IDisposable
         Assert.Equal(game, install?.RootPath);
         Assert.Equal("64", install?.BuildId);
     }
+
+    [Fact]
+    public void A_sandboxed_run_never_scans_steam_or_registry()
+    {
+        var game = SteamTree.AddGame(_steam);
+        _host.SetRegistry(RegistryRoot.LocalMachine, UninstallKey, "InstallLocation", game);
+        var sandbox = _temp.Folder("sandbox");
+        var locator = new GameLocator(new FakePaths(Path.Combine(sandbox, "data"), Path.Combine(sandbox, "saves"), OnlyInside: sandbox), _host);
+
+        Assert.Null(locator.Detect());
+        Assert.Equal(0, _host.RegistryReads);
+    }
+
+    [Fact]
+    public void A_sandboxed_run_refuses_a_game_variable_outside_its_folder_and_accepts_one_inside()
+    {
+        var outside = SteamTree.CreateGame(_temp.Folder("outside", "Game"));
+        var sandbox = _temp.Folder("sandbox");
+        var inside = SteamTree.CreateGame(Path.Combine(sandbox, "Game"));
+        var paths = new FakePaths(Path.Combine(sandbox, "data"), Path.Combine(sandbox, "saves"), OnlyInside: sandbox);
+
+        _host.Variables[HostSystem.GameVariable] = outside;
+        var blocked = new GameLocator(paths, _host);
+        Assert.Null(blocked.Detect());
+        Assert.Null(blocked.FromFolder(outside));
+        Assert.Equal(0, _host.RegistryReads);
+
+        _host.Variables[HostSystem.GameVariable] = inside;
+        var allowed = new GameLocator(paths, _host);
+        Assert.Equal(inside, allowed.Detect()?.RootPath);
+        Assert.Equal(inside, allowed.FromFolder(inside)?.RootPath);
+        Assert.Equal(0, _host.RegistryReads);
+    }
 }

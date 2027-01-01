@@ -14,6 +14,7 @@ public sealed class VortexMigrationTests : IDisposable
     {
         public string DataRoot => Path.Combine(root, "data");
         public string GameLocalAppData => Path.Combine(root, "local");
+        public string OnlyInside => root;
         public string DefaultLibraryRoot(string? gameRoot) => Path.Combine(root, "library");
     }
 

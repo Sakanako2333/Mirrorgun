@@ -140,7 +140,7 @@ internal static partial class HealthText
     // ---- nothing personal ----
 
     /// <summary>Also the folder of somebody else: some mods write paths of their author's computer into the log.</summary>
-    [GeneratedRegex(@"[A-Za-z]:[\\/]+Users[\\/]+(?!%)[^\\/\r\n:*?""<>|]+(?=[\\/])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[A-Za-z]:[\\/]+Users[\\/]+(?!%)[^\s\\/\r\n:*?""<>|'()\[\]，。；：,;、（）]+(?: [^\s\\/\r\n:*?""<>|'()\[\]，。；：,;、（）]+)*(?=[\\/\s\r\n:*?""<>|'()\[\]，。；：,;、（）]|$)", RegexOptions.IgnoreCase)]
     private static partial Regex AnyHome();
 
     private static string Hide(string text) =>
@@ -151,13 +151,13 @@ internal static partial class HealthText
         const string hidden = "%USERPROFILE%";
         text = AnyHome().Replace(text, hidden);
         if (home.TrimEnd('/', '\\') is { Length: >= 4 } folder)
-            // Not C:\Users\Annabel for C:\Users\Anna.
-            text = Regex.Replace(text, $@"{string.Join(@"[\\/]+", folder.Split('/', '\\').Select(Regex.Escape))}(?![\w\-])", hidden, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            // Not C:\Users\Annabel for C:\Users\Anna, and not a file with an extension.
+            text = Regex.Replace(text, $@"{string.Join(@"[\\/]+", folder.Split('/', '\\').Select(Regex.Escape))}(?![\w\-]|\.\w)", hidden, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         // As a part of a path, e.g. D:\Anna\Mods or \\ANNA-PC\Games; anywhere else it may be an ordinary word.
         text = Segment(text, user, "%USERNAME%");
         return Segment(text, machine, "%COMPUTERNAME%");
     }
 
     private static string Segment(string text, string name, string hidden) => name.Length < 2 ? text
-        : Regex.Replace(text, $@"(?<=[\\/]){Regex.Escape(name)}(?=[\\/\s]|$)", hidden, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        : Regex.Replace(text, $@"(?<=[\\/]){Regex.Escape(name)}(?![\w\-]|\.\w)", hidden, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 }

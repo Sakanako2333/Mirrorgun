@@ -67,7 +67,7 @@ internal sealed class FakeHost : HostSystem
     }
 }
 
-internal sealed record FakePaths(string DataRoot, string GameLocalAppData) : IAppPaths
+internal sealed record FakePaths(string DataRoot, string GameLocalAppData, string? OnlyInside = null) : IAppPaths
 {
     public string DefaultLibraryRoot(string? gameRoot) => Path.Combine(DataRoot, "Library");
 }

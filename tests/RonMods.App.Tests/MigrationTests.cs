@@ -17,6 +17,7 @@ public sealed class MigrationTests : IDisposable
     {
         public string DataRoot => sandbox.DataRoot;
         public string GameLocalAppData => sandbox.LocalAppData;
+        public string OnlyInside => sandbox.Root;
         public string DefaultLibraryRoot(string? gameRoot) => sandbox.LibraryRoot;
         public IReadOnlyList<string> VortexFolders { get; init; } = [];
     }
@@ -461,6 +462,7 @@ public sealed class MigrationTests : IDisposable
     {
         public string DataRoot => sandbox.DataRoot;
         public string GameLocalAppData => sandbox.LocalAppData;
+        public string OnlyInside => sandbox.Root;
         public string? ProgramFolder => folder;
         public string DefaultLibraryRoot(string? gameRoot) => Path.Combine(folder, IAppPaths.LibraryFolderName);
     }

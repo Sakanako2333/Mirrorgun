@@ -746,6 +746,22 @@ public sealed class CliEndToEndTests
         Assert.Contains("control pipe", pipeMissing.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task ClosingPipe_AutoModeReturnsServerClosing_AndDoesNotFallBackToHeadless()
+    {
+        using var sandbox = new CliSandboxFixture();
+        using var host = await sandbox.StartPipeHostAsync(Ct);
+
+        host.Server.PauseAccepting();
+
+        var closingRun = await sandbox.RunCliAsync(["--mode", "auto", "--data-root", sandbox.DataRoot, "status", "--json"], Ct);
+        Assert.NotEqual(0, closingRun.ExitCode);
+        var closingResp = closingRun.ParseJsonResponse();
+        Assert.False(closingResp.Ok);
+        Assert.Equal("gui-pipe", closingResp.Mode);
+        Assert.Equal("ServerClosing", closingResp.ErrorKind);
+    }
+
     private static void AssertNoEscapedFiles(string sandboxRoot, string parentDir, params string[] forbiddenFileNames)
     {
         var forbidden = new HashSet<string>(forbiddenFileNames, StringComparer.OrdinalIgnoreCase);

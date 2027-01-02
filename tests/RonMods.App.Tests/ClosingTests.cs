@@ -261,8 +261,10 @@ public class ClosingTests
             await Headless.WaitFor(() => window.OwnedWindows.Count == 1, "close confirmation");
             Assert.False(closed);
 
-            var blockedWhileClosing = await ControlPipeClient.TrySendAsync(paths.DataRoot, new ControlRequest("p1", "ping"), 150, TimeSpan.FromSeconds(2), ct);
-            Assert.Null(blockedWhileClosing);
+            var blockedWhileClosing = await ControlPipeClient.TrySendAsync(paths.DataRoot, new ControlRequest("p1", "ping"), 1000, TimeSpan.FromSeconds(5), ct);
+            Assert.NotNull(blockedWhileClosing);
+            Assert.False(blockedWhileClosing!.Ok);
+            Assert.Equal("ServerClosing", blockedWhileClosing.ErrorKind);
 
             // Cancel closing (Escape): in-flight work stays uncancelled, finishes normally, and pipe resumes accepting.
             window.OwnedWindows[0].KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);

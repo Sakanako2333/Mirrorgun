@@ -19,17 +19,19 @@ public sealed class ControlPipeServer : IDisposable
     private static readonly TimeSpan ShutdownWait = TimeSpan.FromMilliseconds(1500);
 
     private readonly ControlDispatcher _dispatcher;
-    private readonly object _stateLock = new();
+    private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _slots = new(MaxConcurrentClients, MaxConcurrentClients);
     private readonly ConcurrentDictionary<long, Task> _activeConnections = new();
-    private CancellationTokenSource? _acceptCts;
-    private CancellationTokenSource _inFlightCts = new();
-    private NamedPipeServerStream? _listeningPipe;
-    private Task _listenTask = Task.CompletedTask;
+    private readonly object _stateGate = new();
+    private readonly Dictionary<long, CancellationTokenSource> _activeDispatches = [];
+    private readonly Dictionary<long, CancellationTokenSource> _activeWrites = [];
+    private TaskCompletionSource? _idleTcs;
+    private Task? _listenTask;
     private long _nextConnectionId;
-    private bool _started;
+    private long _nextDispatchId;
     private bool _paused;
-    private bool _disposed;
+    private int _started;
+    private int _disposed;
 
     public ControlPipeServer(string dataRoot, ControlDispatcher dispatcher)
     {
@@ -42,141 +44,111 @@ public sealed class ControlPipeServer : IDisposable
 
     public string PipeName { get; }
 
-    /// <summary>True while at least one accepted control pipe request is still being processed.</summary>
-    public bool HasInFlightOperations => !_activeConnections.IsEmpty;
+    /// <summary>True while at least one dispatched control command is executing or flushing its response.</summary>
+    public bool HasInFlightOperations
+    {
+        get
+        {
+            lock (_stateGate)
+                return _activeDispatches.Count > 0;
+        }
+    }
+
+    private bool IsClosing
+    {
+        get
+        {
+            lock (_stateGate)
+                return _paused || Volatile.Read(ref _disposed) != 0;
+        }
+    }
 
     public void Listen()
     {
-        lock (_stateLock)
-        {
-            if (_disposed || _started)
-                return;
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
 
-            _started = true;
-            if (!_paused)
-                StartListenLoopLocked();
+        if (Interlocked.Exchange(ref _started, 1) == 0)
+        {
+            var token = _stop.Token;
+            _listenTask = Task.Run(() => ListenAsync(token));
         }
     }
 
     /// <summary>
-    /// Stops accepting new pipe connections while allowing already accepted in-flight requests to finish
-    /// or unwind cooperatively when <see cref="CancelInFlight"/> is called.
+    /// Stops new control requests from starting while the host window is closing, replying immediately with
+    /// <c>ServerClosing</c> so CLI <c>--mode auto</c> never mistakes a closing GUI for an absent pipe and falls back to headless.
     /// </summary>
     public void PauseAccepting()
     {
-        CancellationTokenSource? toCancel;
-        NamedPipeServerStream? listeningPipe;
-        lock (_stateLock)
+        CancellationTokenSource[] writes;
+        lock (_stateGate)
         {
-            if (_paused)
-                return;
-
             _paused = true;
-            toCancel = _acceptCts;
-            _acceptCts = null;
-            listeningPipe = _listeningPipe;
-            _listeningPipe = null;
+            writes = [.. _activeWrites.Values];
         }
 
-        CancelQuietly(toCancel);
-        DisposeQuietly(listeningPipe);
+        ClampWriteDeadlines(writes);
     }
 
-    /// <summary>
-    /// Resumes accepting new pipe connections after a cancelled window close.
-    /// </summary>
+    /// <summary>Resumes dispatching control requests after a cancelled window close.</summary>
     public void ResumeAccepting()
     {
-        lock (_stateLock)
+        lock (_stateGate)
         {
-            if (_disposed || !_paused)
-                return;
-
-            _paused = false;
-            if (_inFlightCts.IsCancellationRequested)
-            {
-                // Intentionally leave the cancelled CTS undisposed (no timer/WaitHandle) so unwinding connections never hit ObjectDisposedException.
-                _inFlightCts = new CancellationTokenSource();
-            }
-
-            if (_started)
-                StartListenLoopLocked();
+            if (Volatile.Read(ref _disposed) == 0)
+                _paused = false;
         }
     }
 
-    /// <summary>
-    /// Signals cooperative cancellation to currently in-flight pipe requests.
-    /// </summary>
+    /// <summary>Signals cooperative cancellation to all currently executing control commands.</summary>
     public void CancelInFlight()
     {
-        CancellationTokenSource toCancel;
-        lock (_stateLock)
+        CancellationTokenSource[] active;
+        CancellationTokenSource[] writes;
+        lock (_stateGate)
         {
-            toCancel = _inFlightCts;
+            active = [.. _activeDispatches.Values];
+            writes = [.. _activeWrites.Values];
         }
 
-        CancelQuietly(toCancel);
+        foreach (var cts in active)
+        {
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
+        ClampWriteDeadlines(writes);
     }
 
-    /// <summary>
-    /// Waits until all accepted in-flight pipe requests have completed and flushed their responses.
-    /// </summary>
-    public async Task WaitForInFlightAsync()
+    private static void ClampWriteDeadlines(CancellationTokenSource[] writes)
     {
-        while (true)
+        foreach (var cts in writes)
         {
-            var pending = _activeConnections.Values.Where(t => !t.IsCompleted).ToArray();
-            if (pending.Length == 0)
-                return;
-
-            try
-            {
-                await Task.WhenAll(pending).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // Individual connection tasks isolate and swallow their own errors.
-            }
+            try { cts.CancelAfter(ShutdownWriteTimeout); }
+            catch (ObjectDisposedException) { }
         }
     }
 
-    private void StartListenLoopLocked()
+    /// <summary>Completes once all currently executing control commands have finished and flushed their responses.</summary>
+    public Task WaitForInFlightAsync()
     {
-        var acceptCts = new CancellationTokenSource();
-        _acceptCts = acceptCts;
-        var previous = _listenTask;
-        _listenTask = Task.Run(() => RunListenLoopAsync(previous, acceptCts));
-    }
-
-    private async Task RunListenLoopAsync(Task previous, CancellationTokenSource acceptCts)
-    {
-        try
+        lock (_stateGate)
         {
-            try
-            {
-                await previous.ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // Previous listen loop handles its own errors.
-            }
-
-            if (!acceptCts.IsCancellationRequested)
-                await ListenAsync(acceptCts.Token).ConfigureAwait(false);
-        }
-        finally
-        {
-            acceptCts.Dispose();
+            if (_activeDispatches.Count == 0)
+                return Task.CompletedTask;
+            _idleTcs ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _idleTcs.Task;
         }
     }
 
-    private async Task ListenAsync(CancellationToken acceptToken)
+    private async Task ListenAsync(CancellationToken stopToken)
     {
-        while (!acceptToken.IsCancellationRequested)
+        while (!stopToken.IsCancellationRequested)
         {
             try
             {
-                await _slots.WaitAsync(acceptToken).ConfigureAwait(false);
+                await _slots.WaitAsync(stopToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -187,58 +159,34 @@ public sealed class ControlPipeServer : IDisposable
             var handedOff = false;
             try
             {
-                lock (_stateLock)
-                {
-                    if (_disposed || _paused || acceptToken.IsCancellationRequested)
-                        return;
+                pipe = new NamedPipeServerStream(
+                    PipeName,
+                    PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
-                    // Create and register the server instance inside _stateLock so PauseAccepting/Dispose
-                    // can never race against a newly created pipe before _listeningPipe is recorded.
-                    pipe = new NamedPipeServerStream(
-                        PipeName,
-                        PipeDirection.InOut,
-                        NamedPipeServerStream.MaxAllowedServerInstances,
-                        PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                    _listeningPipe = pipe;
-                }
-
-                await pipe.WaitForConnectionAsync(acceptToken).ConfigureAwait(false);
-
-                lock (_stateLock)
-                {
-                    if (ReferenceEquals(_listeningPipe, pipe))
-                        _listeningPipe = null;
-                }
+                await pipe.WaitForConnectionAsync(stopToken).ConfigureAwait(false);
 
                 var connected = pipe;
                 pipe = null;
-                if (TryAcceptConnection(connected))
-                    handedOff = true;
-                else
-                    await connected.DisposeAsync().ConfigureAwait(false);
+                handedOff = true;
+                TrackConnection(connected, stopToken);
             }
-            catch (Exception) when (acceptToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
             {
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
             {
                 // Avoid a tight spin if the pipe name is briefly busy or a peer disconnects during handshake.
-                try { await Task.Delay(200, acceptToken).ConfigureAwait(false); }
+                try { await Task.Delay(200, stopToken).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
             }
             finally
             {
                 if (pipe is not null)
-                {
-                    lock (_stateLock)
-                    {
-                        if (ReferenceEquals(_listeningPipe, pipe))
-                            _listeningPipe = null;
-                    }
                     await pipe.DisposeAsync().ConfigureAwait(false);
-                }
                 if (!handedOff)
                     _slots.Release();
             }
@@ -259,46 +207,124 @@ public sealed class ControlPipeServer : IDisposable
                     return;
 
                 ControlResponse response;
-                if (frame.Status == FrameReadStatus.TooLarge)
+                CancellationTokenSource? dispatchCts = null;
+                long dispatchId = 0;
+                try
                 {
-                    response = new ControlResponse(
-                        string.Empty,
-                        false,
-                        _dispatcher.Mode,
-                        null,
-                        $"Request frame exceeds maximum size of {ControlProtocol.MaxFrameBytes} bytes.",
-                        "FrameTooLarge");
-                }
-                else
-                {
-                    ControlRequest? request = null;
-                    string? parseError = null;
-                    try
+                    if (frame.Status == FrameReadStatus.TooLarge)
                     {
-                        request = JsonSerializer.Deserialize<ControlRequest>(frame.Line!, ControlProtocol.Json);
-                        if (request is null)
-                            parseError = "Request frame deserialized to null.";
-                    }
-                    catch (JsonException ex)
-                    {
-                        parseError = $"Malformed JSON request: {ex.Message}";
-                    }
-
-                    if (request is null)
-                    {
-                        response = new ControlResponse(string.Empty, false, _dispatcher.Mode, null, parseError, nameof(JsonException));
+                        response = new ControlResponse(
+                            string.Empty,
+                            false,
+                            _dispatcher.Mode,
+                            null,
+                            $"Request frame exceeds maximum size of {ControlProtocol.MaxFrameBytes} bytes.",
+                            "FrameTooLarge");
                     }
                     else
                     {
-                        using var dispatchCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
-                        dispatchCts.CancelAfter(DispatchTimeout);
-                        response = await _dispatcher.DispatchAsync(request, dispatchCts.Token).ConfigureAwait(false);
+                        ControlRequest? request = null;
+                        string? parseError = null;
+                        try
+                        {
+                            request = JsonSerializer.Deserialize<ControlRequest>(frame.Line!, ControlProtocol.Json);
+                            if (request is null)
+                                parseError = "Request frame deserialized to null.";
+                        }
+                        catch (JsonException ex)
+                        {
+                            parseError = $"Malformed JSON request: {ex.Message}";
+                        }
+
+                        if (request is null)
+                        {
+                            response = new ControlResponse(string.Empty, false, _dispatcher.Mode, null, parseError, nameof(JsonException));
+                        }
+                        else
+                        {
+                            dispatchCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+                            dispatchCts.CancelAfter(DispatchTimeout);
+
+                            var rejectedClosing = false;
+                            lock (_stateGate)
+                            {
+                                if (_paused || Volatile.Read(ref _disposed) != 0)
+                                {
+                                    rejectedClosing = true;
+                                }
+                                else
+                                {
+                                    dispatchId = ++_nextDispatchId;
+                                    _activeDispatches[dispatchId] = dispatchCts;
+                                }
+                            }
+
+                            if (rejectedClosing)
+                            {
+                                response = new ControlResponse(
+                                    request.Id ?? string.Empty,
+                                    false,
+                                    _dispatcher.Mode,
+                                    null,
+                                    "Mirrorgun is closing and no longer accepting control requests.",
+                                    "ServerClosing");
+                            }
+                            else
+                            {
+                                response = await _dispatcher.DispatchAsync(request, dispatchCts.Token).ConfigureAwait(false);
+                            }
+                        }
+                    }
+
+                    // Use an independent timeout for writing the response so in-flight responses can still flush during shutdown
+                    // before signaling idle to any WaitForInFlightAsync() caller. Start with WriteTimeout before registering so a
+                    // concurrent PauseAccepting/CancelInFlight clamp to ShutdownWriteTimeout (500ms) can never be overwritten back to 10s.
+                    using var writeCts = new CancellationTokenSource(stopToken.IsCancellationRequested || IsClosing ? ShutdownWriteTimeout : WriteTimeout);
+                    if (dispatchId != 0)
+                    {
+                        bool clampNow;
+                        lock (_stateGate)
+                        {
+                            _activeWrites[dispatchId] = writeCts;
+                            clampNow = stopToken.IsCancellationRequested || _paused || Volatile.Read(ref _disposed) != 0;
+                        }
+                        if (clampNow)
+                            writeCts.CancelAfter(ShutdownWriteTimeout);
+                    }
+
+                    try
+                    {
+                        await ControlFrameIo.WriteLineAsync(pipe, response, maxBytes: null, writeCts.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        if (dispatchId != 0)
+                        {
+                            lock (_stateGate)
+                            {
+                                _activeWrites.Remove(dispatchId);
+                            }
+                        }
                     }
                 }
-
-                // Use an independent timeout for writing the response so in-flight responses can still flush during shutdown.
-                using var writeCts = new CancellationTokenSource(stopToken.IsCancellationRequested ? ShutdownWriteTimeout : WriteTimeout);
-                await ControlFrameIo.WriteLineAsync(pipe, response, maxBytes: null, writeCts.Token).ConfigureAwait(false);
+                finally
+                {
+                    if (dispatchId != 0)
+                    {
+                        TaskCompletionSource? toComplete = null;
+                        lock (_stateGate)
+                        {
+                            _activeDispatches.Remove(dispatchId);
+                            if (_activeDispatches.Count == 0)
+                            {
+                                toComplete = _idleTcs;
+                                _idleTcs = null;
+                            }
+                        }
+                        toComplete?.TrySetResult();
+                    }
+                    dispatchCts?.Dispose();
+                }
             }
         }
         catch (Exception)
@@ -311,67 +337,43 @@ public sealed class ControlPipeServer : IDisposable
         }
     }
 
-    private bool TryAcceptConnection(NamedPipeServerStream pipe)
+    private void TrackConnection(NamedPipeServerStream pipe, CancellationToken stopToken)
     {
-        long id;
-        CancellationToken inFlightToken;
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        lock (_stateLock)
-        {
-            if (_disposed || _paused)
-                return false;
-
-            id = Interlocked.Increment(ref _nextConnectionId);
-            _activeConnections[id] = done.Task;
-            inFlightToken = _inFlightCts.Token;
-        }
-
-        _ = Task.Run(async () =>
+        var id = Interlocked.Increment(ref _nextConnectionId);
+        var task = Task.Run(async () =>
         {
             try
             {
-                await HandleConnectionAsync(pipe, inFlightToken).ConfigureAwait(false);
+                await HandleConnectionAsync(pipe, stopToken).ConfigureAwait(false);
             }
             finally
             {
                 _activeConnections.TryRemove(id, out _);
-                done.TrySetResult();
             }
         });
 
-        return true;
+        _activeConnections[id] = task;
+        if (task.IsCompleted)
+            _activeConnections.TryRemove(id, out _);
     }
 
     public void Dispose()
     {
-        CancellationTokenSource? acceptToCancel;
-        CancellationTokenSource inFlightToCancel;
-        NamedPipeServerStream? listeningPipe;
-        Task listen;
-        lock (_stateLock)
-        {
-            if (_disposed)
-                return;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
 
-            _disposed = true;
+        lock (_stateGate)
+        {
             _paused = true;
-            acceptToCancel = _acceptCts;
-            _acceptCts = null;
-            listeningPipe = _listeningPipe;
-            _listeningPipe = null;
-            inFlightToCancel = _inFlightCts;
-            listen = _listenTask;
         }
 
-        CancelQuietly(acceptToCancel);
-        DisposeQuietly(listeningPipe);
-        CancelQuietly(inFlightToCancel);
+        _stop.Cancel();
+        CancelInFlight();
 
-        // Wait briefly for the accept loop and any remaining connections to wind down without risking UI thread hangs.
+        // Wait briefly for the accept loop and in-flight responses to wind down without risking UI thread hangs.
         // Normal window closing already pauses acceptance and awaits WaitForInFlightAsync before Dispose runs.
         var pending = new List<Task>();
-        if (!listen.IsCompleted)
+        if (_listenTask is { IsCompleted: false } listen)
             pending.Add(listen);
         foreach (var task in _activeConnections.Values)
         {
@@ -389,34 +391,6 @@ public sealed class ControlPipeServer : IDisposable
         catch (AggregateException)
         {
             // Listener and connection loops handle their own errors.
-        }
-    }
-
-    private static void CancelQuietly(CancellationTokenSource? cts)
-    {
-        if (cts is null)
-            return;
-
-        try
-        {
-            cts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-    }
-
-    private static void DisposeQuietly(NamedPipeServerStream? pipe)
-    {
-        if (pipe is null)
-            return;
-
-        try
-        {
-            pipe.Dispose();
-        }
-        catch (Exception ex) when (ex is ObjectDisposedException or IOException)
-        {
         }
     }
 }

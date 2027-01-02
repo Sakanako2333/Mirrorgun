@@ -187,6 +187,8 @@ public sealed partial class ModManager
         if (!libraryMissing) MarkIncomplete(rows, notices);
         if (!libraryMissing) MarkSettings(rows, wanted, found?.Ue4ss, preview);
         if (reShade.Game != ReShadeFound.OtherTool) reShade = reShade with { Fetchable = MarkFetchable(rows, reShade.Core) };
+        var wantsHandPlaced = mods.Length == 0 || store.Settings.AsksForHandPlaced;
+        var handPlacedScan = wantsHandPlaced && usable && managed is { } there ? new HandPlaced(game!, there) : null;
         return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
         {
@@ -203,7 +205,8 @@ public sealed partial class ModManager
             ComparisonFailed = usable && !libraryMissing && preview is null,
             RestoreWarning = libraryMissing ? RestoreWithoutLibrary : null,
             InterruptedRunWaits = _recoveryWaitsForVortex is not null,
-            HandPlaced = (mods.Length == 0 || store.Settings.AsksForHandPlaced) && usable && managed is { } there ? new HandPlaced(game!, there).Mods.Count : 0,
+            HandPlaced = handPlacedScan?.Mods.Count ?? 0,
+            HandPlacedIncomplete = wantsHandPlaced && (handPlacedScan is null || handPlacedScan.Unread.Count > 0),
             LibraryMove = store.MoveOffer,
             OtherLibraryFound = libraryMissing && store.IsOtherLibrary,
         };

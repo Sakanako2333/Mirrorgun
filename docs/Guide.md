@@ -10,7 +10,7 @@ Manages mods for the Steam version of Ready or Not. A mirrorgun is the tool the 
 4. **Tick**: a tick in the box before its name means that you want to use the mod. A mod you have just imported usually has one.
 5. **Apply**: click “Apply” at the bottom right. Only now is the mod put into the game. When its status is “Applied”, it is done. “Launch game” at the top right applies first and then starts the game.
 
-To stop using a mod, clear its tick and click “Apply” again.
+To stop using a mod, clear its tick and click “Apply” again. If you change your mind after enabling, disabling, reordering, changing configurations or switching profiles, click “Cancel” at the bottom right before applying to undo unapplied changes made in this session; no game files are touched and newly imported mods stay in the library.
 
 Where people get stuck:
 
@@ -95,7 +95,7 @@ If an archive brings the game's own program, the author may have packed the whol
 ## Mods that need UE4SS
 
 Mods with scripts or LogicMods only run with UE4SS. It is not included. When it is missing, a “Download UE4SS” button appears, and only when you press it the latest official release is downloaded from GitHub, checked against the checksum GitHub publishes, and kept in the mod library. You need to do this once. If it is a version the manager has not been tried with, you are asked first. If the latest version cannot be found or checked, nothing is downloaded.
-If you cannot reach GitHub, get `UE4SS_v(version).zip` yourself and drag it into the window without unpacking it. Or put `UE4SS_v4.0.0.zip` beside `Mirrorgun.exe` and press the button; then nothing is downloaded. Do not rename the file: for new releases the version is read from its name. A renamed file may show “version unknown”, but it still works.
+If GitHub is slow or unreachable, change “GitHub download route” in the settings to “Automatic” or “Mirrors first”, or enter your own HTTPS mirror prefix (used for UE4SS, ronbank, ReShade shaders and program updates; every file is still checked against its checksum or the author's signature, and version lookups stay direct to GitHub). You can also get `UE4SS_v(version).zip` yourself and drag it into the window without unpacking it. Or put `UE4SS_v4.0.0.zip` beside `Mirrorgun.exe` and press the button; then nothing is downloaded. Do not rename the file: for new releases the version is read from its name. A renamed file may show “version unknown”, but it still works.
 To see whether there is a newer version, click “Check for the latest version” in the settings. GitHub is only asked when you click it. If there is one, “Switch to the latest on GitHub” appears. The same goes for ronbank.
 Some mods come with their own copy of UE4SS. It is not used unless you tick it during the import. But its `UE4SS-settings.ini` has settings chosen by the author: they are used while the mod is on, and the previous ones come back when you turn it off. When several mods bring settings, those of the mod with the highest priority are used. If you changed this file in the game yourself, your version always stays in use. “UE4SS settings” in the details of a mod shows whose are used now.
 If a mod brings changed copies of scripts that belong to UE4SS, such as Keybinds, they are not installed. The import window and the details say which ones.

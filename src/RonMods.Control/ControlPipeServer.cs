@@ -19,13 +19,17 @@ public sealed class ControlPipeServer : IDisposable
     private static readonly TimeSpan ShutdownWait = TimeSpan.FromMilliseconds(1500);
 
     private readonly ControlDispatcher _dispatcher;
-    private readonly CancellationTokenSource _stop = new();
+    private readonly object _stateLock = new();
     private readonly SemaphoreSlim _slots = new(MaxConcurrentClients, MaxConcurrentClients);
     private readonly ConcurrentDictionary<long, Task> _activeConnections = new();
-    private Task? _listenTask;
+    private CancellationTokenSource? _acceptCts;
+    private CancellationTokenSource _inFlightCts = new();
+    private NamedPipeServerStream? _listeningPipe;
+    private Task _listenTask = Task.CompletedTask;
     private long _nextConnectionId;
-    private int _started;
-    private int _disposed;
+    private bool _started;
+    private bool _paused;
+    private bool _disposed;
 
     public ControlPipeServer(string dataRoot, ControlDispatcher dispatcher)
     {
@@ -38,25 +42,141 @@ public sealed class ControlPipeServer : IDisposable
 
     public string PipeName { get; }
 
+    /// <summary>True while at least one accepted control pipe request is still being processed.</summary>
+    public bool HasInFlightOperations => !_activeConnections.IsEmpty;
+
     public void Listen()
     {
-        if (Volatile.Read(ref _disposed) != 0)
-            return;
-
-        if (Interlocked.Exchange(ref _started, 1) == 0)
+        lock (_stateLock)
         {
-            var token = _stop.Token;
-            _listenTask = Task.Run(() => ListenAsync(token));
+            if (_disposed || _started)
+                return;
+
+            _started = true;
+            if (!_paused)
+                StartListenLoopLocked();
         }
     }
 
-    private async Task ListenAsync(CancellationToken stopToken)
+    /// <summary>
+    /// Stops accepting new pipe connections while allowing already accepted in-flight requests to finish
+    /// or unwind cooperatively when <see cref="CancelInFlight"/> is called.
+    /// </summary>
+    public void PauseAccepting()
     {
-        while (!stopToken.IsCancellationRequested)
+        CancellationTokenSource? toCancel;
+        NamedPipeServerStream? listeningPipe;
+        lock (_stateLock)
+        {
+            if (_paused)
+                return;
+
+            _paused = true;
+            toCancel = _acceptCts;
+            _acceptCts = null;
+            listeningPipe = _listeningPipe;
+            _listeningPipe = null;
+        }
+
+        CancelQuietly(toCancel);
+        DisposeQuietly(listeningPipe);
+    }
+
+    /// <summary>
+    /// Resumes accepting new pipe connections after a cancelled window close.
+    /// </summary>
+    public void ResumeAccepting()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || !_paused)
+                return;
+
+            _paused = false;
+            if (_inFlightCts.IsCancellationRequested)
+            {
+                // Intentionally leave the cancelled CTS undisposed (no timer/WaitHandle) so unwinding connections never hit ObjectDisposedException.
+                _inFlightCts = new CancellationTokenSource();
+            }
+
+            if (_started)
+                StartListenLoopLocked();
+        }
+    }
+
+    /// <summary>
+    /// Signals cooperative cancellation to currently in-flight pipe requests.
+    /// </summary>
+    public void CancelInFlight()
+    {
+        CancellationTokenSource toCancel;
+        lock (_stateLock)
+        {
+            toCancel = _inFlightCts;
+        }
+
+        CancelQuietly(toCancel);
+    }
+
+    /// <summary>
+    /// Waits until all accepted in-flight pipe requests have completed and flushed their responses.
+    /// </summary>
+    public async Task WaitForInFlightAsync()
+    {
+        while (true)
+        {
+            var pending = _activeConnections.Values.Where(t => !t.IsCompleted).ToArray();
+            if (pending.Length == 0)
+                return;
+
+            try
+            {
+                await Task.WhenAll(pending).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Individual connection tasks isolate and swallow their own errors.
+            }
+        }
+    }
+
+    private void StartListenLoopLocked()
+    {
+        var acceptCts = new CancellationTokenSource();
+        _acceptCts = acceptCts;
+        var previous = _listenTask;
+        _listenTask = Task.Run(() => RunListenLoopAsync(previous, acceptCts));
+    }
+
+    private async Task RunListenLoopAsync(Task previous, CancellationTokenSource acceptCts)
+    {
+        try
         {
             try
             {
-                await _slots.WaitAsync(stopToken).ConfigureAwait(false);
+                await previous.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Previous listen loop handles its own errors.
+            }
+
+            if (!acceptCts.IsCancellationRequested)
+                await ListenAsync(acceptCts.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            acceptCts.Dispose();
+        }
+    }
+
+    private async Task ListenAsync(CancellationToken acceptToken)
+    {
+        while (!acceptToken.IsCancellationRequested)
+        {
+            try
+            {
+                await _slots.WaitAsync(acceptToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -67,34 +187,58 @@ public sealed class ControlPipeServer : IDisposable
             var handedOff = false;
             try
             {
-                pipe = new NamedPipeServerStream(
-                    PipeName,
-                    PipeDirection.InOut,
-                    NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                lock (_stateLock)
+                {
+                    if (_disposed || _paused || acceptToken.IsCancellationRequested)
+                        return;
 
-                await pipe.WaitForConnectionAsync(stopToken).ConfigureAwait(false);
+                    // Create and register the server instance inside _stateLock so PauseAccepting/Dispose
+                    // can never race against a newly created pipe before _listeningPipe is recorded.
+                    pipe = new NamedPipeServerStream(
+                        PipeName,
+                        PipeDirection.InOut,
+                        NamedPipeServerStream.MaxAllowedServerInstances,
+                        PipeTransmissionMode.Byte,
+                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    _listeningPipe = pipe;
+                }
+
+                await pipe.WaitForConnectionAsync(acceptToken).ConfigureAwait(false);
+
+                lock (_stateLock)
+                {
+                    if (ReferenceEquals(_listeningPipe, pipe))
+                        _listeningPipe = null;
+                }
 
                 var connected = pipe;
                 pipe = null;
-                handedOff = true;
-                TrackConnection(connected, stopToken);
+                if (TryAcceptConnection(connected))
+                    handedOff = true;
+                else
+                    await connected.DisposeAsync().ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+            catch (Exception) when (acceptToken.IsCancellationRequested)
             {
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
             {
                 // Avoid a tight spin if the pipe name is briefly busy or a peer disconnects during handshake.
-                try { await Task.Delay(200, stopToken).ConfigureAwait(false); }
+                try { await Task.Delay(200, acceptToken).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
             }
             finally
             {
                 if (pipe is not null)
+                {
+                    lock (_stateLock)
+                    {
+                        if (ReferenceEquals(_listeningPipe, pipe))
+                            _listeningPipe = null;
+                    }
                     await pipe.DisposeAsync().ConfigureAwait(false);
+                }
                 if (!handedOff)
                     _slots.Release();
             }
@@ -167,36 +311,67 @@ public sealed class ControlPipeServer : IDisposable
         }
     }
 
-    private void TrackConnection(NamedPipeServerStream pipe, CancellationToken stopToken)
+    private bool TryAcceptConnection(NamedPipeServerStream pipe)
     {
-        var id = Interlocked.Increment(ref _nextConnectionId);
-        var task = Task.Run(async () =>
+        long id;
+        CancellationToken inFlightToken;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        lock (_stateLock)
+        {
+            if (_disposed || _paused)
+                return false;
+
+            id = Interlocked.Increment(ref _nextConnectionId);
+            _activeConnections[id] = done.Task;
+            inFlightToken = _inFlightCts.Token;
+        }
+
+        _ = Task.Run(async () =>
         {
             try
             {
-                await HandleConnectionAsync(pipe, stopToken).ConfigureAwait(false);
+                await HandleConnectionAsync(pipe, inFlightToken).ConfigureAwait(false);
             }
             finally
             {
                 _activeConnections.TryRemove(id, out _);
+                done.TrySetResult();
             }
         });
 
-        _activeConnections[id] = task;
-        if (task.IsCompleted)
-            _activeConnections.TryRemove(id, out _);
+        return true;
     }
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
+        CancellationTokenSource? acceptToCancel;
+        CancellationTokenSource inFlightToCancel;
+        NamedPipeServerStream? listeningPipe;
+        Task listen;
+        lock (_stateLock)
+        {
+            if (_disposed)
+                return;
 
-        _stop.Cancel();
+            _disposed = true;
+            _paused = true;
+            acceptToCancel = _acceptCts;
+            _acceptCts = null;
+            listeningPipe = _listeningPipe;
+            _listeningPipe = null;
+            inFlightToCancel = _inFlightCts;
+            listen = _listenTask;
+        }
 
-        // Wait briefly for the accept loop and in-flight responses to wind down without risking UI thread hangs.
+        CancelQuietly(acceptToCancel);
+        DisposeQuietly(listeningPipe);
+        CancelQuietly(inFlightToCancel);
+
+        // Wait briefly for the accept loop and any remaining connections to wind down without risking UI thread hangs.
+        // Normal window closing already pauses acceptance and awaits WaitForInFlightAsync before Dispose runs.
         var pending = new List<Task>();
-        if (_listenTask is { IsCompleted: false } listen)
+        if (!listen.IsCompleted)
             pending.Add(listen);
         foreach (var task in _activeConnections.Values)
         {
@@ -214,6 +389,34 @@ public sealed class ControlPipeServer : IDisposable
         catch (AggregateException)
         {
             // Listener and connection loops handle their own errors.
+        }
+    }
+
+    private static void CancelQuietly(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private static void DisposeQuietly(NamedPipeServerStream? pipe)
+    {
+        if (pipe is null)
+            return;
+
+        try
+        {
+            pipe.Dispose();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or IOException)
+        {
         }
     }
 }

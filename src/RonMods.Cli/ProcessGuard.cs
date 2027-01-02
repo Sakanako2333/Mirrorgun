@@ -110,7 +110,7 @@ internal static class ProcessGuard
             $"Mirrorgun GUI is running (PID {pid}){location} without a live control pipe. " +
             $"Refusing headless execution of '{command}' because headless startup acquires store locks and may modify state, " +
             "which conflicts with the running GUI's FileStamp tracking. " +
-            "Switch to the fork Mirrorgun.exe with hot-reload pipe support, close the running GUI and retry, " +
+            "Upgrade to a Mirrorgun version with control pipe support, close the running GUI and retry, " +
             "or pass --force-headless explicitly at your own risk.";
 
         var data = JsonSerializer.SerializeToElement(

@@ -193,6 +193,16 @@ internal static class CliOutput
         if (Bool(data, "comparisonFailed") == true)
             w.WriteLine("  WARNING: Game folder comparison failed; pending count may be incomplete.");
 
+        var handPlaced = Int(data, "handPlaced") ?? 0;
+        var asksForHandPlaced = Bool(data, "asksForHandPlaced") == true;
+        var isVortexLocked = Bool(data, "isVortexLocked") == true;
+        if (handPlaced > 0)
+            WriteField(w, "HandPlaced", asksForHandPlaced ? $"{handPlaced} (decision required in GUI)" : handPlaced.ToString(CultureInfo.InvariantCulture));
+        if (asksForHandPlaced)
+            w.WriteLine($"  WARNING: {handPlaced} hand-placed mod(s) require a decision in the GUI before modifying or applying mods.");
+        if (isVortexLocked)
+            w.WriteLine("  WARNING: Vortex deployment detected in game folder; purge in Vortex before applying.");
+
         var toolParts = new List<string>();
         if (TryGetObj(data, "ue4ss", out var ue4ss))
         {

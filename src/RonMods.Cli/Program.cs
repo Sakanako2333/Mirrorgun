@@ -238,7 +238,7 @@ internal static class Program
         _ => "auto",
     };
 
-    private static ControlResponse BuildPipeNotRunningResponse(string requestId, CliAppPaths cliPaths, bool isExplicitPipeMode)
+    internal static ControlResponse BuildPipeNotRunningResponse(string requestId, CliAppPaths cliPaths, bool isExplicitPipeMode)
     {
         int? guiPid = null;
         string? guiPath = null;
@@ -250,7 +250,7 @@ internal static class Program
 
         var pipeName = ControlProtocol.PipeNameFor(cliPaths.DataRoot);
         var message = guiPid is int runningPid
-            ? $"Mirrorgun GUI control pipe '{pipeName}' is not running, although Mirrorgun GUI (PID {runningPid}) is running without pipe support. Launch the fork Mirrorgun.exe with hot-reload pipe support."
+            ? $"Mirrorgun GUI control pipe '{pipeName}' is not running, although Mirrorgun GUI (PID {runningPid}) is running without pipe support. Upgrade to a Mirrorgun version with control pipe support or restart the GUI."
             : isExplicitPipeMode
                 ? $"Mirrorgun GUI control pipe '{pipeName}' is not running (--mode pipe does not fall back to headless)."
                 : $"Mirrorgun GUI control pipe '{pipeName}' is not running.";

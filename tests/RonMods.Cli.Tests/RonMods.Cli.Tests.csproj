@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+    <Using Include="RonMods.Contracts" />
+    <ProjectReference Include="../../src/RonMods.Cli/RonMods.Cli.csproj" />
+    <ProjectReference Include="../../src/RonMods.Control/RonMods.Control.csproj" />
+    <ProjectReference Include="../../src/RonMods.Contracts/RonMods.Contracts.csproj" />
+    <ProjectReference Include="../../src/RonMods.Game/RonMods.Game.csproj" />
+    <ProjectReference Include="../../src/RonMods.Manager/RonMods.Manager.csproj" />
+  </ItemGroup>
+</Project>

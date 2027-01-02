@@ -19,7 +19,8 @@ internal static class CliComposition
     public static (IModManager Manager, IDisposable Resources) CreateManager(
         IAppPaths paths,
         IModStore? store = null,
-        Action<string>? openWithShell = null)
+        Action<string>? openWithShell = null,
+        IGameLocator? gameLocator = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
 
@@ -28,7 +29,7 @@ internal static class CliComposition
         var activeStore = store ?? ownedStore!;
 
         var manager = new ModManager(
-            new GameLocator(paths) { ShellOpen = openWithShell },
+            gameLocator ?? new GameLocator(paths) { ShellOpen = openWithShell },
             new EnvironmentInspector(paths),
             new ArchiveService(),
             new PackageAnalyzer(),

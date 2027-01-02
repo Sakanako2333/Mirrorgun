@@ -643,7 +643,7 @@ public sealed class CliEndToEndTests
         var realInstallDir = Path.Combine(sandbox.Root, "RealInstall");
         var realLibraryDir = Path.Combine(realInstallDir, IAppPaths.LibraryFolderName);
         var distParentDir = Path.Combine(sandbox.Root, "dist");
-        var distExeDir = Path.Combine(distParentDir, "fork-win-x64");
+        var distExeDir = Path.Combine(distParentDir, "build-win-x64");
         var distCliPath = Path.Combine(distExeDir, "mirrorgun-cli.exe");
 
         Directory.CreateDirectory(fakeDefaultData);
@@ -659,7 +659,7 @@ public sealed class CliEndToEndTests
         var brandNewInferred = CliAppPaths.TryInferProgramFolder(distCliPath, fakeDefaultData);
         Assert.Equal(Path.TrimEndingDirectorySeparator(Path.GetFullPath(distExeDir)), brandNewInferred, ignoreCase: true);
 
-        // 2. Existing library-location.json pointing to <realInstall>\Library MUST win over dist\fork-win-x64\Mirrorgun.exe.
+        // 2. Existing library-location.json pointing to <realInstall>\Library MUST win over dist\build-win-x64\Mirrorgun.exe.
         var pointerFile = Path.Combine(fakeDefaultData, "library-location.json");
         File.WriteAllText(
             pointerFile,
@@ -725,6 +725,25 @@ public sealed class CliEndToEndTests
 
         Assert.Null(Environment.GetEnvironmentVariable(CliAppPaths.DataEnvVar));
         Assert.Null(Environment.GetEnvironmentVariable(CliAppPaths.ProgramEnvVar));
+    }
+
+    [Fact]
+    public void GuardAndPipeMessages_UseOfficialControlPipeWording_WithoutForkResidue()
+    {
+        using var sandbox = new CliSandboxFixture();
+
+        var blocked = ProcessGuard.BuildBlockedResponse("guard-1", "apply", 4242, @"C:\Apps\Mirrorgun\Mirrorgun.exe");
+        Assert.False(blocked.Ok);
+        Assert.Equal("GuiRunningWithoutPipe", blocked.ErrorKind);
+        Assert.DoesNotContain("fork", blocked.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("control pipe", blocked.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        using var cliPaths = CliAppPaths.Create(sandbox.DataRoot, sandbox.Root);
+        var pipeMissing = Program.BuildPipeNotRunningResponse("pipe-1", cliPaths, isExplicitPipeMode: true);
+        Assert.False(pipeMissing.Ok);
+        Assert.Equal("PipeNotRunning", pipeMissing.ErrorKind);
+        Assert.DoesNotContain("fork", pipeMissing.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("control pipe", pipeMissing.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AssertNoEscapedFiles(string sandboxRoot, string parentDir, params string[] forbiddenFileNames)

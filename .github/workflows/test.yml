@@ -40,6 +40,7 @@ jobs:
           - App Dialogs
           - Analysis Archives Game Groups Library
           - Manager Nexus Paks Updates
+          - Cli
         include:
           # The one with 300 mods takes long and has a time limit. On its own, it alone is repeated when the computer was slow.
           - suites: EndToEnd

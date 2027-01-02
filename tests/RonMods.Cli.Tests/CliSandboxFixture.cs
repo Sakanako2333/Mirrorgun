@@ -87,7 +87,8 @@ public sealed class CliSandboxFixture : IDisposable
             Assert.True(ContainsPath(paths.GameLocalAppData), $"AppPaths.GameLocalAppData escaped sandbox: {paths.GameLocalAppData}");
             Assert.Equal(Root, paths.OnlyInside, ignoreCase: true);
 
-            var (manager, resources) = CliComposition.CreateManager(paths, openWithShell: _ => { });
+            var locator = new SandboxGameLocator(new GameLocator(paths) { ShellOpen = _ => { } });
+            var (manager, resources) = CliComposition.CreateManager(paths, gameLocator: locator);
             var host = new HostedPipeInstance(this, paths, manager, resources, envScope);
             _owned.Add(host);
 
@@ -942,4 +943,21 @@ internal sealed class EnvironmentScope : IDisposable
         foreach (var (key, value) in _previous)
             Environment.SetEnvironmentVariable(key, value);
     }
+}
+
+/// <summary>
+/// Wraps <see cref="GameLocator"/> for in-process pipe host tests so a real Ready or Not game running
+/// on the developer machine does not interfere with sandboxed deployment tests.
+/// </summary>
+internal sealed class SandboxGameLocator(IGameLocator inner) : IGameLocator
+{
+    public bool GameRunning { get; set; }
+    public GameInstall? Detect() => inner.Detect();
+    public GameInstall? FromFolder(string folder) => inner.FromFolder(folder);
+    public bool IsGameRunning() => GameRunning;
+    public void Launch() => inner.Launch();
+    public void VerifyFiles() => inner.VerifyFiles();
+    public IReadOnlySet<string>? OriginalFiles(GameInstall game) => inner.OriginalFiles(game);
+    public string TempFolder => inner.TempFolder;
+    public bool IsKnownToSteam(GameInstall game) => inner.IsKnownToSteam(game);
 }

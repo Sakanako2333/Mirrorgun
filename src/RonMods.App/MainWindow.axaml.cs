@@ -43,7 +43,17 @@ public sealed partial class MainWindow : Window
         if (paths is not null) _control = new ControlPipeServer(paths.DataRoot, new ControlDispatcher(manager, paths.DataRoot, "gui-pipe", () => typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "dev"));
         IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log, nexus?.Links);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
-        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { VortexFolders = paths?.VortexFolders ?? [], VortexOnlyInside = paths?.OnlyInside, HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true, TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn };
+        _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action))
+        {
+            VortexFolders = paths?.VortexFolders ?? [],
+            VortexOnlyInside = paths?.OnlyInside,
+            HasLog = log is not null,
+            Updates = updates,
+            ShowTheme = ThemeChoice.Show,
+            NexusLinksWereTaken = nexus?.LinksWereTaken == true,
+            TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn,
+            ExternalWork = _control is null ? null : new(() => _control.HasInFlightOperations, _control.CancelInFlight, _control.WaitForInFlightAsync),
+        };
         _nexus = nexus;
         _model.RestartRequested += Close;
         _model.BringIntoViewRequested += BringIntoView;
@@ -107,7 +117,12 @@ public sealed partial class MainWindow : Window
         // Resized a moment ago. Saving it counts as work that closing waits for.
         KeepSize();
         // Windows is shutting down: there is no time to ask, and the deployment engine recovers on the next start.
-        if (_closeAllowed || e.CloseReason == WindowCloseReason.OSShutdown || _model.CanCloseNow) return;
+        if (_closeAllowed || e.CloseReason == WindowCloseReason.OSShutdown || e.Cancel) return;
+        // Stop accepting new control pipe requests before checking CanCloseNow so no CLI write can slip in during close,
+        // and sync any newer manager snapshot published by a just-finished pipe write before evaluating CanCloseNow.
+        _control?.PauseAccepting();
+        if (!_closing) _model.SyncPendingManagerState();
+        if (!_closing && _model.CanCloseNow) return;
         e.Cancel = true;
         if (!_closing) _ = CloseWhenDoneAsync();
     }
@@ -129,6 +144,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             _closing = false;
+            if (!_closeAllowed) _control?.ResumeAccepting();
         }
     }
 

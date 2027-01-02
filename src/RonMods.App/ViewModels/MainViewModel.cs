@@ -192,6 +192,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if ((_manager.State ?? State) is { } state) ApplyState(state);
     }
 
+    /// <summary>Applies a newer manager snapshot not yet processed on the UI thread (e.g. a just-finished control pipe write right before window close).</summary>
+    internal void SyncPendingManagerState()
+    {
+        if (_manager.State is { } state && !ReferenceEquals(State, state)) ApplyState(state);
+    }
+
     private void UpdatePending(ManagerState state)
     {
         var mods = CountChanging(state);

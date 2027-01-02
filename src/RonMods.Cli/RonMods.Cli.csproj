@@ -16,7 +16,6 @@
     <ProjectReference Include="../RonMods.Library/RonMods.Library.csproj" />
     <ProjectReference Include="../RonMods.Groups/RonMods.Groups.csproj" />
     <ProjectReference Include="../RonMods.Nexus/RonMods.Nexus.csproj" />
-    <ProjectReference Include="../RonMods.Updates/RonMods.Updates.csproj" />
     <ProjectReference Include="../RonMods.Manager/RonMods.Manager.csproj" />
   </ItemGroup>
 </Project>

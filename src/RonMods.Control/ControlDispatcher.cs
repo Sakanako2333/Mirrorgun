@@ -194,6 +194,7 @@ public sealed class ControlDispatcher
     {
         var p = DeserializeRequired<ProfileSwitchParams>(rawParams, "profile-switch");
         var state = RequireState();
+        RequireNotLocked(state, "profile-switch");
         var target = ResolveProfile(state.Profiles, p.Profile);
 
         await _manager.SwitchProfileAsync(target.Id).ConfigureAwait(false);
@@ -218,7 +219,8 @@ public sealed class ControlDispatcher
         if (string.IsNullOrWhiteSpace(p.Name))
             throw new ArgumentException("Profile name cannot be empty.");
 
-        RequireState();
+        var state = RequireState();
+        RequireNotLocked(state, "profile-create");
         var created = await _manager.CreateProfileAsync(p.Name, p.CopyCurrent).ConfigureAwait(false);
         if (p.SwitchTo)
             await _manager.SwitchProfileAsync(created.Id).ConfigureAwait(false);
@@ -272,6 +274,8 @@ public sealed class ControlDispatcher
             throw new ArgumentException("'replaceMod' cannot be used with mode 'patch'.");
 
         var state = RequireState();
+        if (!p.DryRun)
+            RequireNotLocked(state, "import");
         await using var session = await _manager.BeginImportAsync(normalizedPaths, ct).ConfigureAwait(false);
         await session.FindExistingAsync(ct).ConfigureAwait(false);
 
@@ -577,6 +581,7 @@ public sealed class ControlDispatcher
             throw new ArgumentException("At least one mod identifier is required.");
 
         var state = RequireState();
+        RequireNotLocked(state, command);
         var allMods = state.Mods.Select(r => r.Mod).ToList();
         var resolved = ResolveDistinctMods(allMods, p.Mods);
         var ids = resolved.Select(m => m.Id).ToArray();
@@ -641,6 +646,7 @@ public sealed class ControlDispatcher
             throw new ArgumentException("Specify exactly one placement option: highest, lowest, higherThan, or lowerThan.");
 
         var state = RequireState();
+        RequireNotLocked(state, "order-move");
         var allMods = state.Mods.Select(r => r.Mod).ToList();
         var mod = ResolveMod(allMods, p.Mod);
 
@@ -703,6 +709,7 @@ public sealed class ControlDispatcher
     {
         var p = DeserializeRequired<OrderSetParams>(rawParams, "order-set");
         var state = RequireState();
+        RequireNotLocked(state, "order-set");
         var allMods = state.Mods.Select(r => r.Mod).ToList();
 
         var requested = p.Mods ?? [];
@@ -747,6 +754,7 @@ public sealed class ControlDispatcher
             throw new ArgumentException("choiceId is required.");
 
         var state = RequireState();
+        RequireNotLocked(state, "config");
         var mod = ResolveMod(state.Mods.Select(r => r.Mod).ToList(), p.Mod);
         var optionIds = p.OptionIds ?? [];
 
@@ -777,6 +785,7 @@ public sealed class ControlDispatcher
             throw new ArgumentException("At least one mod identifier is required.");
 
         var state = RequireState();
+        RequireNotLocked(state, "trust");
         var resolved = ResolveDistinctMods(state.Mods.Select(r => r.Mod).ToList(), p.Mods);
         var ids = resolved.Select(m => m.Id).ToArray();
 
@@ -832,6 +841,7 @@ public sealed class ControlDispatcher
     {
         var p = DeserializeRequired<RemoveModParams>(rawParams, "remove");
         var state = RequireState();
+        RequireNotLocked(state, "remove");
         var mod = ResolveMod(state.Mods.Select(r => r.Mod).ToList(), p.Mod);
 
         // Security invariant #1: never blindly delete user-added files in the library folder.
@@ -907,7 +917,8 @@ public sealed class ControlDispatcher
 
     private async Task<object> HandleApplyAsync(CancellationToken ct)
     {
-        RequireState();
+        var state = RequireState();
+        RequireNotLocked(state, "apply");
         await _manager.ApplyAsync(null, ct).ConfigureAwait(false);
         var updated = RequireState();
         return new
@@ -1017,7 +1028,9 @@ public sealed class ControlDispatcher
     private async Task<object> HandleLaunchAsync(JsonElement? rawParams, CancellationToken ct)
     {
         var p = DeserializeOptional(rawParams, () => new LaunchParams());
-        RequireState();
+        var state = RequireState();
+        if (!p.NoApply)
+            RequireNotLocked(state, "launch");
         if (p.NoApply)
             await _manager.LaunchAsync(ct).ConfigureAwait(false);
         else
@@ -1037,6 +1050,8 @@ public sealed class ControlDispatcher
     private async Task<object> HandleRestoreAsync(JsonElement? rawParams, CancellationToken ct)
     {
         var p = DeserializeOptional(rawParams, () => new RestoreParams());
+        var state = RequireState();
+        RequireNotLocked(state, "restore");
         if (!p.Confirm)
         {
             throw new StructuredControlException(
@@ -1044,7 +1059,6 @@ public sealed class ControlDispatcher
                 "Restore removes all managed mods from the game folder. Re-run with confirm=true to proceed.");
         }
 
-        RequireState();
         await _manager.RestoreAllAsync(null, ct).ConfigureAwait(false);
         var updated = RequireState();
         return new
@@ -1075,6 +1089,10 @@ public sealed class ControlDispatcher
         comparisonFailed = state.ComparisonFailed,
         unreachableGameFolder = state.UnreachableGameFolder,
         isGameRunning = _manager.IsGameRunning,
+        handPlaced = state.HandPlaced,
+        asksForHandPlaced = IsAskingForHandPlaced(state),
+        isVortexLocked = IsVortexLocked(state),
+        canMigrate = state.Game is not null && state.CanMigrate,
         ue4ss = new
         {
             owner = state.Ue4ss.Game.Owner.ToString(),
@@ -1173,6 +1191,50 @@ public sealed class ControlDispatcher
 
     private ManagerState RequireState() =>
         _manager.State ?? throw new InvalidOperationException("Mod manager is not ready yet. Wait for startup to finish and try again.");
+
+    // Mirrors MainViewModel.Vortex.cs and MainViewModel.Migration.cs so CLI/pipe write guards
+    // match the GUI lock screen (LockPage) without diverging.
+    private static bool IsVortexLocked(ManagerState state) =>
+        state.Game is not null && VortexRecords.Lock(VortexRecords.In(state.Environment), state.Settings);
+
+    private static bool IsAskingForHandPlaced(ManagerState state) =>
+        state.Game is not null && state.CanMigrate && !IsVortexLocked(state)
+        && state.Settings.AsksForHandPlaced && state.HandPlaced > 0;
+
+    private static void RequireNotLocked(ManagerState state, string action)
+    {
+        if (IsVortexLocked(state))
+        {
+            throw new StructuredControlException(
+                "VortexDeploymentLocked",
+                $"Cannot run '{action}' while Vortex-deployed files are still present in the game folder. " +
+                "Purge deployment in Vortex (or dismiss the lock in the Mirrorgun GUI) first (status.isVortexLocked=true).",
+                ToElement(new
+                {
+                    isVortexLocked = true,
+                    handPlaced = state.HandPlaced,
+                    asksForHandPlaced = false,
+                    canMigrate = state.CanMigrate,
+                    action,
+                }));
+        }
+
+        if (!IsAskingForHandPlaced(state))
+            return;
+
+        throw new StructuredControlException(
+            "HandPlacedDecisionRequired",
+            $"Cannot run '{action}' while {state.HandPlaced} hand-placed mod(s) are awaiting a decision in Mirrorgun. " +
+            "Open the Mirrorgun GUI to take over or decline the hand-placed mods first (status.asksForHandPlaced=true).",
+            ToElement(new
+            {
+                isVortexLocked = false,
+                handPlaced = state.HandPlaced,
+                asksForHandPlaced = true,
+                canMigrate = state.CanMigrate,
+                action,
+            }));
+    }
 
     private static ModPackage ResolveMod(IReadOnlyList<ModPackage> mods, string? query)
     {

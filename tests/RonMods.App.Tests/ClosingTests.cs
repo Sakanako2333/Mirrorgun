@@ -1,9 +1,11 @@
+extern alias ControlPipe;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using RonMods.App.Demo;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
+using ControlPipe::RonMods.Control;
 
 namespace RonMods.App.Tests;
 
@@ -159,5 +161,204 @@ public class ClosingTests
         manager.Adjust = s => s with { Preview = new([], []) };
         await model.RefreshCommand.ExecuteAsync(null);
         Assert.True(model.CanCloseNow);
+    });
+
+    [Fact]
+    public Task External_work_blocks_instant_close_asks_cancels_and_waits_before_closing() => Headless.Run(async () =>
+    {
+        var manager = new HookedManager();
+        await manager.StartAsync(TestContext.Current.CancellationToken);
+        await manager.ApplyAsync(null, TestContext.Current.CancellationToken);
+
+        var running = true;
+        var cancelled = false;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new MainViewModel(manager, _shell, isDirectory: _ => false)
+        {
+            ExternalWork = new(() => running, () => cancelled = true, () => done.Task),
+        };
+        await model.StartAsync();
+        Assert.False(model.HasPending);
+        Assert.False(model.CanCloseNow);
+
+        // Declining to close keeps the in-flight external operation running untouched.
+        _shell.Confirm = false;
+        Assert.False(await model.PrepareCloseAsync());
+        Assert.False(cancelled);
+        Assert.Contains("还有操作没有完成", _shell.Confirms[^1]);
+
+        // Confirming close cancels external work and waits until it finishes unwinding.
+        _shell.Confirm = true;
+        var closeTask = model.PrepareCloseAsync();
+        await Headless.WaitFor(() => cancelled, "external work cancel");
+        Assert.False(closeTask.IsCompleted);
+
+        running = false;
+        done.TrySetResult();
+        Assert.True(await closeTask);
+        Assert.True(model.CanCloseNow);
+    });
+
+    private sealed class TempPipePaths(string root) : IAppPaths
+    {
+        public string DataRoot => Path.Combine(root, "data");
+        public string GameLocalAppData => Path.Combine(root, "local");
+        public string OnlyInside => root;
+        public string DefaultLibraryRoot(string? gameRoot) => Path.Combine(root, "library");
+    }
+
+    private static async Task WaitForPipeReadyAsync(string dataRoot, string requestId, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            var ping = await ControlPipeClient.TrySendAsync(dataRoot, new ControlRequest(requestId, "ping"), 100, TimeSpan.FromSeconds(2), ct);
+            if (ping is { Ok: true }) return;
+            await Headless.Settle();
+            await Task.Delay(50, ct);
+        }
+        Assert.Fail($"Control pipe for '{dataRoot}' did not become ready in time ({requestId}).");
+    }
+
+    [Fact]
+    public Task MainWindow_closing_pauses_pipe_waits_for_in_flight_work_and_resumes_when_staying() => Headless.Run(async () =>
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var temp = Directory.CreateTempSubdirectory("ronmods-close-pipe-");
+        try
+        {
+            var paths = new TempPipePaths(temp.FullName);
+            Directory.CreateDirectory(paths.DataRoot);
+
+            var manager = new HookedManager();
+            var window = new MainWindow(manager, new RonMods.Dialogs.Dialogs(), new DemoPageOpener(), paths: paths) { Width = 1000, Height = 640 };
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Show();
+            await Headless.WaitFor(() => window.Model.State is not null, "window start");
+            await manager.ApplyAsync(null, ct);
+            await Headless.WaitFor(() => !window.Model.HasPending, "applied");
+
+            // Wait until the real control pipe is listening.
+            await WaitForPipeReadyAsync(paths.DataRoot, "p0", ct);
+
+            // 1. Start a blocking apply through the control pipe.
+            var applyEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var allowFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var applyCancelled = false;
+            manager.Before = async (call, token) =>
+            {
+                if (call != "Apply") return;
+                applyEntered.TrySetResult();
+                using var _ = token.Register(() => applyCancelled = true);
+                await allowFinish.Task.WaitAsync(token);
+            };
+
+            var inFlightCall = ControlPipeClient.TrySendAsync(paths.DataRoot, new ControlRequest("a1", "apply"), 2000, TimeSpan.FromSeconds(15), ct);
+            await applyEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            // Attempt to close while pipe apply is in flight: window must NOT close immediately and must pause new pipe clients.
+            window.Close();
+            await Headless.WaitFor(() => window.OwnedWindows.Count == 1, "close confirmation");
+            Assert.False(closed);
+
+            var blockedWhileClosing = await ControlPipeClient.TrySendAsync(paths.DataRoot, new ControlRequest("p1", "ping"), 150, TimeSpan.FromSeconds(2), ct);
+            Assert.Null(blockedWhileClosing);
+
+            // Cancel closing (Escape): in-flight work stays uncancelled, finishes normally, and pipe resumes accepting.
+            window.OwnedWindows[0].KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            await Headless.WaitFor(() => window.OwnedWindows.Count == 0, "close cancelled");
+            Assert.False(closed);
+            Assert.False(applyCancelled);
+
+            allowFinish.TrySetResult();
+            var firstApplyResp = await inFlightCall.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Assert.NotNull(firstApplyResp);
+            Assert.True(firstApplyResp!.Ok, firstApplyResp.Error);
+
+            await WaitForPipeReadyAsync(paths.DataRoot, "p2", ct);
+
+            // 2. Start a second blocking apply that needs cleanup time after cancellation; confirming close must wait for full unwind.
+            var apply2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var apply2CancelObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var allowCleanupDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            manager.Before = async (call, token) =>
+            {
+                if (call != "Apply") return;
+                apply2Entered.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    apply2CancelObserved.TrySetResult();
+                    await allowCleanupDone.Task;
+                    throw;
+                }
+            };
+
+            var secondCall = ControlPipeClient.TrySendAsync(paths.DataRoot, new ControlRequest("a2", "apply"), 2000, TimeSpan.FromSeconds(15), ct);
+            await apply2Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            window.Close();
+            await Headless.WaitFor(() => window.OwnedWindows.Count == 1, "second close confirmation");
+            window.OwnedWindows[0].KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+
+            await apply2CancelObserved.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            await Headless.Settle();
+            // Window must still stay open until the in-flight pipe operation finishes its cleanup.
+            Assert.False(closed);
+
+            allowCleanupDone.TrySetResult();
+            var secondResp = await secondCall.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Assert.NotNull(secondResp);
+            Assert.False(secondResp!.Ok);
+            Assert.Equal(nameof(OperationCanceledException), secondResp.ErrorKind);
+
+            await Headless.WaitFor(() => closed, "window closed after pipe drain");
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    });
+
+    [Fact]
+    public Task MainWindow_closing_syncs_pending_manager_state_before_CanCloseNow() => Headless.Run(async () =>
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var manager = new HookedManager();
+        var window = new MainWindow(manager, new RonMods.Dialogs.Dialogs(), new DemoPageOpener()) { Width = 1000, Height = 640 };
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        window.Show();
+        await Headless.WaitFor(() => window.Model.State is not null, "window start");
+        await manager.ApplyAsync(null, ct);
+        await Headless.WaitFor(() => !window.Model.HasPending, "applied");
+        Assert.True(window.Model.CanCloseNow);
+
+        // Mutate manager state on a worker thread and synchronously wait on the UI thread so the posted
+        // ManagerStateChanged callback has NOT run yet when WM_CLOSE enters OnClosing.
+        var targetModId = manager.State!.Mods[0].Mod.Id;
+        var nextEnabled = !manager.State.Mods[0].Enabled;
+        Task.Run(() => manager.SetEnabledAsync([targetModId], nextEnabled), ct).GetAwaiter().GetResult();
+
+        Assert.True(manager.State.PendingChanges > 0);
+        Assert.False(window.Model.HasPending);
+
+        window.Close();
+        await Headless.WaitFor(() => window.OwnedWindows.Count == 1, "pending changes confirmation");
+        Assert.False(closed);
+        Assert.True(window.Model.HasPending);
+
+        // Dismiss dialog (stay) and verify window remains open, then apply and close cleanly.
+        window.OwnedWindows[0].KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        await Headless.WaitFor(() => window.OwnedWindows.Count == 0, "dialog dismissed");
+        Assert.False(closed);
+
+        await manager.ApplyAsync(null, ct);
+        await Headless.WaitFor(() => !window.Model.HasPending, "re-applied");
+        window.Close();
+        await Headless.WaitFor(() => closed, "window closed cleanly");
     });
 }

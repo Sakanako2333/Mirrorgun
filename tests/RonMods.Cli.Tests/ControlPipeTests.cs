@@ -1,6 +1,8 @@
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using RonMods.Cli;
+using RonMods.Contracts;
 using RonMods.Control;
 
 namespace RonMods.Cli.Tests;
@@ -381,6 +383,263 @@ public sealed class ControlPipeTests
         var pakC = Assert.Single(deployed, p => p.PakFileName.Equals("pakchunk99-Mods_ConcC_P.pak", StringComparison.OrdinalIgnoreCase));
         Assert.True(pakC.Slot < pakB.Slot && pakB.Slot < pakA.Slot,
             $"Expected deterministic deployed slots C ({pakC.Slot:D4}) < B ({pakB.Slot:D4}) < A ({pakA.Slot:D4}).");
+    }
+
+    [Fact]
+    public async Task ControlPipeServer_PauseResumeAndInFlightDrain_PreventsNewClientsAndWaitsForInFlight()
+    {
+        using var sandbox = new CliSandboxFixture();
+        using var host = await sandbox.StartPipeHostAsync(Ct);
+
+        // Pause accepting: new connections must fail to connect, then resume must restore serving.
+        host.Server.PauseAccepting();
+        var whilePaused = await ControlPipeClient.TrySendAsync(
+            sandbox.DataRoot,
+            new ControlRequest("pause-1", "ping"),
+            connectTimeoutMs: 150,
+            ioTimeout: TimeSpan.FromSeconds(2),
+            ct: Ct);
+        Assert.Null(whilePaused);
+        Assert.False(host.Server.HasInFlightOperations);
+
+        host.Server.ResumeAccepting();
+        ControlResponse? resumed = null;
+        for (var i = 0; i < 40 && resumed is null; i++)
+        {
+            resumed = await ControlPipeClient.TrySendAsync(
+                sandbox.DataRoot,
+                new ControlRequest("resume-1", "ping"),
+                connectTimeoutMs: 100,
+                ioTimeout: TimeSpan.FromSeconds(2),
+                ct: Ct);
+            if (resumed is null) await Task.Delay(50, Ct);
+        }
+        Assert.NotNull(resumed);
+        Assert.True(resumed!.Ok, resumed.Error);
+
+        // Drain the preceding ping connection's server-side teardown before opening heldClient,
+        // so HasInFlightOperations below strictly reflects heldClient rather than the previous ping.
+        await host.Server.WaitForInFlightAsync().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        Assert.False(host.Server.HasInFlightOperations);
+
+        // Hold an in-flight connection open (connected without sending newline yet) to verify
+        // HasInFlightOperations + PauseAccepting + CancelInFlight + WaitForInFlightAsync.
+        await using var heldClient = new NamedPipeClientStream(
+            ".",
+            host.Server.PipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await heldClient.ConnectAsync(2000, Ct);
+        await heldClient.WriteAsync("{"u8.ToArray(), Ct);
+        await heldClient.FlushAsync(Ct);
+
+        var seenInFlight = false;
+        for (var i = 0; i < 80 && !seenInFlight; i++)
+        {
+            seenInFlight = host.Server.HasInFlightOperations;
+            if (!seenInFlight) await Task.Delay(25, Ct);
+        }
+        Assert.True(seenInFlight, "Expected server to track the accepted connection as in-flight.");
+
+        host.Server.PauseAccepting();
+        var waitTask = host.Server.WaitForInFlightAsync();
+        Assert.False(waitTask.IsCompleted);
+
+        host.Server.CancelInFlight();
+        await waitTask.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        Assert.False(host.Server.HasInFlightOperations);
+
+        // Resuming after CancelInFlight refreshes the in-flight cancellation source for subsequent requests.
+        host.Server.ResumeAccepting();
+        ControlResponse? afterCancel = null;
+        for (var i = 0; i < 40 && afterCancel is null; i++)
+        {
+            afterCancel = await ControlPipeClient.TrySendAsync(
+                sandbox.DataRoot,
+                new ControlRequest("resume-2", "ping"),
+                connectTimeoutMs: 100,
+                ioTimeout: TimeSpan.FromSeconds(2),
+                ct: Ct);
+            if (afterCancel is null) await Task.Delay(50, Ct);
+        }
+        Assert.NotNull(afterCancel);
+        Assert.True(afterCancel!.Ok, afterCancel.Error);
+    }
+
+    [Fact]
+    public async Task HandPlacedLock_ExposesStatusFields_AndBlocksAllMutatingCommandsConsistently()
+    {
+        using var sandbox = new CliSandboxFixture();
+
+        // Put a hand-placed pak into ~mods before starting the manager, matching the post-Vortex migration lock state.
+        Directory.CreateDirectory(sandbox.ManagedPaksDir);
+        var handPlacedPak = Path.Combine(sandbox.ManagedPaksDir, "pakchunk99-HandPlaced_P.pak");
+        await File.WriteAllBytesAsync(handPlacedPak, new byte[64], Ct);
+
+        using var host = await sandbox.StartPipeHostAsync(Ct);
+
+        // Simulate a Vortex migration import (sets MigratedMods, RestoreAfterMigration=true, AsksForHandPlaced=true while keeping CanMigrate=true).
+        var migratedZip = sandbox.CreatePakModZip("MigratedMod-4001-1-0.zip", "pakchunk99-Mods_Migrated_P.pak");
+        await using (var session = await host.Manager.BeginImportAsNewAsync(migratedZip, Ct))
+        {
+            var choices = ImportChoices.Defaults(session.Analysis) with { IsMigration = true };
+            await host.Manager.CommitImportAsync(session, choices, null, null, Ct);
+        }
+        var migratedMod = Assert.Single(host.Manager.State!.Mods).Mod;
+        Assert.True(host.Manager.State.CanMigrate);
+        Assert.True(host.Manager.State.Settings.AsksForHandPlaced);
+        Assert.Equal(1, host.Manager.State.HandPlaced);
+
+        // 1. status must expose handPlaced=1, asksForHandPlaced=true, isVortexLocked=false, canMigrate=true.
+        var status = await SendRequiredAsync(sandbox.DataRoot, "status");
+        Assert.True(status.Ok, status.Error);
+        Assert.Equal(1, status.Data!.Value.GetProperty("handPlaced").GetInt32());
+        Assert.True(status.Data.Value.GetProperty("asksForHandPlaced").GetBoolean());
+        Assert.False(status.Data.Value.GetProperty("isVortexLocked").GetBoolean());
+        Assert.True(status.Data.Value.GetProperty("canMigrate").GetBoolean());
+
+        var rendered = new StringWriter();
+        CliOutput.Render("status", status, asJson: false, stdout: rendered, stderr: new StringWriter());
+        Assert.Contains("HandPlaced", rendered.ToString(), StringComparison.Ordinal);
+        Assert.Contains("decision required in GUI", rendered.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        // 2. Read-only commands, import --dry-run, and launch --no-apply must still work.
+        var newZip = sandbox.CreatePakModZip("AnotherMod-4002-1-0.zip", "pakchunk99-Mods_Another_P.pak");
+        Assert.True((await SendRequiredAsync(sandbox.DataRoot, "list")).Ok);
+        Assert.True((await SendRequiredAsync(sandbox.DataRoot, "preview")).Ok);
+        Assert.True((await SendRequiredAsync(sandbox.DataRoot, "refresh")).Ok);
+        var dryRun = await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([newZip], DryRun: true));
+        Assert.True(dryRun.Ok, dryRun.Error);
+        var launchNoApply = await SendRequiredAsync(sandbox.DataRoot, "launch", new LaunchParams(NoApply: true));
+        Assert.True(launchNoApply.Ok, launchNoApply.Error);
+        Assert.True(launchNoApply.Data!.Value.GetProperty("launched").GetBoolean());
+        Assert.False(launchNoApply.Data.Value.GetProperty("applied").GetBoolean());
+
+        // 3. Mutating and deployment commands must be blocked with HandPlacedDecisionRequired and zero side effects.
+        var blockedCalls = new List<(string Name, ControlResponse Resp)>
+        {
+            ("apply", await SendRequiredAsync(sandbox.DataRoot, "apply")),
+            ("import", await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([newZip], Apply: false))),
+            ("import --apply", await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([newZip], Apply: true))),
+            ("enable", await SendRequiredAsync(sandbox.DataRoot, "enable", new ToggleModsParams([migratedMod.Id.ToString()], Enabled: true, Apply: false))),
+            ("enable --apply", await SendRequiredAsync(sandbox.DataRoot, "enable", new ToggleModsParams([migratedMod.Id.ToString()], Enabled: true, Apply: true))),
+            ("disable", await SendRequiredAsync(sandbox.DataRoot, "disable", new ToggleModsParams([migratedMod.Id.ToString()], Enabled: false, Apply: false))),
+            ("order-move", await SendRequiredAsync(sandbox.DataRoot, "order-move", new OrderMoveParams(Mod: migratedMod.Id.ToString(), Highest: true))),
+            ("order-set", await SendRequiredAsync(sandbox.DataRoot, "order-set", new OrderSetParams([migratedMod.Id.ToString()]))),
+            ("config", await SendRequiredAsync(sandbox.DataRoot, "config", new ConfigParams(migratedMod.Id.ToString(), "choice-1", ["opt-1"]))),
+            ("trust", await SendRequiredAsync(sandbox.DataRoot, "trust", new TrustModsParams([migratedMod.Id.ToString()], Enable: false, Apply: false))),
+            ("remove", await SendRequiredAsync(sandbox.DataRoot, "remove", new RemoveModParams(Mod: migratedMod.Id.ToString()))),
+            ("profile-create", await SendRequiredAsync(sandbox.DataRoot, "profile-create", new ProfileCreateParams("Second"))),
+            ("profile-switch", await SendRequiredAsync(sandbox.DataRoot, "profile-switch", new ProfileSwitchParams(host.Manager.State.ActiveProfile.Id.ToString()))),
+            ("restore", await SendRequiredAsync(sandbox.DataRoot, "restore", new RestoreParams(Confirm: true))),
+            ("launch", await SendRequiredAsync(sandbox.DataRoot, "launch", new LaunchParams(NoApply: false))),
+        };
+
+        foreach (var (name, resp) in blockedCalls)
+        {
+            Assert.False(resp.Ok, $"Expected '{name}' to be blocked while asksForHandPlaced=true.");
+            Assert.Equal("HandPlacedDecisionRequired", resp.ErrorKind);
+            Assert.NotNull(resp.Data);
+            Assert.Equal(1, resp.Data!.Value.GetProperty("handPlaced").GetInt32());
+            Assert.True(resp.Data.Value.GetProperty("asksForHandPlaced").GetBoolean());
+        }
+
+        // Verify zero side effects on library, migration eligibility, and game folder.
+        Assert.Single(host.Manager.State!.Mods);
+        Assert.True(host.Manager.State.CanMigrate);
+        Assert.True(File.Exists(handPlacedPak));
+        Assert.DoesNotContain(sandbox.ListDeployedPaks(), p => p.PakFileName.Equals("pakchunk99-Mods_Migrated_P.pak", StringComparison.OrdinalIgnoreCase));
+
+        // 4. Settling AsksForHandPlaced (as the GUI lock page does) unlocks status and write operations immediately.
+        await host.Manager.UpdateSettingsAsync(s => s with { AsksForHandPlaced = false });
+        var unlockedStatus = await SendRequiredAsync(sandbox.DataRoot, "status");
+        Assert.True(unlockedStatus.Ok, unlockedStatus.Error);
+        Assert.False(unlockedStatus.Data!.Value.GetProperty("asksForHandPlaced").GetBoolean());
+        Assert.Equal(0, unlockedStatus.Data.Value.GetProperty("handPlaced").GetInt32());
+
+        var enableAfter = await SendRequiredAsync(sandbox.DataRoot, "enable", new ToggleModsParams([migratedMod.Id.ToString()], Enabled: true, Apply: true));
+        Assert.True(enableAfter.Ok, enableAfter.Error);
+        Assert.Contains(sandbox.ListDeployedPaks(), p => p.PakFileName.Equals("pakchunk99-Mods_Migrated_P.pak", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task VortexAndHandPlacedCombinedLock_BlocksLibraryWritesAndPreservesCanMigrate()
+    {
+        using var sandbox = new CliSandboxFixture();
+
+        // Populate both a Vortex deployment manifest + file and a hand-placed pak before starting.
+        Directory.CreateDirectory(sandbox.ManagedPaksDir);
+        var vortexPak = Path.Combine(sandbox.ManagedPaksDir, "pakchunk99-Vortex_P.pak");
+        var handPlacedPak = Path.Combine(sandbox.ManagedPaksDir, "pakchunk99-HandPlaced_P.pak");
+        var vortexManifest = Path.Combine(sandbox.ManagedPaksDir, "vortex.deployment.json");
+        await File.WriteAllBytesAsync(vortexPak, new byte[64], Ct);
+        await File.WriteAllBytesAsync(handPlacedPak, new byte[64], Ct);
+        await File.WriteAllTextAsync(vortexManifest, """{"files":[{"source":"VortexMod","relPath":"pakchunk99-Vortex_P.pak"}]}""", Ct);
+
+        using var host = await sandbox.StartPipeHostAsync(Ct);
+
+        // Simulate migrating from Vortex while Vortex is still deployed (GUI shows Vortex lock page, AsksForHandPlaced=true, CanMigrate=true).
+        var migratedZip = sandbox.CreatePakModZip("MigratedFromVortex-5001-1-0.zip", "pakchunk99-Mods_FromVortex_P.pak");
+        await using (var session = await host.Manager.BeginImportAsNewAsync(migratedZip, Ct))
+        {
+            var choices = ImportChoices.Defaults(session.Analysis) with { IsMigration = true };
+            await host.Manager.CommitImportAsync(session, choices, null, null, Ct);
+        }
+        var migratedMod = Assert.Single(host.Manager.State!.Mods).Mod;
+        Assert.True(host.Manager.State.CanMigrate);
+        Assert.True(host.Manager.State.Settings.AsksForHandPlaced);
+        // Before Vortex Purge removes pakchunk99-Vortex_P.pak, HandPlaced counts both unmanaged paks in ~mods.
+        Assert.Equal(2, host.Manager.State.HandPlaced);
+
+        // 1. status mirrors GUI LockPage mutually-exclusive presentation: isVortexLocked=true, asksForHandPlaced=false.
+        var lockedStatus = await SendRequiredAsync(sandbox.DataRoot, "status");
+        Assert.True(lockedStatus.Ok, lockedStatus.Error);
+        Assert.True(lockedStatus.Data!.Value.GetProperty("isVortexLocked").GetBoolean());
+        Assert.False(lockedStatus.Data.Value.GetProperty("asksForHandPlaced").GetBoolean());
+        Assert.Equal(2, lockedStatus.Data.Value.GetProperty("handPlaced").GetInt32());
+        Assert.True(lockedStatus.Data.Value.GetProperty("canMigrate").GetBoolean());
+
+        // 2. Non-deploy library writes (e.g. import without --apply) MUST still be blocked so CanMigrate is never spoiled before Vortex Purge.
+        var extraZip = sandbox.CreatePakModZip("BypassAttempt-5002-1-0.zip", "pakchunk99-Mods_Bypass_P.pak");
+        var blockedCalls = new List<(string Name, ControlResponse Resp)>
+        {
+            ("import", await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([extraZip], Apply: false))),
+            ("enable", await SendRequiredAsync(sandbox.DataRoot, "enable", new ToggleModsParams([migratedMod.Id.ToString()], Enabled: true, Apply: false))),
+            ("profile-create", await SendRequiredAsync(sandbox.DataRoot, "profile-create", new ProfileCreateParams("Blocked"))),
+            ("config", await SendRequiredAsync(sandbox.DataRoot, "config", new ConfigParams(migratedMod.Id.ToString(), "c1", ["o1"]))),
+            ("trust", await SendRequiredAsync(sandbox.DataRoot, "trust", new TrustModsParams([migratedMod.Id.ToString()]))),
+            ("apply", await SendRequiredAsync(sandbox.DataRoot, "apply")),
+            ("restore", await SendRequiredAsync(sandbox.DataRoot, "restore", new RestoreParams(Confirm: true))),
+        };
+
+        foreach (var (name, resp) in blockedCalls)
+        {
+            Assert.False(resp.Ok, $"Expected '{name}' to be blocked while Vortex lock is active.");
+            Assert.Equal("VortexDeploymentLocked", resp.ErrorKind);
+            Assert.True(resp.Data!.Value.GetProperty("isVortexLocked").GetBoolean());
+        }
+
+        // Verify CanMigrate and library were untouched.
+        Assert.Single(host.Manager.State!.Mods);
+        Assert.True(host.Manager.State.CanMigrate);
+
+        // 3. Simulate Vortex Purge: remove manifest + Vortex pak and refresh -> transitions cleanly to HandPlacedDecisionRequired.
+        File.Delete(vortexManifest);
+        File.Delete(vortexPak);
+        var refresh = await SendRequiredAsync(sandbox.DataRoot, "refresh");
+        Assert.True(refresh.Ok, refresh.Error);
+
+        var afterPurgeStatus = await SendRequiredAsync(sandbox.DataRoot, "status");
+        Assert.True(afterPurgeStatus.Ok, afterPurgeStatus.Error);
+        Assert.False(afterPurgeStatus.Data!.Value.GetProperty("isVortexLocked").GetBoolean());
+        Assert.True(afterPurgeStatus.Data.Value.GetProperty("asksForHandPlaced").GetBoolean());
+        Assert.Equal(1, afterPurgeStatus.Data.Value.GetProperty("handPlaced").GetInt32());
+        Assert.True(afterPurgeStatus.Data.Value.GetProperty("canMigrate").GetBoolean());
+
+        var stillBlockedImport = await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([extraZip], Apply: false));
+        Assert.False(stillBlockedImport.Ok);
+        Assert.Equal("HandPlacedDecisionRequired", stillBlockedImport.ErrorKind);
+        Assert.True(host.Manager.State!.CanMigrate);
     }
 
     private static async Task<ControlResponse> SendOversizedFrameAsync(string pipeName, int totalBytes, CancellationToken ct)

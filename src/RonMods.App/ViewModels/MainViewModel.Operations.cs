@@ -56,8 +56,11 @@ public sealed partial class MainViewModel
 
     // ---- closing the window ---------------------------------------------------------------------------------
 
+    /// <summary>Coordinates in-flight external work (such as the CLI control pipe) with window closing.</summary>
+    internal ExternalWorkGate? ExternalWork { get; init; }
+
     /// <summary>Nothing is running, nothing the player typed is waiting to be saved and no change is waiting to be applied.</summary>
-    public bool CanCloseNow => !_exclusive && !IsBusy && _lightCount == 0 && DirtyNotes().Count == 0 && !HasPending && !NobodyKnowsWhatIsPending;
+    public bool CanCloseNow => !_exclusive && !IsBusy && _lightCount == 0 && DirtyNotes().Count == 0 && !HasPending && !NobodyKnowsWhatIsPending && ExternalWork?.IsRunning() != true;
 
     private bool NobodyKnowsWhatIsPending => HasGame && State?.ComparisonFailed == true;
 
@@ -68,14 +71,20 @@ public sealed partial class MainViewModel
         // Again until nothing is left, because the player can go on typing and clicking while this waits.
         while (true)
         {
-            if (IsBusy)
+            if (IsBusy || ExternalWork?.IsRunning() == true)
             {
                 var message = Tr("还有操作没有完成，现在关闭吗？\n会先取消这个操作并收拾好文件，然后关闭程序。");
                 if (!await _shell.ConfirmAsync(Tr("关闭程序"), message, Tr("取消操作并关闭"), destructive: false)) return false;
                 if (CanCancel()) Cancel();
+                ExternalWork?.Cancel();
             }
             // Also what shows no progress, like taking a tag off many mods: closing would leave it half done.
             while (_exclusive && _exclusiveDone is { } running) await running.Task;
+            if (ExternalWork is { } external)
+            {
+                await external.WaitAsync();
+                SyncFromManager();
+            }
             await WaitForLightOpsAsync();
             var unsaved = notesGivenUp ? [] : DirtyNotes();
             var failed = false;
@@ -86,7 +95,7 @@ public sealed partial class MainViewModel
                 if (!await _shell.ConfirmAsync(Tr("备注没有保存"), Trf($"{names}的备注没有保存成功。现在关闭，刚才写的内容会丢失。"), Tr("仍然关闭"), destructive: true)) return false;
                 notesGivenUp = true;
             }
-            if (_exclusive || _lightCount > 0 || (!notesGivenUp && DirtyNotes().Count > 0)) continue;
+            if (_exclusive || _lightCount > 0 || ExternalWork?.IsRunning() == true || (!notesGivenUp && DirtyNotes().Count > 0)) continue;
             if (!HasPending)
                 return !NobodyKnowsWhatIsPending || await _shell.ConfirmAsync(Tr("关闭程序"),
                     Tr("现在没能比较游戏文件夹和当前方案，不知道有没有改动还没应用，原因见上面的提示。现在关闭的话，从 Steam 启动游戏时，刚才的改动可能不会生效。"), Tr("仍然关闭"), destructive: true);
@@ -665,3 +674,5 @@ public sealed partial class MainViewModel
         await GuardAsync(Tr("这个文件夹不能用"), () => _manager.SetGameFolderAsync(folder));
     });
 }
+
+internal sealed record ExternalWorkGate(Func<bool> IsRunning, Action Cancel, Func<Task> WaitAsync);

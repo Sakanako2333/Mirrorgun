@@ -138,7 +138,7 @@ internal sealed class CliAppPaths : IDisposable
         }
 
         // Existing user data without a matching portable Mirrorgun.exe: never guess from CLI location
-        // (e.g. a build folder dist\fork-win-x64\ could otherwise trigger ModStore's auto library move).
+        // (e.g. a temporary build output folder could otherwise trigger ModStore's auto library move).
         if (hasPointer || hasSettings)
             return null;
 

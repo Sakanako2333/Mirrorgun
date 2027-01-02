@@ -28,5 +28,6 @@
     <ProjectReference Include="../RonMods.Nexus/RonMods.Nexus.csproj" />
     <ProjectReference Include="../RonMods.Updates/RonMods.Updates.csproj" />
     <ProjectReference Include="../RonMods.Manager/RonMods.Manager.csproj" />
+    <ProjectReference Include="../RonMods.Control/RonMods.Control.csproj" Aliases="ControlPipe" PrivateAssets="compile" />
   </ItemGroup>
 </Project>

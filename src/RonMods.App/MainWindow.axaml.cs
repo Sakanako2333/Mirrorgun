@@ -1,3 +1,4 @@
+extern alias ControlPipe;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -7,6 +8,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using RonMods.App.ViewModels;
 using RonMods.Contracts;
+using ControlPipe::RonMods.Control;
 using RonMods.Ui;
 
 namespace RonMods.App;
@@ -18,6 +20,7 @@ public sealed partial class MainWindow : Window
     private bool _closeAllowed;
     private bool _closing;
     private readonly NexusFeature? _nexus;
+    private readonly ControlPipeServer? _control;
 
     /// <summary>For the XAML previewer.</summary>
     public MainWindow() : this(new Demo.DemoManager(), new Demo.DemoDialogs(), new Demo.DemoPageOpener()) { }
@@ -37,6 +40,7 @@ public sealed partial class MainWindow : Window
         // Posted, never run in place: the manager may raise its events on any thread, and controls must not be
         // told about a value again while they are still setting it.
         if (log is not null) manager = LogProxy<IModManager>.Wrap(manager, log);
+        if (paths is not null) _control = new ControlPipeServer(paths.DataRoot, new ControlDispatcher(manager, paths.DataRoot, "gui-pipe", () => typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "dev"));
         IShell shell = new WindowShell(this, manager, dialogs, pages ?? new BrowserPageOpener(this), log, nexus?.Links);
         if (log is not null) shell = LogProxy<IShell>.Wrap(shell, log);
         _model = new MainViewModel(manager, shell, action => Dispatcher.UIThread.Post(action)) { VortexFolders = paths?.VortexFolders ?? [], VortexOnlyInside = paths?.OnlyInside, HasLog = log is not null, Updates = updates, ShowTheme = ThemeChoice.Show, NexusLinksWereTaken = nexus?.LinksWereTaken == true, TakesNexusLinks = nexus is null ? null : () => nexus.Links.IsOn };
@@ -91,6 +95,7 @@ public sealed partial class MainWindow : Window
         base.OnOpened(e);
         WatchSize();
         await _model.StartAsync();
+        _control?.Listen();
         _nexus?.Inbox.Open(link => Dispatcher.UIThread.Post(() => OpenLink(link)));
         // Ready for the keyboard, without a focus frame nobody asked for.
         if (!_model.IsLocked && _model.Rows.Count > 0 && FocusManager?.GetFocusedElement() is null or Window) FocusRow(0, NavigationMethod.Pointer);
@@ -138,6 +143,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        _control?.Dispose();
         _nexus?.Inbox.Dispose();
         StopRowDrag();
         _model.Dispose();

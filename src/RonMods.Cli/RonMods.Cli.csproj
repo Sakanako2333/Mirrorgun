@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mirrorgun-cli</AssemblyName>
+    <RootNamespace>RonMods.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RonMods.Cli.Tests" />
+    <ProjectReference Include="../RonMods.Control/RonMods.Control.csproj" />
+    <ProjectReference Include="../RonMods.Contracts/RonMods.Contracts.csproj" />
+    <ProjectReference Include="../RonMods.Game/RonMods.Game.csproj" />
+    <ProjectReference Include="../RonMods.Archives/RonMods.Archives.csproj" />
+    <ProjectReference Include="../RonMods.Analysis/RonMods.Analysis.csproj" />
+    <ProjectReference Include="../RonMods.Paks/RonMods.Paks.csproj" />
+    <ProjectReference Include="../RonMods.Deployment/RonMods.Deployment.csproj" />
+    <ProjectReference Include="../RonMods.Library/RonMods.Library.csproj" />
+    <ProjectReference Include="../RonMods.Groups/RonMods.Groups.csproj" />
+    <ProjectReference Include="../RonMods.Nexus/RonMods.Nexus.csproj" />
+    <ProjectReference Include="../RonMods.Updates/RonMods.Updates.csproj" />
+    <ProjectReference Include="../RonMods.Manager/RonMods.Manager.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>RonMods.Control</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RonMods.Contracts/RonMods.Contracts.csproj" />
+  </ItemGroup>
+</Project>

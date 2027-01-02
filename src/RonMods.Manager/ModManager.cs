@@ -194,6 +194,7 @@ public sealed partial class ModManager(
 
     private void UseGame(GameInstall? game, List<string> notices)
     {
+        if (!SamePath(_game?.RootPath, game?.RootPath)) ClearSessionBaseline();
         _game = game;
         if (game is not null) _unreachableGame = null;
         if (game is null)

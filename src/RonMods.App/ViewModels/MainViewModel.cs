@@ -46,6 +46,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _noMatchesText = string.Empty;
 
     [ObservableProperty] private bool _hasPending;
+    [ObservableProperty] private bool _canDiscardPending;
     [ObservableProperty] private string _pendingText = string.Empty;
     [ObservableProperty] private bool _showPendingBar;
     [ObservableProperty] private string _statusText = string.Empty;
@@ -203,6 +204,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var mods = CountChanging(state);
         var drifted = state.Preview.Drifted.Count(d => d.FixedByApply);
         HasPending = state.Preview.NeedsApply;
+        CanDiscardPending = HasPending && state.CanDiscardPending;
         PendingText = !HasPending
             ? string.Empty
             : !state.Preview.HasChanges
@@ -295,6 +297,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IgnoreVortexCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
         ReviewPendingCommand.NotifyCanExecuteChanged();
+        DiscardPendingCommand.NotifyCanExecuteChanged();
         LaunchCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();

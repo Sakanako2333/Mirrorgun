@@ -29,18 +29,21 @@ internal sealed partial class LatestRelease
     private readonly HttpClient _http;
     private readonly string _besideProgram;
     private readonly TimeSpan _silence;
+    private readonly Func<GitHubMirrorOptions>? _mirrorOptions;
+    private readonly IReadOnlyList<string>? _mirrors;
 
-    public LatestRelease(GitHubTool tool)
-        : this(tool, new SocketsHttpHandler { UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) }, AppContext.BaseDirectory, TimeSpan.FromSeconds(20)) { }
+    public LatestRelease(GitHubTool tool, Func<GitHubMirrorOptions>? mirrorOptions = null)
+        : this(tool, new SocketsHttpHandler { UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) }, AppContext.BaseDirectory, TimeSpan.FromSeconds(20), mirrorOptions) { }
 
-    public LatestRelease(GitHubTool tool, HttpMessageHandler handler, string besideProgram, TimeSpan silence)
+    public LatestRelease(GitHubTool tool, HttpMessageHandler handler, string besideProgram, TimeSpan silence,
+        Func<GitHubMirrorOptions>? mirrorOptions = null, IReadOnlyList<string>? mirrors = null)
     {
         _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        (_tool, _handler, _besideProgram, _silence) = (tool, handler, besideProgram, silence);
+        (_tool, _handler, _besideProgram, _silence, _mirrorOptions, _mirrors) = (tool, handler, besideProgram, silence, mirrorOptions, mirrors);
     }
 
     public Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct) =>
-        new ReleaseDownload(new(release.Name, "GitHub", release.FileName, release.Url, release.Sha256, release.Size), _handler, _besideProgram, _silence).FetchAsync(folder, progress, ct);
+        new ReleaseDownload(new(release.Name, "GitHub", release.FileName, release.Url, release.Sha256, release.Size), _handler, _besideProgram, _silence, _mirrorOptions, _mirrors).FetchAsync(folder, progress, ct);
 
     public async Task<ToolRelease> FindAsync(bool online, CancellationToken ct)
     {

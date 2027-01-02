@@ -179,6 +179,8 @@ public sealed partial class ModStore : IModStore, IDisposable
                 Window = WindowDto.Read(settingsFile.Window),
                 AutoUpdate = settingsFile.AutoUpdate ?? true,
                 AutoCheckMods = settingsFile.AutoCheckMods ?? true,
+                GitHubMirrorMode = settingsFile.GitHubMirrorMode,
+                GitHubMirrorUrl = settingsFile.GitHubMirrorUrl,
                 LibraryStaysAt = settingsFile.LibraryStaysAt,
                 PatchesFollowOrder = settingsFile.PatchesFollowOrder,
                 IgnoredVortexRecords = settingsFile.IgnoredVortexRecords,
@@ -806,6 +808,8 @@ public sealed partial class ModStore : IModStore, IDisposable
             ColumnWidths = settings.ColumnWidths is { } widths ? new Dictionary<string, double>(widths) : null,
             AutoUpdate = settings.AutoUpdate,
             AutoCheckMods = settings.AutoCheckMods,
+            GitHubMirrorMode = settings.GitHubMirrorMode,
+            GitHubMirrorUrl = settings.GitHubMirrorUrl,
             LibraryStaysAt = settings.LibraryStaysAt,
             PatchesFollowOrder = settings.PatchesFollowOrder,
             IgnoredVortexRecords = settings.IgnoredVortexRecords,
@@ -842,6 +846,14 @@ public sealed partial class ModStore : IModStore, IDisposable
 
     /// <summary>And for the size of the window.</summary>
     public static WindowSize? ReadWindow(string dataRoot) => ReadEarly(dataRoot, "mainWindow", v => WindowDto.Read(v));
+
+    /// <summary>GitHub download mirror preference before the store is loaded.</summary>
+    public static GitHubMirrorOptions ReadGitHubMirror(string dataRoot)
+    {
+        var mode = GitHubMirrors.ParseMode(ReadEarly(dataRoot, "gitHubMirrorMode"));
+        var custom = GitHubMirrors.TryNormalizeMirror(ReadEarly(dataRoot, "gitHubMirrorUrl"), out var normalized, out _) ? normalized : null;
+        return new GitHubMirrorOptions(mode, custom);
+    }
 
     private static string? ReadEarly(string dataRoot, string name) => ReadEarly(dataRoot, name, v => v.GetString());
 

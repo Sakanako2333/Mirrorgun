@@ -1,4 +1,4 @@
-using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using RonMods.Contracts;
 
@@ -17,9 +17,9 @@ internal sealed record ReleaseFile(string Name, string Site, string FileName, st
 }
 
 /// <summary>
-/// Fetches one release file from its author's site, only when the player asks for it. The file runs code in the game, so nothing
-/// but exactly the file with this checksum is accepted. A copy beside the program is taken without going online, for players who
-/// cannot reach the site.
+/// Fetches one release file from its author's site (with optional HTTPS mirror fallback for github.com), only when the
+/// player asks for it. The file runs code in the game, so nothing but exactly the file with this checksum (or caller-verified
+/// per-file checksums) is accepted. A copy beside the program is taken without going online, for players who cannot reach the site.
 /// </summary>
 internal sealed class ReleaseDownload
 {
@@ -27,37 +27,99 @@ internal sealed class ReleaseDownload
     private readonly HttpClient _http;
     private readonly string _besideProgram;
     private readonly TimeSpan _silence;
+    private readonly Func<GitHubMirrorOptions>? _mirrorOptions;
+    private readonly IReadOnlyList<string>? _mirrors;
 
-    public ReleaseDownload(ReleaseFile file)
-        : this(file, new SocketsHttpHandler { UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) }, AppContext.BaseDirectory, TimeSpan.FromSeconds(20)) { }
+    public ReleaseDownload(ReleaseFile file, Func<GitHubMirrorOptions>? mirrorOptions = null)
+        : this(file, new SocketsHttpHandler { UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(8) }, AppContext.BaseDirectory, TimeSpan.FromSeconds(20), mirrorOptions) { }
 
     /// <param name="silence">How long the server may send nothing. There is no limit for the whole file: slow is better than never.</param>
-    public ReleaseDownload(ReleaseFile file, HttpMessageHandler handler, string besideProgram, TimeSpan silence)
+    public ReleaseDownload(ReleaseFile file, HttpMessageHandler handler, string besideProgram, TimeSpan silence,
+        Func<GitHubMirrorOptions>? mirrorOptions = null, IReadOnlyList<string>? mirrors = null)
     {
         _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        (_file, _besideProgram, _silence) = (file, besideProgram, silence);
+        (_file, _besideProgram, _silence, _mirrorOptions, _mirrors) = (file, besideProgram, silence, mirrorOptions, mirrors);
     }
 
-    public async Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct)
+    public Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct) =>
+        FetchAsync(folder, progress, ct, verify: null);
+
+    /// <param name="verify">
+    /// Optional content validator run on the downloaded file before accepting it. Returning false discards the file and
+    /// falls back to the next candidate route (for archives whose per-file checksums are verified after extraction).
+    /// </param>
+    public async Task<string> FetchAsync(string folder, IProgress<OperationProgress>? progress, CancellationToken ct, Func<string, CancellationToken, Task<bool>>? verify)
     {
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, _file.FileName);
-        if (await CopyFromBesideAsync(target, ct).ConfigureAwait(false)) return target;
-        try
+        if (await CopyFromBesideAsync(target, ct).ConfigureAwait(false))
         {
-            await DownloadAsync(target, progress, ct).ConfigureAwait(false);
+            if (verify is null || await verify(target, ct).ConfigureAwait(false)) return target;
+            TryDelete(target);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Failed(Trf($"{_file.Site} 太久没有回应")); }
-        catch (HttpRequestException e) { throw Failed(e.StatusCode is { } code ? Trf($"{_file.Site} 没有给出这个文件（{(int)code}）") : Trf($"现在连不上 {_file.Site}"), e); }
-        catch (HttpIOException e) { throw Failed(Tr("下载到一半断开了"), e); }
-        if (_file.Sha256 is not null && await HashAsync(target, ct).ConfigureAwait(false) != _file.Sha256) throw NotTheRightFile();
-        return target;
-    }
 
-    private async Task DownloadAsync(string target, IProgress<OperationProgress>? progress, CancellationToken ct)
-    {
-        if (!await FileFetch.SaveAsync(_http, new Uri(_file.Url), target, _file.MaxBytes, _silence,
-            (done, total) => progress?.Report(new OperationProgress(Trf($"正在下载 {_file.Name}…"), done, Math.Max(total, done))), ct).ConfigureAwait(false)) throw NotTheRightFile();
+        var original = new Uri(_file.Url);
+        var routes = GitHubMirrors.Plan(original, _mirrorOptions?.Invoke(), _mirrors);
+        ManagerException? firstError = null;
+        ManagerException? directError = null;
+
+        void Record(GitHubRoute route, ManagerException error)
+        {
+            firstError ??= error;
+            if (!route.IsMirror) directError ??= error;
+        }
+
+        foreach (var route in routes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var part = Path.Combine(folder, $"{_file.FileName}.{Guid.NewGuid():N}.part");
+            try
+            {
+                var label = route.IsMirror ? Trf($"正在通过镜像下载 {_file.Name}…") : Trf($"正在下载 {_file.Name}…");
+                var address = route.Apply(original);
+                var withinLimit = await FileFetch.SaveAsync(_http, address, part, _file.MaxBytes, _silence,
+                    (done, total) => progress?.Report(new OperationProgress(label, done, Math.Max(total, done))), ct).ConfigureAwait(false);
+                if (!withinLimit)
+                {
+                    Record(route, NotTheRightFile());
+                    continue;
+                }
+                if (_file.Sha256 is not null && await HashAsync(part, ct).ConfigureAwait(false) != _file.Sha256)
+                {
+                    Record(route, NotTheRightFile());
+                    continue;
+                }
+                if (verify is not null && !await verify(part, ct).ConfigureAwait(false))
+                {
+                    Record(route, NotTheRightFile());
+                    continue;
+                }
+                File.Move(part, target, overwrite: true);
+                return target;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                Record(route, Failed(Trf($"{_file.Site} 太久没有回应")));
+            }
+            catch (HttpRequestException e)
+            {
+                Record(route, Failed(e.StatusCode is { } code ? Trf($"{_file.Site} 没有给出这个文件（{(int)code}）") : Trf($"现在连不上 {_file.Site}"), e));
+            }
+            catch (IOException e) when (e is HttpIOException || e.InnerException is SocketException)
+            {
+                Record(route, Failed(Tr("下载到一半断开了"), e));
+            }
+            finally
+            {
+                TryDelete(part);
+            }
+        }
+
+        throw directError ?? firstError ?? Failed(Trf($"现在连不上 {_file.Site}"));
     }
 
     private async Task<bool> CopyFromBesideAsync(string target, CancellationToken ct)
@@ -83,6 +145,12 @@ internal sealed class ReleaseDownload
     {
         await using var stream = File.OpenRead(path);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     internal ManagerException NotTheRightFile() => Failed(Tr("下载到的文件和官方公布的不一致，已经丢掉"));

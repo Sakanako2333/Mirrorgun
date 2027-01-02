@@ -32,6 +32,9 @@ public sealed record LanguageChoice(string? Code, string Name);
 /// <param name="Code">As in <see cref="AppSettings.Theme"/>.</param>
 public sealed record ThemeOption(string? Code, string Name);
 
+/// <param name="Code">As in <see cref="AppSettings.GitHubMirrorMode"/>.</param>
+public sealed record GitHubMirrorOption(string? Code, string Name);
+
 /// <summary>The result of the last action, shown next to the control that caused it.</summary>
 public sealed partial class InlineMessage : ObservableObject
 {
@@ -120,6 +123,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public InlineMessage LanguageMessage { get; } = new();
     public InlineMessage ThemeMessage { get; } = new();
+    public InlineMessage GitHubMirrorMessage { get; } = new();
 
     // ---- activity ----
 
@@ -129,7 +133,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         nameof(ChangeLibraryCommand), nameof(OpenLibraryCommand), nameof(RestoreCommand), nameof(CloseCommand),
         nameof(FullResetCommand), nameof(PutBackCommand), nameof(OpenSetAsideCommand), nameof(DeleteSetAsideCommand), nameof(ClearLogsCommand),
         nameof(OpenUe4ssPageCommand), nameof(DownloadUe4ssCommand), nameof(CheckUe4ssCommand), nameof(RemoveUe4ssCommand),
-        nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand))]
+        nameof(OpenPlayerFilesCommand), nameof(DeletePlayerFilesCommand), nameof(SaveCustomMirrorCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -257,6 +261,48 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     public InlineMessage UpdateMessage { get; } = new();
+
+    public IReadOnlyList<GitHubMirrorOption> GitHubMirrorModes { get; } =
+    [
+        new(null, Tr("自动（GitHub 直连优先，失败自动切镜像）")),
+        new(GitHubMirrors.MirrorFirstCode, Tr("镜像优先（失败回退 GitHub 直连）")),
+        new(GitHubMirrors.DirectOnlyCode, Tr("仅 GitHub 直连（不使用镜像）")),
+    ];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCustomMirror))]
+    private GitHubMirrorOption? _selectedGitHubMirrorMode;
+
+    [ObservableProperty]
+    private string _customMirrorUrl = string.Empty;
+
+    public bool ShowCustomMirror => SelectedGitHubMirrorMode?.Code != GitHubMirrors.DirectOnlyCode;
+
+    partial void OnSelectedGitHubMirrorModeChanged(GitHubMirrorOption? value)
+    {
+        if (!_loading && value is not null) _ = RunAsync(GitHubMirrorMessage, async () =>
+        {
+            if (_manager.State is not null) await SaveAsync(s => s with { GitHubMirrorMode = value.Code });
+        });
+    }
+
+    [RelayCommand(CanExecute = nameof(IsIdle))]
+    private Task SaveCustomMirrorAsync() => RunAsync(GitHubMirrorMessage, async () =>
+    {
+        if (_manager.State is null) return;
+        if (!GitHubMirrors.TryNormalizeMirror(CustomMirrorUrl, out var normalized, out var error))
+        {
+            GitHubMirrorMessage.Set(Tone.Danger, error!);
+            return;
+        }
+        await SaveAsync(s => s with { GitHubMirrorUrl = normalized });
+        _loading = true;
+        try { CustomMirrorUrl = normalized ?? string.Empty; }
+        finally { _loading = false; }
+        GitHubMirrorMessage.Set(Tone.Success, normalized is null
+            ? Tr("已清空自定义镜像地址，将使用内置镜像。")
+            : Tr("已保存自定义镜像地址。"));
+    });
 
     /// <summary>Readable for somebody who does not understand the current language.</summary>
     public string LanguageTitle => IsEnglish ? "Language / 语言" : "语言 / Language"; // zh only
@@ -443,6 +489,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             EnableAfterImport = state?.Settings.EnableAfterImport ?? true;
             AutoUpdate = state?.Settings.AutoUpdate ?? true;
             AutoCheckMods = state?.Settings.AutoCheckMods ?? true;
+            var mirrorCode = GitHubMirrors.ToCode(GitHubMirrors.ParseMode(state?.Settings.GitHubMirrorMode));
+            SelectedGitHubMirrorMode = GitHubMirrorModes.FirstOrDefault(m => m.Code == mirrorCode) ?? GitHubMirrorModes[0];
+            CustomMirrorUrl = state?.Settings.GitHubMirrorUrl ?? string.Empty;
             TakesNexusLinks = _links?.IsOn == true;
         }
         finally

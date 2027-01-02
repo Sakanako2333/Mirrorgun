@@ -269,7 +269,11 @@ public sealed partial class ModManager
                 op.Mutated = true;
                 RememberDeployedBuild(op);
             }
-            if (applied) EndMigration(op);
+            if (applied)
+            {
+                EndMigration(op);
+                RefreshSessionBaseline();
+            }
             return applied;
         }
     }
@@ -361,6 +365,7 @@ public sealed partial class ModManager
         if (op.Kept.Count == 0) ForgetDeployedBuild(op);
         SwitchToVanilla(op);
         Tick(op, op.Kept);
+        RefreshSessionBaseline();
         AddLostBackups(op, lost);
         if (unrecorded > 0)
             op.Notices.Add(Trf($"游戏里还有 {unrecorded} 个 Mod 文件没有安装记录，所以没有取出来。想把它们也清掉，可以用“还原成原版”。"));

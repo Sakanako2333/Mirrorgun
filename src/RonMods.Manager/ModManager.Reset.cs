@@ -303,6 +303,7 @@ public sealed partial class ModManager
         // With an old file still there the same mod would be in the game twice.
         if (store.Settings.RestoreAfterMigration && stay + op.Kept.Count == 0) SaveMigration(op, store.Settings with { RestoreAfterMigration = false, AsksForHandPlaced = false });
         Tick(op, op.Kept);
+        RefreshSessionBaseline();
         return new FullResetResult(deleted.Count, started, warnings) { Left = stay };
     });
 

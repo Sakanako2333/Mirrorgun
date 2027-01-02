@@ -62,6 +62,9 @@ public sealed record ManagerState(
     /// <summary>The order is still the one the last <see cref="IModManager.SortAsync"/> made in this session.</summary>
     public bool CanUndoSort { get; init; }
 
+    /// <summary>True when pending profile edits made in this session can be cancelled back to the session baseline.</summary>
+    public bool CanDiscardPending { get; init; }
+
     public Ue4ssStatus Ue4ss { get; init; } = Ue4ssStatus.None;
 
     public RonbankStatus Ronbank { get; init; } = RonbankStatus.None;
@@ -316,6 +319,8 @@ public interface IModManager
     Task SortAsync(OrderProposal seen, IReadOnlyList<OrderChoice> choices) => throw new NotSupportedException();
     /// <summary>Needs <see cref="ManagerState.CanUndoSort"/>.</summary>
     Task UndoSortAsync() => throw new NotSupportedException();
+    /// <summary>Reverts unapplied profile edits made in this session (enabled state, order, choices, or profile switch). Never touches the game folder or deletes mods.</summary>
+    Task<DiscardPendingResult> DiscardPendingAsync() => Task.FromResult(new DiscardPendingResult(false));
     Task RenameModAsync(Guid modId, string name);
     Task SetNotesAsync(Guid modId, string? notes);
 
@@ -575,3 +580,9 @@ public sealed class ModsLeftOutException(IReadOnlyList<string> mods, IReadOnlyLi
 }
 
 public sealed class ManagerException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Outcome of <see cref="IModManager.DiscardPendingAsync"/>.</summary>
+/// <param name="Reverted">True when the active profile or its pending edits were reverted.</param>
+/// <param name="SwitchedBackTo">Name of the baseline profile when cancelling switched profiles back.</param>
+/// <param name="StillPending">True when non-profile pending items (such as game drift or updated archives) remain.</param>
+public sealed record DiscardPendingResult(bool Reverted, string? SwitchedBackTo = null, bool StillPending = false);

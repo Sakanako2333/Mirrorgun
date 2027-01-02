@@ -8,8 +8,9 @@ public sealed partial class Ue4ssDownload : IUe4ssDownload
 {
     private readonly LatestRelease _latest;
 
-    public Ue4ssDownload() => _latest = new(Tool(Ue4ssPaths.KnownReleases[0].ZipSha256!));
-    internal Ue4ssDownload(HttpMessageHandler handler, string besideProgram, string sha256, TimeSpan silence) => _latest = new(Tool(sha256), handler, besideProgram, silence);
+    public Ue4ssDownload(Func<GitHubMirrorOptions>? mirrorOptions = null) => _latest = new(Tool(Ue4ssPaths.KnownReleases[0].ZipSha256!), mirrorOptions);
+    internal Ue4ssDownload(HttpMessageHandler handler, string besideProgram, string sha256, TimeSpan silence,
+        Func<GitHubMirrorOptions>? mirrorOptions = null, IReadOnlyList<string>? mirrors = null) => _latest = new(Tool(sha256), handler, besideProgram, silence, mirrorOptions, mirrors);
 
     public Task<ToolRelease> FindAsync(CancellationToken ct, bool online = false) => _latest.FindAsync(online, ct);
     public Task<string> FetchAsync(ToolRelease release, string folder, IProgress<OperationProgress>? progress, CancellationToken ct) => _latest.FetchAsync(release, folder, progress, ct);

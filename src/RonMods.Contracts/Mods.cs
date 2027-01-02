@@ -382,6 +382,12 @@ public sealed record AppSettings
     /// <summary>After a start the program asks Nexus by itself whether linked mods have new versions. False = only when the player asks for it.</summary>
     public bool AutoCheckMods { get; init; } = true;
 
+    /// <summary>"mirror", "direct", or null for automatic (GitHub direct first, then mirrors).</summary>
+    public string? GitHubMirrorMode { get; init; }
+
+    /// <summary>Optional custom HTTPS mirror prefix for GitHub downloads (e.g. "https://mirror.example.com/").</summary>
+    public string? GitHubMirrorUrl { get; init; }
+
     /// <summary>The library folder the player wants to keep where it is; asked about once.</summary>
     public string? LibraryStaysAt { get; init; }
 

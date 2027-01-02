@@ -97,7 +97,7 @@ internal sealed class UpdateFolder(string root, string publicKey)
             using var archive = ZipFile.OpenRead(zip);
             return Small(archive, ReleaseInfo.FileName) is { } json && Small(archive, ReleaseInfo.SignatureName) is { } signature ? ReleaseInfo.Read(json, signature, publicKey) : null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException) { return null; }
     }
 
     private static ZipArchiveEntry? Entry(ZipArchive archive, string name) => archive.Entries.FirstOrDefault(e => e.FullName == "Mirrorgun/" + name);
@@ -106,9 +106,10 @@ internal sealed class UpdateFolder(string root, string publicKey)
     {
         if (Entry(archive, name) is not { Length: > 0 and <= ReleaseInfo.MaxBytes } entry) return null;
         using var from = entry.Open();
-        using var to = new MemoryStream();
-        from.CopyTo(to);
-        return to.ToArray();
+        // Bound actual decompressed bytes regardless of the untrusted ZIP header length (zip-bomb defense).
+        var buffer = new byte[ReleaseInfo.MaxBytes + 1];
+        var length = from.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        return length > ReleaseInfo.MaxBytes ? null : buffer[..length];
     }
 
     /// <summary>Takes the program out of the package and makes it the one that waits. False when it is not what the author published.</summary>

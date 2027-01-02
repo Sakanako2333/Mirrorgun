@@ -484,6 +484,24 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanApply))]
     private Task ReviewPendingAsync() => ExclusiveAsync(() => ApplyCoreAsync(alwaysReview: true));
 
+    private bool CanDiscard() => CanEdit && CanDiscardPending && !IsLocked;
+
+    /// <summary>"取消": reverts unapplied profile edits made in this session without touching the game folder.</summary>
+    [RelayCommand(CanExecute = nameof(CanDiscard))]
+    private Task DiscardPendingAsync() => ExclusiveAsync(async () =>
+    {
+        DiscardPendingResult? result = null;
+        if (!await GuardAsync(Tr("没有取消改动"), async () => result = await _manager.DiscardPendingAsync())) return;
+        if (result is not { Reverted: true }) return;
+        ResultText = result.SwitchedBackTo is { } name
+            ? result.StillPending
+                ? Trf($"已切回方案“{name}”并取消刚才的改动，但游戏里还有其他未应用的改动。")
+                : Trf($"已切回方案“{name}”，未应用的改动已取消。")
+            : result.StillPending
+                ? Tr("已取消刚才的启用、停用和顺序改动，但游戏里还有其他未应用的改动。")
+                : Tr("已取消未应用的改动。");
+    });
+
     /// <returns>False when it failed, was cancelled or not confirmed.</returns>
     private async Task<bool> ApplyCoreAsync(bool alwaysReview)
     {

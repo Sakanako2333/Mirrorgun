@@ -33,6 +33,8 @@ internal sealed class SettingsFile
     [JsonPropertyName("theme"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Theme { get; set; }
     [JsonPropertyName("autoUpdate")] public bool? AutoUpdate { get; set; }
     [JsonPropertyName("autoCheckMods")] public bool? AutoCheckMods { get; set; }
+    [JsonPropertyName("gitHubMirrorMode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? GitHubMirrorMode { get; set; }
+    [JsonPropertyName("gitHubMirrorUrl"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? GitHubMirrorUrl { get; set; }
     [JsonPropertyName("patchesFollowOrder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PatchesFollowOrder { get; set; }
     [JsonPropertyName("libraryStaysAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LibraryStaysAt { get; set; }
     [JsonPropertyName("migratedMods"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<Guid>? MigratedMods { get; set; }

@@ -35,7 +35,7 @@ internal static class Program
         var swap = !demo && paths.ProgramFolder is { } folder ? new ProgramSwap(paths.DataRoot, folder) : null;
         var start = swap?.OnStart(args) ?? UpdateStart.Nothing;
         _swap = swap;
-        if (!demo) _updates = new ProgramUpdates(paths.DataRoot, paths.ProgramFolder, start);
+        if (!demo) _updates = new ProgramUpdates(paths.DataRoot, paths.ProgramFolder, start, () => _manager?.State is { } s ? GitHubMirrors.FromSettings(s.Settings) : ModStore.ReadGitHubMirror(paths.DataRoot));
         BuildAvaloniaApp(demo).StartWithClassicDesktopLifetime(args);
         if (_updates is not { InstallAfterExit: true } || swap is null || swap.Install(_updates.Ready?.Version)) return;
         // It did not work out and the old program is in its place again; the player asked for a restart, so there is one.
@@ -66,6 +66,7 @@ internal static class Program
     private static NexusFeature? _nexus;
     private static ProgramUpdates? _updates;
     private static ProgramSwap? _swap;
+    private static IModManager? _manager;
 
     /// <summary>Also the entry point of the XAML previewer, which must not touch real data: it gets the demo.</summary>
     public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(demo: true);
@@ -80,7 +81,8 @@ internal static class Program
         var paths = new AppPaths();
         ThemeChoice.Show(ModStore.ReadTheme(paths.DataRoot));
         _log = ActivityLog.Open(paths.DataRoot);
-        var window = new MainWindow(Composition.CreateManager(paths, _nexus?.Logins), new Dialogs.Dialogs(), null, _log, _updates, _nexus, ModStore.ReadWindow(paths.DataRoot), paths);
+        var manager = _manager = Composition.CreateManager(paths, _nexus?.Logins);
+        var window = new MainWindow(manager, new Dialogs.Dialogs(), null, _log, _updates, _nexus, ModStore.ReadWindow(paths.DataRoot), paths);
         window.Opened += (_, _) => _swap?.SayHello();
         return window;
     }

@@ -76,6 +76,7 @@ public sealed partial class ModManager
         }
         op.Mutated = true;
         store.AdoptLibrary();
+        ClearSessionBaseline();
         op.Notices.AddRange(store.LoadWarnings);
         LoadGroups(op.Notices);
     });
@@ -90,6 +91,7 @@ public sealed partial class ModManager
         op.Mutated = true;
         store.SaveSettings(settings);
         if (SamePath(before, store.LibraryRoot)) return;
+        ClearSessionBaseline();
         op.Notices.AddRange(store.LoadWarnings);
         LoadGroups(op.Notices);
     }

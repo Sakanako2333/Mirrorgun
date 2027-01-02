@@ -94,6 +94,28 @@
           <ContentControl Content="{Binding UpdateMessage}" IsVisible="{Binding UpdateMessage.HasText}" />
         </StackPanel>
 
+        <StackPanel Name="GitHubMirrorSection" Spacing="8">
+          <TextBlock Classes="section" Text="{l:Tr 'GitHub 下载线路'}" />
+          <l:ChoiceBox Name="GitHubMirrorModeBox" ItemsSource="{Binding GitHubMirrorModes}" SelectedItem="{Binding SelectedGitHubMirrorMode}" IsEnabled="{Binding IsIdle}" MinWidth="320"
+                    AutomationProperties.Name="{l:Tr 'GitHub 下载线路'}">
+            <l:ChoiceBox.ItemTemplate>
+              <DataTemplate DataType="vm:GitHubMirrorOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </l:ChoiceBox.ItemTemplate>
+          </l:ChoiceBox>
+          <TextBlock Classes="caption" Text="{l:Tr '用于下载 UE4SS、ronbank、ReShade 着色器和 Mirrorgun 程序更新。所有文件都会严格核对校验值或作者签名，镜像无法篡改内容。'}" TextWrapping="Wrap" />
+          <StackPanel Name="CustomMirrorPanel" Spacing="6" IsVisible="{Binding ShowCustomMirror}">
+            <TextBlock Classes="label" Text="{l:Tr '自定义镜像地址（可选）'}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Name="CustomMirrorBox" Text="{Binding CustomMirrorUrl}" IsEnabled="{Binding IsIdle}"
+                       PlaceholderText="https://example.com/"
+                       AutomationProperties.Name="{l:Tr '自定义镜像地址（可选）'}" />
+              <Button Grid.Column="1" Name="SaveCustomMirrorButton" Content="{l:Tr '保存'}" Command="{Binding SaveCustomMirrorCommand}" />
+            </Grid>
+            <TextBlock Classes="caption" Text="{l:Tr '留空则使用内置镜像。需填写以 https:// 开头的代理前缀，优先于内置镜像尝试。'}" TextWrapping="Wrap" />
+          </StackPanel>
+          <ContentControl Content="{Binding GitHubMirrorMessage}" IsVisible="{Binding GitHubMirrorMessage.HasText}" />
+        </StackPanel>
+
         <StackPanel Name="ThemeSection" Spacing="8">
           <TextBlock Classes="section" Text="{l:Tr '外观'}" />
           <l:ChoiceBox Name="ThemeBox" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" IsEnabled="{Binding IsIdle}" MinWidth="200"

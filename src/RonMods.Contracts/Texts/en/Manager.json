@@ -515,5 +515,6 @@
  "“{0}”这次没有装：{1}": "“{0}” was not installed this time: {1}",
  "本管理器安装的文件，能取出的已经从游戏里取出来了，Mod 库没有变": "The files Mirrorgun had installed were taken out of the game as far as possible, and the mod library is unchanged",
  "“{0}”已经装在游戏里，但有文件读不了，可能不会正常生效。{1}": "“{0}” is installed in the game, but a file of it cannot be read, so it may not work properly. {1}",
- "{0} 没有动：{1} 移不走，可能是没有权限，也可能被杀毒软件拦住了。它的文件原样留在游戏里，其他改动已经照常完成。": "{0} was left alone: {1} cannot be moved. There may be no permission, or antivirus software may have blocked it. Its files are still in the game, unchanged. All other changes were made as usual."
+ "{0} 没有动：{1} 移不走，可能是没有权限，也可能被杀毒软件拦住了。它的文件原样留在游戏里，其他改动已经照常完成。": "{0} was left alone: {1} cannot be moved. There may be no permission, or antivirus software may have blocked it. Its files are still in the game, unchanged. All other changes were made as usual.",
+ "取消未应用的改动": "Canceling unapplied changes"
 }

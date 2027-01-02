@@ -501,5 +501,14 @@
  "要删除这批文件吗？\n{0}{1}\n\n删除后不能恢复，也不能再放回游戏。": "Delete these files?\n{0}{1}\n\nThey cannot be recovered or put back into the game afterwards.",
  "脚本 {0}": "script {0}",
  "{0} 等": "{0} and more",
- "能取出的都已经从游戏里取出，有的移不走：\n{0}": "Everything that could be taken out of the game was taken out. Some files could not be moved:\n{0}"
+ "能取出的都已经从游戏里取出，有的移不走：\n{0}": "Everything that could be taken out of the game was taken out. Some files could not be moved:\n{0}",
+ "自动（GitHub 直连优先，失败自动切镜像）": "Automatic (GitHub direct first, fall back to mirrors)",
+ "镜像优先（失败回退 GitHub 直连）": "Mirrors first (fall back to GitHub direct)",
+ "仅 GitHub 直连（不使用镜像）": "GitHub direct only (no mirrors)",
+ "已清空自定义镜像地址，将使用内置镜像。": "Cleared the custom mirror address. Built-in mirrors will be used.",
+ "已保存自定义镜像地址。": "Saved the custom mirror address.",
+ "GitHub 下载线路": "GitHub download route",
+ "用于下载 UE4SS、ronbank、ReShade 着色器和 Mirrorgun 程序更新。所有文件都会严格核对校验值或作者签名，镜像无法篡改内容。": "Used for downloading UE4SS, ronbank, ReShade shaders and Mirrorgun updates. Every file is strictly verified by checksum or the author's signature, so a mirror cannot tamper with it.",
+ "自定义镜像地址（可选）": "Custom mirror address (optional)",
+ "留空则使用内置镜像。需填写以 https:// 开头的代理前缀，优先于内置镜像尝试。": "Leave empty to use the built-in mirrors. Enter an https:// proxy prefix; it is tried before the built-in mirrors."
 }

@@ -19,19 +19,31 @@ internal static class FileFetch
         request.Headers.UserAgent.Add(UserAgent);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+        // Never accept an HTTPS-to-HTTP downgrade redirect from a mirror or upstream host.
+        if (string.Equals(address.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            && response.RequestMessage?.RequestUri is { } finalUri
+            && !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            throw new HttpRequestException("Redirected to non-HTTPS URL.");
         var total = response.Content.Headers.ContentLength ?? 0;
         if (total > maxBytes) return false;
-        await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
-        await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-        var buffer = new byte[1 << 16];
-        for (long done = 0; ;)
+        Stream input;
+        try { input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false); }
+        catch (IOException e) when (e is not HttpIOException) { throw new HttpIOException(HttpRequestError.ResponseEnded, e.Message, e); }
+        await using (input)
         {
-            limit.CancelAfter(silence);
-            var read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false);
-            if (read == 0) return true;
-            if ((done += read) > maxBytes) return false;
-            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            report?.Invoke(done, total);
+            await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+            var buffer = new byte[1 << 16];
+            for (long done = 0; ;)
+            {
+                limit.CancelAfter(silence);
+                int read;
+                try { read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false); }
+                catch (IOException e) when (e is not HttpIOException) { throw new HttpIOException(HttpRequestError.ResponseEnded, e.Message, e); }
+                if (read == 0) return true;
+                if ((done += read) > maxBytes) return false;
+                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                report?.Invoke(done, total);
+            }
         }
     }
 }

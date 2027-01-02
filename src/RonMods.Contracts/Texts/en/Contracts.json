@@ -36,5 +36,12 @@
  "看起来是原版备份，一般不用装。": "Looks like a backup of the original, usually not needed.",
  "还没选角色，暂时不会装进游戏，以后可以在详情里选。": "No character is chosen yet, so they do not go into the game for now. You can choose one later in the details.",
  "压缩包里没有写明 {0} 放在哪个文件夹，所以整个 Mod 都不会装进游戏。启用时会问你放哪里。": "The archive does not say in which folder {0} goes, so nothing of the mod is installed. You are asked when you turn it on.",
- "{0} 旁边有 exe，是作者附带的工具自己用的，不用装进游戏": "{0} lies with an exe and is used by a tool the author included; the game does not need it"
+ "{0} 旁边有 exe，是作者附带的工具自己用的，不用装进游戏": "{0} lies with an exe and is used by a tool the author included; the game does not need it",
+ "镜像地址太长了，请检查是否填写了完整文件链接。": "The mirror address is too long. Check whether you entered a full file URL.",
+ "镜像地址格式不对，请填写以 https:// 开头的网址，例如 https://gh-proxy.com/。": "The mirror address is not valid. Enter a URL starting with https://, such as https://gh-proxy.com/.",
+ "镜像地址必须以 https:// 开头。": "The mirror address must start with https://.",
+ "镜像地址不能包含用户名或密码。": "The mirror address cannot contain a user name or password.",
+ "镜像地址不能包含查询参数或 # 片段，请只填写前缀网址。": "The mirror address cannot contain query parameters or a # fragment. Enter only the prefix URL.",
+ "镜像地址里的域名无效，请检查后重试。": "The host name in the mirror address is not valid. Check it and try again.",
+ "不需要把 GitHub 本身填成镜像，想直连请把线路改成“仅 GitHub 直连”。": "You do not need to enter GitHub itself as a mirror. To connect directly, switch the route to “GitHub direct only”."
 }

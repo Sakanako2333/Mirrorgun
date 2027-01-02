@@ -1025,6 +1025,7 @@
             <TextBlock Name="PendingLabel" Text="{Binding PendingText}" FontWeight="SemiBold" HorizontalAlignment="Right" MaxWidth="480" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PendingText}" />
             <TextBlock Classes="caption" Text="{Binding PendingHint}" HorizontalAlignment="Right" />
           </StackPanel>
+          <Button Name="DiscardButton" Content="{l:Tr '取消'}" Command="{Binding DiscardPendingCommand}" IsVisible="{Binding CanDiscardPending}" ToolTip.Tip="{l:Tr '取消还没应用的改动，恢复到之前的启用状态和顺序'}" />
           <Button Name="ReviewButton" Content="{l:Tr '预览改动'}" Command="{Binding ReviewPendingCommand}" ToolTip.Tip="{l:Tr '看看应用时会改动哪些文件'}" />
           <Button Name="ApplyButton" Content="{l:Tr '应用'}" Command="{Binding ApplyCommand}" ToolTip.Tip="{l:Tr '把改动写入游戏目录'}" />
         </StackPanel>

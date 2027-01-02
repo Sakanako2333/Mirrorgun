@@ -189,11 +189,14 @@ public sealed partial class ModManager
         if (reShade.Game != ReShadeFound.OtherTool) reShade = reShade with { Fetchable = MarkFetchable(rows, reShade.Core) };
         var wantsHandPlaced = mods.Length == 0 || store.Settings.AsksForHandPlaced;
         var handPlacedScan = wantsHandPlaced && usable && managed is { } there ? new HandPlaced(game!, there) : null;
+        SyncSessionBaseline(active, profiles, usable ? preview : null);
+        var canDiscardPending = CanDiscardPendingNow(active, profiles, store.Mods, usable, usable ? preview : null);
         return new ManagerState(game, settings, libraryRoot, profiles, active, rows, conflicts,
             environment ?? EmptyEnvironment, preview ?? EmptyPreview, notices.Distinct().ToArray())
         {
             Groups = BuildGroups(byId, active),
             CanUndoSort = CanUndoSort(active),
+            CanDiscardPending = canDiscardPending,
             Updates = CurrentUpdates(mods),
             SetAside = setAside,
             Superseded = superseded,

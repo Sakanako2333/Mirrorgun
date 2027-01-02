@@ -27,6 +27,7 @@ internal static class CliComposition
         var priority = new PakPriority();
         ModStore? ownedStore = store is null ? new ModStore(paths) : null;
         var activeStore = store ?? ownedStore!;
+        GitHubMirrorOptions MirrorOptions() => GitHubMirrors.FromSettings(activeStore.Settings);
 
         var manager = new ModManager(
             gameLocator ?? new GameLocator(paths) { ShellOpen = openWithShell },
@@ -43,9 +44,9 @@ internal static class CliComposition
             new ModPackService(),
             new NexusClient(paths),
             new StockFileWatch(paths),
-            new Ue4ssDownload(),
-            ronbankDownload: new RonbankDownload(),
-            reShadeSetup: new ReShadeSetup(),
+            new Ue4ssDownload(MirrorOptions),
+            ronbankDownload: new RonbankDownload(MirrorOptions),
+            reShadeSetup: new ReShadeSetup(MirrorOptions),
             logs: new GameLogReader(Path.Combine(paths.DataRoot, "logs", "game")),
             nexusDownloads: null);
 

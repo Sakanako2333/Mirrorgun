@@ -1045,5 +1045,11 @@
  "没有启动游戏。有 Mod 没有处理好，原因见上面的提示。其他改动已应用。": "The game was not started. Not everything could be done; the notice above says why. All other changes were applied.",
  "有 Mod 没能停用或更新": "Some mods could not be disabled or updated",
  "没有启动游戏。有 Mod 没能停用或更新，原因见上面的提示。其他改动已应用。": "The game was not started. Some mods could not be disabled or updated; the notice above says why. All other changes were applied.",
- "能取出的都已经从游戏里取出，有的移不走，原因见上面的提示。": "Everything that could be taken out of the game was taken out. Some files could not be moved; the notice above says why."
+ "能取出的都已经从游戏里取出，有的移不走，原因见上面的提示。": "Everything that could be taken out of the game was taken out. Some files could not be moved; the notice above says why.",
+ "取消还没应用的改动，恢复到之前的启用状态和顺序": "Discard unapplied changes and restore the previous enabled state and load order",
+ "没有取消改动": "Could not cancel changes",
+ "已切回方案“{0}”并取消刚才的改动，但游戏里还有其他未应用的改动。": "Switched back to profile “{0}” and discarded recent changes, but other unapplied changes remain in the game.",
+ "已切回方案“{0}”，未应用的改动已取消。": "Switched back to profile “{0}” and discarded unapplied changes.",
+ "已取消刚才的启用、停用和顺序改动，但游戏里还有其他未应用的改动。": "Discarded recent enable, disable and order changes, but other unapplied changes remain in the game.",
+ "已取消未应用的改动。": "Discarded unapplied changes."
 }

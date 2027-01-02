@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO.Pipes;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using RonMods.Cli;
@@ -391,79 +393,212 @@ public sealed class ControlPipeTests
         using var sandbox = new CliSandboxFixture();
         using var host = await sandbox.StartPipeHostAsync(Ct);
 
-        // Pause accepting: new connections must fail to connect, then resume must restore serving.
+        // 1. Pausing while idle keeps the pipe responsive with structured ServerClosing (never forcing --mode auto into headless fallback).
         host.Server.PauseAccepting();
-        var whilePaused = await ControlPipeClient.TrySendAsync(
-            sandbox.DataRoot,
-            new ControlRequest("pause-1", "ping"),
-            connectTimeoutMs: 150,
-            ioTimeout: TimeSpan.FromSeconds(2),
-            ct: Ct);
-        Assert.Null(whilePaused);
+        var whilePaused = await SendRequiredAsync(sandbox.DataRoot, "ping");
+        Assert.False(whilePaused.Ok);
+        Assert.Equal("ServerClosing", whilePaused.ErrorKind);
         Assert.False(host.Server.HasInFlightOperations);
 
+        // 2. Resuming immediately restores normal request handling.
         host.Server.ResumeAccepting();
-        ControlResponse? resumed = null;
-        for (var i = 0; i < 40 && resumed is null; i++)
-        {
-            resumed = await ControlPipeClient.TrySendAsync(
-                sandbox.DataRoot,
-                new ControlRequest("resume-1", "ping"),
-                connectTimeoutMs: 100,
-                ioTimeout: TimeSpan.FromSeconds(2),
-                ct: Ct);
-            if (resumed is null) await Task.Delay(50, Ct);
-        }
-        Assert.NotNull(resumed);
-        Assert.True(resumed!.Ok, resumed.Error);
+        var resumed = await SendRequiredAsync(sandbox.DataRoot, "ping");
+        Assert.True(resumed.Ok, resumed.Error);
 
-        // Drain the preceding ping connection's server-side teardown before opening heldClient,
-        // so HasInFlightOperations below strictly reflects heldClient rather than the previous ping.
-        await host.Server.WaitForInFlightAsync().WaitAsync(TimeSpan.FromSeconds(5), Ct);
-        Assert.False(host.Server.HasInFlightOperations);
-
-        // Hold an in-flight connection open (connected without sending newline yet) to verify
-        // HasInFlightOperations + PauseAccepting + CancelInFlight + WaitForInFlightAsync.
-        await using var heldClient = new NamedPipeClientStream(
+        // 3. An idle client socket that has not sent a frame must NOT be counted as an in-flight operation blocking window close.
+        await using (var idleSocket = new NamedPipeClientStream(
             ".",
             host.Server.PipeName,
             PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        await heldClient.ConnectAsync(2000, Ct);
-        await heldClient.WriteAsync("{"u8.ToArray(), Ct);
-        await heldClient.FlushAsync(Ct);
-
-        var seenInFlight = false;
-        for (var i = 0; i < 80 && !seenInFlight; i++)
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
         {
-            seenInFlight = host.Server.HasInFlightOperations;
-            if (!seenInFlight) await Task.Delay(25, Ct);
+            await idleSocket.ConnectAsync(2000, Ct);
+            await idleSocket.WriteAsync("{"u8.ToArray(), Ct);
+            await idleSocket.FlushAsync(Ct);
+            await Task.Delay(100, Ct);
+            Assert.False(host.Server.HasInFlightOperations);
         }
-        Assert.True(seenInFlight, "Expected server to track the accepted connection as in-flight.");
 
-        host.Server.PauseAccepting();
-        var waitTask = host.Server.WaitForInFlightAsync();
+        // 4. Dedicated server with a blocking ApplyAsync verifies real in-flight tracking, ServerClosing rejection,
+        //    cooperative cancellation, and draining through response flush.
+        var applyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateDataRoot = Path.Combine(sandbox.Root, "CloseDrainData");
+        Directory.CreateDirectory(gateDataRoot);
+
+        var proxy = BlockingApplyProxy.Wrap(host.Manager, async ct =>
+        {
+            applyStarted.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                applyCancelled.TrySetResult();
+                throw;
+            }
+        });
+
+        using var server = new ControlPipeServer(gateDataRoot, new ControlDispatcher(proxy, gateDataRoot, "gui-pipe"));
+        server.Listen();
+
+        ControlResponse? ready = null;
+        for (var i = 0; i < 40 && ready is not { Ok: true }; i++)
+        {
+            ready = await ControlPipeClient.TrySendAsync(gateDataRoot, new ControlRequest("r", "ping"), 100, TimeSpan.FromSeconds(2), Ct);
+            if (ready is not { Ok: true }) await Task.Delay(50, Ct);
+        }
+        Assert.True(ready is { Ok: true }, "Dedicated close-drain control server did not become ready.");
+
+        var inFlightCall = SendRequiredAsync(gateDataRoot, "apply");
+        await applyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        Assert.True(server.HasInFlightOperations);
+
+        server.PauseAccepting();
+        var rejectedWhileBusy = await SendRequiredAsync(gateDataRoot, "ping");
+        Assert.False(rejectedWhileBusy.Ok);
+        Assert.Equal("ServerClosing", rejectedWhileBusy.ErrorKind);
+
+        var waitTask = server.WaitForInFlightAsync();
         Assert.False(waitTask.IsCompleted);
 
-        host.Server.CancelInFlight();
+        server.CancelInFlight();
+        await applyCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await waitTask.WaitAsync(TimeSpan.FromSeconds(5), Ct);
-        Assert.False(host.Server.HasInFlightOperations);
+        Assert.False(server.HasInFlightOperations);
 
-        // Resuming after CancelInFlight refreshes the in-flight cancellation source for subsequent requests.
-        host.Server.ResumeAccepting();
-        ControlResponse? afterCancel = null;
-        for (var i = 0; i < 40 && afterCancel is null; i++)
+        var applyResp = await inFlightCall.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        Assert.False(applyResp.Ok);
+        Assert.Equal(nameof(OperationCanceledException), applyResp.ErrorKind);
+
+        // 5. Resuming after CancelInFlight serves subsequent requests cleanly.
+        server.ResumeAccepting();
+        var afterCancel = await SendRequiredAsync(gateDataRoot, "ping");
+        Assert.True(afterCancel.Ok, afterCancel.Error);
+    }
+
+    [Fact]
+    public async Task HandPlacedLock_GameUnavailableFailsClosed_AndZeroHandPlacedAllowsWrites()
+    {
+        using var sandbox = new CliSandboxFixture();
+        using var host = await sandbox.StartPipeHostAsync(Ct);
+
+        var migratedZip = sandbox.CreatePakModZip("MigratedOffline-6001-1-0.zip", "pakchunk99-Mods_MigratedOffline_P.pak");
+        var extraZip = sandbox.CreatePakModZip("ExtraOffline-6002-1-0.zip", "pakchunk99-Mods_ExtraOffline_P.pak");
+
+        // Simulate Vortex migration when the game has ZERO hand-placed mods: must NOT false-lock writes.
+        await using (var session = await host.Manager.BeginImportAsNewAsync(migratedZip, Ct))
         {
-            afterCancel = await ControlPipeClient.TrySendAsync(
-                sandbox.DataRoot,
-                new ControlRequest("resume-2", "ping"),
-                connectTimeoutMs: 100,
-                ioTimeout: TimeSpan.FromSeconds(2),
-                ct: Ct);
-            if (afterCancel is null) await Task.Delay(50, Ct);
+            var choices = ImportChoices.Defaults(session.Analysis) with { IsMigration = true };
+            await host.Manager.CommitImportAsync(session, choices, null, null, Ct);
         }
-        Assert.NotNull(afterCancel);
-        Assert.True(afterCancel!.Ok, afterCancel.Error);
+        Assert.True(host.Manager.State!.CanMigrate);
+        Assert.True(host.Manager.State.Settings.AsksForHandPlaced);
+        Assert.Equal(0, host.Manager.State.HandPlaced);
+
+        var zeroStatus = await SendRequiredAsync(sandbox.DataRoot, "status");
+        Assert.True(zeroStatus.Ok, zeroStatus.Error);
+        Assert.False(zeroStatus.Data!.Value.GetProperty("asksForHandPlaced").GetBoolean());
+
+        // Move game directory offline mid-session while AsksForHandPlaced=true: fail-closed must block import and preserve CanMigrate.
+        var movedGameRoot = sandbox.GameRoot + ".offline";
+        Directory.Move(sandbox.GameRoot, movedGameRoot);
+        try
+        {
+            var offlineRefresh = await SendRequiredAsync(sandbox.DataRoot, "refresh");
+            Assert.True(offlineRefresh.Ok, offlineRefresh.Error);
+            Assert.True(offlineRefresh.Data!.Value.GetProperty("asksForHandPlaced").GetBoolean());
+
+            var rendered = new StringWriter();
+            CliOutput.Render("status", offlineRefresh, asJson: false, stdout: rendered, stderr: new StringWriter());
+            Assert.Contains("game folder unavailable", rendered.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            var blockedOffline = await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([extraZip], Apply: false));
+            Assert.False(blockedOffline.Ok);
+            Assert.Equal("HandPlacedDecisionRequired", blockedOffline.ErrorKind);
+            Assert.True(blockedOffline.Data!.Value.GetProperty("gameUnavailable").GetBoolean());
+            Assert.True(host.Manager.State!.CanMigrate);
+            Assert.Single(host.Manager.State.Mods);
+        }
+        finally
+        {
+            Directory.Move(movedGameRoot, sandbox.GameRoot);
+        }
+
+        // Restoring the readable game folder with 0 hand-placed mods unlocks writes cleanly.
+        var backOnline = await SendRequiredAsync(sandbox.DataRoot, "refresh");
+        Assert.True(backOnline.Ok, backOnline.Error);
+        Assert.False(backOnline.Data!.Value.GetProperty("asksForHandPlaced").GetBoolean());
+
+        // On Windows, a directory junction at Paks\~mods makes the hand-placed scan incomplete (HandPlacedIncomplete=true, HandPlaced=0):
+        // must fail-closed so CanMigrate cannot be bypassed via a reparse point.
+        if (OperatingSystem.IsWindows())
+        {
+            var junctionTarget = Path.Combine(sandbox.Root, "JunctionTarget");
+            Directory.CreateDirectory(junctionTarget);
+            if (Directory.Exists(sandbox.ManagedPaksDir))
+                Directory.Delete(sandbox.ManagedPaksDir, recursive: true);
+
+            using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{sandbox.ManagedPaksDir}\" \"{junctionTarget}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            Assert.NotNull(mklink);
+            await mklink!.WaitForExitAsync(Ct);
+            Assert.Equal(0, mklink.ExitCode);
+
+            try
+            {
+                var junctionRefresh = await SendRequiredAsync(sandbox.DataRoot, "refresh");
+                Assert.True(junctionRefresh.Ok, junctionRefresh.Error);
+                Assert.True(host.Manager.State!.HandPlacedIncomplete);
+                Assert.Equal(0, host.Manager.State.HandPlaced);
+                Assert.True(junctionRefresh.Data!.Value.GetProperty("asksForHandPlaced").GetBoolean());
+
+                var blockedJunction = await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([extraZip], Apply: false));
+                Assert.False(blockedJunction.Ok);
+                Assert.Equal("HandPlacedDecisionRequired", blockedJunction.ErrorKind);
+                Assert.True(blockedJunction.Data!.Value.GetProperty("gameUnavailable").GetBoolean());
+                Assert.True(host.Manager.State.CanMigrate);
+                Assert.Single(host.Manager.State.Mods);
+            }
+            finally
+            {
+                Directory.Delete(sandbox.ManagedPaksDir);
+            }
+
+            var clearedRefresh = await SendRequiredAsync(sandbox.DataRoot, "refresh");
+            Assert.True(clearedRefresh.Ok, clearedRefresh.Error);
+            Assert.False(host.Manager.State!.HandPlacedIncomplete);
+            Assert.False(clearedRefresh.Data!.Value.GetProperty("asksForHandPlaced").GetBoolean());
+        }
+
+        var allowedImport = await SendRequiredAsync(sandbox.DataRoot, "import", new ImportParams([extraZip], Apply: false));
+        Assert.True(allowedImport.Ok, allowedImport.Error);
+    }
+
+    private class BlockingApplyProxy : DispatchProxy
+    {
+        private IModManager _inner = null!;
+        private Func<CancellationToken, Task> _onApply = null!;
+
+        public static IModManager Wrap(IModManager inner, Func<CancellationToken, Task> onApply)
+        {
+            var proxy = Create<IModManager, BlockingApplyProxy>();
+            var self = (BlockingApplyProxy)(object)proxy;
+            self._inner = inner;
+            self._onApply = onApply;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == nameof(IModManager.ApplyAsync) && args is [_, CancellationToken ct])
+                return _onApply(ct);
+            return targetMethod!.Invoke(_inner, args);
+        }
     }
 
     [Fact]

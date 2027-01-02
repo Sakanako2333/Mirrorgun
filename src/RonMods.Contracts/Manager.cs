@@ -110,6 +110,9 @@ public sealed record ManagerState(
     /// <summary>Paks and scripts in the game that were put there by hand. Only looked for while the library is empty.</summary>
     public int HandPlaced { get; init; }
 
+    /// <summary>True when hand-placed scanning could not read every folder (e.g. unreadable subfolder, reparse point, or unavailable game).</summary>
+    public bool HandPlacedIncomplete { get; init; }
+
     /// <summary>An earlier run was interrupted, and it is settled only once the mods of Vortex are out of the game.</summary>
     public bool InterruptedRunWaits { get; init; }
 

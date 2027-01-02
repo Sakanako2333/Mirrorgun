@@ -199,7 +199,11 @@ internal static class CliOutput
         if (handPlaced > 0)
             WriteField(w, "HandPlaced", asksForHandPlaced ? $"{handPlaced} (decision required in GUI)" : handPlaced.ToString(CultureInfo.InvariantCulture));
         if (asksForHandPlaced)
-            w.WriteLine($"  WARNING: {handPlaced} hand-placed mod(s) require a decision in the GUI before modifying or applying mods.");
+        {
+            w.WriteLine(handPlaced > 0
+                ? $"  WARNING: {handPlaced} hand-placed mod(s) require a decision in the GUI before modifying or applying mods."
+                : "  WARNING: Hand-placed mod migration decision is pending (game folder unavailable); write operations are locked.");
+        }
         if (isVortexLocked)
             w.WriteLine("  WARNING: Vortex deployment detected in game folder; purge in Vortex before applying.");
 

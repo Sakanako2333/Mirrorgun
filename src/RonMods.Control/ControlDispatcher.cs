@@ -61,7 +61,7 @@ public sealed class ControlDispatcher
                 "list" => HandleList(request.Params),
                 "profiles" => HandleProfiles(),
                 "profile-switch" => await HandleProfileSwitchAsync(request.Params, ct).ConfigureAwait(false),
-                "profile-create" => await HandleProfileCreateAsync(request.Params).ConfigureAwait(false),
+                "profile-create" => await HandleProfileCreateAsync(request.Params, ct).ConfigureAwait(false),
                 "import" => await HandleImportAsync(request.Params, ct).ConfigureAwait(false),
                 "enable" => await HandleToggleAsync(request.Params, enabled: true, command, ct).ConfigureAwait(false),
                 "disable" => await HandleToggleAsync(request.Params, enabled: false, command, ct).ConfigureAwait(false),
@@ -213,7 +213,7 @@ public sealed class ControlDispatcher
             ct).ConfigureAwait(false);
     }
 
-    private async Task<object> HandleProfileCreateAsync(JsonElement? rawParams)
+    private async Task<object> HandleProfileCreateAsync(JsonElement? rawParams, CancellationToken ct)
     {
         var p = DeserializeRequired<ProfileCreateParams>(rawParams, "profile-create");
         if (string.IsNullOrWhiteSpace(p.Name))
@@ -223,7 +223,10 @@ public sealed class ControlDispatcher
         RequireNotLocked(state, "profile-create");
         var created = await _manager.CreateProfileAsync(p.Name, p.CopyCurrent).ConfigureAwait(false);
         if (p.SwitchTo)
+        {
+            ct.ThrowIfCancellationRequested();
             await _manager.SwitchProfileAsync(created.Id).ConfigureAwait(false);
+        }
 
         var updated = RequireState();
         return new
@@ -791,7 +794,10 @@ public sealed class ControlDispatcher
 
         await _manager.TrustAsync(ids).ConfigureAwait(false);
         if (p.Enable)
+        {
+            ct.ThrowIfCancellationRequested();
             await _manager.SetEnabledAsync(ids, true).ConfigureAwait(false);
+        }
         return await FinishWithOptionalApplyAsync(
             p.Apply,
             (applied, applyFailed, updated) =>
@@ -933,6 +939,8 @@ public sealed class ControlDispatcher
         };
     }
 
+    // Refresh is intentionally allowed while locked (matching GUI RefreshCommand):
+    // players need it to re-scan the game folder after purging Vortex or clearing hand-placed files.
     private async Task<object> HandleRefreshAsync(JsonElement? rawParams, CancellationToken ct)
     {
         var p = DeserializeOptional(rawParams, () => new RefreshParams());
@@ -1197,9 +1205,24 @@ public sealed class ControlDispatcher
     private static bool IsVortexLocked(ManagerState state) =>
         state.Game is not null && VortexRecords.Lock(VortexRecords.In(state.Environment), state.Settings);
 
+    private static bool IsGameUnavailableForHandPlacedCheck(ManagerState state) =>
+        state.Game is null
+        || state.UnreachableGameFolder is not null
+        || state.ComparisonFailed
+        || state.HandPlacedIncomplete
+        || !Directory.Exists(state.Game.RootPath)
+        || !Directory.Exists(Path.Combine(state.Game.RootPath, GameFolders.Paks.Replace('/', Path.DirectorySeparatorChar)));
+
+    /// <summary>
+    /// True when a migration hand-placed decision is pending and cannot be bypassed.
+    /// Fails closed when the game folder cannot be read/compared (so <c>HandPlaced == 0</c> cannot be proven),
+    /// while remaining false when the game is readable and confirmed to contain zero hand-placed mods.
+    /// </summary>
     private static bool IsAskingForHandPlaced(ManagerState state) =>
-        state.Game is not null && state.CanMigrate && !IsVortexLocked(state)
-        && state.Settings.AsksForHandPlaced && state.HandPlaced > 0;
+        state.CanMigrate
+        && !IsVortexLocked(state)
+        && state.Settings.AsksForHandPlaced
+        && (IsGameUnavailableForHandPlacedCheck(state) || state.HandPlaced > 0);
 
     private static void RequireNotLocked(ManagerState state, string action)
     {
@@ -1222,15 +1245,22 @@ public sealed class ControlDispatcher
         if (!IsAskingForHandPlaced(state))
             return;
 
+        var unavailable = IsGameUnavailableForHandPlacedCheck(state);
+        var message = unavailable
+            ? $"Cannot run '{action}' while a hand-placed mod migration decision is pending and the game folder cannot be inspected. " +
+              "Restore game folder access and open the Mirrorgun GUI to settle migration first (status.asksForHandPlaced=true)."
+            : $"Cannot run '{action}' while {state.HandPlaced} hand-placed mod(s) are awaiting a decision in Mirrorgun. " +
+              "Open the Mirrorgun GUI to take over or decline the hand-placed mods first (status.asksForHandPlaced=true).";
+
         throw new StructuredControlException(
             "HandPlacedDecisionRequired",
-            $"Cannot run '{action}' while {state.HandPlaced} hand-placed mod(s) are awaiting a decision in Mirrorgun. " +
-            "Open the Mirrorgun GUI to take over or decline the hand-placed mods first (status.asksForHandPlaced=true).",
+            message,
             ToElement(new
             {
                 isVortexLocked = false,
                 handPlaced = state.HandPlaced,
                 asksForHandPlaced = true,
+                gameUnavailable = unavailable ? (bool?)true : null,
                 canMigrate = state.CanMigrate,
                 action,
             }));

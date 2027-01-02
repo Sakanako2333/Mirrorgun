@@ -116,13 +116,23 @@ public sealed partial class MainWindow : Window
         base.OnClosing(e);
         // Resized a moment ago. Saving it counts as work that closing waits for.
         KeepSize();
-        // Windows is shutting down: there is no time to ask, and the deployment engine recovers on the next start.
-        if (_closeAllowed || e.CloseReason == WindowCloseReason.OSShutdown || e.Cancel) return;
-        // Stop accepting new control pipe requests before checking CanCloseNow so no CLI write can slip in during close,
-        // and sync any newer manager snapshot published by a just-finished pipe write before evaluating CanCloseNow.
+        // Windows is shutting down: stop accepting new pipe commands without blocking shutdown; the deployment engine recovers on the next start.
+        if (_closeAllowed || e.Cancel) return;
+        if (e.CloseReason == WindowCloseReason.OSShutdown)
+        {
+            _control?.PauseAccepting();
+            return;
+        }
+        // Stop accepting new control pipe requests before checking CanCloseNow so no CLI write can slip in during close.
+        // Only sync ManagerState for immediate close when no pipe operation is still in flight; once paused and idle,
+        // no further pipe state publication can race with SyncPendingManagerState().
         _control?.PauseAccepting();
-        if (!_closing) _model.SyncPendingManagerState();
-        if (!_closing && _model.CanCloseNow) return;
+        if (!_closing)
+        {
+            var pipeBusy = _control?.HasInFlightOperations == true;
+            if (!pipeBusy) _model.SyncPendingManagerState();
+            if (!pipeBusy && _model.CanCloseNow) return;
+        }
         e.Cancel = true;
         if (!_closing) _ = CloseWhenDoneAsync();
     }

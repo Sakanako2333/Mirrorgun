@@ -73,4 +73,4 @@ The tests use temporary folders and do not need the game. On Windows, match CI b
 
 ## AI disclosure
 
-Most of the code was written with generative AI (Claude), directed and tested by the author.
+Most of the code was written with generative AI, directed and tested by the author.

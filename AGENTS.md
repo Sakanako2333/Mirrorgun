@@ -65,7 +65,7 @@
      - 按 CI 约定环境执行受影响套件及全量离线测试（见第 4 节）
    - **独立代码审查（Independent Review，无上下文污染的第三方视角）**：
      - 适用：`L0`/`L1` 按需可选（复杂 `L1` 推荐）；**全部 `L2` 改动在提交/合入前强制执行**，降低后期返工与上线风险。
-     - 执行方式：默认派发一个**全新会话、无实现上下文污染的内置只读子代理**执行审查，消除主实现者的锚定偏差；关键节点或 `L2` 红线改动可由所有者按需额外结合外部模型评审（如 Claude 专项评估或 `github/weekly-reviews` 的 GPT 周报）做交叉复核。
+     - 执行方式：默认派发一个**全新会话、无实现上下文污染的内置只读子代理**执行审查，消除主实现者的锚定偏差；关键节点或 `L2` 红线改动在本地只读桥接工具可用时，可结合**独立第三方模型**做严格只读交叉复核（硬超时终止进程树、不自动重试、不降级可写；不可用、缺凭据或超时时立即回退内置只读子代理，并可按需结合 `github/weekly-reviews` 周报复核）。
      - 收口纪律：审查方严格只读不写，仅接收干净的改动 diff、涉及文件、风险级别与 5 条不变量，按严重度输出带文件行号与具体反例的问题清单；主维护方必须对照实际代码逐条核实真伪后再决定修复或反驳，不得盲改。
    - `L2` 加跑门禁：
      - 存在对应 `RonMods.EndToEnd.Tests` 场景时加跑对应 E2E（含需要时的 `SizeScenario`）；自更新等无 E2E 场景的模块以对应核心测试套件（如 `RonMods.Updates.Tests`）与所有者真机验收为准
@@ -74,6 +74,7 @@
    - 涉及打包/窗口行为时加跑：`sh tools/publish.sh`（确认 `NEXUS_TESTING` 未设置、`python3` 可用并核对输出 `Not marked as CET compatible.`，无 `python3` 时 CET 校验与说明书生成会被跳过）+ 先运行 `dotnet run --project tests/RonMods.EndToEnd.Tests -- --sandbox <目录> > <配置.txt>` 生成沙箱配置再运行 `tools/smoke.ps1 -Program <exe> -Settings <配置.txt>` + 必要时 `tools/try-out.sh` 手动沙箱演练。
 7. **阶段 6｜分支、推送与发布（Branch, Push & Release）**
    - **分支习惯**：默认保持主分支干净，按任务开短期分支（`fix/*`、`feat/*`、`chore/*`），在 GitHub 上发起面向 `main` 的 PR；开 PR / 更新 PR 时会自动触发 [.github/workflows/test.yml](.github/workflows/test.yml) 的全量 Windows CI（含符号链接测试、300 Mod 压力测试与实机打包冒烟；`test.yml` 不监听 `push`，合并到 `main` 本身不会再次重跑）。
+   - **贡献致谢习惯**：合入社区贡献者的新功能 PR 后，同步在 [README.md](README.md) 的中英文致谢段落记录贡献者（`@GitHub用户名`）及对应功能。
    - **推送红线**：任何 `git push`、合入 `main` 或对外发布前均须经所有者确认（仅在本地短期分支做临时验证提交以配合 `tools/mutate.py` 时，也须事先征得同意并明确标记）。
    - **发版清单**：
      1. 更新 [Directory.Build.props](Directory.Build.props) `<Version>`（`X.Y.Z`）；

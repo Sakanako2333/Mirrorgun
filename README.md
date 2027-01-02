@@ -23,9 +23,9 @@ Mod 放在程序旁边的 `Library` 文件夹里，请不要删除它。以前�
 
 源码在这个仓库里，结构、编译和测试方法见 [SOURCE.md](SOURCE.md)（英文）。许可是 [GPL-3.0](LICENSE)：可以使用、修改和再发布，发布改过的版本时要公开源码，并沿用同样的许可。用到的第三方组件见 [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt)。
 
-从 Vortex 迁移的功能由 [@SDCOM-0415](https://github.com/SDCOM-0415) 贡献，谢谢！
+从 Vortex 迁移的功能由 [@SDCOM-0415](https://github.com/SDCOM-0415) 贡献，独立 CLI 与同用户控制管道热重载功能由 [@CarbonAnime](https://github.com/CarbonAnime) 贡献，谢谢！
 
-大部分代码和文字由生成式 AI（Claude）编写，功能由作者决定并测试。这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。
+大部分代码和文字由生成式 AI 编写，功能由作者决定并测试。这是非官方工具，和 VOID Interactive、Nexus Mods 没有关系。
 
 ---
 
@@ -53,6 +53,6 @@ The program is not digitally signed, so Windows may show a warning. It goes onli
 
 The source code is in this repository, see [SOURCE.md](SOURCE.md). It is licensed under the [GPL-3.0](LICENSE): you may use, change and share it, and changed versions you publish must come with their source under the same licence. For the components it uses, see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
 
-Migration from Vortex was contributed by [@SDCOM-0415](https://github.com/SDCOM-0415). Thank you!
+Migration from Vortex was contributed by [@SDCOM-0415](https://github.com/SDCOM-0415), and the standalone CLI with same-user control pipe hot-reload was contributed by [@CarbonAnime](https://github.com/CarbonAnime). Thank you!
 
-Most of the code and texts were written with generative AI (Claude), directed and tested by the author. This is an unofficial tool, not connected with VOID Interactive or Nexus Mods.
+Most of the code and texts were written with generative AI, directed and tested by the author. This is an unofficial tool, not connected with VOID Interactive or Nexus Mods.
